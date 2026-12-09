@@ -1,0 +1,49 @@
+name: verify
+
+# CI mirror of scripts/verify.sh. `igl` is a local-only binary, so CI uses
+# the documented cargo fallback (AGENTS.md rule 2); every other verify.sh
+# step runs unchanged. Keep the step list in sync with scripts/verify.sh.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install fd and ripgrep
+        run: sudo apt-get update && sudo apt-get install -y fd-find ripgrep
+
+      - name: Install Rust (stable, rustfmt, clippy)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: trim-2 is unchanged
+        run: |
+          cd trim-2
+          fd -t f -x sha256sum {} | sort -k2 > /tmp/trim-2.sha256.actual
+          cd ..
+          diff -u docs/engineering/trim-2.sha256 /tmp/trim-2.sha256.actual
+
+      - name: Boundaries (cli/mcp must call only service)
+        run: |
+          if rg -n 'use crate::(exec|store|select)|fasttest_(exec|store)::' crates/fasttest/src/cli crates/fasttest/src/mcp; then
+            echo "FAIL: cli/mcp must call only service (ARCHITECTURE section 1)"
+            exit 1
+          fi
+
+      - name: fmt
+        run: cargo fmt --check
+
+      - name: clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: test
+        run: cargo test
+
+      - name: Smoke (build and run the binary once)
+        run: bash scripts/smoke.sh

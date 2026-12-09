@@ -1,0 +1,14 @@
+{
+  "name": "fasttest",
+  "image": "mcr.microsoft.com/devcontainers/rust:1-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/common-utils:2": {}
+  },
+  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y fd-find ripgrep && cargo --version && echo 'container ready; run scripts/verify.sh (igl is local-only, cargo is the documented fallback)'",
+  "customizations": {
+    "vscode": {
+      "extensions": ["rust-lang.rust-analyzer"]
+    }
+  },
+  "remoteUser": "vscode"
+}
