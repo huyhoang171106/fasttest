@@ -1,0 +1,32 @@
+fasttest — verified, distilled test/build/lint runs
+
+usage: fasttest <command> [flags] [-- <runner args>]
+
+commands:
+  run       run a suite once (exits 0 only when verified)
+  verify    full-scope run; exits 0 only if V1 holds, never loads plugins
+  wrap      run an arbitrary command (CLI only, always unverified)
+  plan      print the selection plan, spawns nothing
+  status    is the current tree verified green?
+  trust     trust this repo's fasttest.toml (sha256 record)
+  cancel    cancel a run
+  failures  list a run's failure groups, paged
+  detail    one group's occurrences, paged
+  raw       read a byte range of a run's stdout/stderr
+  rerun     rerun exactly the failed tests of a run
+  history   past outcomes for a test, group, or recent runs
+  flaky     tests observed flaking across runs
+  gc        retention housekeeping (leases; pruning lands in P6)
+  reindex   rebuild the store from runs/*/meta.json
+  doctor    store health report
+  mcp       MCP stdio server (protocol lands in P2)
+
+global flags:
+  --root <dir>            repository root (default: nearest fasttest.toml/.git/manifest ancestor)
+  --state-dir <dir>       state directory (env FASTTEST_STATE_DIR)
+  --quiet                 suppress text output
+  --color never|auto|always
+  --help, -h              this help (per-command: fasttest <command> --help)
+
+durations use 90s|5m|1h form; --timeout defaults to 30m.
+Run `fasttest <command> --help` for per-command flags.

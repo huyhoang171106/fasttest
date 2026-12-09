@@ -151,7 +151,44 @@ heuristic-evidence + Wrap scope: pass exits 7, never verified.
 Built-binary e2e recorded in the feature handoff (pytest/vitest/
 tsc pass+fail, wrap pass=7/fail=1, explain, stale-timeout).
 
-- [ ] All goldens pass.
+**CLI + service + config slice (VAL-CLI-001..007, 009..015, VAL-SEC-003,
+VAL-DOC-003):** full CONTRACTS §1 surface in `crates/fasttest/src/{cli,service,config}` —
+`run,verify,failures,detail,raw,rerun,status,wrap,trust,cancel,gc,reindex,doctor,history,flaky`
+wired to the store, `plan` present as a no-spawn Full-fallback stub (selection
+semantics land in P3), `mcp` present (reads stdin to EOF; protocol lands in P2).
+JSON envelope `schema_version: 1` on every command, error envelopes with
+code/message/hint and CONTRACTS §2 exits; warnings are `{code}` objects.
+Subset pass exits 7 (explicit user filters → `Filtered` scope; `wrap` always;
+`--allow-unverified` zeroed for Filtered/Wrap per the derive-model note, honoured
+for `rerun`); `verify` exits 0 iff V1, rejects `--allow-unverified`/`--plugin`.
+`status` answers verified-at-current-tree only (P1 tree hash: `git ls-files`
+content hash with runner-cache dirs filtered; P3 owns the cached production hash).
+`failures` pages are 1-based and budget-sized; `detail` defaults to limit 50
+(max 200, page ≤ 64 KiB) with redacted `fingerprint_inputs`; `raw` is redacted by
+default (widened-window core redaction), `--unredacted` CLI-only, `len ≤ 65536`.
+Config: `fasttest.toml` with unknown-key rejection (`x_` allowed), env flattening
+`FASTTEST_<SECTION>_<KEY>` (never creates suites/runners), precedence
+CLI > env > file > default, observable via `--explain`; durations are strict
+`90s|5m|1h`. `--idle-timeout` is enforced at the service layer via the exec
+progress callback + cancel token; `--isolate cgroup` is rejected (exit 2) until
+P8 rather than silently ignored. Core change for `--allow-empty` (ADR-021):
+`DeriveInput.allow_empty` (serde-defaulted) maps agreeing `NoTests` on Test
+invocations to Passed/exit 7, never 0; exhaustive derive sweep now 288k rows.
+Live rerun proofs (previously argv-level only): pytest/cargo/nextest/vitest
+rerun exactly the stored failed ids — two adapter bugs found and fixed live
+(nextest rerun regenerated its tool-config into the parent JUnit path; vitest
+rerun put `-t` after `--` and joined suite names with spaces instead of ` > `).
+Contract goldens in `tests/contract/` (help texts + normalized run envelope);
+`crates/fasttest/tests/cli_contract` drives the real binary in isolated state
+dirs (17 tests incl. live reruns; nextest/vitest gated on toolchain presence).
+ADR-021 pytest bullet annotated: usage errors exit 4 on pytest 9.1.1.
+Known P1 stubs: `history`/`flaky` are meta scans (EWMA/regression semantics in
+P6), `gc` prunes leases only (retention in P6), `--affected`/`--strategy` run
+full with `selection_full_fallback` (P3), `cancel` signals the recorded
+supervisor pid (detached runs arrive with MCP in P2).
+
+- [x] All goldens pass. (Adapter goldens plus CLI contract goldens in
+  `tests/contract/`; see the CLI slice note above.)
 - [x] 50 identical failures produce 1 group with count 50.
   (Distillation core: `group_diagnostics` in
   `crates/fasttest-core/src/distill/group.rs`; test
@@ -173,19 +210,17 @@ tsc pass+fail, wrap pass=7/fail=1, explain, stale-timeout).
   nextest `run` without doctests → `doctests_not_run`, exit 7.
   Golden cases `cargo/multi`, `nextest/timeout-partial` etc. plus
   built-binary e2e in this slice.)
-- [ ] `verify` exits 0 only when V1 holds.
-  (Rust slice: `verify --runner nextest` merges the `cargo test
-  --doc` phase (`merge_doctest_results`) and e2e goes verified/
-  exit 0 only with doctests complete; full CLI surface pending.)
-- [ ] Rerun of pytest, cargo, nextest and vitest reruns exactly the failed ids.
-  (Rust slice: rerun argv built & unit-tested incl. T11 hostile-id
-  rejection and nextest `-E test(=…)` filter injection safety;
-  e2e rerun syntax probed live against the real runners.
-  Py/JS slice: pytest rerun rebuilds `-rfE` node ids (from stored
-  TestIds) after `--` with hostile leading-dash ids rejected;
-  vitest rerun uses file filters + regex-escaped `-t` patterns;
-  both unit-tested with hostile ids `[-x, --config=…, a;rm]`.
-  Live rerun execution rides with the CLI `rerun` surface.)
+- [x] `verify` exits 0 only when V1 holds.
+  (CLI slice: `verify` merges the nextest doctest phase unless
+  `--no-doctests` waives it, rejects `--allow-unverified`/`--plugin`,
+  and contract tests assert exit 0 iff verified across full/filtered/
+  wrap matrices.)
+- [x] Rerun of pytest, cargo, nextest and vitest reruns exactly the failed ids.
+  (CLI slice: `rerun` rebuilds ids from the stored run (`Adapter::rerun`),
+  scope `rerun` (pass exits 7), >128 KiB argv falls back to the full suite
+  with `selection_full_fallback`. Live-proven against all four real runners
+  in `cli_contract::rerun` — see the CLI slice note for the two adapter
+  bugs this surfaced and fixed.)
 
 Scope: adapters for cargo, nextest, igl, pytest, vitest, tsc and Generic
 (shared JUnit parser, ADR-021 rules); grouping/rank/redaction/budget;

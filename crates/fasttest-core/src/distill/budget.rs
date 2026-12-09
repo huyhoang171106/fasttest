@@ -99,7 +99,7 @@ pub struct SummaryGroupView {
     pub count: u32,
     #[serde(rename = "new", skip_serializing_if = "Option::is_none")]
     pub is_new: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "flaky", skip_serializing_if = "Option::is_none")]
     pub is_flaky: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_type: Option<String>,

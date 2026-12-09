@@ -194,6 +194,7 @@ fn projection(fw: &str, fx: &Fixture) -> Value {
         plugin_loaded: false,
         allow_unverified: false,
         flaky_pass: false,
+        allow_empty: false,
     });
 
     let totals = &res.totals;

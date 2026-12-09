@@ -136,9 +136,12 @@ impl Adapter for VitestAdapter {
             }
             // vitest CLI: positional file filters + `-t` name
             // pattern (regex — escaped here, T11 second surface).
-            let mut full = id.suite.join(" ");
+            // `-t` matches the full name with suites joined by
+            // " > " (live-verified against vitest 5: "math fails"
+            // matches nothing, "math > fails" matches).
+            let mut full = id.suite.join(" > ");
             if !full.is_empty() {
-                full.push(' ');
+                full.push_str(" > ");
             }
             full.push_str(&id.name);
             if full.contains('\n') || full.contains('\r') {
@@ -161,13 +164,16 @@ impl Adapter for VitestAdapter {
                 run_dir.join("vitest.json").to_string_lossy()
             )),
         ];
-        argv.push(os("--"));
-        for f in &files {
-            argv.push(os(f));
-        }
+        // `-t` must precede `--`: everything after the separator is
+        // a positional file filter in vitest (the pattern would be
+        // swallowed as a filename and every test in the file runs).
         if !patterns.is_empty() {
             argv.push(os("-t"));
             argv.push(os(&patterns.join("|")));
+        }
+        argv.push(os("--"));
+        for f in &files {
+            argv.push(os(f));
         }
         let mut s = base.clone();
         s.argv = argv;
@@ -328,9 +334,16 @@ mod tests {
             .position(|a| a == "--")
             .unwrap_or_else(|| panic!("-- present"));
         assert_eq!(strs[dd + 1], "tests/x.test.ts");
+        // Suite/name joined with " > " (vitest full-name form) and
+        // `-t` placed before `--` (after `--` it is a filename).
+        let t_pos = strs
+            .iter()
+            .position(|a| a == "-t")
+            .unwrap_or_else(|| panic!("-t present"));
+        assert!(t_pos < dd, "-t must precede --: {strs:?}");
         assert!(
             strs.iter()
-                .any(|a| a.contains("math \\(suite\\) adds 1\\+1\\?")),
+                .any(|a| a.contains("math \\(suite\\) > adds 1\\+1\\?")),
             "{strs:?}"
         );
         assert!(

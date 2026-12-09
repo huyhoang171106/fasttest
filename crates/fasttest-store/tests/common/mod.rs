@@ -88,6 +88,7 @@ pub fn passing_derive(scope_kind: ScopeKind) -> DeriveInput {
         plugin_loaded: false,
         allow_unverified: false,
         flaky_pass: false,
+        allow_empty: false,
     }
 }
 

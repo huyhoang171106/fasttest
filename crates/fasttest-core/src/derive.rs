@@ -18,6 +18,7 @@
 //! | 8 | candidate `PassedWithFlaky`, `flaky_pass`, agreement Unknown | PassedWithFlaky | false | 5 |
 //! | 9 | candidate `PassedWithFlaky`, not `flaky_pass` | PassedWithFlaky | false | 1 |
 //! | 10 | candidate `NoTests`/`Unparsed` | candidate | false | 5 |
+//! | 10a | candidate `NoTests`, `--allow-empty`, Test, agreement Agrees (ADR-021) | Passed | false | 7 |
 //! | 11 | candidate `Passed`, all V1 conjuncts hold | Passed | true | 0 |
 //! | 12 | candidate `Passed`, Test with `tests_run == 0`, or agreement Unknown | Passed | false | 5 |
 //! | 13 | candidate `Passed`, not verified, `allow_unverified`, scope Full/Affected/Rerun | Passed | false | 0 |
@@ -62,6 +63,12 @@ pub struct DeriveInput {
     pub allow_unverified: bool,
     /// `--flaky pass`; PassedWithFlaky exits 0, verified stays false.
     pub flaky_pass: bool,
+    /// `--allow-empty` (ADR-021): a `NoTests` outcome on a Test
+    /// invocation with agreeing exit becomes an unverified pass
+    /// (exit 7, never 0). `#[serde(default)]` keeps pre-existing
+    /// `meta.json` records readable.
+    #[serde(default)]
+    pub allow_empty: bool,
 }
 
 /// ADR-007 invariant V1: every conjunct must hold.
@@ -147,7 +154,19 @@ impl RunStatus {
                     (Verdict::PassedWithFlaky, false, 1)
                 }
             }
-            unverifiable @ (Verdict::NoTests | Verdict::Unparsed) => (unverifiable, false, 5),
+            Verdict::NoTests => {
+                // --allow-empty (ADR-021): acceptable pass, exit 7
+                // never 0; an unknown exit agreement stays 5 (5 > 7).
+                if input.allow_empty
+                    && input.invocation == InvocationKind::Test
+                    && input.exit_agreement == ExitAgreement::Agrees
+                {
+                    (Verdict::Passed, false, 7)
+                } else {
+                    (Verdict::NoTests, false, 5)
+                }
+            }
+            Verdict::Unparsed => (Verdict::Unparsed, false, 5),
             Verdict::Passed => {
                 let zero_tests = input.invocation == InvocationKind::Test && input.tests_run == 0;
                 let allow_eligible = matches!(
@@ -156,6 +175,13 @@ impl RunStatus {
                 );
                 if verified {
                     (Verdict::Passed, true, 0)
+                } else if zero_tests
+                    && input.allow_empty
+                    && input.invocation == InvocationKind::Test
+                    && input.exit_agreement == ExitAgreement::Agrees
+                {
+                    // --allow-empty (ADR-021): exit 7, never 0.
+                    (Verdict::Passed, false, 7)
                 } else if zero_tests || input.exit_agreement == ExitAgreement::Unknown {
                     // Unverifiable (5) outranks unverified pass (7).
                     (Verdict::Passed, false, 5)

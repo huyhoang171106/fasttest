@@ -1,0 +1,651 @@
+//! CLI contract tests (CONTRACTS §1/§2): help goldens, envelope
+//! shapes, exit codes, read-command pagination, error matrix,
+//! lifecycle (trust/reindex/doctor), config precedence. Driven
+//! through the real binary in isolated state dirs.
+
+mod common;
+mod rerun;
+
+use common::{Fixture, get, get_bool, get_str, get_u64, golden_path, run_pytest_fixture};
+use std::collections::BTreeSet;
+
+fn mask_value(value: &mut serde_json::Value, key: Option<&str>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (k, v) in map.iter_mut() {
+                mask_value(v, Some(k));
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items.iter_mut() {
+                mask_value(item, key);
+            }
+        }
+        serde_json::Value::String(s) => match key {
+            Some("run_id" | "tree_hash" | "cluster_id") => *s = "MASKED".to_owned(),
+            Some("message") => *s = "<message>".to_owned(),
+            Some("ref") => {
+                if let Some((_, tail)) = s.split_once(':') {
+                    *s = format!("RUNPREFIX12C:{tail}");
+                }
+            }
+            _ => {}
+        },
+        serde_json::Value::Number(n) => {
+            if matches!(key, Some("duration_ms" | "stdout_bytes" | "stderr_bytes")) {
+                *n = serde_json::Number::from(0);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn help_goldens_match() {
+    let fx = Fixture::new("help");
+    for (args, golden) in [
+        (vec!["--help"], "help-main.txt"),
+        (vec!["run", "--help"], "help-run.txt"),
+        (vec!["verify", "--help"], "help-verify.txt"),
+    ] {
+        let out = fx.run(&args, &fx.dir, &[]);
+        assert_eq!(out.exit, 0, "{args:?} stderr: {}", out.stderr);
+        let want = std::fs::read_to_string(golden_path(golden))
+            .unwrap_or_else(|e| panic!("read golden {golden}: {e}"));
+        assert_eq!(out.stdout, want, "help golden {golden} drifted");
+    }
+    for cmd in [
+        "wrap", "plan", "status", "trust", "cancel", "failures", "detail", "raw", "rerun",
+        "history", "flaky", "gc", "reindex", "doctor", "mcp",
+    ] {
+        let out = fx.run(&[cmd, "--help"], &fx.dir, &[]);
+        assert_eq!(out.exit, 0, "{cmd} --help exit");
+        assert!(
+            out.stdout.contains(&format!("usage: fasttest {cmd}")),
+            "{cmd} help lacks usage line: {}",
+            out.stdout
+        );
+    }
+    fx.cleanup();
+}
+
+#[test]
+fn run_envelope_golden_and_invariants() {
+    let fx = run_pytest_fixture("envelope");
+    let out = fx.ft(&["run", "--json"]);
+    assert_eq!(out.exit, 1, "stderr: {}", out.stderr);
+    assert!(
+        out.stdout.len() <= 4096,
+        "summary exceeds budget: {}",
+        out.stdout.len()
+    );
+    let mut actual = out.json();
+    assert_eq!(get_u64(&actual, "schema_version"), 1);
+    assert_eq!(get_str(&actual, "command"), "run");
+    let status = get(&actual, "status");
+    assert_eq!(get_str(status, "phase"), "done");
+    assert!(!get_bool(status, "verified"));
+    assert_eq!(get_u64(status, "exit_code"), 1);
+    let next = get(&actual, "next")
+        .as_array()
+        .unwrap_or_else(|| panic!("next not array"));
+    assert!(!next.is_empty());
+    assert!(next[0].is_object(), "next[0] must be an object (R4-C5)");
+    mask_value(&mut actual, None);
+    let golden_text = std::fs::read_to_string(golden_path("run-envelope.json"))
+        .unwrap_or_else(|e| panic!("read golden: {e}"));
+    let golden: serde_json::Value =
+        serde_json::from_str(&golden_text).unwrap_or_else(|e| panic!("parse golden: {e}"));
+    assert_eq!(actual, golden, "run envelope drifted from golden");
+    fx.cleanup();
+}
+
+#[test]
+fn verify_status_and_filtered_exits() {
+    let fx = Fixture::new("verifystatus");
+    fx.write("pyproject.toml", "[project]\nname = \"x\"\n");
+    fx.write("test_ok.py", "def test_ok():\n    assert True\n");
+    let out = fx.ft(&["verify", "--json"]);
+    assert_eq!(out.exit, 0, "verify pass must exit 0: {}", out.stdout);
+    let env = out.json();
+    assert!(get_bool(get(&env, "status"), "verified"));
+
+    let out = fx.ft(&["status", "--json"]);
+    assert_eq!(out.exit, 0, "status at verified tree: {}", out.stdout);
+    assert!(get_bool(get(&out.json(), "data"), "verified"));
+
+    fx.append("test_ok.py", "\n# edit\n");
+    let out = fx.ft(&["status", "--json"]);
+    assert_eq!(out.exit, 7, "status after edit must exit 7: {}", out.stdout);
+    let env = out.json();
+    assert!(!get_bool(get(&env, "status"), "verified"));
+    assert_eq!(get_u64(get(&env, "status"), "exit_code"), 7);
+
+    // Filtered pass: exit 7 unverified. --allow-unverified is
+    // zeroed for Filtered/Wrap scopes (derive honours it only for
+    // Full/Affected/Rerun), so it stays 7 here; JSON verified:false.
+    let out = fx.ft(&["run", "--json", "--", "test_ok.py::test_ok"]);
+    assert_eq!(out.exit, 7, "filtered pass: {}", out.stdout);
+    let env = out.json();
+    assert!(!get_bool(get(&env, "status"), "verified"));
+    assert_eq!(
+        get_str(get(get(&env, "status"), "scope"), "kind"),
+        "filtered"
+    );
+
+    let out = fx.ft(&[
+        "run",
+        "--json",
+        "--allow-unverified",
+        "--",
+        "test_ok.py::test_ok",
+    ]);
+    assert_eq!(
+        out.exit, 7,
+        "allow-unverified must stay zeroed on Filtered: {}",
+        out.stdout
+    );
+    let env = out.json();
+    assert!(!get_bool(get(&env, "status"), "verified"));
+
+    // --allow-unverified rejected on verify and status.
+    for args in [
+        vec!["verify", "--json", "--allow-unverified"],
+        vec!["status", "--json", "--allow-unverified"],
+    ] {
+        let out = fx.ft(&args);
+        assert_eq!(out.exit, 2, "{args:?} must reject: {}", out.stdout);
+        let env = out.json();
+        assert_eq!(get_str(get(&env, "error"), "code"), "usage");
+    }
+    fx.cleanup();
+}
+
+#[test]
+fn wrap_always_unverified_and_plugin_guards() {
+    let fx = Fixture::new("wrap");
+    let out = fx.ft(&["wrap", "--json", "--", "sh", "-c", "exit 0"]);
+    assert_eq!(out.exit, 7, "wrap pass: {}", out.stdout);
+    let env = out.json();
+    assert_eq!(get_str(get(get(&env, "status"), "scope"), "kind"), "wrap");
+    assert!(!get_bool(get(&env, "status"), "verified"));
+
+    // verify rejects --plugin; run --plugin warns plugin_failed (P1
+    // loads no plugins) and keeps the verdict honest.
+    let out = fx.ft(&["verify", "--json", "--plugin"]);
+    assert_eq!(out.exit, 2, "verify --plugin: {}", out.stdout);
+    fx.write("pyproject.toml", "[project]\nname = \"x\"\n");
+    fx.write("test_ok.py", "def test_ok():\n    assert True\n");
+    let out = fx.ft(&["run", "--json", "--plugin"]);
+    assert_eq!(out.exit, 0, "run --plugin pass: {}", out.stdout);
+    let env = out.json();
+    let warnings = get(&env, "warnings")
+        .as_array()
+        .unwrap_or_else(|| panic!("warnings not array"));
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w["code"].as_str() == Some("plugin_failed")),
+        "plugin_failed warning missing: {warnings:?}"
+    );
+    fx.cleanup();
+}
+
+#[test]
+fn failures_detail_raw_pagination_and_redaction() {
+    let fx = Fixture::new("paging");
+    fx.write("pyproject.toml", "[project]\nname = \"x\"\n");
+    let mut body = String::new();
+    for i in 0..5 {
+        body.push_str(&format!(
+            "def test_{i}():\n    assert {i} == 99, \"boom {i}\"\n\n"
+        ));
+    }
+    fx.write("test_many.py", &body);
+    let out = fx.ft(&["run", "--json"]);
+    assert_eq!(out.exit, 1, "run: {}", out.stdout);
+    let run_id = get_str(&out.json(), "run_id").to_owned();
+
+    // failures pagination: disjoint pages, union == groups_total.
+    let mut seen_refs: BTreeSet<String> = BTreeSet::new();
+    let mut total = 0u64;
+    for page in 1..=10u64 {
+        let out = fx.ft(&["failures", "last", "--json", "--page", &page.to_string()]);
+        assert_eq!(out.exit, 0, "page {page}: {}", out.stdout);
+        let env = out.json();
+        let data = get(&env, "data");
+        total = get_u64(data, "groups_total");
+        let groups = get(data, "groups")
+            .as_array()
+            .unwrap_or_else(|| panic!("groups array"));
+        if groups.is_empty() {
+            break;
+        }
+        for g in groups {
+            let reference = get_str(g, "ref").to_owned();
+            assert!(seen_refs.insert(reference), "group repeated across pages");
+        }
+    }
+    assert_eq!(
+        seen_refs.len() as u64,
+        total,
+        "union of pages != groups_total"
+    );
+    assert!(total >= 3, "expected multi-group fixture, got {total}");
+    let out = fx.ft(&["failures", "last", "--json", "--page", "999"]);
+    assert_eq!(out.exit, 0);
+    assert_eq!(get_u64(get(&out.json(), "data"), "groups_total"), total);
+    let out = fx.ft(&["failures", "last", "--json", "--page", "0"]);
+    assert_eq!(out.exit, 2, "page 0 must be a usage error");
+
+    // detail via 6-char run prefix + fp12 (parser accepts >= 6).
+    let first_ref = seen_refs
+        .iter()
+        .next()
+        .unwrap_or_else(|| panic!("no refs"))
+        .clone();
+    let (run_prefix, fp) = first_ref
+        .split_once(':')
+        .unwrap_or_else(|| panic!("ref shape {first_ref}"));
+    let short_ref = format!("{}:{fp}", &run_prefix[..6]);
+    let out = fx.ft(&["detail", &short_ref, "--json", "--limit", "1"]);
+    assert_eq!(out.exit, 0, "detail with 6-char prefix: {}", out.stdout);
+    let env = out.json();
+    let data = get(&env, "data");
+    let total_occ = get_u64(data, "total");
+    assert_eq!(get_u64(data, "offset"), 0);
+    let occ = get(data, "occurrences")
+        .as_array()
+        .unwrap_or_else(|| panic!("occurrences"));
+    assert_eq!(occ.len() as u64, total_occ.min(1));
+    for field in [
+        "cluster_siblings",
+        "history",
+        "snippet",
+        "fingerprint_inputs",
+    ] {
+        assert!(data.get(field).is_some(), "detail missing {field}");
+    }
+    for occ in occ {
+        for field in ["test", "params", "raw_span", "frames"] {
+            assert!(occ.get(field).is_some(), "occurrence missing {field}");
+        }
+    }
+    // Bad group ref: group_not_found path (valid run, unknown fp).
+    let bad_ref = format!("{}:000000000000", &run_prefix[..12]);
+    let out = fx.ft(&["detail", &bad_ref, "--json"]);
+    assert_eq!(out.exit, 2, "bad fp: {}", out.stdout);
+    let env = out.json();
+    assert_eq!(get_str(get(&env, "error"), "code"), "group_not_found");
+    assert!(!get_str(get(&env, "error"), "hint").is_empty());
+
+    // raw: exact slice (no secrets planted -> redacted == raw bytes),
+    // bounds, and run ref by prefix of run_id.
+    let raw_path = fx.state.join("workspaces").join("x");
+    let _ = raw_path;
+    let out = fx.ft(&[
+        "raw",
+        &run_id[..8],
+        "--stream",
+        "stdout",
+        "--offset",
+        "0",
+        "--len",
+        "10",
+        "--json",
+    ]);
+    assert_eq!(out.exit, 0, "raw: {}", out.stdout);
+    let env = out.json();
+    let data = get(&env, "data");
+    assert_eq!(get_u64(data, "len"), 10);
+    assert_eq!(get_str(data, "content").len(), 10);
+    let out = fx.ft(&[
+        "raw", "last", "--stream", "stdout", "--len", "65537", "--json",
+    ]);
+    assert_eq!(out.exit, 2, "len>65536 must be usage: {}", out.stdout);
+    let out = fx.ft(&[
+        "raw", "last", "--stream", "stdout", "--offset", "999999", "--json",
+    ]);
+    assert_eq!(out.exit, 0, "offset past EOF: {}", out.stdout);
+    assert_eq!(get_u64(get(&out.json(), "data"), "len"), 0);
+    fx.cleanup();
+}
+
+#[test]
+fn redaction_covers_summary_and_raw() {
+    let fx = Fixture::new("redact");
+    fx.write("pyproject.toml", "[project]\nname = \"x\"\n");
+    fx.write(
+        "test_secret.py",
+        "def test_leak():\n    print('token is supersecretvalue123')\n    assert False, 'supersecretvalue123'\n",
+    );
+    let out = fx.run(
+        &["run", "--json", "--state-dir", &fx.state.to_string_lossy()],
+        &fx.dir,
+        &[("MY_SECRET_TOKEN", "supersecretvalue123")],
+    );
+    assert_eq!(out.exit, 1, "run: {}", out.stdout);
+    assert!(
+        !out.stdout.contains("supersecretvalue123"),
+        "secret leaked into summary: {}",
+        out.stdout
+    );
+    let out = fx.run(
+        &[
+            "raw",
+            "last",
+            "--stream",
+            "stdout",
+            "--state-dir",
+            &fx.state.to_string_lossy(),
+            "--json",
+        ],
+        &fx.dir,
+        &[("MY_SECRET_TOKEN", "supersecretvalue123")],
+    );
+    let env = out.json();
+    assert!(
+        !get_str(get(&env, "data"), "content").contains("supersecretvalue123"),
+        "secret leaked into redacted raw"
+    );
+    let out = fx.run(
+        &[
+            "raw",
+            "last",
+            "--stream",
+            "stdout",
+            "--unredacted",
+            "--state-dir",
+            &fx.state.to_string_lossy(),
+            "--json",
+        ],
+        &fx.dir,
+        &[("MY_SECRET_TOKEN", "supersecretvalue123")],
+    );
+    assert_eq!(out.exit, 0);
+    assert!(
+        out.stdout.contains("supersecretvalue123"),
+        "--unredacted must return exact bytes"
+    );
+    fx.cleanup();
+}
+
+#[test]
+fn lifecycle_trust_reindex_doctor_history_cancel() {
+    let fx = run_pytest_fixture("lifecycle");
+    let out = fx.ft(&["run", "--json"]);
+    assert_eq!(out.exit, 1);
+    let run_id = get_str(&out.json(), "run_id").to_owned();
+
+    // history by test label finds the failure.
+    let out = fx.ft(&["history", "--json", "--test", "test_fail", "--limit", "10"]);
+    assert_eq!(out.exit, 0, "history: {}", out.stdout);
+    let hist = out.json();
+    let entries = get(get(&hist, "data"), "entries")
+        .as_array()
+        .unwrap_or_else(|| panic!("entries"));
+    assert!(!entries.is_empty(), "history test filter empty");
+
+    // trust lifecycle.
+    fx.write("fasttest.toml", "[run]\ntimeout = \"5m\"\n");
+    let out = fx.ft(&["trust", "--json"]);
+    assert_eq!(out.exit, 0, "trust: {}", out.stdout);
+    let digest1 = get_str(get(&out.json(), "data"), "sha256").to_owned();
+    fx.append("fasttest.toml", "# tamper\n");
+    let out = fx.ft(&["trust", "--json"]);
+    let digest2 = get_str(get(&out.json(), "data"), "sha256").to_owned();
+    assert_ne!(digest1, digest2, "trust hash must track file content");
+    let out = fx.ft(&["trust", "--json", "--revoke"]);
+    assert_eq!(out.exit, 0);
+    assert!(!get_bool(get(&out.json(), "data"), "trusted"));
+
+    // cancel on a finished run: idempotent report.
+    let out = fx.ft(&["cancel", &run_id, "--json"]);
+    assert_eq!(out.exit, 0, "cancel: {}", out.stdout);
+    assert!(!get_bool(get(&out.json(), "data"), "cancelled"));
+
+    // reindex preserves query results; doctor healthy.
+    let before = fx.ft(&["failures", "last", "--json"]);
+    let total_before = get_u64(get(&before.json(), "data"), "groups_total");
+    let out = fx.ft(&["reindex", "--json"]);
+    assert_eq!(out.exit, 0, "reindex: {}", out.stdout);
+    assert!(get_u64(get(&out.json(), "data"), "runs_indexed") >= 1);
+    let after = fx.ft(&["failures", "last", "--json"]);
+    assert_eq!(after.exit, 0);
+    assert_eq!(
+        get_u64(get(&after.json(), "data"), "groups_total"),
+        total_before
+    );
+
+    let out = fx.ft(&["doctor", "--json"]);
+    assert_eq!(out.exit, 0, "doctor: {}", out.stdout);
+    let env = out.json();
+    assert_eq!(get_u64(&env, "schema_version"), 1);
+    assert!(get_bool(get(&env, "data"), "healthy"));
+
+    // gc stub reports without deleting runs.
+    let out = fx.ft(&["gc", "--json"]);
+    assert_eq!(out.exit, 0);
+    let after_gc = fx.ft(&["failures", "last", "--json"]);
+    assert_eq!(after_gc.exit, 0, "runs must survive gc stub");
+    fx.cleanup();
+}
+
+#[test]
+fn error_matrix_and_ref_rules() {
+    let fx = run_pytest_fixture("errors");
+    // No runs yet: run_not_found on failures/raw; status exit 7.
+    let out = fx.ft(&["failures", "last", "--json"]);
+    assert_eq!(out.exit, 2);
+    let env = out.json();
+    assert_eq!(get_str(get(&env, "error"), "code"), "run_not_found");
+    assert!(!get_str(get(&env, "error"), "hint").is_empty());
+    assert_eq!(get(&env, "run_id"), &serde_json::Value::Null);
+    assert_eq!(get(&env, "status"), &serde_json::Value::Null);
+
+    let out = fx.ft(&["status", "--json"]);
+    assert_eq!(out.exit, 7, "fresh status: {}", out.stdout);
+
+    let out = fx.ft(&["run", "--json"]);
+    assert_eq!(out.exit, 1);
+    let run_id = get_str(&out.json(), "run_id").to_owned();
+
+    // Short prefix (<6) and unknown prefix.
+    let out = fx.ft(&["failures", &run_id[..3], "--json"]);
+    assert_eq!(out.exit, 2, "short prefix: {}", out.stdout);
+    let out = fx.ft(&["failures", "ZZZZZZZZ", "--json"]);
+    assert_eq!(out.exit, 2);
+    assert_eq!(get_str(get(&out.json(), "error"), "code"), "run_not_found");
+
+    // Ambiguous prefix: two runs in the same ms window share a long
+    // ULID prefix; use their common prefix when it is >= 6 chars.
+    let out = fx.ft(&["run", "--json"]);
+    assert_eq!(out.exit, 1);
+    let ids = [run_id.clone(), get_str(&out.json(), "run_id").to_owned()];
+    let common: String = ids[0]
+        .chars()
+        .zip(ids[1].chars())
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a)
+        .collect();
+    if common.len() >= 6 {
+        let out = fx.ft(&["failures", &common, "--json"]);
+        assert_eq!(out.exit, 2, "ambiguous prefix must exit 2: {}", out.stdout);
+    }
+
+    // Unknown flag / bad durations / malformed numbers: usage envelopes.
+    for args in [
+        vec!["run", "--json", "--bogus"],
+        vec!["run", "--json", "--timeout", "90"],
+        vec!["run", "--json", "--timeout", "1.5h"],
+        vec!["run", "--json", "--color", "sparkly"],
+        vec!["detail", "x", "--json", "--limit", "lots"],
+        vec!["boguscmd", "--json"],
+    ] {
+        let out = fx.ft(&args);
+        assert_eq!(
+            out.exit, 2,
+            "{args:?}: exit {} out {}",
+            out.exit, out.stdout
+        );
+        let env = out.json();
+        assert_eq!(get_u64(&env, "schema_version"), 1);
+        assert!(get(&env, "error").is_object());
+    }
+    fx.cleanup();
+}
+
+#[test]
+fn config_precedence_and_explain_observability() {
+    let fx = Fixture::new("configprec");
+    fx.write("pyproject.toml", "[project]\nname = \"x\"\n");
+    fx.write("test_ok.py", "def test_ok():\n    assert True\n");
+    fx.write(
+        "fasttest.toml",
+        "[run]\ntimeout = \"5m\"\nsummary_max_bytes = 2048\n",
+    );
+
+    // File (5m=300s) wins over default when bare.
+    let out = fx.ft(&["run", "--explain", "--runner", "pytest"]);
+    assert_eq!(out.exit, 0);
+    assert!(
+        out.stdout.contains("timeout: 300s"),
+        "file timeout: {}",
+        out.stdout
+    );
+
+    // Env wins over file.
+    let out = fx.run(
+        &[
+            "run",
+            "--explain",
+            "--runner",
+            "pytest",
+            "--state-dir",
+            &fx.state.to_string_lossy(),
+        ],
+        &fx.dir,
+        &[("FASTTEST_RUN_TIMEOUT", "90s")],
+    );
+    assert!(
+        out.stdout.contains("timeout: 90s"),
+        "env timeout: {}",
+        out.stdout
+    );
+
+    // CLI wins over env.
+    let out = fx.run(
+        &[
+            "run",
+            "--explain",
+            "--runner",
+            "pytest",
+            "--timeout",
+            "45s",
+            "--state-dir",
+            &fx.state.to_string_lossy(),
+        ],
+        &fx.dir,
+        &[("FASTTEST_RUN_TIMEOUT", "90s")],
+    );
+    assert!(
+        out.stdout.contains("timeout: 45s"),
+        "cli timeout: {}",
+        out.stdout
+    );
+
+    // Nested cwd resolves the same root (manifest ancestor).
+    let nested = fx.dir.join("sub/dir");
+    std::fs::create_dir_all(&nested).unwrap_or_else(|e| panic!("mkdir: {e}"));
+    let out = fx.run(
+        &[
+            "run",
+            "--explain",
+            "--runner",
+            "pytest",
+            "--state-dir",
+            &fx.state.to_string_lossy(),
+        ],
+        &nested,
+        &[],
+    );
+    assert_eq!(out.exit, 0, "nested run: {} {}", out.stdout, out.stderr);
+    assert!(
+        out.stdout.contains("timeout: 300s"),
+        "nested: {}",
+        out.stdout
+    );
+
+    // Unknown config key -> config_invalid exit 2; x_ keys allowed.
+    fx.write("fasttest.toml", "[run]\ntypo_key = \"1s\"\n");
+    let out = fx.ft(&["run", "--explain", "--json", "--runner", "pytest"]);
+    assert_eq!(out.exit, 2, "unknown key: {}", out.stdout);
+    assert_eq!(get_str(get(&out.json(), "error"), "code"), "config_invalid");
+    fx.write(
+        "fasttest.toml",
+        "x_note = \"ok\"\n[run]\ntimeout = \"5m\"\n",
+    );
+    let out = fx.ft(&["run", "--explain", "--runner", "pytest"]);
+    assert_eq!(out.exit, 0, "x_ key must be allowed: {}", out.stdout);
+    fx.cleanup();
+}
+
+#[test]
+fn plan_spawns_nothing() {
+    let fx = run_pytest_fixture("plan");
+    let out = fx.ft(&["run", "--json"]);
+    assert_eq!(out.exit, 1);
+    let count_before =
+        |dir: &std::path::Path| -> usize { std::fs::read_dir(dir).map_or(0, |rd| rd.count()) };
+    let runs = fx.state.join("runs");
+    let before = count_before(&runs);
+    let out = fx.ft(&["plan", "--json"]);
+    assert_eq!(out.exit, 0, "plan: {}", out.stdout);
+    let env = out.json();
+    assert!(!get_bool(get(&env, "data"), "spawns"));
+    assert_eq!(count_before(&runs), before, "plan created a run dir");
+    // Unknown base ref -> usage error.
+    let out = fx.ft(&["plan", "--json", "--base", "ZZZZZZZZ"]);
+    assert_eq!(out.exit, 2, "plan bad base: {}", out.stdout);
+    fx.cleanup();
+}
+
+#[test]
+fn allow_empty_and_no_tests() {
+    let fx = Fixture::new("empty");
+    fx.write(
+        "pyproject.toml",
+        "[project]\nname = \"x\"\n[tool.pytest.ini_options]\ntestpaths = [\"tests_empty\"]\n",
+    );
+    fx.write("tests_empty/.keep", "");
+    let out = fx.ft(&["run", "--json"]);
+    assert_eq!(out.exit, 5, "no tests: {}", out.stdout);
+    let out = fx.ft(&["run", "--json", "--allow-empty"]);
+    assert_eq!(out.exit, 7, "allow-empty: {}", out.stdout);
+    let env = out.json();
+    assert!(!get_bool(get(&env, "status"), "verified"));
+    assert_eq!(get_str(get(&env, "status"), "verdict"), "passed");
+    fx.cleanup();
+}
+
+#[test]
+fn equals_forms_and_plugin_value() {
+    let fx = Fixture::new("equals");
+    fx.write("pyproject.toml", "[project]\nname = \"x\"\n");
+    fx.write("test_ok.py", "def test_ok():\n    assert True\n");
+    let out = fx.ft(&["run", "--explain", "--runner=pytest", "--timeout=45s"]);
+    assert_eq!(out.exit, 0, "equals forms: {} {}", out.stdout, out.stderr);
+    assert!(out.stdout.contains("timeout: 45s"), "{}", out.stdout);
+    let out = fx.ft(&["run", "--json", "--plugin=-"]);
+    assert_eq!(out.exit, 0, "plugin= form: {}", out.stdout);
+    let env = out.json();
+    let warnings = get(&env, "warnings")
+        .as_array()
+        .unwrap_or_else(|| panic!("warnings"));
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w["code"].as_str() == Some("plugin_failed"))
+    );
+    fx.cleanup();
+}

@@ -194,11 +194,13 @@ fn rebuild_status_round_trips_every_derive_outcome() {
         DeriveInput {
             candidate_verdict: Verdict::PassedWithFlaky,
             flaky_pass: true,
+            allow_empty: false,
             ..base.clone()
         },
         DeriveInput {
             candidate_verdict: Verdict::PassedWithFlaky,
             flaky_pass: true,
+            allow_empty: false,
             exit_agreement: ExitAgreement::Unknown,
             ..base.clone()
         },

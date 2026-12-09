@@ -11,22 +11,28 @@ use fasttest_store::format_group_ref;
 
 use crate::service::RunOutcome;
 
-fn snippet_for(root: &Path, group: &AmbGroup) -> Option<Snippet> {
-    let site = group.group.representative.site.as_ref()?;
-    if site.file.is_empty() || site.line == 0 {
+/// Snippet for a site, confined to `root` (T4). Used by the run
+/// path (stored into the group record) and `detail`.
+pub(crate) fn snippet_for_site(root: &Path, file: &str, line: u32) -> Option<Snippet> {
+    if file.is_empty() || line == 0 {
         return None;
     }
-    let joined: PathBuf = if Path::new(&site.file).is_absolute() {
-        PathBuf::from(&site.file)
+    let joined: PathBuf = if Path::new(file).is_absolute() {
+        PathBuf::from(file)
     } else {
-        root.join(&site.file)
+        root.join(file)
     };
     let confined = confine_path(root, &joined).ok()?;
     let bytes = std::fs::read(confined).ok()?;
-    extract_snippet(&bytes, site.line).ok()
+    extract_snippet(&bytes, line).ok()
 }
 
-fn test_label(test: &fasttest_core::TestId) -> String {
+fn snippet_for(root: &Path, group: &AmbGroup) -> Option<Snippet> {
+    let site = group.group.representative.site.as_ref()?;
+    snippet_for_site(root, &site.file, site.line)
+}
+
+pub(crate) fn test_label(test: &fasttest_core::TestId) -> String {
     let mut s = String::new();
     for part in &test.suite {
         s.push_str(part);
@@ -39,7 +45,12 @@ fn test_label(test: &fasttest_core::TestId) -> String {
     s
 }
 
-fn group_inputs(outcome: &RunOutcome, root: &Path) -> Vec<BudgetGroupInput> {
+fn group_inputs(
+    outcome: &RunOutcome,
+    root: &Path,
+    secrets: &[String],
+    patterns: &[&str],
+) -> Vec<BudgetGroupInput> {
     outcome
         .groups
         .iter()
@@ -48,25 +59,46 @@ fn group_inputs(outcome: &RunOutcome, root: &Path) -> Vec<BudgetGroupInput> {
             let mut tests = Vec::new();
             for occ in &g.occurrences {
                 if let Some(t) = &occ.test {
-                    tests.push(test_label(t));
+                    tests.push(fasttest_core::redact_text(
+                        &test_label(t),
+                        secrets,
+                        patterns,
+                    ));
                 }
             }
+            let snippet = snippet_for(root, g).map(|mut s| {
+                for line in &mut s.lines {
+                    *line = fasttest_core::redact_text(line, secrets, patterns);
+                }
+                s
+            });
             BudgetGroupInput {
                 reference: format_group_ref(&outcome.run_id, g.group.fp_strict.as_str()),
                 origin: rep.origin,
                 kind: rep.kind,
-                error_type: rep.error_type.clone(),
+                error_type: rep
+                    .error_type
+                    .as_ref()
+                    .map(|e| fasttest_core::redact_text(e, secrets, patterns)),
                 count: g.group.count,
                 is_new: g.is_new,
                 is_flaky: g.is_flaky,
-                message: rep.message.clone(),
+                message: fasttest_core::redact_text(&rep.message, secrets, patterns),
                 site: rep.site.as_ref().map(|s| format!("{}:{}", s.file, s.line)),
                 tests,
-                snippet: snippet_for(root, g),
+                snippet,
                 cluster_id: g.group.fp_stable.as_str().chars().take(12).collect(),
                 cluster_size: g.group.cluster_size,
             }
         })
+        .collect()
+}
+
+/// Warning codes as CONTRACTS §2 objects (`{"code": ...}`).
+pub(crate) fn warning_objects(warnings: &[String]) -> Vec<serde_json::Value> {
+    warnings
+        .iter()
+        .map(|w| serde_json::json!({"code": w}))
         .collect()
 }
 
@@ -75,8 +107,17 @@ fn value<T: serde::Serialize>(v: &T) -> serde_json::Value {
 }
 
 /// Render the CONTRACTS §2 run envelope as JSON text (≤ budget).
-pub fn render_json(outcome: &RunOutcome, root: &Path, summary_max: usize, command: &str) -> String {
-    let inputs = group_inputs(outcome, root);
+/// Derived strings are redacted with `secrets`/`patterns` (T3)
+/// before budgeting, so the byte cap measures what is printed.
+pub fn render_json(
+    outcome: &RunOutcome,
+    root: &Path,
+    summary_max: usize,
+    command: &str,
+    secrets: &[String],
+    patterns: &[&str],
+) -> String {
+    let inputs = group_inputs(outcome, root, secrets, patterns);
     let groups_total = inputs.len();
     let status = &outcome.status;
     let verdict = value(&status.verdict());
@@ -86,7 +127,8 @@ pub fn render_json(outcome: &RunOutcome, root: &Path, summary_max: usize, comman
     let totals = &outcome.result.totals;
     let run_id = outcome.run_id.as_str().to_owned();
     let diagnostics_total = outcome.result.diagnostics.len();
-    let warnings = outcome.warnings.clone();
+    let warnings = warning_objects(&outcome.warnings);
+    let scope = value(&outcome.scope);
 
     let mut build =
         |groups: &[fasttest_core::SummaryGroupView], truncated: &Truncated| -> Vec<u8> {
@@ -98,7 +140,7 @@ pub fn render_json(outcome: &RunOutcome, root: &Path, summary_max: usize, comman
                 "status": {
                     "phase": "done",
                     "verdict": verdict,
-                    "scope": {"kind": value(&status.scope_kind())},
+                    "scope": scope,
                     "verified": status.verified(),
                     "exit_code": status.exit_code(),
                 },
@@ -106,6 +148,7 @@ pub fn render_json(outcome: &RunOutcome, root: &Path, summary_max: usize, comman
                     "framework": framework,
                     "invocation": invocation,
                     "duration_ms": outcome.duration_ms,
+                    "tree_hash": outcome.tree_hash,
                     "totals": {
                         "passed": totals.passed, "failed": totals.failed,
                         "errored": totals.errored, "skipped": totals.skipped,
@@ -154,7 +197,7 @@ fn render_minimal(outcome: &RunOutcome, command: &str) -> String {
         "status": {
             "phase": "done",
             "verdict": value(&status.verdict()),
-            "scope": {"kind": value(&status.scope_kind())},
+            "scope": value(&outcome.scope),
             "verified": status.verified(),
             "exit_code": status.exit_code(),
         },
@@ -167,7 +210,7 @@ fn render_minimal(outcome: &RunOutcome, command: &str) -> String {
             "truncated": {"groups": outcome.groups.len(), "tests": 0},
             "raw": {"stdout_bytes": outcome.stdout_bytes, "stderr_bytes": outcome.stderr_bytes, "retained": true},
         },
-        "warnings": outcome.warnings,
+        "warnings": warning_objects(&outcome.warnings),
         "next": [{"command": "failures", "args": {"run_id": outcome.run_id.as_str()}}],
     });
     serde_json::to_string(&env).unwrap_or_default()

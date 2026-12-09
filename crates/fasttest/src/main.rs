@@ -10,7 +10,7 @@ mod select;
 mod service;
 
 fn main() {
-    let _ = (config::MODULE, mcp::MODULE, select::MODULE);
+    let _ = (mcp::MODULE, select::MODULE);
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
     std::process::exit(cli::main_entry(args));
 }

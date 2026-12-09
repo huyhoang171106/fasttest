@@ -1,0 +1,18 @@
+usage: fasttest verify [--runner <fw>] [--suite <name>] [runtime]
+                       [--no-doctests] [--explain] [--json] [-- <runner args>]
+
+Full-scope verification: exits 0 only when V1 holds. Never loads
+plugins (--plugin and --allow-unverified are rejected). Combining
+--suite with trailing runner args is a usage error.
+
+runtime flags:
+  --timeout <dur>         wall-clock deadline (default 30m)
+  --idle-timeout <dur>    cancel when output stops growing (off by default)
+  --summary-max-bytes N   JSON summary cap (default 4096, minimum 1024)
+  --max-raw-bytes <size>  combined stdout+stderr cap (default 64MiB)
+  --flaky fail|pass       exit code for PassedWithFlaky (default fail)
+  --isolate none|cgroup   isolation (cgroup lands in P8)
+  --sweep-orphans         sweep leftover processes also after clean exits
+  --allow-empty           NoTests becomes an unverified pass (exit 7)
+
+global flags: --root, --state-dir, --quiet, --color never|auto|always, --json where listed.

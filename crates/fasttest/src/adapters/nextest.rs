@@ -182,7 +182,7 @@ impl Adapter for NextestAdapter {
         &self,
         base: &CommandSpec,
         ids: &[TestId],
-        _run_dir: &Path,
+        run_dir: &Path,
     ) -> Result<CommandSpec, PlanError> {
         if ids.is_empty() {
             return Err(PlanError::Message("no ids to rerun".to_owned()));
@@ -197,21 +197,49 @@ impl Adapter for NextestAdapter {
             validate_filter_segment(&id.name)?;
         }
         // Rebuild argv: keep cargo/nextest/run + tool-config, drop
-        // user filters, append exact filter expression.
+        // user filters, append exact filter expression. A fasttest-
+        // generated tool-config embeds the *parent* run dir (JUnit
+        // path), so regenerate it for this run dir and repoint the
+        // collected artifact; a user-supplied config passes through.
         let mut argv: Vec<OsString> = vec![os("cargo"), os("nextest"), os("run")];
+        let mut artifacts = base.artifacts.clone();
         let mut i = 0usize;
         while i < base.argv.len() {
             let s = base.argv[i].to_string_lossy();
             if s == "--tool-config-file" {
                 if let Some(v) = base.argv.get(i + 1) {
-                    argv.push(base.argv[i].clone());
-                    argv.push(v.clone());
+                    if v.to_string_lossy().starts_with("fasttest:") {
+                        let profile = active_profile(&base.argv);
+                        let (config, junit) = write_tool_config(run_dir, &profile)?;
+                        argv.push(os("--tool-config-file"));
+                        argv.push(os(&format!("fasttest:{}", config.to_string_lossy())));
+                        artifacts = vec![ArtifactSpec {
+                            source: junit,
+                            name: "junit.xml".to_owned(),
+                        }];
+                    } else {
+                        argv.push(base.argv[i].clone());
+                        argv.push(v.clone());
+                    }
                 }
                 i += 2;
                 continue;
             }
             if let Some(v) = s.strip_prefix("--tool-config-file=") {
-                argv.push(os(&format!("--tool-config-file={v}")));
+                if v.starts_with("fasttest:") {
+                    let profile = active_profile(&base.argv);
+                    let (config, junit) = write_tool_config(run_dir, &profile)?;
+                    argv.push(os(&format!(
+                        "--tool-config-file=fasttest:{}",
+                        config.to_string_lossy()
+                    )));
+                    artifacts = vec![ArtifactSpec {
+                        source: junit,
+                        name: "junit.xml".to_owned(),
+                    }];
+                } else {
+                    argv.push(os(&format!("--tool-config-file={v}")));
+                }
             }
             i += 1;
         }
@@ -224,6 +252,7 @@ impl Adapter for NextestAdapter {
         argv.push(os(&expr));
         let mut s = base.clone();
         s.argv = argv;
+        s.artifacts = artifacts;
         Ok(s)
     }
 

@@ -1,0 +1,1246 @@
+//! Read-side service queries behind the CONTRACTS §1 read and
+//! lifecycle commands. Front ends (CLI now, MCP in P2) render the
+//! envelope; this module owns resolution, pagination, redaction
+//! and the P1 versions of status/history/flaky (full history
+//! semantics land in P6, selection in P3).
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use fasttest_core::{Outcome, RunId, RunStatus, Scope, TestId, truncate_bytes};
+use fasttest_store::layout::now_ms;
+use fasttest_store::{
+    MetaStatus, RunMeta, StateDirRequest, Store, format_group_ref, prepare_state_dir,
+    resolve_state_dir_from_env,
+};
+
+use super::render::{snippet_for_site, test_label};
+use super::{
+    RunOutcome, RunRequest, ServiceError, apply_spec_overrides, execute_core, explicit_state_dir,
+    open_writer_store, tree_hash_of,
+};
+use crate::adapters::{Detection, ManifestSnapshot, PlanReq, by_framework};
+use crate::config::{self, Config, TrustStatus};
+
+/// Result of a read/lifecycle query, ready for envelope rendering.
+#[derive(Debug, Clone)]
+pub struct ReadResult {
+    /// Command-specific `data` object.
+    pub data: serde_json::Value,
+    /// Run the result is tied to, when any.
+    pub run_id: Option<RunId>,
+    /// Terminal status when tied to a run.
+    pub status: Option<RunStatus>,
+    /// Lifecycle phase: `done` | `running` | `abandoned`.
+    pub phase: String,
+    /// Warning codes.
+    pub warnings: Vec<String>,
+    /// Process exit code for this command.
+    pub exit_code: u8,
+    /// Exact payload bytes for text-mode `raw` output.
+    pub payload_bytes: Option<Vec<u8>>,
+    /// Full `status` object override (e.g. `status` command, whose
+    /// envelope exit differs from any run's derived exit).
+    pub status_value: Option<serde_json::Value>,
+    /// `next[]` hints (command objects).
+    pub next: Vec<serde_json::Value>,
+    /// Scope payload when tied to a run (envelope `status.scope`).
+    pub scope: Option<Scope>,
+}
+
+impl ReadResult {
+    fn new(data: serde_json::Value) -> Self {
+        Self {
+            data,
+            run_id: None,
+            status: None,
+            phase: "done".to_owned(),
+            warnings: Vec::new(),
+            exit_code: 0,
+            payload_bytes: None,
+            status_value: None,
+            next: Vec::new(),
+            scope: None,
+        }
+    }
+}
+
+fn patterns(cfg: &Config) -> Vec<&str> {
+    cfg.redact_extra_patterns
+        .iter()
+        .map(String::as_str)
+        .collect()
+}
+
+fn redact_text(text: &str, cfg: &Config, secrets: &[String]) -> String {
+    fasttest_core::redact_text(text, secrets, &patterns(cfg))
+}
+
+/// Recursively redact every string in a JSON value (fp inputs, T3).
+fn redact_value(value: &serde_json::Value, cfg: &Config, secrets: &[String]) -> serde_json::Value {
+    match value {
+        serde_json::Value::String(s) => serde_json::Value::String(redact_text(s, cfg, secrets)),
+        serde_json::Value::Array(items) => serde_json::Value::Array(
+            items
+                .iter()
+                .map(|v| redact_value(v, cfg, secrets))
+                .collect(),
+        ),
+        serde_json::Value::Object(map) => serde_json::Value::Object(
+            map.iter()
+                .map(|(k, v)| (k.clone(), redact_value(v, cfg, secrets)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+/// Resolve the state dir for `root` without creating it.
+fn resolve_dir(root: &Path, state_dir: Option<PathBuf>) -> Result<PathBuf, ServiceError> {
+    let canonical = std::fs::canonicalize(root).map_err(|e| {
+        ServiceError::usage(
+            "root_not_found",
+            format!("root {}: {e}", root.display()),
+            "run from inside the repository or pass --root <dir>",
+        )
+    })?;
+    let resolved = resolve_state_dir_from_env(&canonical, explicit_state_dir(state_dir))?;
+    Ok(resolved.dir)
+}
+
+/// Open the store read-only when a DB already exists; `None` when
+/// the workspace has no state yet (callers map that to
+/// `run_not_found` or an empty result).
+fn open_reader_if_db(dir: &Path) -> Result<Option<Store>, ServiceError> {
+    if !dir.join("state.db").is_file() {
+        return Ok(None);
+    }
+    Ok(Some(Store::open_reader(dir)?))
+}
+
+fn require_store(
+    root: &Path,
+    state_dir: Option<PathBuf>,
+) -> Result<(PathBuf, Store), ServiceError> {
+    let dir = resolve_dir(root, state_dir)?;
+    match open_reader_if_db(&dir)? {
+        Some(store) => Ok((dir, store)),
+        None => Err(ServiceError::usage(
+            "run_not_found",
+            "no runs recorded for this workspace yet",
+            "fasttest run --json --runner <fw> records the first run",
+        )),
+    }
+}
+
+/// All parsed `meta.json` records under `dir`, oldest first.
+pub fn load_metas(dir: &Path) -> Vec<RunMeta> {
+    let runs = dir.join("runs");
+    let mut metas = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&runs) {
+        for entry in entries.flatten() {
+            let meta_path = entry.path().join("meta.json");
+            if let Ok(bytes) = std::fs::read(&meta_path)
+                && let Ok(meta) = RunMeta::from_json(&bytes)
+            {
+                metas.push(meta);
+            }
+        }
+    }
+    metas.sort_by_key(|m| (m.started_at, m.run_id.as_str().to_owned()));
+    metas
+}
+
+fn meta_phase_status(meta: &RunMeta) -> (String, Option<RunStatus>) {
+    match &meta.status {
+        MetaStatus::Running => ("running".to_owned(), None),
+        MetaStatus::Abandoned => ("abandoned".to_owned(), None),
+        MetaStatus::Done { derive_input, .. } => (
+            "done".to_owned(),
+            Some(RunStatus::derive(derive_input.clone())),
+        ),
+    }
+}
+
+/// CONTRACTS §2 `status` object for a [`ReadResult`]: explicit
+/// override wins, then the tied run's derived status, else a plain
+/// done marker carrying the process exit.
+pub fn envelope_status(result: &ReadResult) -> serde_json::Value {
+    if let Some(value) = &result.status_value {
+        return value.clone();
+    }
+    if let Some(status) = &result.status {
+        let scope = result
+            .scope
+            .as_ref()
+            .map_or_else(|| serde_json::json!({"kind": status.scope_kind()}), value);
+        return serde_json::json!({
+            "phase": result.phase,
+            "verdict": status.verdict(),
+            "scope": scope,
+            "verified": status.verified(),
+            "exit_code": status.exit_code(),
+        });
+    }
+    serde_json::json!({
+        "phase": result.phase,
+        "verified": false,
+        "exit_code": result.exit_code,
+    })
+}
+
+fn value<T: serde::Serialize>(v: &T) -> serde_json::Value {
+    serde_json::to_value(v).unwrap_or(serde_json::Value::Null)
+}
+
+/// Whether `fp_stable` appears in any run started before `run_id`'s
+/// (the P1 `new` annotation; P6 owns the full semantics).
+fn seen_before(metas: &[RunMeta], meta: &RunMeta, fp_stable: &str) -> bool {
+    metas.iter().any(|other| {
+        other.run_id != meta.run_id
+            && other.started_at < meta.started_at
+            && other
+                .groups
+                .iter()
+                .any(|g| g.group.fp_stable.as_str() == fp_stable)
+    })
+}
+
+fn group_view(
+    meta: &RunMeta,
+    group: &fasttest_store::MetaGroup,
+    metas: &[RunMeta],
+    cfg: &Config,
+    secrets: &[String],
+) -> serde_json::Value {
+    let rep = &group.group.representative;
+    let occ_tests: Vec<&TestId> = meta
+        .occurrences
+        .iter()
+        .filter(|o| o.fp_strict == group.group.fp_strict.as_str())
+        .filter_map(|o| o.test.as_ref())
+        .collect();
+    let mut tests: Vec<String> = occ_tests
+        .iter()
+        .take(5)
+        .map(|t| redact_text(&test_label(t), cfg, secrets))
+        .collect();
+    let hidden = occ_tests.len().saturating_sub(tests.len());
+    if hidden > 0 {
+        tests.push(format!("+{hidden}"));
+    }
+    let snippet = snippet_value(meta, group, None);
+    serde_json::json!({
+        "ref": format_group_ref(&meta.run_id, group.group.fp_strict.as_str()),
+        "origin": value(&rep.origin),
+        "kind": value(&rep.kind),
+        "count": group.group.count,
+        "new": !seen_before(metas, meta, group.group.fp_stable.as_str()),
+        "flaky": false,
+        "error_type": rep.error_type.as_ref().map(|e| redact_text(e, cfg, secrets)),
+        "message": redact_text(truncate_bytes(&rep.message, 1024), cfg, secrets),
+        "site": rep.site.as_ref().map(|s| format!("{}:{}", s.file, s.line)),
+        "tests": tests,
+        "snippet": snippet,
+        "cluster_id": group.group.fp_stable.as_str().chars().take(12).collect::<String>(),
+        "cluster_size": group.group.cluster_size,
+    })
+}
+
+/// Snippet object for `detail`/group views: the stored snippet plus
+/// `changed_since_run` (current file content differs), falling back
+/// to a freshly extracted snippet when none was stored.
+fn snippet_value(
+    meta: &RunMeta,
+    group: &fasttest_store::MetaGroup,
+    _unused: Option<()>,
+) -> serde_json::Value {
+    let rep = &group.group.representative;
+    let current = rep.site.as_ref().and_then(|site| {
+        snippet_for_site(Path::new(&meta.cwd), &site.file, site.line)
+            .and_then(|s| serde_json::to_value(&s).ok())
+    });
+    let base = group.snippet.clone().or(current.clone());
+    let Some(serde_json::Value::Object(mut snippet)) = base else {
+        return serde_json::Value::Null;
+    };
+    let changed = match (&group.snippet, &current) {
+        (Some(stored), Some(now)) => stored.get("lines") != now.get("lines"),
+        _ => false,
+    };
+    snippet.insert(
+        "changed_since_run".to_owned(),
+        serde_json::Value::Bool(changed),
+    );
+    // Normalize core Snippet keys to the contract SnippetView shape
+    // ({start, lines, highlight}) used by the summary envelope.
+    if let Some(start) = snippet.remove("start_line") {
+        snippet.insert("start".to_owned(), start);
+    }
+    if let Some(highlight) = snippet.remove("highlight_line") {
+        snippet.insert("highlight".to_owned(), highlight);
+    }
+    snippet.remove("sha256");
+    serde_json::Value::Object(snippet)
+}
+
+/// Resolve a run reference against the workspace store.
+fn resolve_run(
+    root: &Path,
+    state_dir: Option<PathBuf>,
+    reference: &str,
+) -> Result<(PathBuf, Store, RunId), ServiceError> {
+    let (dir, store) = require_store(root, state_dir)?;
+    let run_id = store.resolve_run_ref(reference)?;
+    Ok((dir, store, run_id))
+}
+
+/// `failures [<run>|last] [--page N]` (1-based pages).
+pub fn failures(
+    root: &Path,
+    state_dir: Option<PathBuf>,
+    reference: Option<&str>,
+    page: usize,
+    cfg: &Config,
+    secrets: &[String],
+) -> Result<ReadResult, ServiceError> {
+    if page == 0 {
+        return Err(ServiceError::usage(
+            "usage",
+            "page numbering is 1-based",
+            "pass --page 1 for the first page",
+        ));
+    }
+    let (dir, store, run_id) = resolve_run(root, state_dir, reference.unwrap_or("last"))?;
+    let reference_id = run_id.clone();
+    let meta = store.meta(&run_id)?;
+    let metas = load_metas(&dir);
+    let budget = cfg.summary_max_bytes.max(1024);
+    let (views, phase, status, run_scope) = match &meta {
+        Some(meta) => {
+            let mut sorted: Vec<&fasttest_store::MetaGroup> = meta.groups.iter().collect();
+            sorted.sort_by_key(|g| g.rank);
+            let views: Vec<serde_json::Value> = sorted
+                .iter()
+                .map(|g| group_view(meta, g, &metas, cfg, secrets))
+                .collect();
+            let (phase, status) = meta_phase_status(meta);
+            (views, phase, status, Some(meta.scope.clone()))
+        }
+        None => {
+            // DB-only fallback (meta lost): rank-ordered rows without
+            // test labels/snippet history.
+            let rows = store.groups(&run_id)?;
+            let views: Vec<serde_json::Value> = rows
+                .iter()
+                .map(|r| {
+                    serde_json::json!({
+                        "ref": format_group_ref(&run_id, &r.fp_strict),
+                        "origin": value(&r.origin),
+                        "kind": value(&r.kind),
+                        "count": r.count,
+                        "new": false,
+                        "flaky": false,
+                        "error_type": r.error_type.as_ref().map(|e| redact_text(e, cfg, secrets)),
+                        "message": redact_text(truncate_bytes(&r.message, 1024), cfg, secrets),
+                        "site": r.file.as_ref().map(|f| match r.line {
+                            Some(line) => format!("{f}:{line}"),
+                            None => f.clone(),
+                        }),
+                        "tests": [],
+                        "snippet": serde_json::Value::Null,
+                        "cluster_id": r.fp_stable.chars().take(12).collect::<String>(),
+                        "cluster_size": r.cluster_size,
+                    })
+                })
+                .collect();
+            (
+                views,
+                "done".to_owned(),
+                None,
+                store.run_row(&run_id).ok().flatten().map(|r| r.scope),
+            )
+        }
+    };
+    let total = views.len();
+    // Page size bounded by the summary budget: the largest prefix
+    // of per-view sizes fitting the budget (at least one view).
+    let mut page_size = 0usize;
+    let mut used = 0usize;
+    for view in &views {
+        let size = serde_json::to_vec(view).map_or(0, |b| b.len());
+        if page_size > 0 && used + size > budget.saturating_sub(256).max(1024) {
+            break;
+        }
+        used += size;
+        page_size += 1;
+    }
+    if page_size == 0 {
+        page_size = 1;
+    }
+    let start = (page - 1) * page_size;
+    let page_views: Vec<serde_json::Value> = if start >= total {
+        Vec::new()
+    } else {
+        views[start..(start + page_size).min(total)].to_vec()
+    };
+    let shown = page_views.len();
+    let mut result = ReadResult::new(serde_json::json!({
+        "groups_total": total,
+        "groups_shown": shown,
+        "page": page,
+        "page_size": page_size,
+        "groups": page_views,
+        "truncated": {"groups": total.saturating_sub(shown), "tests": 0},
+    }));
+    result.run_id = Some(reference_id.clone());
+    result.phase = phase;
+    result.status = status;
+    result.scope = run_scope;
+    if let Some(first) = result.data["groups"].as_array().and_then(|a| a.first())
+        && let Some(reference) = first["ref"].as_str()
+    {
+        result.next = vec![serde_json::json!({
+            "command": "detail",
+            "args": {"ref": reference},
+        })];
+    }
+    Ok(result)
+}
+
+/// `detail <group_ref> [--offset N] [--limit N]` (default limit 50,
+/// page capped at 64 KiB).
+pub fn detail(
+    root: &Path,
+    state_dir: Option<PathBuf>,
+    group_ref: &str,
+    offset: usize,
+    limit: usize,
+    cfg: &Config,
+    secrets: &[String],
+) -> Result<ReadResult, ServiceError> {
+    if limit == 0 {
+        return Err(ServiceError::usage(
+            "usage",
+            "limit must be at least 1",
+            "pass --limit 1..=200",
+        ));
+    }
+    let limit = limit.min(200);
+    let (dir, store) = require_store(root, state_dir)?;
+    let (run_id, fp_strict) = store.resolve_group_ref(group_ref)?;
+    let meta = store.meta(&run_id)?.ok_or_else(|| {
+        ServiceError::coded(
+            "internal",
+            6,
+            format!("meta.json missing for run {run_id}"),
+            "fasttest doctor --json reports store health",
+        )
+    })?;
+    let group = meta
+        .groups
+        .iter()
+        .find(|g| g.group.fp_strict.as_str() == fp_strict)
+        .ok_or_else(|| {
+            ServiceError::usage(
+                "group_not_found",
+                format!("group not found: {group_ref}"),
+                "fasttest failures last --json lists group refs",
+            )
+        })?;
+    let mut occurrences: Vec<&fasttest_store::MetaOccurrence> = meta
+        .occurrences
+        .iter()
+        .filter(|o| o.fp_strict == fp_strict)
+        .collect();
+    occurrences.sort_by_key(|o| o.seq);
+    let total = occurrences.len();
+    let start = offset.min(total);
+    let mut slice: Vec<serde_json::Value> = occurrences[start..]
+        .iter()
+        .take(limit)
+        .map(|occ| occurrence_view(occ, cfg, secrets))
+        .collect();
+    // Page cap 64 KiB: shrink from the tail until the page fits.
+    while slice.len() > 1 && page_len(&slice) > 64 * 1024 {
+        slice.pop();
+    }
+    let returned = slice.len();
+    let next_offset = if start + returned < total {
+        Some(start + returned)
+    } else {
+        None
+    };
+    let siblings: Vec<String> = meta
+        .groups
+        .iter()
+        .filter(|g| {
+            g.group.fp_strict.as_str() != fp_strict && g.group.cluster == group.group.cluster
+        })
+        .map(|g| format_group_ref(&run_id, g.group.fp_strict.as_str()))
+        .collect();
+    let metas = load_metas(&dir);
+    let mut seen: Vec<&RunMeta> = metas
+        .iter()
+        .filter(|m| {
+            m.groups
+                .iter()
+                .any(|g| g.group.fp_stable == group.group.fp_stable)
+        })
+        .collect();
+    seen.sort_by_key(|m| m.started_at);
+    let history = serde_json::json!({
+        "first_seen_run": seen.first().map(|m| m.run_id.as_str()),
+        "last_seen_run": seen.last().map(|m| m.run_id.as_str()),
+        "seen_runs": seen.len(),
+        "aggregated": false,
+    });
+    let (phase, status) = meta_phase_status(&meta);
+    let mut result = ReadResult::new(serde_json::json!({
+        "ref": format_group_ref(&run_id, &fp_strict),
+        "run_id": run_id.as_str(),
+        "offset": start,
+        "limit": limit,
+        "total": total,
+        "next_offset": next_offset,
+        "occurrences": slice,
+        "cluster_siblings": siblings,
+        "history": history,
+        "snippet": snippet_value(&meta, group, None),
+        "fingerprint_inputs": redact_value(&group.fp_inputs, cfg, secrets),
+    }));
+    result.run_id = Some(run_id);
+    result.phase = phase;
+    result.status = status;
+    result.scope = Some(meta.scope.clone());
+    Ok(result)
+}
+
+fn page_len(slice: &[serde_json::Value]) -> usize {
+    slice
+        .iter()
+        .map(|v| serde_json::to_vec(v).map_or(0, |b| b.len()))
+        .sum()
+}
+
+fn occurrence_view(
+    occ: &fasttest_store::MetaOccurrence,
+    cfg: &Config,
+    secrets: &[String],
+) -> serde_json::Value {
+    let (test, params) = match &occ.test {
+        Some(t) => (
+            Some(redact_text(&test_label(t), cfg, secrets)),
+            Some(redact_text(&t.params, cfg, secrets)),
+        ),
+        None => (None, None),
+    };
+    serde_json::json!({
+        "test": test,
+        "params": params,
+        "raw_span": occ.raw_span.as_ref().map(|s| serde_json::json!({
+            "stream": value(&s.stream),
+            "start": s.start,
+            "end": s.end,
+        })),
+        "frames": occ.frames.iter().map(|f| serde_json::json!({
+            "file": redact_text(&f.file, cfg, secrets),
+            "line": f.line,
+            "col": f.col,
+            "func": f.func.as_ref().map(|x| redact_text(x, cfg, secrets)),
+            "origin": value(&f.origin),
+        })).collect::<Vec<_>>(),
+    })
+}
+
+/// Minimal base64 encoder (raw payloads in JSON mode).
+fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b = [
+            u32::from(chunk[0]),
+            u32::from(*chunk.get(1).unwrap_or(&0)),
+            u32::from(*chunk.get(2).unwrap_or(&0)),
+        ];
+        let n = (b[0] << 16) | (b[1] << 8) | b[2];
+        out.push(TABLE[(n >> 18) as usize & 63] as char);
+        out.push(TABLE[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+/// `raw <run> --stream stdout|stderr [--offset N] [--len N] [--unredacted]`.
+#[allow(clippy::too_many_arguments)]
+pub fn raw(
+    root: &Path,
+    state_dir: Option<PathBuf>,
+    reference: &str,
+    stream: &str,
+    offset: usize,
+    len: Option<usize>,
+    unredacted: bool,
+    cfg: &Config,
+    secrets: &[String],
+) -> Result<ReadResult, ServiceError> {
+    let requested = len.unwrap_or(65536);
+    if requested > 65536 {
+        return Err(ServiceError::usage(
+            "usage",
+            format!("len {requested} exceeds the 65536 byte cap"),
+            "page through the stream with --offset/--len",
+        ));
+    }
+    if stream != "stdout" && stream != "stderr" {
+        return Err(ServiceError::usage(
+            "usage",
+            format!("unknown stream {stream:?}"),
+            "--stream stdout|stderr",
+        ));
+    }
+    let (_dir, store, run_id) = resolve_run(root, state_dir, reference)?;
+    let row = store.run_row(&run_id)?.ok_or_else(|| {
+        ServiceError::usage(
+            "run_not_found",
+            format!("run not found: {reference}"),
+            "fasttest status --json lists verified runs; `last` selects the most recent run",
+        )
+    })?;
+    if row.raw_pruned {
+        return Err(ServiceError::coded(
+            "raw_pruned",
+            3,
+            format!("raw output for run {run_id} was pruned by retention"),
+            "rerun to recapture raw output",
+        ));
+    }
+    let path = store.dir().join("runs").join(run_id.as_str()).join(stream);
+    let all = std::fs::read(&path).map_err(|e| {
+        ServiceError::coded("io", 3, format!("reading {}: {e}", path.display()), "")
+    })?;
+    let total = all.len();
+    let bytes = if unredacted {
+        let end = offset.saturating_add(requested).min(total);
+        if offset >= total {
+            Vec::new()
+        } else {
+            all[offset..end].to_vec()
+        }
+    } else {
+        fasttest_core::redact_range(&all, offset, requested, secrets, &patterns(cfg))
+    };
+    let returned = bytes.len();
+    let mut result = ReadResult::new(serde_json::json!({
+        "stream": stream,
+        "offset": offset,
+        "len": returned,
+        "total_bytes": total,
+        "truncated": offset.saturating_add(returned) < total,
+        "unredacted": unredacted,
+        "content": String::from_utf8_lossy(&bytes).into_owned(),
+        "content_base64": base64_encode(&bytes),
+    }));
+    result.scope = Some(row.scope.clone());
+    if let Ok(Some(meta)) = store.meta(&run_id) {
+        let (phase, status) = meta_phase_status(&meta);
+        result.phase = phase;
+        result.status = status;
+    }
+    result.run_id = Some(run_id);
+    result.payload_bytes = Some(bytes);
+    Ok(result)
+}
+
+/// `status [--runner/--suite]`: exit 0 iff a verified run exists at
+/// the current tree hash for the scope (P1 tree hash; P3 refines).
+pub fn status(
+    root: &Path,
+    state_dir: Option<PathBuf>,
+    runner: Option<&str>,
+    suite: Option<&str>,
+) -> Result<ReadResult, ServiceError> {
+    let dir = resolve_dir(root, state_dir)?;
+    let canonical = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let current = tree_hash_of(&canonical);
+    let metas = load_metas(&dir);
+    let matches = |meta: &RunMeta| -> bool {
+        if let Some(want) = runner {
+            let name = serde_json::to_string(&meta.framework).unwrap_or_default();
+            if name.trim_matches('"') != want {
+                return false;
+            }
+        }
+        if let Some(want) = suite
+            && meta.scope_key != format!("suite:{want}")
+        {
+            return false;
+        }
+        true
+    };
+    let verified_here = |meta: &RunMeta| -> bool {
+        matches!(meta.status, MetaStatus::Done { verified: true, .. })
+            && meta.tree_hash.is_some()
+            && meta.tree_hash == current
+    };
+    let mut frameworks: Vec<String> = Vec::new();
+    for meta in &metas {
+        if matches!(meta.status, MetaStatus::Done { .. }) {
+            let name = serde_json::to_string(&meta.framework).unwrap_or_default();
+            let name = name.trim_matches('"').to_owned();
+            if !frameworks.contains(&name) {
+                frameworks.push(name);
+            }
+        }
+    }
+    let scoped = runner.is_some() || suite.is_some();
+    let (verified, verified_run) = if scoped {
+        let found = metas
+            .iter()
+            .filter(|m| matches(m) && verified_here(m))
+            .max_by_key(|m| m.started_at);
+        (found.is_some(), found.map(|m| m.run_id.clone()))
+    } else if frameworks.is_empty() {
+        (false, None)
+    } else {
+        let ok = frameworks.iter().all(|fw| {
+            metas.iter().any(|m| {
+                verified_here(m)
+                    && serde_json::to_string(&m.framework)
+                        .unwrap_or_default()
+                        .trim_matches('"')
+                        == fw
+            })
+        });
+        (ok, None)
+    };
+    let per_framework: Vec<serde_json::Value> = frameworks
+        .iter()
+        .map(|fw| {
+            let run = metas
+                .iter()
+                .filter(|m| {
+                    verified_here(m)
+                        && serde_json::to_string(&m.framework)
+                            .unwrap_or_default()
+                            .trim_matches('"')
+                            == fw.as_str()
+                })
+                .max_by_key(|m| m.started_at);
+            serde_json::json!({
+                "framework": fw,
+                "verified": run.is_some(),
+                "run_id": run.map(|m| m.run_id.as_str()),
+            })
+        })
+        .collect();
+    let mut result = ReadResult::new(serde_json::json!({
+        "tree_hash": current,
+        "verified": verified,
+        "frameworks": per_framework,
+    }));
+    result.run_id = verified_run;
+    result.exit_code = if verified { 0 } else { 7 };
+    let mut status_obj = serde_json::json!({
+        "phase": "done",
+        "scope": {"kind": "full"},
+        "verified": verified,
+        "exit_code": result.exit_code,
+    });
+    if verified {
+        status_obj["verdict"] = serde_json::json!("passed");
+    }
+    result.status_value = Some(status_obj);
+    Ok(result)
+}
+
+/// `history [--test <id>|--group <fp>] [--limit N]`: P1 meta scan
+/// (full EWMA/regression semantics land in P6).
+pub fn history(
+    root: &Path,
+    state_dir: Option<PathBuf>,
+    test: Option<&str>,
+    group: Option<&str>,
+    limit: usize,
+    cfg: &Config,
+    secrets: &[String],
+) -> Result<ReadResult, ServiceError> {
+    let limit = limit.clamp(1, 200);
+    let dir = resolve_dir(root, state_dir)?;
+    let mut metas = load_metas(&dir);
+    metas.sort_by_key(|m| std::cmp::Reverse(m.started_at));
+    let mut entries: Vec<serde_json::Value> = Vec::new();
+    for meta in &metas {
+        if entries.len() >= limit {
+            break;
+        }
+        if let Some(want) = test {
+            for record in &meta.tests {
+                let label = redact_text(&test_label(&record.test), cfg, secrets);
+                if label == want || label.contains(want) {
+                    entries.push(serde_json::json!({
+                        "run_id": meta.run_id.as_str(),
+                        "started_at": meta.started_at,
+                        "test": label,
+                        "outcome": value(&record.outcome),
+                        "tree_hash": meta.tree_hash,
+                    }));
+                    if entries.len() >= limit {
+                        break;
+                    }
+                }
+            }
+        } else if let Some(want) = group {
+            let needle = want.to_ascii_lowercase();
+            for g in &meta.groups {
+                if g.group.fp_strict.as_str().starts_with(&needle)
+                    || g.group.fp_stable.as_str().starts_with(&needle)
+                {
+                    entries.push(serde_json::json!({
+                        "run_id": meta.run_id.as_str(),
+                        "started_at": meta.started_at,
+                        "ref": format_group_ref(&meta.run_id, g.group.fp_strict.as_str()),
+                        "fp_stable": g.group.fp_stable.as_str().chars().take(12).collect::<String>(),
+                        "count": g.group.count,
+                        "origin": value(&g.group.representative.origin),
+                        "kind": value(&g.group.representative.kind),
+                    }));
+                    if entries.len() >= limit {
+                        break;
+                    }
+                }
+            }
+        } else {
+            let (verdict, verified, exit_code) = match &meta.status {
+                MetaStatus::Done {
+                    verdict,
+                    verified,
+                    exit_code,
+                    ..
+                } => (Some(value(verdict)), Some(*verified), Some(*exit_code)),
+                _ => (None, None, None),
+            };
+            entries.push(serde_json::json!({
+                "run_id": meta.run_id.as_str(),
+                "started_at": meta.started_at,
+                "kind": meta.kind,
+                "framework": value(&meta.framework),
+                "scope_key": meta.scope_key,
+                "verdict": verdict,
+                "verified": verified,
+                "exit_code": exit_code,
+                "tree_hash": meta.tree_hash,
+            }));
+        }
+    }
+    Ok(ReadResult::new(serde_json::json!({
+        "entries": entries,
+        "aggregated": false,
+    })))
+}
+
+/// `flaky`: tests whose outcome disagreed across runs (P1 scan;
+/// EWMA scoring lands in P6).
+pub fn flaky(
+    root: &Path,
+    state_dir: Option<PathBuf>,
+    cfg: &Config,
+    secrets: &[String],
+) -> Result<ReadResult, ServiceError> {
+    let dir = resolve_dir(root, state_dir)?;
+    let metas = load_metas(&dir);
+    let mut by_test: std::collections::BTreeMap<String, Vec<(i64, Outcome, String)>> =
+        std::collections::BTreeMap::new();
+    for meta in &metas {
+        for record in &meta.tests {
+            let label = redact_text(&test_label(&record.test), cfg, secrets);
+            by_test.entry(label).or_default().push((
+                meta.started_at,
+                record.outcome,
+                meta.run_id.as_str().to_owned(),
+            ));
+        }
+    }
+    let mut entries: Vec<serde_json::Value> = Vec::new();
+    for (label, mut obs) in by_test {
+        obs.sort_by_key(|(at, _, _)| *at);
+        let passed = obs.iter().filter(|(_, o, _)| *o == Outcome::Passed).count();
+        let failed = obs
+            .iter()
+            .filter(|(_, o, _)| matches!(o, Outcome::Failed | Outcome::Errored))
+            .count();
+        if passed == 0 || failed == 0 {
+            continue;
+        }
+        let mut flips = 0usize;
+        for pair in obs.windows(2) {
+            if pair[0].1 != pair[1].1 && pair[0].2 != pair[1].2 {
+                flips += 1;
+            }
+        }
+        let runs = obs.len();
+        let score = if runs > 1 {
+            (flips as f64) / ((runs - 1) as f64)
+        } else {
+            0.0
+        };
+        entries.push(serde_json::json!({
+            "test": label,
+            "observations": runs,
+            "passed": passed,
+            "failed": failed,
+            "flips": flips,
+            "flaky_score": (score * 10000.0).round() / 10000.0,
+            "first_seen_run": obs.first().map(|(_, _, r)| r.as_str()),
+            "last_seen_run": obs.last().map(|(_, _, r)| r.as_str()),
+        }));
+    }
+    entries.sort_by(|a, b| {
+        let fa = a["flips"].as_u64().unwrap_or(0);
+        let fb = b["flips"].as_u64().unwrap_or(0);
+        fb.cmp(&fa).then_with(|| {
+            a["test"]
+                .as_str()
+                .unwrap_or_default()
+                .cmp(b["test"].as_str().unwrap_or_default())
+        })
+    });
+    Ok(ReadResult::new(serde_json::json!({"flaky": entries})))
+}
+
+/// `plan [--runner <fw>] [--base <run>]`: spawns nothing, creates
+/// no run. P1 stub: full-scope fallback (selection lands in P3).
+pub fn plan(
+    root: &Path,
+    state_dir: Option<PathBuf>,
+    runner: Option<&str>,
+    base: Option<&str>,
+) -> Result<ReadResult, ServiceError> {
+    if let Some(reference) = base {
+        let (_dir, store, _run_id) = resolve_run(root, state_dir, reference)?;
+        let _ = store;
+    }
+    Ok(ReadResult::new(serde_json::json!({
+        "runner": runner,
+        "base": base,
+        "spawns": false,
+        "selector": "full",
+        "scope": {"kind": "full", "reasons": ["selection_not_implemented_p1_full_fallback"]},
+    })))
+}
+
+/// `trust [--revoke]`: record/revoke sha256 trust of the repo
+/// `fasttest.toml` in the state dir (ADR-012).
+pub fn trust(
+    root: &Path,
+    state_dir: Option<PathBuf>,
+    revoke: bool,
+) -> Result<ReadResult, ServiceError> {
+    let (canonical, _store, prepared) = open_writer_store(root, state_dir)?;
+    let cfg_path = canonical.join("fasttest.toml");
+    if revoke {
+        config::revoke_trust(&prepared.dir);
+        return Ok(ReadResult::new(serde_json::json!({
+            "trusted": false,
+            "revoked": true,
+            "config": cfg_path.to_string_lossy(),
+        })));
+    }
+    if !cfg_path.is_file() {
+        return Err(ServiceError::usage(
+            "config_invalid",
+            format!("no fasttest.toml at {}", canonical.display()),
+            "create fasttest.toml in the repository root first",
+        ));
+    }
+    let digest = config::record_trust(&prepared.dir, &cfg_path)
+        .map_err(|e| ServiceError::usage("config_invalid", e.message.clone(), ""))?;
+    Ok(ReadResult::new(serde_json::json!({
+        "trusted": true,
+        "revoked": false,
+        "config": cfg_path.to_string_lossy(),
+        "sha256": digest,
+    })))
+}
+
+/// Trust state for MCP gating (P2): `true` iff the recorded digest
+/// matches the current file.
+#[allow(dead_code)]
+pub fn is_trusted(root: &Path, state_dir: Option<PathBuf>) -> bool {
+    let Ok(dir) = resolve_dir(root, state_dir) else {
+        return false;
+    };
+    let Ok(canonical) = std::fs::canonicalize(root) else {
+        return false;
+    };
+    config::trust_status(&dir, &canonical.join("fasttest.toml")) == TrustStatus::Trusted
+}
+
+/// `cancel <run>`: signal a still-running run's supervisor;
+/// finished runs report their phase (idempotent).
+pub fn cancel(
+    root: &Path,
+    state_dir: Option<PathBuf>,
+    reference: &str,
+) -> Result<ReadResult, ServiceError> {
+    let (_dir, store, run_id) = resolve_run(root, state_dir, reference)?;
+    let row = store.run_row(&run_id)?.ok_or_else(|| {
+        ServiceError::usage(
+            "run_not_found",
+            format!("run not found: {reference}"),
+            "fasttest status --json lists verified runs; `last` selects the most recent run",
+        )
+    })?;
+    let mut result = ReadResult::new(serde_json::json!({
+        "run_id": run_id.as_str(),
+        "phase": row.status,
+        "cancelled": false,
+    }));
+    result.run_id = Some(run_id.clone());
+    if row.status == "running"
+        && let Some(pid) = row.supervisor_pid
+        && pid > 0
+    {
+        let sent = std::process::Command::new("kill")
+            .args(["-TERM", &pid.to_string()])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if sent {
+            result.data["cancelled"] = serde_json::Value::Bool(true);
+            result.warnings.push("orphans_killed".to_owned());
+        } else {
+            result.data["reason"] = serde_json::json!("supervisor_not_signalled");
+        }
+    }
+    Ok(result)
+}
+
+/// `gc`: P1 stub wired to the store — prune expired leases and
+/// report sizes; retention pruning itself lands in P6 (ADR-011).
+pub fn gc(root: &Path, state_dir: Option<PathBuf>) -> Result<ReadResult, ServiceError> {
+    let (_canonical, store, prepared) = open_writer_store(root, state_dir)?;
+    let pruned = store.prune_expired_leases(now_ms())?;
+    let metas = load_metas(&prepared.dir);
+    let raw_bytes: i64 = metas.iter().map(|m| m.raw_bytes.unwrap_or(0)).sum();
+    Ok(ReadResult::new(serde_json::json!({
+        "runs": metas.len(),
+        "raw_bytes": raw_bytes,
+        "leases_pruned": pruned,
+        "pruned_runs": 0,
+        "pruned_bytes": 0,
+        "note": "retention_gc_lands_p6",
+    })))
+}
+
+/// `reindex`: rebuild the DB from `runs/*/meta.json`.
+pub fn reindex(root: &Path, state_dir: Option<PathBuf>) -> Result<ReadResult, ServiceError> {
+    let canonical = std::fs::canonicalize(root).map_err(|e| {
+        ServiceError::usage(
+            "root_not_found",
+            format!("root {}: {e}", root.display()),
+            "run from inside the repository or pass --root <dir>",
+        )
+    })?;
+    let request = StateDirRequest {
+        explicit: explicit_state_dir(state_dir),
+        xdg_state_home: std::env::var_os("XDG_STATE_HOME").map(PathBuf::from),
+        home: std::env::var_os("HOME").map(PathBuf::from),
+    };
+    let prepared = prepare_state_dir(&canonical, &request, None)?;
+    let report = Store::reindex(&prepared.dir)?;
+    Ok(ReadResult::new(serde_json::json!({
+        "runs_indexed": report.runs_indexed,
+        "groups_indexed": report.groups_indexed,
+        "occurrences_indexed": report.occurrences_indexed,
+        "results_indexed": report.results_indexed,
+        "manifests_indexed": report.manifests_indexed,
+        "skipped_metas": report.skipped_metas.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+        "corrupt_backup": report.corrupt_backup.map(|p| p.display().to_string()),
+    })))
+}
+
+/// `doctor [--json]`: store health report.
+pub fn doctor(root: &Path, state_dir: Option<PathBuf>) -> Result<ReadResult, ServiceError> {
+    let dir = resolve_dir(root, state_dir)?;
+    let mut checks: Vec<serde_json::Value> = Vec::new();
+    let db_path = dir.join("state.db");
+    let mut all_ok = true;
+    let runs = load_metas(&dir).len();
+    if db_path.is_file() {
+        match Store::open_reader(&dir) {
+            Ok(store) => {
+                let integrity = store.check_integrity().unwrap_or(false);
+                all_ok &= integrity;
+                checks.push(serde_json::json!({
+                    "name": "store_integrity", "ok": integrity,
+                    "detail": if integrity { "quick_check ok" } else { "quick_check failed" },
+                }));
+                let newer = store.newer_schema_version();
+                let schema_ok = newer.is_none();
+                all_ok &= schema_ok;
+                checks.push(serde_json::json!({
+                    "name": "schema_version", "ok": schema_ok,
+                    "detail": match newer {
+                        Some(v) => format!("database schema {v} is newer than this binary"),
+                        None => "current".to_owned(),
+                    },
+                }));
+                checks.push(serde_json::json!({
+                    "name": "schema_version_value", "ok": true,
+                    "detail": format!("{}", fasttest_core::SCHEMA_VERSION),
+                }));
+            }
+            Err(e) => {
+                all_ok = false;
+                checks.push(serde_json::json!({
+                    "name": "store_integrity", "ok": false,
+                    "detail": e.to_string(),
+                }));
+            }
+        }
+    } else {
+        all_ok = false;
+        checks.push(serde_json::json!({
+            "name": "store_integrity", "ok": false,
+            "detail": "no state.db yet (no runs recorded)",
+        }));
+    }
+    checks.push(serde_json::json!({
+        "name": "runs_indexed", "ok": true,
+        "detail": format!("{runs} run metas present"),
+    }));
+    let mut result = ReadResult::new(serde_json::json!({
+        "schema_version": fasttest_core::SCHEMA_VERSION,
+        "state_dir": dir.display().to_string(),
+        "checks": checks,
+        "runs": runs,
+        "healthy": all_ok,
+    }));
+    result.exit_code = if all_ok { 0 } else { 6 };
+    Ok(result)
+}
+
+/// Arguments for [`rerun`].
+#[derive(Clone)]
+pub struct RerunRequest {
+    pub root: PathBuf,
+    pub state_dir: Option<PathBuf>,
+    pub reference: String,
+    pub timeout: std::time::Duration,
+    pub max_raw_bytes: u64,
+    pub grace: std::time::Duration,
+    pub allow_unverified: bool,
+    pub flaky_pass: bool,
+    pub idle_timeout: Option<std::time::Duration>,
+    pub sweep_orphans: bool,
+}
+
+/// `rerun [<run>|last]`: rebuild the exact failed ids from the
+/// stored run and execute only those (VAL-CLI-006). Scope is
+/// `rerun`, so a pass exits 7 (never verified).
+pub fn rerun(req: &RerunRequest) -> Result<RunOutcome, ServiceError> {
+    let (root, store, prepared) = open_writer_store(&req.root, req.state_dir.clone())?;
+    let parent = store.resolve_run_ref(&req.reference)?;
+    let meta = store.meta(&parent)?.ok_or_else(|| {
+        ServiceError::coded(
+            "internal",
+            6,
+            format!("meta.json missing for run {parent}"),
+            "fasttest doctor --json reports store health",
+        )
+    })?;
+    let Some(adapter) = by_framework(meta.framework) else {
+        return Err(ServiceError::usage(
+            "runner_not_detected",
+            format!("no adapter registered for runner {:?}", meta.framework),
+            "rerun needs a Tier-1 runner (cargo|nextest|igl|pytest|vitest|tsc)",
+        ));
+    };
+    let mut ids: Vec<TestId> = Vec::new();
+    for record in &meta.tests {
+        if matches!(
+            record.outcome,
+            Outcome::Failed | Outcome::Errored | Outcome::Timeout
+        ) && !ids.contains(&record.test)
+        {
+            ids.push(record.test.clone());
+        }
+    }
+    if ids.is_empty() {
+        return Err(ServiceError::usage(
+            "usage",
+            format!("run {parent} has no failed tests to rerun"),
+            "fasttest failures last --json shows the last run's failures",
+        ));
+    }
+    let argv_os: Vec<OsString> = meta.argv.iter().map(OsString::from).collect();
+    let detection: Detection = adapter
+        .detect(&argv_os, &ManifestSnapshot { root: root.clone() })
+        .ok_or_else(|| {
+            ServiceError::coded(
+                "internal",
+                6,
+                format!("cannot reconstruct the {} invocation from stored argv", {
+                    let name = serde_json::to_string(&meta.framework).unwrap_or_default();
+                    name.trim_matches('"').to_owned()
+                }),
+                "run the suite again with fasttest run",
+            )
+        })?;
+    let run_id = fasttest_store::new_run_id();
+    let run_dir = prepared.dir.join("runs").join(run_id.as_str());
+    std::fs::create_dir_all(run_dir.join("artifacts"))
+        .map_err(|e| ServiceError::Io(e.to_string()))?;
+    let tail: Vec<OsString> = argv_os
+        .iter()
+        .skip(detection.args_from.min(argv_os.len()))
+        .cloned()
+        .collect();
+    let plan_req = PlanReq {
+        root: root.clone(),
+        user_args: tail,
+        timeout: req.timeout,
+        max_raw_bytes: req.max_raw_bytes,
+    };
+    let base_spec = adapter
+        .plan(&detection, &plan_req, &run_dir)
+        .map_err(|e| ServiceError::Plan(e.to_string()))?;
+    let mut spec = adapter
+        .rerun(&base_spec, &ids, &run_dir)
+        .map_err(|e| ServiceError::Plan(e.to_string()))?;
+    let mut extra_warnings: Vec<String> = Vec::new();
+    let argv_bytes: usize = spec.argv.iter().map(|a| a.to_string_lossy().len()).sum();
+    if argv_bytes > 128 * 1024 {
+        // CONTRACTS: oversized rerun argv falls back to the full
+        // suite with a printed reason (warning code).
+        spec = base_spec;
+        extra_warnings.push("selection_full_fallback".to_owned());
+    }
+    let mut run_req = RunRequest::new(adapter, detection, root.clone());
+    run_req.state_dir = req.state_dir.clone();
+    run_req.kind = "rerun".to_owned();
+    run_req.scope = Scope::Rerun { of: parent.clone() };
+    run_req.parent_run_id = Some(parent);
+    run_req.timeout = req.timeout;
+    run_req.max_raw_bytes = req.max_raw_bytes;
+    run_req.grace = req.grace;
+    run_req.allow_unverified = req.allow_unverified;
+    run_req.flaky_pass = req.flaky_pass;
+    run_req.idle_timeout = req.idle_timeout;
+    run_req.sweep_orphans = req.sweep_orphans;
+    run_req.extra_warnings = extra_warnings;
+    apply_spec_overrides(&mut spec, &run_req);
+    execute_core(&run_req, &store, &prepared, &root, &run_dir, &run_id, &spec)
+}

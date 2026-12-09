@@ -509,6 +509,62 @@ mod tests {
     }
 
     #[test]
+    fn nextest_rerun_regenerates_tool_config_for_new_run_dir() {
+        // Regression (live): the generated tool-config embeds the
+        // parent run dir's JUnit path; rerun must regenerate it in
+        // the new run dir or JUnit is lost and totals miscount.
+        let m = ManifestSnapshot {
+            root: PathBuf::from("/tmp"),
+        };
+        let det = NextestAdapter
+            .detect(&argv(&["cargo", "nextest", "run"]), &m)
+            .unwrap_or_else(|| panic!("detect"));
+        // Private dir: the shared req() dir races the profile test.
+        let parent_dir = std::env::temp_dir().join(format!(
+            "fasttest-nextest-rerun-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&parent_dir);
+        std::fs::create_dir_all(&parent_dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let r = PlanReq {
+            root: parent_dir.clone(),
+            user_args: Vec::new(),
+            timeout: std::time::Duration::from_secs(60),
+            max_raw_bytes: 1024 * 1024,
+        };
+        let base = NextestAdapter
+            .plan(&det, &r, &parent_dir)
+            .unwrap_or_else(|e| panic!("plan: {e}"));
+        let new_dir = parent_dir.join("rerun-run");
+        let s = NextestAdapter
+            .rerun(&base, &[tid("tests::a")], &new_dir)
+            .unwrap_or_else(|e| panic!("rerun: {e}"));
+        let strs: Vec<String> = s
+            .argv
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        let joined = strs.join(" ");
+        assert!(
+            joined.contains(&format!(
+                "fasttest:{}",
+                new_dir.join("nextest-tool-config.toml").display()
+            )),
+            "tool-config regenerated under new run dir: {strs:?}"
+        );
+        assert!(
+            !joined.contains(&format!(
+                "fasttest:{}",
+                parent_dir.join("nextest-tool-config.toml").display()
+            )),
+            "stale parent tool-config must not survive: {strs:?}"
+        );
+        assert_eq!(s.artifacts.len(), 1);
+        assert_eq!(s.artifacts[0].source, new_dir.join("junit.xml"));
+        assert!(new_dir.join("nextest-tool-config.toml").is_file());
+    }
+
+    #[test]
     fn allowed_flags_exclude_output_flags() {
         for a in registry() {
             for f in a.output_flags() {

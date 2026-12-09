@@ -86,7 +86,17 @@ fn expected(i: &DeriveInput) -> (Verdict, bool, u8) {
                 (Verdict::PassedWithFlaky, false, 1)
             }
         }
-        v @ (Verdict::NoTests | Verdict::Unparsed) => (v, false, 5),
+        Verdict::NoTests => {
+            if i.allow_empty
+                && i.invocation == InvocationKind::Test
+                && i.exit_agreement == ExitAgreement::Agrees
+            {
+                (Verdict::Passed, false, 7)
+            } else {
+                (Verdict::NoTests, false, 5)
+            }
+        }
+        Verdict::Unparsed => (Verdict::Unparsed, false, 5),
         Verdict::Passed => {
             let zero_tests = i.invocation == InvocationKind::Test && i.tests_run == 0;
             let allow_eligible = matches!(
@@ -95,6 +105,12 @@ fn expected(i: &DeriveInput) -> (Verdict, bool, u8) {
             );
             if verified {
                 (Verdict::Passed, true, 0)
+            } else if zero_tests
+                && i.allow_empty
+                && i.invocation == InvocationKind::Test
+                && i.exit_agreement == ExitAgreement::Agrees
+            {
+                (Verdict::Passed, false, 7)
             } else if zero_tests || i.exit_agreement == ExitAgreement::Unknown {
                 (Verdict::Passed, false, 5)
             } else if i.allow_unverified && allow_eligible {
@@ -140,21 +156,24 @@ fn derive_exhaustive_sweep_all_input_combinations() {
                                     for &plugin_loaded in &[false, true] {
                                         for &allow_unverified in &[false, true] {
                                             for &flaky_pass in &[false, true] {
-                                                let input = DeriveInput {
-                                                    candidate_verdict,
-                                                    scope_kind,
-                                                    min_evidence,
-                                                    exit_agreement,
-                                                    invocation,
-                                                    tests_run,
-                                                    error_diagnostics,
-                                                    doctests_complete,
-                                                    plugin_loaded,
-                                                    allow_unverified,
-                                                    flaky_pass,
-                                                };
-                                                assert_matches_oracle(&input);
-                                                checked += 1;
+                                                for &allow_empty in &[false, true] {
+                                                    let input = DeriveInput {
+                                                        candidate_verdict,
+                                                        scope_kind,
+                                                        min_evidence,
+                                                        exit_agreement,
+                                                        invocation,
+                                                        tests_run,
+                                                        error_diagnostics,
+                                                        doctests_complete,
+                                                        plugin_loaded,
+                                                        allow_unverified,
+                                                        flaky_pass,
+                                                        allow_empty,
+                                                    };
+                                                    assert_matches_oracle(&input);
+                                                    checked += 1;
+                                                }
                                             }
                                         }
                                     }
@@ -166,8 +185,8 @@ fn derive_exhaustive_sweep_all_input_combinations() {
             }
         }
     }
-    // 10*5*3*5*3*2*2*2*2*2*2: the sweep really covered the full space.
-    assert_eq!(checked, 144_000);
+    // 10*5*3*5*3*2*2*2*2*2*2*2: the sweep really covered the full space.
+    assert_eq!(checked, 288_000);
 }
 
 fn verdict_strategy() -> impl Strategy<Value = Verdict> {
@@ -224,6 +243,7 @@ fn derive_input_strategy() -> impl Strategy<Value = DeriveInput> {
         any::<bool>(),
         any::<bool>(),
         any::<bool>(),
+        any::<bool>(),
     )
         .prop_map(
             |(
@@ -238,6 +258,7 @@ fn derive_input_strategy() -> impl Strategy<Value = DeriveInput> {
                 plugin_loaded,
                 allow_unverified,
                 flaky_pass,
+                allow_empty,
             )| DeriveInput {
                 candidate_verdict,
                 scope_kind,
@@ -250,6 +271,7 @@ fn derive_input_strategy() -> impl Strategy<Value = DeriveInput> {
                 plugin_loaded,
                 allow_unverified,
                 flaky_pass,
+                allow_empty,
             },
         )
 }

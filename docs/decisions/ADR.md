@@ -357,6 +357,7 @@ Reviewer A ran these probes on this host. The lead re-verifies each one in P1 fi
   - JUnit `classname` is not a node id. Rerun ids come instead from the `-rfE` short summary (`FAILED path::id`), which is always injected. From P5 they come from the reporter plugin.
   - JUnit is absent after a timeout or kill. The text parser then supplies partial results, marked `evidence: parsed`, and the verdict stays `Timeout`.
   - Exit 5 means `NoTests`.
+  - Usage errors exit **4** on pytest 9.1.1 (live-verified 2026-12, P1 adapter pass), not 2 as the earlier probe wording implied. The parser maps exit 4 with no parsed results to `InfraError`; exit 2 remains ambiguous with SIGINT and is disambiguated by the supervisor's own signal state (see the SIGINT bullet above).
 - **vitest 5.** `--reporter=json` without `--outputFile` writes `.vitest/json/output.json` into the repo, so `--outputFile=<run_dir>/…` is always given. A suite-level error appears as an empty `assertionResults` together with `status: failed`, which is parsed as origin `Collection`.
 - **nextest.** Full exit policy: 0 pass, 4 `NoTests`, 100 test failure, 101 build failure, 102 setup error, 105 interrupted. Doctests are not run; see V1 (ADR-007). fasttest never forces `--profile`: the generated tool-config adds `junit` to the active profile (A2 L-H3).
 - **vitest stdout.** Inject `--reporter=default --reporter=json --outputFile=…`, so the text stream exists for progress and for the fallback after a timeout (A2 L-H3).

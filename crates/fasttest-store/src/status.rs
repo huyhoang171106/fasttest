@@ -71,6 +71,7 @@ fn synthetic_input(
         plugin_loaded: false,
         allow_unverified: false,
         flaky_pass: false,
+        allow_empty: false,
     };
     if verified {
         // Only (Passed, true, 0, Full) can be verified; the

@@ -21,6 +21,7 @@ fn base() -> DeriveInput {
         plugin_loaded: false,
         allow_unverified: false,
         flaky_pass: false,
+        allow_empty: false,
     }
 }
 
@@ -37,6 +38,31 @@ fn check(input: &DeriveInput, verdict: Verdict, verified: bool, exit_code: u8) {
 #[test]
 fn exit0_verified_pass() {
     check(&base(), Verdict::Passed, true, 0);
+}
+
+#[test]
+fn allow_empty_notests_is_exit7_never0() {
+    // ADR-021: --allow-empty makes NoTests an acceptable pass with
+    // exit 7, never 0; unknown agreement stays unverifiable (5).
+    let mut i = base();
+    i.candidate_verdict = Verdict::NoTests;
+    i.tests_run = 0;
+    check(&i, Verdict::NoTests, false, 5);
+    i.allow_empty = true;
+    check(&i, Verdict::Passed, false, 7);
+    i.exit_agreement = ExitAgreement::Unknown;
+    check(&i, Verdict::NoTests, false, 5);
+    // Build invocations are untouched by the flag.
+    let mut b = base();
+    b.candidate_verdict = Verdict::NoTests;
+    b.invocation = InvocationKind::Build;
+    b.allow_empty = true;
+    check(&b, Verdict::NoTests, false, 5);
+    // Passed candidate with zero tests + allow-empty: 7 as well.
+    let mut p = base();
+    p.tests_run = 0;
+    p.allow_empty = true;
+    check(&p, Verdict::Passed, false, 7);
 }
 
 #[test]
