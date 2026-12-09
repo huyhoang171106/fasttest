@@ -19,6 +19,7 @@ commands:
   gc        retention housekeeping (100 runs / 1 GiB, leases+pinned kept)
   reindex   rebuild the store from runs/*/meta.json
   doctor    store health report
+  export    JSONL export sink (one self-contained object per run)
   mcp       MCP stdio server (9 tools, NDJSON over stdio)
 
 global flags:

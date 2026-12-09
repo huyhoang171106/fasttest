@@ -55,6 +55,11 @@ jobs:
           cd ..
           diff -u docs/engineering/trim-2.sha256 /tmp/trim-2.sha256.actual
 
+      - name: Cargo.lock committed (T13 supply-chain gate, G4)
+        run: |
+          test -f Cargo.lock
+          git ls-files --error-unmatch Cargo.lock
+
       - name: Boundaries (cli/mcp must call only service)
         run: |
           if rg -n 'use crate::(exec|store|select)|fasttest_(exec|store)::' crates/fasttest/src/cli crates/fasttest/src/mcp; then

@@ -1,6 +1,6 @@
 # Performance Targets
 
-Every number below is a **target [H]**, not a measurement. Results go in `docs/verification/bench.md` using the method in `docs/verification/BENCHMARKS.md`.
+Every number below is a **target [H]** unless marked measured. Results go in `docs/verification/bench.md` using the method in `docs/verification/BENCHMARKS.md`. Measured so far: release binary size (below, P9 bench.md entry).
 
 | Metric | Target | Why it matters |
 |---|---|---|
@@ -12,7 +12,12 @@ Every number below is a **target [H]**, not a measurement. Results go in `docs/v
 | Tree hash, 10k-file repo | ≤ 300 ms (time-boxed at 2 s, then full run) | affected-run overhead |
 | Summary size | 100 % ≤ `max_bytes` | contract |
 | Token reduction (raw bytes vs summary bytes) on failing runs | **measure; no claim** | the product thesis |
-| Release binary size | ≤ 10 MiB stripped | |
+| Release binary size | ≤ 10 MiB stripped | single-binary distribution |
+
+**Measured (2026-12-10, P9):** `igl build --release` at
+d97e885+P9 — stripped 7,637,232 B (7.28 MiB), within the
+≤10 MiB budget; unstripped 13,482,616 B (12.86 MiB). Full
+entry in `docs/verification/bench.md` (VAL-ECO-008).
 
 Design choices behind these targets:
 - Sync core with no runtime startup.

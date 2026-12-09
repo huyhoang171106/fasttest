@@ -32,6 +32,7 @@ fasttest flaky   [--json]
 fasttest gc      [--json]
 fasttest reindex [--json]
 fasttest doctor  [--json]
+fasttest export  [<run>|last] [--format jsonl] [--out <file>] [--json]  # JSONL sink, CLI only (P9)
 fasttest mcp
 ```
 
@@ -63,6 +64,23 @@ fasttest mcp
   pre-spawn with `spawn_failed` (exit 3) — never silently unisolated,
   never a false pass. On macOS it errors the same way and `doctor`
   states the limitation (ADR-019). `schema_version` unchanged.
+- **`--rank-hint <path>`** (`run`/`verify` only; never MCP) is the
+  opt-in RankHint sidecar (ADR-016/026): an external process
+  (JSON over stdio, 2 s timeout, 1 MiB output cap) receives
+  redacted group texts and may only reorder groups. Its ids are
+  post-validated as a permutation/subset of the input ids; any
+  violation falls back to deterministic order with a
+  `sidecar_failed` warning, verdict/groups/counts untouched.
+  Also settable via user-global `[run] sidecar` (§4); a repo
+  `fasttest.toml` key is rejected `config_untrusted`.
+  `schema_version` unchanged.
+- **`export`** (P9, ADR-026) is the JSONL sink: one
+  self-contained, redacted, `schema_version`-stamped JSON object
+  per run (see §2). Without a run reference every run is
+  exported oldest-first; output is stdout or `--out <file>`
+  (0600). Only `--format jsonl` is shipped; `otlp` is deferred
+  (usage error, no partial sink). CLI only; `schema_version`
+  unchanged.
 
 ### Exit codes (ADR-008)
 | Code | Meaning |
@@ -150,6 +168,20 @@ Invariants (golden + property tests):
 - The serialized size is at most `summary_max_bytes` (minimum 1024).
 - `status.verdict` is terminal. A run still in progress has `status.phase = "running"` and no verdict; `phase ∈ running|done|abandoned`. Every terminal example carries `"phase":"done"` (R4-C10/G9).
 - Every `next[]` element is an object (`{command,args}` on CLI, `{tool,args}` over MCP); a golden asserts `next[0]` is an object, never a string (R4-C5/G7).
+
+### `export` (JSONL sink, P9)
+One JSON object per line per run, no envelope wrapper (the sink
+payload is the output, with or without `--json`):
+`{schema_version, type:"run", run_id, kind, framework, invocation,
+scope, status{phase,verdict,scope,verified,exit_code}, totals,
+tree_hash, git_head, started_at, ended_at, raw_bytes, argv, cwd,
+parent_run_id, tests[{test,attempt,outcome,duration_ms}],
+groups[{ref, fp_strict, fp_stable, rank, origin, kind, count,
+error_type, message, site, tests, cluster_size}]}`.
+Records match the `meta.json`/§2 shapes and are redacted exactly
+like the read surfaces (T3). Re-parsing each line and comparing
+`run_id`/`totals`/`groups[].fp_strict` against the run envelope
+is the contract test (VAL-ECO-001).
 
 ### `detail`
 - `occurrences[]` is paginated:

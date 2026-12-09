@@ -52,6 +52,9 @@ pub struct CliOverrides {
     pub flaky_pass: Option<bool>,
     /// `--sweep-orphans` seen on the command line.
     pub sweep_orphans: bool,
+    /// `--rank-hint <path>` (ADR-016 sidecar; CLI or user-global
+    /// config only, never repo `fasttest.toml`, never MCP).
+    pub sidecar: Option<PathBuf>,
 }
 
 /// Effective configuration after merging every layer.
@@ -94,6 +97,11 @@ pub struct Config {
     /// A repo `fasttest.toml` carrying the key is rejected with
     /// `config_untrusted`; there is no env mapping.
     pub plugin: Option<String>,
+    /// `[run] sidecar` from the **user-global** config only
+    /// (CONTRACTS §4/T1b): RankHint sidecar path. A repo
+    /// `fasttest.toml` carrying the key is rejected with
+    /// `config_untrusted`; there is no env mapping.
+    pub sidecar: Option<PathBuf>,
 }
 
 impl Default for Config {
@@ -123,6 +131,7 @@ impl Default for Config {
             redact_env_allowlist: Vec::new(),
             runner_args: BTreeMap::new(),
             plugin: None,
+            sidecar: None,
         }
     }
 }
@@ -458,6 +467,7 @@ fn apply_file(
                 "sweep_orphans",
                 "max_active_runs",
                 "plugin",
+                "sidecar",
             ],
             "run",
         )?;
@@ -478,6 +488,27 @@ fn apply_file(
                 toml::Value::String(s) => cfg.plugin = Some(s.clone()),
                 _ => {
                     return Err(err("config run.plugin must be a boolean or a path string"));
+                }
+            }
+        }
+        // Sidecar paths are code-loading keys, like plugin:
+        // accepted only from the trusted user-global config or
+        // the CLI flag (CONTRACTS §4, T1b, ADR-016).
+        if let Some(v) = t.get("sidecar") {
+            if !trusted {
+                return Err(err_code(
+                    "config_untrusted",
+                    "run.sidecar in repo fasttest.toml rejected (untrusted): \
+                     move it to ~/.config/fasttest/config.toml or pass --rank-hint",
+                ));
+            }
+            match v {
+                toml::Value::String(s) if !s.is_empty() => {
+                    cfg.sidecar = Some(PathBuf::from(s));
+                }
+                toml::Value::Boolean(false) => cfg.sidecar = None,
+                _ => {
+                    return Err(err("config run.sidecar must be a path string"));
                 }
             }
         }
@@ -727,6 +758,9 @@ fn apply_cli(cfg: &mut Config, cli: &CliOverrides) {
     if cli.sweep_orphans {
         cfg.sweep_orphans = true;
     }
+    if cli.sidecar.is_some() {
+        cfg.sidecar = cli.sidecar.clone();
+    }
 }
 
 /// SHA-256 hex of `bytes` (trust records, ADR-012).
@@ -925,6 +959,42 @@ mod tests {
         // Untrusted application of the same document errors.
         let mut cfg2 = Config::default();
         assert!(apply_file(&mut cfg2, &doc, false).is_err());
+    }
+
+    #[test]
+    fn sidecar_key_trusted_global_only_repo_rejected() {
+        // Repo fasttest.toml: sidecar paths are code-loading
+        // keys, rejected as config_untrusted (T1b, VAL-ECO-003).
+        let dir = tmpdir("sidecarrepo");
+        write(
+            &dir,
+            "fasttest.toml",
+            "[run]\nsidecar = \"/tmp/fasttest-trim\"\n",
+        );
+        let e = load(&dir, &CliOverrides::default(), &[])
+            .err()
+            .unwrap_or_else(|| panic!("repo sidecar key must be rejected"));
+        assert_eq!(e.code, "config_untrusted");
+
+        // Trusted (user-global) layer: applies.
+        let doc: toml::Value = "[run]\nsidecar = \"/tmp/fasttest-trim\"\n"
+            .parse::<toml::Table>()
+            .map(toml::Value::Table)
+            .unwrap_or_else(|e| panic!("parse: {e}"));
+        let mut cfg = Config::default();
+        apply_file(&mut cfg, &doc, true).unwrap_or_else(|e| panic!("apply: {e}"));
+        assert_eq!(cfg.sidecar, Some(PathBuf::from("/tmp/fasttest-trim")));
+        // CLI override beats the file layer.
+        let mut cfg2 = Config::default();
+        apply_file(&mut cfg2, &doc, true).unwrap_or_else(|e| panic!("apply: {e}"));
+        apply_cli(
+            &mut cfg2,
+            &CliOverrides {
+                sidecar: Some(PathBuf::from("/tmp/other-trim")),
+                ..CliOverrides::default()
+            },
+        );
+        assert_eq!(cfg2.sidecar, Some(PathBuf::from("/tmp/other-trim")));
     }
 
     #[test]

@@ -451,3 +451,149 @@ systemd-user is absent the feature degrades to a structured
 exit 3 instead of a silent no-op, so shipping the opt-in flag
 cannot produce a false verdict. Resolves OPEN U4.
 
+## 2026-12-10 — P9 ecosystem: 3-repo failing corpus, sidecar overhead, cache spike, release size (VAL-ECO-001..008)
+
+Host: Linux 7.0.0-44-generic x86_64, Intel Core i5-12450HX (12th Gen,
+12 CPUs), 27 GiB RAM, NVMe (/dev/nvme0n1p2, 21 GiB free of 468 GiB).
+fasttest commit at measurement: d97e885 (P8) plus the P9 change
+itself; binary `.igel/target/debug/fasttest` (igl build).
+Runner versions: cargo 1.98.1 (797e8a9bc 2026-08-05), pytest 9.1.1,
+vitest 5.1.2 (pinned in the generated project, fixture-local
+`npm install`), node v24.21.0, go 1.27.1.
+Harness: `benches/p9/measure.py` (committed; emits `P9ROW` lines).
+Exact command:
+
+    FASTTEST_TRIM_BIN=$PWD/tools/fasttest-trim/fasttest-trim python3 benches/p9/measure.py
+
+Method: N timed runs = 3 per series (median + p90 nearest-rank);
+corpus rows are single runs per failure count (the first cargo row
+includes the fresh-copy target build). Tokens use cl100k_base
+(tiktoken) over the `--json` envelope text. Peak RSS via
+`/usr/bin/time -v`, one run per repo at 100 failures. Raw bytes are
+`data.raw.stdout_bytes + stderr_bytes` from the envelope.
+
+### Failing corpus: raw bytes vs summary bytes (1 / 10 / 100 failures)
+
+Injection: cargo=self = scratch copy of this repo (source only,
+git-init'd) with one injected test file
+(`crates/fasttest-core/tests/p9_bench_injected.rs`, N tests
+`assert!(false, "p9bench failure <i> <padding>")`, distinct
+messages), run as `fasttest run --runner cargo -- --test
+p9_bench_injected`. pytest/vitest = generated 100-test temp
+projects; the first N tests fail with distinct messages
+(pytest: `assert False, "p9bench failure <i> ..."`; vitest:
+`expect(<i>+1000).toBe(<i>)`), the rest pass.
+
+| repo | failures | raw bytes | summary bytes | summary tokens | raw/summary |
+|---|---|---|---|---|---|
+| cargo-self | 1 | 63,228 | 1,596 | 507 | 39.6x |
+| cargo-self | 10 | 64,883 | 3,784 | 1,270 | 17.1x |
+| cargo-self | 100 | 98,146 | 4,049 | 1,609 | 24.2x |
+| pytest | 1 | 1,330 | 1,430 | 440 | 0.9x |
+| pytest | 10 | 5,954 | 3,762 | 1,169 | 1.6x |
+| pytest | 100 | 52,551 | 4,091 | 1,661 | 12.8x |
+| vitest | 1 | 2,646 | 1,407 | 484 | 1.9x |
+| vitest | 100 | 57,777 | 4,094 | 1,619 | 14.1x |
+
+(vitest 10 failures: raw 7,583 B, summary 3,732 B / 1,301 tokens,
+2.0x.) Summaries stay within the 4096 B budget at every count
+(the 100-failure rows are at the cap by design: more groups are
+counted in `truncated`, never printed). Honest reading: at 1
+failure the summary can exceed the raw output (envelope fields
+cost more than one short traceback); the distillation win grows
+with failure count and output verbosity, reaching 12.8–24.2x
+bytes at 100 injected failures on these corpora. No other ratio
+is claimed anywhere.
+
+### Bare vs wrapped wall time (100 failures, N=3)
+
+| repo | bare median | wrapped median | wrapped peak RSS |
+|---|---|---|---|
+| cargo-self (`cargo test --test p9_bench_injected`) | 0.063 s | 3.570 s | 43,768 KiB |
+| pytest (`pytest -q`) | 0.391 s | 3.541 s | 37,268 KiB |
+| vitest (`vitest run`) | 0.327 s | 3.385 s | 124,396 KiB |
+
+Bare cargo is measured after the wrapped runs built the test
+binary (0.063 s is execution-only). The wrapped overhead grows
+with failure count: an isolation probe on the pytest corpus
+(0/10/100 failures, N=3, same 100 tests) measured wrapped-minus-
+bare deltas of ~0.21 s / ~0.51 s / ~3.13 s, i.e. roughly 30 ms
+per additional failure group on the fasttest side. Cause is
+**[H] hypothesis, not profiled** (finalize-side annotation /
+group persistence path); it is recorded as a follow-up issue in
+PROGRESS, not fixed in P9 (out of scope, and no verdict depends
+on it). It does not affect the raw-vs-summary byte results
+above, but it bounds any "wrapper is free" claim: none is made.
+
+### Full vs --affected (selection script rerun, BENCH_N=3)
+
+`BENCH_N=3 benches/selection/run-bench.sh .igel/target/debug/fasttest`
+(same method as section C above; recall for these tiers is the
+100% seeded-breakage gate recorded there — savings are quoted
+only alongside it):
+
+| repo fixture | plan overhead median | affected median | full median | selected/total |
+|---|---|---|---|---|
+| cargo-ws | 0.029 s | 0.106 s | 0.106 s | 7/11 |
+| vitest-app | 0.042 s | 0.387 s | 0.430 s | 3/13 |
+
+At fixture sizes both are startup-bound (affected ≈ full within
+noise for cargo; vitest saves ~10%). Peak RSS: cargo-ws
+57,788 KiB affected / 57,556 KiB full; vitest-app 119,052 /
+119,524 KiB. pytest has no --affected tier: measured
+`run --affected` on the 100-failure pytest corpus resolves to
+Full (median 3.601 s ≈ full repeat 3.572 s) — correctly no
+skipping without a tier.
+
+### RankHint sidecar overhead (VAL-ECO-003)
+
+Direct invocation of `tools/fasttest-trim` (100 synthetic
+items, N=20 after 3 warmups): median 0.0110 s, p90 0.0116 s.
+End-to-end through fasttest on the 100-failure pytest corpus
+(real group texts): wrapped median 3.541 s without hint vs
+3.817 s with `--rank-hint` (+0.28 s median, N=3; scoring long
+texts dominates the synthetic figure). Both are far inside the
+2 s sidecar timeout, the timeout itself is enforced by the
+caller, and the overhead is paid only when the opt-in is used.
+Ship verdict relies on the contract tests (permutation/subset
+accepted; invented/duplicate/slow/oversize/crash doubles fall
+back deterministically), not on a ranking-quality claim: none
+is measured or made. See ADR-026.
+
+### Hermetic cache spike: DEFERRED (VAL-ECO-005, ADR-018/026)
+
+Measured inputs: identical-repeat pytest-100 median 3.572 s (the
+most a perfect cache could save per repeat run on this corpus,
+and most of that is fasttest finalize, see above); `plan`
+(tree-hash/selection) overhead on the same repo median 0.122 s.
+No shipped adapter proves input completeness today: cargo/igl/
+pytest/vitest runs are re-executed and observed, which is what
+V1 verifies; a hit could never satisfy `verify` without a new
+`--trust-cache` contract surface, and no hit-rate data exists
+for any real repo. nextest archives exist upstream but fasttest
+does not consume them (versioned format; needs its own ADR-021
+capture work). **Decision: defer.** No cross-run result caching
+ships; revisit when an adapter emits a content-addressed,
+input-complete archive AND hit rates are measured on a real repo.
+
+### OTLP sink: DEFERRED (VAL-ECO-002, ADR-026)
+
+`which otelcol` on this host: absent — there is no local
+collector to validate an OTLP payload against, and OTLP
+(protobuf) is not in the STANDARDS §2.4 pre-approved dependency
+set. The shipped JSONL sink carries the same contracted fields
+(status, verdict, totals, fingerprints, durations) per run in a
+line format a collector-side translator can ingest.
+**Decision: defer OTLP; ship JSONL only.** `--format otlp` is a
+usage error (exit 2), never a partial sink.
+
+### Release binary size (G4, VAL-ECO-008)
+
+`igl build --release` (66 compiled, 53.44 s wall):
+unstripped 13,482,616 B (12.86 MiB); stripped copy 7,637,232 B
+(7.28 MiB) — within the ≤10 MiB stripped budget in
+`docs/engineering/PERFORMANCE.md` (now recorded there as
+measured). `cargo deny` is absent on this host (recorded as a
+known G4 gap in PROGRESS/CHANGELOG, not silently skipped);
+`Cargo.lock` is committed and now gate-checked in verify.sh.
+

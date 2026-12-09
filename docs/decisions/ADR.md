@@ -523,6 +523,63 @@ Reviewer A ran these probes on this host. The lead re-verifies each one in P1 fi
   suites — they are exec-API fields, so tuning needs no contract
   change.
 
+## ADR-026: P9 ecosystem dispositions (bench-gated justify-or-defer)
+- **JSONL sink shipped (VAL-ECO-001).** New CLI-only command
+  `fasttest export [<run>|last] [--format jsonl] [--out <file>]`:
+  one self-contained, redacted, `schema_version`-stamped JSON
+  object per run (status/totals/tree hash/tests/groups with
+  `fp_strict` refs), oldest first, from `meta.json` records.
+  Redaction uses the same collector as every read surface
+  (invoking-process env secrets + configured patterns, T3).
+  Additive command; `schema_version` unchanged; no MCP tool.
+- **OTLP sink deferred (VAL-ECO-002).** No collector exists on
+  the measurement host (`otelcol` absent — measured, bench.md
+  P9 entry), so there is nothing to validate a payload against,
+  and OTLP/protobuf is outside the STANDARDS §2.4 pre-approved
+  dependency set. JSONL carries the contracted fields.
+  `--format otlp` exits 2 with this ADR cited; no partial sink.
+  Revisit when a local collector exists to test against.
+- **`fasttest-trim` sidecar + RankHint shipped (VAL-ECO-003).**
+  `tools/fasttest-trim/` (Go, `replace trim2 => ../../trim-2`)
+  scores redacted group texts with `trim2.Score` and returns an
+  id order. Rust side: `--rank-hint <path>` or user-global
+  `[run] sidecar` only (repo keys rejected `config_untrusted`,
+  T1b; never MCP), 2 s timeout, 1 MiB cap, caller-side
+  redaction, and core post-validation
+  (`validate_rank_hint`: permutation/subset, no duplicates or
+  invented ids) before any reorder. Any violation crashes back
+  to deterministic order + `sidecar_failed`; verdict/groups/
+  counts are never touched (ADR-016). Measured overhead:
+  11 ms direct (100 synthetic items), +0.28 s end-to-end at 100
+  real groups — opt-in only, no ranking-quality claim made.
+  `trim-2/` untouched (checksum guard, VAL-ECO-004).
+- **Hermetic cache deferred (VAL-ECO-005, ADR-018 kept).** Spike
+  measured in bench.md P9 entry: repeat cost 3.572 s vs plan
+  overhead 0.122 s on the pytest corpus, no adapter emitting an
+  input-complete archive, and hits could never satisfy V1
+  without a new `--trust-cache` contract. No caching ships.
+- **Windows deferred as unsupported (VAL-ECO-006, ADR-019
+  kept).** Job Objects are not shipped in P9 (no Windows host
+  exists to test them on); `doctor`'s platform check says
+  "Windows: unsupported (Job Objects not shipped)" and no
+  Linux guarantee is claimed there. macOS posture unchanged
+  (best-effort, orphans unknown); the VAL-COVISO-005 macOS
+  branch remains code-pathed but unexecuted on this Linux host
+  (recorded in PROGRESS/README, never claimed as executed).
+- **pytest `src.` imports fixed (final-audit note).** The
+  adapter now appends the repo root to PYTHONPATH (appended,
+  never prepended) at plan/rerun/wrapper tiers, so bare
+  `pytest` collection matches `python -m pytest` for
+  `src.`-prefixed imports. Tier-1 goldens re-validated green
+  (17 golden tests) + live cli_contract regression
+  (`pytest_src_prefixed_imports_collect_live`).
+- **Release packaging evidence (VAL-ECO-008, G4).** Stripped
+  release binary 7.28 MiB measured (≤10 MiB budget);
+  `Cargo.lock` committed and gate-checked in verify.sh;
+  CHANGELOG.md records contract changes; `cargo deny` absent on
+  this host — recorded as a known gap, not skipped silently.
+  `fasttest verify` on this repo exits 0 (dogfood).
+
 ## Index of superseded drafts
 | Old | Status |
 |---|---|

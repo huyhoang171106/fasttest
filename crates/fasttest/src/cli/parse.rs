@@ -69,6 +69,12 @@ pub struct Parsed {
     pub plugin: bool,
     pub plugin_path: Option<String>,
     pub no_doctests: bool,
+    /// `--rank-hint <path>`: RankHint sidecar (run/verify only).
+    pub rank_hint: Option<PathBuf>,
+    /// `export --format <fmt>` (only `jsonl` is defined, P9).
+    pub format: Option<String>,
+    /// `export --out <file>`.
+    pub out: Option<PathBuf>,
     pub revoke: bool,
     pub unredacted: bool,
     pub page: Option<usize>,
@@ -104,6 +110,9 @@ const VALUE_FLAGS: &[&str] = &[
     "--len",
     "--test",
     "--group",
+    "--rank-hint",
+    "--format",
+    "--out",
 ];
 
 /// Runtime flags shared by run/verify (CONTRACTS §1 RUNTIME).
@@ -206,6 +215,16 @@ fn check_allowed(command: &str, flag: &str) -> Result<bool, ParseError> {
                 matches!(
                     *f,
                     "--root" | "--state-dir" | "--color" | "--test" | "--group" | "--limit"
+                )
+            })
+            .collect(),
+        "export" => VALUE_FLAGS
+            .iter()
+            .copied()
+            .filter(|f| {
+                matches!(
+                    *f,
+                    "--root" | "--state-dir" | "--color" | "--format" | "--out"
                 )
             })
             .collect(),
@@ -364,6 +383,18 @@ fn apply_value(parsed: &mut Parsed, flag: &str, value: String) -> Result<(), Par
         "--stream" => parsed.stream = Some(value),
         "--test" => parsed.test = Some(value),
         "--group" => parsed.group = Some(value),
+        "--rank-hint" => parsed.rank_hint = Some(PathBuf::from(value)),
+        "--format" => {
+            // P9 sink formats: jsonl shipped; otlp deferred
+            // (ADR-026) — rejected here, never a partial sink.
+            if value != "jsonl" {
+                return Err(bad(format!(
+                    "unknown --format {value:?} (only jsonl is shipped; otlp is deferred per ADR-026)"
+                )));
+            }
+            parsed.format = Some(value);
+        }
+        "--out" => parsed.out = Some(PathBuf::from(value)),
         _ => return Err(bad(format!("unknown flag {flag}"))),
     }
     Ok(())
@@ -403,7 +434,7 @@ fn validate_positionals(parsed: &Parsed) -> Result<(), ParseError> {
                 return Err(bad(format!("{command} needs exactly one argument")));
             }
         }
-        "failures" | "rerun" => {
+        "failures" | "rerun" | "export" => {
             if count > 1 {
                 return Err(bad(format!("{command} takes at most one run reference")));
             }
@@ -444,6 +475,9 @@ fn validate_positionals(parsed: &Parsed) -> Result<(), ParseError> {
     }
     if command == "wrap" && parsed.runner_args.is_empty() {
         return Err(bad("wrap needs a command after --".to_owned()));
+    }
+    if (parsed.format.is_some() || parsed.out.is_some()) && command != "export" {
+        return Err(bad("--format/--out are only valid on export".to_owned()));
     }
     Ok(())
 }

@@ -1,0 +1,47 @@
+# Changelog
+
+Contract changes are listed per release gate G4
+(`docs/verification/RELEASE_GATES.md`). `schema_version` is 1
+throughout so far; every change below is additive.
+
+## Unreleased (P9 ecosystem + final audit, ADR-026)
+
+### Added
+- `fasttest export [<run>|last] [--format jsonl] [--out <file>]`
+  — JSONL export sink: one self-contained, redacted,
+  schema-stamped JSON object per run (VAL-ECO-001). CLI only.
+- `--rank-hint <path>` on `run`/`verify` and user-global config
+  key `[run] sidecar` — opt-in RankHint sidecar
+  (`tools/fasttest-trim/`, Go, imports `trim-2/` via `replace`)
+  with permutation/subset post-validation and deterministic
+  fallback to `sidecar_failed` (VAL-ECO-003, ADR-016).
+- `Cargo.lock` presence/tracking gate in `scripts/verify.sh`
+  and CI (T13).
+
+### Changed
+- pytest adapter appends the repo root to `PYTHONPATH` (never
+  prepends), so `src.`-prefixed imports collect under the bare
+  `pytest` spawn exactly as under `python -m pytest`
+  (final-audit fix; Tier-1 goldens re-validated).
+- `doctor` platform check states Windows as unsupported
+  (Job Objects not shipped) instead of generic best-effort
+  wording (VAL-ECO-006).
+
+### Deferred (no surface shipped)
+- OTLP export sink: deferred, no collector to validate against
+  (VAL-ECO-002). `--format otlp` is a usage error.
+- Hermetic content-addressed cache: spike measured, deferred
+  (VAL-ECO-005, ADR-018 kept). No result caching ships.
+- Windows/Job Objects: unsupported, documented honestly
+  (VAL-ECO-006).
+
+### Contract changes requiring a schema bump
+- None. `schema_version` stays 1 (additive CLI/config surface).
+
+### Release gates (G4) status
+- `Cargo.lock` committed: yes (now gate-checked).
+- trim-2 checksum unchanged: yes (`scripts/verify.sh` guard).
+- Stripped release binary: 7.28 MiB measured (≤10 MiB budget).
+- `cargo deny`: **not run — the tool is absent on the build
+  host** (known gap, recorded here and in PROGRESS.md per
+  VAL-ECO-008; install and run before the first tagged release).

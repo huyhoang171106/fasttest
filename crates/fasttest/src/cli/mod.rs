@@ -53,6 +53,15 @@ fn print_error(command: &str, json: bool, quiet: bool, err: &ServiceError) -> i3
 }
 
 fn print_read_result(command: &str, parsed: &Parsed, result: &ReadResult) {
+    if command == "export" {
+        // The JSONL sink payload IS the output (file or stdout),
+        // with or without --json; --out handling lives in
+        // dispatch_read via payload_bytes.
+        if let Some(bytes) = &result.payload_bytes {
+            print_bytes(bytes);
+        }
+        return;
+    }
     if parsed.json {
         print_stdout(&crate::service::render::render_read_envelope(
             command, result,
@@ -278,6 +287,11 @@ fn build_run_request(
         .filter(|p| !p.is_empty() && p != "-")
         .map(PathBuf::from);
     req.grace = cfg.grace;
+    // RankHint sidecar: CLI flag already merged into cfg by
+    // config precedence (CLI > user-global file); repo config
+    // keys are rejected at load (T1b). MCP never sets this.
+    req.sidecar = cfg.sidecar.clone();
+    req.redact_patterns = cfg.redact_extra_patterns.clone();
     req.base_ref = parsed.base.clone();
     req.affected = parsed.affected && command == "run";
     req.select_coverage = parsed.select.is_some() && command == "run";
@@ -340,6 +354,7 @@ fn dispatch_run_family(
                     "max_raw_bytes": explained.max_raw_bytes,
                     "summary_max_bytes": cfg.summary_max_bytes,
                     "argv": argv_redacted,
+                    "rank_hint": cfg.sidecar.as_ref().map(|p| p.display().to_string()),
                     "selector_args": explained.selector_args,
                     "selection_scope": explained.selection_scope,
                     "env": explained.env,
@@ -480,6 +495,13 @@ fn dispatch_read(
         "gc" => read::gc(&root, state, cfg)?,
         "reindex" => read::reindex(&root, state)?,
         "doctor" => read::doctor(&root, state)?,
+        "export" => read::export_jsonl(
+            &root,
+            state,
+            parsed.positionals.first().map(String::as_str),
+            cfg,
+            secrets,
+        )?,
         other => {
             return Err(ServiceError::usage(
                 "usage",
@@ -489,6 +511,39 @@ fn dispatch_read(
         }
     };
     let exit = i32::from(result.exit_code);
+    if command == "export"
+        && let Some(out) = &parsed.out
+    {
+        // `--out <file>`: JSONL goes to the file (0600), not stdout.
+        let bytes = result.payload_bytes.clone().unwrap_or_default();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(out)
+                .map_err(|e| {
+                    ServiceError::coded("io", 3, format!("export --out {}: {e}", out.display()), "")
+                })?;
+            use std::io::Write as _;
+            f.write_all(&bytes).map_err(|e| {
+                ServiceError::coded("io", 3, format!("export --out {}: {e}", out.display()), "")
+            })?;
+        }
+        #[cfg(not(unix))]
+        {
+            std::fs::write(out, &bytes).map_err(|e| {
+                ServiceError::coded("io", 3, format!("export --out {}: {e}", out.display()), "")
+            })?;
+        }
+        let mut result = result;
+        result.payload_bytes = None;
+        print_read_result(command, parsed, &result);
+        return Ok(exit);
+    }
     print_read_result(command, parsed, &result);
     Ok(exit)
 }
@@ -547,6 +602,7 @@ pub fn main_entry(args: Vec<OsString>) -> i32 {
         max_raw_bytes: parsed.max_raw_bytes,
         flaky_pass: parsed.flaky_pass,
         sweep_orphans: parsed.sweep_orphans,
+        sidecar: parsed.rank_hint.clone(),
     };
     let env: Vec<(String, String)> = std::env::vars().collect();
     let cfg = match config::load(&root, &cli_overrides, &env) {

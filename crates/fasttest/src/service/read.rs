@@ -1279,6 +1279,169 @@ pub fn reindex(root: &Path, state_dir: Option<PathBuf>) -> Result<ReadResult, Se
     })))
 }
 
+/// One self-contained JSONL record for a run (VAL-ECO-001):
+/// meta.json/CONTRACTS §2 shapes, `schema_version`-stamped.
+/// The whole record is redacted+sanitized afterwards (T3), so
+/// argv/cwd/messages/snippet-ish fields never leak raw secrets.
+fn export_record(meta: &RunMeta, cfg: &Config, secrets: &[String]) -> serde_json::Value {
+    let (phase, status) = meta_phase_status(meta);
+    let status_value = match &status {
+        Some(s) => serde_json::json!({
+            "phase": phase,
+            "verdict": s.verdict(),
+            "scope": value(&meta.scope),
+            "verified": s.verified(),
+            "exit_code": s.exit_code(),
+        }),
+        None => serde_json::json!({
+            "phase": phase,
+            "verdict": null,
+            "scope": value(&meta.scope),
+            "verified": false,
+            "exit_code": null,
+        }),
+    };
+    let mut sorted_groups: Vec<&fasttest_store::MetaGroup> = meta.groups.iter().collect();
+    sorted_groups.sort_by_key(|g| g.rank);
+    let groups: Vec<serde_json::Value> = sorted_groups
+        .iter()
+        .map(|group| {
+            let rep = &group.group.representative;
+            let tests: Vec<String> = meta
+                .occurrences
+                .iter()
+                .filter(|o| o.fp_strict == group.group.fp_strict.as_str())
+                .filter_map(|o| o.test.as_ref().map(test_label))
+                .collect();
+            serde_json::json!({
+                "ref": format_group_ref(&meta.run_id, group.group.fp_strict.as_str()),
+                "fp_strict": group.group.fp_strict.as_str(),
+                "fp_stable": group.group.fp_stable.as_str(),
+                "rank": group.rank,
+                "origin": value(&rep.origin),
+                "kind": value(&rep.kind),
+                "count": group.group.count,
+                "error_type": rep.error_type,
+                "message": truncate_bytes(&rep.message, 1024),
+                "site": rep.site.as_ref().map(|s| serde_json::json!({
+                    "file": s.file, "line": s.line, "col": s.col, "symbol": s.symbol,
+                })),
+                "tests": tests,
+                "cluster_size": group.group.cluster_size,
+            })
+        })
+        .collect();
+    let tests: Vec<serde_json::Value> = meta
+        .tests
+        .iter()
+        .map(|t| {
+            serde_json::json!({
+                "test": value(&t.test),
+                "attempt": t.attempt,
+                "outcome": value(&t.outcome),
+                "duration_ms": t.duration_ms,
+            })
+        })
+        .collect();
+    let record = serde_json::json!({
+        "schema_version": fasttest_core::SCHEMA_VERSION,
+        "type": "run",
+        "run_id": meta.run_id.as_str(),
+        "kind": meta.kind,
+        "framework": value(&meta.framework),
+        "invocation": value(&meta.invocation),
+        "scope": value(&meta.scope),
+        "status": status_value,
+        "totals": meta.totals.map(|t| value(&t)),
+        "tree_hash": meta.tree_hash,
+        "git_head": meta.git_head,
+        "started_at": meta.started_at,
+        "ended_at": meta.ended_at,
+        "raw_bytes": meta.raw_bytes,
+        "argv": meta.argv,
+        "cwd": meta.cwd,
+        "parent_run_id": meta.parent_run_id.as_ref().map(|p| p.as_str()),
+        "tests": tests,
+        "groups": groups,
+    });
+    redact_value(&record, cfg, secrets)
+}
+
+/// `export [<run>|last]`: JSONL sink (P9, VAL-ECO-001). One
+/// self-contained JSON object per run, oldest first; an explicit
+/// reference exports just that run. Redacted (T3). The payload
+/// bytes are the sink output (stdout or `--out` file).
+pub fn export_jsonl(
+    root: &Path,
+    state_dir: Option<PathBuf>,
+    reference: Option<&str>,
+    cfg: &Config,
+    secrets: &[String],
+) -> Result<ReadResult, ServiceError> {
+    let dir = resolve_dir(root, state_dir)?;
+    let metas = load_metas(&dir);
+    let selected: Vec<&RunMeta> = match reference {
+        None => metas.iter().collect(),
+        Some("last") => match metas.last() {
+            Some(m) => vec![m],
+            None => Vec::new(),
+        },
+        Some(reference) => {
+            if reference.len() < 6 {
+                return Err(ServiceError::usage(
+                    "run_not_found",
+                    format!("run reference {reference:?} is shorter than 6 chars"),
+                    "pass a run prefix (>= 6 chars) or `last`",
+                ));
+            }
+            let hits: Vec<&RunMeta> = metas
+                .iter()
+                .filter(|m| m.run_id.as_str().starts_with(reference))
+                .collect();
+            if hits.len() != 1 {
+                return Err(ServiceError::usage(
+                    "run_not_found",
+                    format!("run reference {reference:?} matches {} runs", hits.len()),
+                    "pass a unique run prefix (>= 6 chars) or `last`",
+                ));
+            }
+            hits
+        }
+    };
+    let mut payload = String::new();
+    for meta in &selected {
+        let record = export_record(meta, cfg, secrets);
+        payload.push_str(&serde_json::to_string(&record).unwrap_or_default());
+        payload.push('\n');
+    }
+    let mut result = ReadResult::new(serde_json::json!({
+        "format": "jsonl",
+        "runs": selected.len(),
+        "records": selected.len(),
+        "bytes": payload.len(),
+    }));
+    if selected.len() == 1 {
+        result.run_id = Some(selected[0].run_id.clone());
+    }
+    result.payload_bytes = Some(payload.into_bytes());
+    result.exit_code = 0;
+    Ok(result)
+}
+
+/// Honest per-platform supervision wording (ADR-019, VAL-ECO-006).
+/// Windows is UNSUPPORTED today: Job Objects are a P9-earliest
+/// possibility, not shipped — no pidfd/subreaper/cgroup guarantee
+/// is claimed there. macOS posture is best-effort (process groups
+/// only, orphans unknown). Pure for unit testing on any host.
+fn platform_detail(os: &str) -> String {
+    match os {
+        "linux" => "Linux: pidfd + subreaper orphan sweep available".to_owned(),
+        "macos" => "macOS: no subreaper and no cgroup (ADR-019); process-group supervision only, orphans reported as unknown".to_owned(),
+        "windows" => "Windows: unsupported (Job Objects not shipped, ADR-019/026); no pidfd, subreaper or cgroup guarantees apply".to_owned(),
+        other => format!("{other}: best-effort supervision; Linux guarantees (pidfd, subreaper, cgroup) do not apply"),
+    }
+}
+
 /// `doctor [--json]`: store health report.
 pub fn doctor(root: &Path, state_dir: Option<PathBuf>) -> Result<ReadResult, ServiceError> {
     let dir = resolve_dir(root, state_dir)?;
@@ -1335,11 +1498,7 @@ pub fn doctor(root: &Path, state_dir: Option<PathBuf>) -> Result<ReadResult, Ser
     // is opt-in, and macOS is supported best-effort. Neither is
     // faked: an unavailable cgroup preflight here is the same one
     // `execute` enforces before spawn.
-    let platform_detail: String = match std::env::consts::OS {
-        "linux" => "Linux: pidfd + subreaper orphan sweep available".to_owned(),
-        "macos" => "macOS: no subreaper and no cgroup (ADR-019); process-group supervision only, orphans reported as unknown".to_owned(),
-        other => format!("{other}: best-effort supervision; Linux guarantees (pidfd, subreaper, cgroup) do not apply"),
-    };
+    let platform_detail = platform_detail(std::env::consts::OS);
     checks.push(serde_json::json!({
         "name": "platform", "ok": true,
         "detail": platform_detail,
@@ -1483,4 +1642,23 @@ pub fn rerun(req: &RerunRequest) -> Result<RunOutcome, ServiceError> {
     run_req.extra_warnings = extra_warnings;
     apply_spec_overrides(&mut spec, &run_req);
     execute_core(&run_req, &store, &prepared, &root, &run_dir, &run_id, &spec)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::platform_detail;
+
+    #[test]
+    fn platform_detail_is_honest_per_os() {
+        // VAL-ECO-006: Windows must say unsupported (no Job
+        // Objects shipped); macOS must not claim subreaper/cgroup.
+        let win = platform_detail("windows");
+        assert!(win.contains("unsupported"), "{win}");
+        assert!(win.contains("Job Objects not shipped"), "{win}");
+        let mac = platform_detail("macos");
+        assert!(mac.contains("no subreaper and no cgroup"), "{mac}");
+        assert!(mac.contains("unknown"), "{mac}");
+        let lin = platform_detail("linux");
+        assert!(lin.contains("pidfd"), "{lin}");
+    }
 }

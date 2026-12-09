@@ -22,6 +22,7 @@ commands:
   gc        retention housekeeping (100 runs / 1 GiB, leases+pinned kept)
   reindex   rebuild the store from runs/*/meta.json
   doctor    store health report
+  export    JSONL export sink (one self-contained object per run)
   mcp       MCP stdio server (9 tools, NDJSON over stdio)
 
 global flags:
@@ -43,6 +44,7 @@ runtime flags:
   --max-raw-bytes <size>  combined stdout+stderr cap (default 64MiB)
   --flaky fail|pass       exit code for PassedWithFlaky (default fail)
   --isolate none|cgroup   strong isolation via systemd-run scope (Linux opt-in)
+  --rank-hint <path>      RankHint sidecar reordering groups (opt-in, run/verify only)
   --sweep-orphans         sweep leftover processes also after clean exits
   --allow-empty           NoTests becomes an unverified pass (exit 7)
 ";
@@ -193,6 +195,18 @@ usage: fasttest doctor [--json]
 Store health checks; exit 6 when a check fails.
 "
         }
+        "export" => {
+            "\
+usage: fasttest export [<run>|last] [--format jsonl] [--out <file>] [--json]
+
+JSONL export sink (P9, ADR-026): one self-contained, redacted JSON
+object per run (schema_version-stamped, CONTRACTS §2 shapes),
+oldest first. Without a run reference every recorded run is
+exported; with one, just that run. Output goes to stdout, or to
+--out <file> (0600). Only --format jsonl is shipped; otlp is
+deferred (no partial sink). CLI only (no MCP tool).
+"
+        }
         "mcp" => {
             "\
 usage: fasttest mcp
@@ -228,5 +242,5 @@ pub fn full_help(command: Option<&str>) -> String {
 
 pub const COMMANDS: &[&str] = &[
     "run", "verify", "wrap", "plan", "status", "trust", "cancel", "failures", "detail", "raw",
-    "rerun", "history", "flaky", "gc", "reindex", "doctor", "mcp",
+    "rerun", "history", "flaky", "gc", "reindex", "doctor", "export", "mcp",
 ];

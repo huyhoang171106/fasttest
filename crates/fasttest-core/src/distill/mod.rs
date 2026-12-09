@@ -8,6 +8,7 @@ pub mod fingerprint;
 pub mod frames;
 pub mod group;
 pub mod mask;
+pub mod rank_hint;
 pub mod redact;
 pub mod sanitize;
 pub mod snippet;
@@ -20,6 +21,7 @@ pub use fingerprint::{FingerprintInputs, FingerprintOutcome, fingerprint};
 pub use frames::{classify_frame_path, classify_frames, resolve_site};
 pub use group::{AmbGroup, group_diagnostics, rank_groups};
 pub use mask::{MaskKind, discriminant, is_boilerplate_line, mask_message, truncate_bytes};
+pub use rank_hint::{apply_rank_hint, validate_rank_hint};
 pub use redact::{redact_range, redact_text, secrets_from_env};
 pub use sanitize::sanitize;
 pub use snippet::{

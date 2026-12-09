@@ -6,6 +6,7 @@
 mod cgroup;
 mod common;
 mod history;
+mod p9;
 mod plugin;
 mod rerun;
 mod selection;
@@ -61,7 +62,7 @@ fn help_goldens_match() {
     }
     for cmd in [
         "wrap", "plan", "status", "trust", "cancel", "failures", "detail", "raw", "rerun",
-        "history", "flaky", "gc", "reindex", "doctor", "mcp",
+        "history", "flaky", "gc", "reindex", "doctor", "export", "mcp",
     ] {
         let out = fx.run(&[cmd, "--help"], &fx.dir, &[]);
         assert_eq!(out.exit, 0, "{cmd} --help exit");

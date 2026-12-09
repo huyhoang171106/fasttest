@@ -11,6 +11,7 @@ pub mod history;
 pub mod plugin;
 pub mod read;
 pub mod render;
+pub mod sidecar;
 
 pub use read::{ReadResult, RerunRequest};
 
@@ -273,6 +274,15 @@ pub struct RunRequest {
     pub select_cfg: crate::select::SelectCfg,
     /// Extra env-allowlist names for the scope key.
     pub extra_env: Vec<String>,
+    /// `--rank-hint <path>` / user-global `[run] sidecar` (ADR-016,
+    /// VAL-ECO-003): opt-in RankHint sidecar invoked after the
+    /// deterministic rank; the hint is post-validated as a
+    /// permutation/subset and falls back to deterministic with
+    /// `sidecar_failed` on any violation. CLI/user-global only —
+    /// never repo config, never MCP (front ends leave it `None`).
+    pub sidecar: Option<PathBuf>,
+    /// `[redact] extra_patterns` for sidecar-input redaction.
+    pub redact_patterns: Vec<String>,
     /// Extra warning codes prepended to the outcome.
     pub extra_warnings: Vec<String>,
     /// Preallocated run id (MCP detached spawning: the server must
@@ -316,6 +326,8 @@ impl RunRequest {
             manifest_snapshot: None,
             select_cfg: crate::select::SelectCfg::default(),
             extra_env: Vec::new(),
+            sidecar: None,
+            redact_patterns: Vec::new(),
             extra_warnings: Vec::new(),
             predetermined_run_id: None,
         }
@@ -892,6 +904,63 @@ fn execute_core(
     // groups + occurrences with their final ranks.
     history::annotate_groups(store, root, run_id, &mut groups)?;
     fasttest_core::rank_groups(&mut groups);
+    // Opt-in RankHint sidecar (ADR-016): may only reorder the
+    // deterministically ranked groups. Redacted+sanitized text
+    // only; any failure/violation keeps deterministic order.
+    let mut sidecar_failed = false;
+    if let Some(sidecar_path) = &req.sidecar
+        && !groups.is_empty()
+    {
+        let env: Vec<(String, String)> = std::env::vars_os()
+            .filter(|(name, _)| {
+                !req.extra_env
+                    .iter()
+                    .any(|allow| allow == &name.to_string_lossy())
+            })
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.to_string_lossy().into_owned(),
+                )
+            })
+            .collect();
+        let secrets = fasttest_core::secrets_from_env(&env);
+        let patterns: Vec<&str> = req.redact_patterns.iter().map(String::as_str).collect();
+        let items: Vec<(String, String)> = groups
+            .iter()
+            .map(|g| {
+                let rep = &g.group.representative;
+                let mut text = format!(
+                    "{} {:?} {}",
+                    rep.error_type.as_deref().unwrap_or_default(),
+                    rep.origin,
+                    rep.message
+                );
+                if let Some(site) = &rep.site {
+                    text.push_str(&format!(" {}:{}", site.file, site.line));
+                }
+                for occ in &g.occurrences {
+                    if let Some(test) = &occ.test {
+                        text.push_str(&format!(" {}", render::test_label(test)));
+                    }
+                }
+                (
+                    g.group.fp_strict.as_str().to_owned(),
+                    fasttest_core::sanitize(&fasttest_core::redact_text(
+                        &text, &secrets, &patterns,
+                    )),
+                )
+            })
+            .collect();
+        let input_ids: Vec<String> = items.iter().map(|(id, _)| id.clone()).collect();
+        match sidecar::invoke(sidecar_path, &items, run_dir)
+            .ok()
+            .and_then(|hint| fasttest_core::apply_rank_hint(&groups, &input_ids, &hint))
+        {
+            Some(reordered) => groups = reordered,
+            None => sidecar_failed = true,
+        }
+    }
     let mut group_records = Vec::new();
     let mut occurrence_records = Vec::new();
     for (idx, g) in groups.iter().enumerate() {
@@ -931,6 +1000,11 @@ fn execute_core(
         .unwrap_or(0);
     let mut warnings: Vec<String> = req.extra_warnings.clone();
     warnings.extend(result.warnings.iter().cloned());
+    if sidecar_failed {
+        // RankHint sidecar violated its contract (or failed):
+        // deterministic order kept, verdict/groups untouched.
+        warnings.push("sidecar_failed".to_owned());
+    }
     if plugin_failed_warn {
         // Requested plugin was unsupported, guard-blocked, or
         // failed to import (retried once without it): the verdict

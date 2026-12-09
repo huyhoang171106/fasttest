@@ -6,9 +6,17 @@ A single Rust binary that wraps test/build/lint commands and returns a small,
 verified, structured summary (plus recoverable raw output). See `PLAN.md` for
 the authoritative plan and `docs/` for architecture, ADRs and contracts.
 
-Status: **P0 scaffold only.** The 4-crate workspace compiles and the
-verification gate is green; domain logic (P0 tasks 1-6 in
-`docs/roadmap/ROADMAP.md`) is not implemented yet.
+Status: **P0–P9 complete.** CLI + MCP (9 tools) over cargo, nextest,
+igl, pytest, vitest, jest, go, tsc, eslint, ruff, clippy, Maven,
+Gradle, dotnet and Playwright; safe selection (`--affected`),
+history/flaky intelligence, reporter plugins (opt-in), opt-in
+cgroup isolation (Linux), JSONL export sink, and the optional
+Go RankHint sidecar in `tools/fasttest-trim/`. `fasttest verify`
+on this repo exits 0. Phase-by-phase evidence (gates, tests,
+measurements) is in `docs/roadmap/PROGRESS.md`; every performance
+number is in `docs/verification/bench.md` (e.g. stripped release
+binary 7.28 MiB, and 12.8–24.2x raw-vs-summary bytes at 100
+injected failures — under 1x at 1 failure, honestly).
 
 ## Layout
 
@@ -17,8 +25,25 @@ crates/fasttest-core/    pure domain core (no I/O)
 crates/fasttest-exec/    process supervisor (rustix, no unsafe)
 crates/fasttest-store/   SQLite WAL store
 crates/fasttest/         bin: src/{service,select,config,cli,mcp}
+tools/fasttest-trim/     optional RankHint Go sidecar (ADR-016/026)
 trim-2/                  vendored Go code, read-only (ADR-016)
 ```
+
+## Known limitations (honest list)
+
+- **Windows: unsupported.** Job Objects are not shipped;
+  `fasttest doctor` says so. No Linux guarantee (pidfd, subreaper,
+  cgroup) applies there.
+- **macOS: best-effort.** Process-group supervision only, orphans
+  reported as unknown, no cgroup. The macOS code paths are
+  exercised only by unit-level wording tests — they are recorded
+  as unexecuted-on-host in PROGRESS.md, never claimed as run.
+- **OTLP sink and hermetic cache: deferred** (measured rationale
+  in bench.md P9 entry / ADR-026). JSONL export ships instead.
+- **`cargo deny` has not been run** — the tool is absent on the
+  build host (known G4 gap, listed in CHANGELOG.md).
+- Coverage-tier selection (`--select=coverage`) is deferred:
+  always Full with `coverage_tier_deferred` (ADR-024).
 
 ## Build and verify
 
@@ -30,7 +55,7 @@ scripts/smoke.sh    # build + run the binary once; log in .fasttest/smoke.log
 ```
 
 `scripts/smoke.sh` is the single entry point for exercising the app the way
-a user would (currently: builds and exits 0; extend it as the CLI lands).
+a user would (builds, then runs `--help` as the smoke probe).
 GitHub Actions runs the same gate via `cargo` (`.github/workflows/ci.yml`);
 `pre-commit install` runs `verify.sh` locally; `.devcontainer/` gives the
 reproducible Rust environment.

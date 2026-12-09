@@ -102,6 +102,53 @@ pub fn has_ini_override(args: &[OsString], key: &str) -> bool {
     false
 }
 
+/// Append the repo `root` to PYTHONPATH (existing entries keep
+/// precedence; appended, never prepended — same anti-shadow rule
+/// as the plugin dir, ADR-017). Why: the bare `pytest` console
+/// script does not put the cwd on `sys.path` (unlike
+/// `python -m pytest`), so `src.`-prefixed imports fail
+/// collection under fasttest while `python -m pytest` passes
+/// (P9 final-audit note; safe-direction failure before the fix:
+/// collection error, never a false green). Appending the root
+/// makes `src.pkg` importable (namespace package) without
+/// changing the interpreter or argv.
+fn append_pythonpath_root(s: &mut CommandSpec, root: &Path) {
+    if s.env
+        .remove
+        .iter()
+        .any(|k| k.to_string_lossy() == "PYTHONPATH")
+    {
+        return;
+    }
+    let existing = s
+        .env
+        .set
+        .iter()
+        .find(|(k, _)| k.to_string_lossy() == "PYTHONPATH")
+        .map(|(_, v)| v.to_string_lossy().into_owned())
+        .or_else(|| std::env::var("PYTHONPATH").ok())
+        .unwrap_or_default();
+    let root_s = root.to_string_lossy().into_owned();
+    if existing.split(':').any(|p| p == root_s) {
+        return;
+    }
+    let joined = if existing.is_empty() {
+        root_s
+    } else {
+        format!("{existing}:{root_s}")
+    };
+    if let Some(slot) = s
+        .env
+        .set
+        .iter_mut()
+        .find(|(k, _)| k.to_string_lossy() == "PYTHONPATH")
+    {
+        slot.1 = os(&joined);
+    } else {
+        s.env.set.push((os("PYTHONPATH"), os(&joined)));
+    }
+}
+
 /// The pytest adapter.
 #[derive(Debug, Default)]
 pub struct PytestAdapter;
@@ -268,6 +315,7 @@ impl Adapter for PytestAdapter {
         }
         argv.extend(req.user_args.iter().cloned());
         let mut s = spec(argv, req);
+        append_pythonpath_root(&mut s, root);
         s.artifacts = artifacts;
         Ok(s)
     }
@@ -324,11 +372,16 @@ impl Adapter for PytestAdapter {
         }
         let mut s = base.clone();
         s.argv = argv;
+        // Rerun specs drop the planned env (fresh argv replay);
+        // re-apply the PYTHONPATH root append (its cwd is the
+        // root the base spec ran in).
+        s.env = fasttest_exec::EnvDelta::default();
+        let cwd = s.cwd.clone();
+        append_pythonpath_root(&mut s, &cwd);
         s.artifacts = vec![ArtifactSpec {
             source: run_dir.join("junit.xml"),
             name: "junit.xml".to_owned(),
         }];
-        s.env = fasttest_exec::EnvDelta::default();
         Ok(s)
     }
 
@@ -400,6 +453,7 @@ impl PytestAdapter {
             .to_owned();
         let mut s = spec(argv, req);
         s.env.set.push((os("PYTEST_ADDOPTS"), os(&joined)));
+        append_pythonpath_root(&mut s, &req.root.clone());
         s.artifacts = artifacts;
         Ok(s)
     }
@@ -496,6 +550,57 @@ mod tests {
         assert!(
             s.artifacts.is_empty(),
             "addopts --junitxml must suppress injection"
+        );
+    }
+
+    #[test]
+    fn plan_appends_root_to_pythonpath() {
+        // P9 final-audit fix: bare `pytest` does not put the cwd
+        // on sys.path, so `src.`-prefixed imports failed
+        // collection (while `python -m pytest` passed). The root
+        // is APPENDED (never prepended) to PYTHONPATH.
+        let (r, dir) = test_req(&["tests/test_x.py"]);
+        let det = PytestAdapter::exact(vec![os("pytest")], 1);
+        let s = PytestAdapter
+            .plan(&det, &r, &dir)
+            .unwrap_or_else(|e| panic!("plan: {e}"));
+        let pp = s
+            .env
+            .set
+            .iter()
+            .find(|(k, _)| k.to_string_lossy() == "PYTHONPATH")
+            .map(|(_, v)| v.to_string_lossy().into_owned())
+            .unwrap_or_else(|| panic!("PYTHONPATH must be set by plan"));
+        assert_eq!(
+            pp.rsplit(':').next(),
+            Some(r.root.to_string_lossy().as_ref() as &str),
+            "root must be appended last: {pp}"
+        );
+        // Rerun keeps the append even though it resets the env.
+        let base = PytestAdapter
+            .plan(&det, &r, &dir)
+            .unwrap_or_else(|e| panic!("plan: {e}"));
+        let id = TestId {
+            ecosystem: fasttest_core::Ecosystem::Python,
+            file: "tests/test_x.py".to_owned(),
+            suite: Vec::new(),
+            name: "test_y".to_owned(),
+            params: String::new(),
+        };
+        let s = PytestAdapter
+            .rerun(&base, &[id], &dir)
+            .unwrap_or_else(|e| panic!("rerun: {e}"));
+        let pp = s
+            .env
+            .set
+            .iter()
+            .find(|(k, _)| k.to_string_lossy() == "PYTHONPATH")
+            .map(|(_, v)| v.to_string_lossy().into_owned())
+            .unwrap_or_else(|| panic!("rerun PYTHONPATH must be re-applied"));
+        assert_eq!(
+            pp.rsplit(':').next(),
+            Some(r.root.to_string_lossy().as_ref() as &str),
+            "{pp}"
         );
     }
 

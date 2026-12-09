@@ -14,6 +14,14 @@ if [[ ! -f Cargo.toml ]]; then
   echo "FAIL: Cargo.toml missing (P0 scaffold not created yet)"; exit 1
 fi
 
+echo "== Cargo.lock committed (T13 supply-chain gate, G4)"
+if [[ ! -f Cargo.lock ]]; then
+  echo "FAIL: Cargo.lock missing (dependency versions must be pinned and committed)"; exit 1
+fi
+if ! git ls-files --error-unmatch Cargo.lock >/dev/null 2>&1; then
+  echo "FAIL: Cargo.lock is not tracked by git"; exit 1
+fi
+
 echo "== boundaries"
 # R4-C1: the gate points at the bin crate's real dirs, a missing dir is a
 # hard failure (never a silent pass), and a self-test proves the gate bites.
