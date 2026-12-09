@@ -116,6 +116,16 @@ compile, workspace `package_id` fragments may be version-only. Built
 binary e2e (`run`/`verify` for the three Rust runners) recorded in the
 feature handoff; full CLI/MCP surfaces remain with later features.
 
+**Scrutiny round-1 fix (VAL-ADAPT1-008, JUnit truncation):** EOF with
+unclosed `testsuites`/`testsuite`/`testcase` now sets `incomplete`
+with a `parse_error` diagnostic and drops the still-open testcase
+(never counted as Passed); declared `tests`/`failures`/`errors`/
+`skipped` counts are cross-checked against parsed records on a clean
+close. Regression test `junit_truncated_mid_testcase_never_passed`
+(fails before the fix) covers mid-testcase/mid-failure truncation,
+unclosed suites, declared-count mismatch, and the nextest parser
+entry point; existing goldens unchanged.
+
 **Adapter slice (pytest/vitest/tsc/Generic, VAL-ADAPT1-004/005/006/007/009/010/011/012/013/014/015):**
 real-runner fixtures captured by `tests/fixtures/capture-pyjs.sh`
 (pytest 9.1.1, vitest 5.1.2, tsc 5.9.3, python3 for wrap; JS via

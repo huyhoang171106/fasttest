@@ -3,9 +3,13 @@
 //! One parser drives every JUnit reporter (nextest now; pytest,
 //! Maven, Gradle, playwright later) so totals cannot diverge between
 //! adapters. Streaming via quick-xml: malformed or truncated input
-//! keeps the testcases parsed so far, sets `incomplete`, and appends
-//! a `parse_error` diagnostic carrying a byte offset and tail — it
-//! never panics and never drops earlier cases.
+//! keeps the completed testcases parsed so far, sets `incomplete`,
+//! and appends a `parse_error` diagnostic carrying a byte offset and
+//! tail — it never panics and never drops earlier cases. A testcase
+//! still open at EOF is discarded (never counted as Passed), EOF
+//! with unclosed `testsuites`/`testsuite` is incomplete, and declared
+//! `tests`/`failures`/`errors`/`skipped` counts are cross-checked
+//! against the parsed records on a clean close.
 //!
 //! Format notes handled here:
 //! - `<testcase>` children `<failure>`/`<error>`/`<skipped>` carry
@@ -180,6 +184,41 @@ fn parse_time_ms(s: &str) -> Option<u64> {
     }
 }
 
+/// Declared `tests`/`failures`/`errors`/`skipped` counts from a
+/// `testsuites`/`testsuite` element, cross-checked against parsed
+/// records before a document is trusted as complete.
+#[derive(Debug, Default, Clone, Copy)]
+struct DeclaredCounts {
+    tests: Option<u64>,
+    failures: Option<u64>,
+    errors: Option<u64>,
+    skipped: Option<u64>,
+}
+
+fn declared_of(e: &quick_xml::events::BytesStart<'_>) -> DeclaredCounts {
+    let count = |key: &str| attr_str(e, key).and_then(|v| v.trim().parse::<u64>().ok());
+    DeclaredCounts {
+        tests: count("tests"),
+        failures: count("failures"),
+        errors: count("errors"),
+        skipped: count("skipped"),
+    }
+}
+
+/// Sum declared counts across sibling `testsuites`/`testsuite`
+/// elements (per field; absent stays absent).
+fn add_declared(dst: &mut DeclaredCounts, src: DeclaredCounts) {
+    let add = |slot: &mut Option<u64>, v: Option<u64>| {
+        if let Some(v) = v {
+            *slot = Some(slot.unwrap_or(0) + v);
+        }
+    };
+    add(&mut dst.tests, src.tests);
+    add(&mut dst.failures, src.failures);
+    add(&mut dst.errors, src.errors);
+    add(&mut dst.skipped, src.skipped);
+}
+
 fn structured() -> FieldEvidence {
     FieldEvidence {
         outcome: Evidence::Structured,
@@ -201,6 +240,12 @@ pub fn parse_junit(bytes: &[u8], ctx: &JunitCtx<'_>) -> JunitOutcome {
     let mut text_target: Option<&'static str> = None;
     let mut text_buf = String::new();
     let mut pending_error: Option<(String, String)> = None; // (message, type) for suite-level <error> outside testcase
+    // Open-element tracking for EOF truncation detection, plus the
+    // counts declared on `testsuites`/`testsuite` elements for the
+    // post-parse cross-check (VAL-ADAPT1-008).
+    let mut open_testsuites: usize = 0;
+    let mut root_declared = DeclaredCounts::default();
+    let mut suite_declared = DeclaredCounts::default();
 
     macro_rules! finish_case {
         () => {
@@ -220,9 +265,14 @@ pub fn parse_junit(bytes: &[u8], ctx: &JunitCtx<'_>) -> JunitOutcome {
             Ok(Event::Start(e)) => {
                 let tag = String::from_utf8_lossy(e.name().as_ref()).into_owned();
                 match tag.as_str() {
+                    "testsuites" => {
+                        open_testsuites += 1;
+                        add_declared(&mut root_declared, declared_of(&e));
+                    }
                     "testsuite" => {
                         suite_name = attr_str(&e, "name").unwrap_or_default();
                         suite_depth_suite.push(suite_name.clone());
+                        add_declared(&mut suite_declared, declared_of(&e));
                     }
                     "testcase" => {
                         finish_case!();
@@ -283,7 +333,11 @@ pub fn parse_junit(bytes: &[u8], ctx: &JunitCtx<'_>) -> JunitOutcome {
             }
             Ok(Event::Empty(e)) => {
                 let tag = String::from_utf8_lossy(e.name().as_ref()).into_owned();
-                if tag == "testcase" {
+                if tag == "testsuites" {
+                    add_declared(&mut root_declared, declared_of(&e));
+                } else if tag == "testsuite" {
+                    add_declared(&mut suite_declared, declared_of(&e));
+                } else if tag == "testcase" {
                     finish_case!();
                     let mut c = CaseBuilder {
                         name: attr_str(&e, "name"),
@@ -375,6 +429,9 @@ pub fn parse_junit(bytes: &[u8], ctx: &JunitCtx<'_>) -> JunitOutcome {
                         text_target = None;
                     }
                     "testcase" => finish_case!(),
+                    "testsuites" => {
+                        open_testsuites = open_testsuites.saturating_sub(1);
+                    }
                     "testsuite" => {
                         finish_case!();
                         suite_depth_suite.pop();
@@ -383,7 +440,19 @@ pub fn parse_junit(bytes: &[u8], ctx: &JunitCtx<'_>) -> JunitOutcome {
                     _ => {}
                 }
             }
-            Ok(Event::Eof) => break,
+            Ok(Event::Eof) => {
+                // EOF with any element still open means the document
+                // was truncated mid-stream: incomplete, and the
+                // still-open testcase (if any) is dropped below —
+                // never counted, in particular never as Passed.
+                if open_testsuites > 0 || !suite_depth_suite.is_empty() || case.is_some() {
+                    out.incomplete = true;
+                    if out.error_offset.is_none() {
+                        out.error_offset = Some(reader.buffer_position());
+                    }
+                }
+                break;
+            }
             Ok(_) => {}
             Err(_) => {
                 out.incomplete = true;
@@ -393,9 +462,62 @@ pub fn parse_junit(bytes: &[u8], ctx: &JunitCtx<'_>) -> JunitOutcome {
         }
         buf.clear();
     }
-    // A case still open at EOF is retained only if complete enough
-    // (named); truncated mid-case keeps earlier cases (VAL-ADAPT1-008).
-    finish_case!();
+    // A case still open when the stream ends (EOF, read error, or
+    // the testcase cap) was truncated mid-testcase: drop it without
+    // emitting any outcome. Completed earlier cases are retained
+    // (VAL-ADAPT1-008). Normally-closed cases never reach here —
+    // they were already finished by their end/empty event.
+    drop(case.take());
+
+    // Cross-check declared counts (where present) against parsed
+    // records: a well-closed document whose declared totals disagree
+    // lost cases somewhere and is incomplete, never trusted whole.
+    // Truncated documents already carry the truncation diagnostic,
+    // so the mismatch detail is only attached on a clean close.
+    let mut count_mismatch_detail: Option<String> = None;
+    if !out.incomplete {
+        let actual_tests = out.records.len() as u64;
+        let actual_failures = out
+            .records
+            .iter()
+            .filter(|r| r.outcome == Outcome::Failed)
+            .count() as u64;
+        let actual_errors = out
+            .records
+            .iter()
+            .filter(|r| r.outcome == Outcome::Errored)
+            .count() as u64;
+        let actual_skipped = out
+            .records
+            .iter()
+            .filter(|r| r.outcome == Outcome::Skipped)
+            .count() as u64;
+        // Outermost declaration wins per field; otherwise fall back
+        // to the sum over `testsuite` elements.
+        let declared_tests = root_declared.tests.or(suite_declared.tests);
+        let declared_failures = root_declared.failures.or(suite_declared.failures);
+        let declared_errors = root_declared.errors.or(suite_declared.errors);
+        let declared_skipped = root_declared.skipped.or(suite_declared.skipped);
+        let mut mismatches: Vec<String> = Vec::new();
+        let mut check = |name: &str, declared: Option<u64>, actual: u64| {
+            if let Some(d) = declared
+                && d != actual
+            {
+                mismatches.push(format!("{name} declared={d} parsed={actual}"));
+            }
+        };
+        check("tests", declared_tests, actual_tests);
+        check("failures", declared_failures, actual_failures);
+        check("errors", declared_errors, actual_errors);
+        check("skipped", declared_skipped, actual_skipped);
+        if !mismatches.is_empty() {
+            out.incomplete = true;
+            if out.error_offset.is_none() {
+                out.error_offset = Some(bytes.len() as u64);
+            }
+            count_mismatch_detail = Some(mismatches.join(" "));
+        }
+    }
 
     if out.incomplete {
         let offset = out.error_offset.unwrap_or(0);
@@ -404,12 +526,16 @@ pub fn parse_junit(bytes: &[u8], ctx: &JunitCtx<'_>) -> JunitOutcome {
             .chars()
             .take(80)
             .collect();
+        let mut message = format!("junit parse_error at byte {offset}: {tail}");
+        if let Some(detail) = &count_mismatch_detail {
+            message.push_str(&format!(" declared counts mismatch: {detail}"));
+        }
         out.diagnostics.push(Diagnostic {
             origin: Origin::Harness,
             kind: DiagKind::ParseError,
             test: None,
             error_type: Some("junit_parse_error".to_owned()),
-            message: cap_message(format!("junit parse_error at byte {offset}: {tail}")),
+            message: cap_message(message),
             site: None,
             frames: Vec::new(),
             raw_span: None,

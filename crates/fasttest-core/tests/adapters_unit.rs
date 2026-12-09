@@ -193,6 +193,89 @@ fn junit_parametrized_nameless_and_truncated() {
     );
 }
 
+/// Regression (scrutiny round 1, VAL-ADAPT1-008): EOF with unclosed
+/// `testsuites`/`testsuite`/`testcase` must set `incomplete`, emit a
+/// `parse_error` diagnostic, and never count a still-open testcase
+/// as Passed (or by any outcome). Declared counts in a well-closed
+/// document must also be cross-checked against parsed records.
+#[test]
+fn junit_truncated_mid_testcase_never_passed() {
+    // Truncated mid-testcase: open case dropped, completed prefix kept.
+    let xml = br#"<testsuites tests="2"><testsuite name="s" tests="2"><testcase name="done" classname="s"/><testcase name="open_case" classname="s">"#;
+    let res = parse_junit(xml, &JunitCtx::new(Ecosystem::Rust));
+    assert!(res.incomplete, "unclosed roots at EOF must be incomplete");
+    assert_eq!(res.records.len(), 1, "only the completed case is kept");
+    assert_eq!(res.records[0].test.name, "done");
+    assert!(
+        !res.records.iter().any(|r| r.test.name == "open_case"),
+        "still-open testcase must not be counted (never Passed)"
+    );
+    assert!(
+        res.diagnostics
+            .iter()
+            .any(|d| d.error_type.as_deref() == Some("junit_parse_error")
+                && d.kind == fasttest_core::DiagKind::ParseError),
+        "parse_error diagnostic present: {:?}",
+        res.diagnostics
+    );
+
+    // Truncated inside a failure child: open case dropped entirely,
+    // not counted as Passed or Failed.
+    let xml = br#"<testsuites><testsuite name="s"><testcase name="done" classname="s"/><testcase name="open_fail" classname="s"><failure message="boom">trace"#;
+    let res = parse_junit(xml, &JunitCtx::new(Ecosystem::Rust));
+    assert!(res.incomplete);
+    assert_eq!(res.records.len(), 1);
+    assert!(!res.records.iter().any(|r| r.test.name == "open_fail"));
+
+    // Truncated after a completed case but before suites close:
+    // prefix case retained, still incomplete + parse_error.
+    let xml = br#"<testsuites tests="2"><testsuite name="s" tests="2"><testcase name="done" classname="s"/>"#;
+    let res = parse_junit(xml, &JunitCtx::new(Ecosystem::Rust));
+    assert!(res.incomplete, "unclosed testsuites/testsuite at EOF");
+    assert_eq!(res.records.len(), 1);
+    assert_eq!(res.records[0].test.name, "done");
+    assert!(
+        res.diagnostics
+            .iter()
+            .any(|d| d.error_type.as_deref() == Some("junit_parse_error"))
+    );
+
+    // Well-closed but declared counts disagree with parsed records:
+    // incomplete + parse_error (declared total and failure count).
+    let xml = br#"<testsuites tests="3" failures="1"><testsuite name="s" tests="3" failures="1"><testcase name="a" classname="s"/></testsuite></testsuites>"#;
+    let res = parse_junit(xml, &JunitCtx::new(Ecosystem::Rust));
+    assert!(res.incomplete, "declared/parsed count mismatch");
+    assert_eq!(res.records.len(), 1);
+    assert!(
+        res.diagnostics
+            .iter()
+            .any(|d| d.error_type.as_deref() == Some("junit_parse_error")
+                && d.kind == fasttest_core::DiagKind::ParseError),
+        "count mismatch yields parse_error diagnostic"
+    );
+
+    // Well-closed with matching declared counts stays complete.
+    let xml = br#"<testsuites tests="1" failures="0"><testsuite name="s" tests="1" failures="0"><testcase name="a" classname="s"/></testsuite></testsuites>"#;
+    let res = parse_junit(xml, &JunitCtx::new(Ecosystem::Rust));
+    assert!(!res.incomplete);
+    assert_eq!(res.records.len(), 1);
+
+    // Through the nextest Parser entry point (exit 0): the open case
+    // is not counted and the verdict is never Passed.
+    let mut ctx = ParseCtx::new(ExitInfo::Code(0), InvocationKind::Test);
+    ctx.artifacts = vec![ArtifactInput {
+        name: "junit.xml".to_owned(),
+        bytes: br#"<testsuites tests="2"><testsuite name="s" tests="2"><testcase name="done" classname="s"/><testcase name="open_case" classname="s">"#.to_vec(),
+    }];
+    let mut so = Cursor::new(Vec::new());
+    let mut se = Cursor::new(Vec::new());
+    let r = NextestParser.parse(&mut so, &mut se, &ctx);
+    assert!(r.incomplete);
+    assert_eq!(r.totals.passed, 1);
+    assert_ne!(r.candidate_verdict, Verdict::Passed);
+    assert!(r.warnings.iter().any(|w| w == "parse_error"));
+}
+
 #[test]
 fn junit_suite_level_error_is_collection() {
     let xml = br#"<testsuites><testsuite name="s"><error message="import boom" type="ImportError">trace</error></testsuite></testsuites>"#;
