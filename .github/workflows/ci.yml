@@ -28,7 +28,7 @@ jobs:
       - name: trim-2 is unchanged
         run: |
           cd trim-2
-          fd -t f -x sha256sum {} | sort -k2 > /tmp/trim-2.sha256.actual
+          fd -t f -x sha256sum {} | LC_ALL=C sort -k2 > /tmp/trim-2.sha256.actual
           cd ..
           diff -u docs/engineering/trim-2.sha256 /tmp/trim-2.sha256.actual
 

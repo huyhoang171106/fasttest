@@ -4,7 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 echo "== trim-2 is unchanged"
-(cd trim-2 && fd -t f -x sha256sum {} | sort -k2) | diff -u docs/engineering/trim-2.sha256 - \
+# LC_ALL=C: byte order must not depend on the host locale (en_US collates
+# LICENSE-go after go.mod; C collates it first). The checksum file is
+# stored in LC_ALL=C order.
+(cd trim-2 && fd -t f -x sha256sum {} | LC_ALL=C sort -k2) | diff -u docs/engineering/trim-2.sha256 - \
   || { echo "FAIL: trim-2/ was modified"; exit 1; }
 
 if [[ ! -f Cargo.toml ]]; then
