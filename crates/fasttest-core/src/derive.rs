@@ -27,13 +27,16 @@
 //! require an explicit user opt-in flag and still report
 //! `verified: false`. Contradictions never reach them (row 4 first).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::model::{Evidence, ExitAgreement, InvocationKind, ScopeKind, Verdict};
 
 /// Pure input to `RunStatus::derive`: one named field per ADR-007 V1
 /// condition, plus the ADR-008 modifiers (canonical table, ARCH §2).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Persisted verbatim in `meta.json` by fasttest-store so a terminal
+/// status can be rebuilt through `derive`; `RunStatus` itself
+/// deliberately has no `Deserialize`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeriveInput {
     /// Full | Affected | Rerun | Filtered | Wrap.
     pub scope_kind: ScopeKind,

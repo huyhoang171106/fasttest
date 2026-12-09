@@ -245,6 +245,7 @@ User-supplied args are checked against a per-adapter **output-flag list**, so ar
   - runs: a unique prefix of at least 6 characters, or `last`
   - groups: `<run_prefix>:<fp_strict 12 hex>`. Index refs from `failures` are ephemeral and never persisted (B L15).
 - SQLite runs with WAL, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON` and STRICT tables. A run row with status `running` is inserted **before spawn**. A later start finds stale `running` rows whose supervisor pid is dead and marks them `abandoned`.
+- Implementation notes (P0 store, clarifying not amending): group refs are emitted with a 12-char run prefix (contract minimum is 6; back-to-back ULIDs share a 6-char timestamp-bucket prefix for minutes, which would make refs ambiguous). `RunStatus` is rebuilt from the stored verdict/verified/exit columns by synthesizing the minimal `DeriveInput` and re-running `derive` (fabricated triples are rejected); `meta.json` additionally persists the exact `DeriveInput`, which is authoritative for `reindex`. `fasttest-store` depends on the pre-approved `ulid`/`sha2`/`serde_json` for ids, workspace hashing and meta.json, beside `rusqlite`.
 
 ## ADR-011: Retention and GC (resolves old Q4; qualifies old D7)
 - Defaults: 100 runs **or** 1 GiB raw, whichever comes first. The disk on this machine is tight [H] (R4-F1; the only recorded measurement is the brief's free-disk figure, not a `bench.md` entry). With `max_raw_bytes = 64MiB` combined, at least 16 maximal runs fit (A2 L-M3).

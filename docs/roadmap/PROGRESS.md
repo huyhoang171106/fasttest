@@ -72,6 +72,21 @@ P1 → P7 needs P3 (+P6); P8 needs P0 only; P9 needs P3+P4.
   `crates/fasttest-core/tests/derive_prop.rs`, golden rows in
   `tests/derive_truth_table.rs`; resolved collision rows recorded in
   ARCHITECTURE §2.)
+- [x] Store migration 0001 exactly CONTRACTS §6 STRICT DDL, forward-only
+  one-transaction migrations, newer DB read-only; `running` row before
+  spawn + `abandoned` recovery; state-dir resolution/layout 0700/0600
+  with symlinked dirs refused (T12); WAL pragmas; corruption rename +
+  reindex from `meta.json`; ULID ids and prefix refs. (P0 task 5:
+  `igl test -p fasttest-store` green — 34 tests incl. exact-schema dump
+  vs §6, induced-migration rollback, kill-and-reopen abandonment,
+  2-process writers, corrupt/reindex round trip; VAL-STORE-001..009.
+  `RunStatus` is rebuilt via `RunStatus::derive` from stored
+  verdict/verified/exit columns or the persisted `DeriveInput` in
+  meta.json, never deserialized.)
+- [x] `.fasttest` creation rules. (P0 task 6: user-created
+  `<root>/.fasttest/` honoured with `.gitignore` `*`; unwritable XDG
+  falls back in-repo with `state_in_repo`; covered in the store layout
+  tests above.)
 - [ ] `verify.sh` fails when `trim-2` is modified.
 - [ ] Boundary gate hard-fails on a missing `crates/fasttest/src/cli` or `crates/fasttest/src/mcp` dir and its seeded-violation self-test passes (R4-C1; landed at triage, gate evidence in `scripts/verify.sh`).
 

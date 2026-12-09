@@ -10,3 +10,18 @@ workspace = true
 
 [dependencies]
 fasttest-core = { path = "../fasttest-core" }
+# STANDARDS §2.4 pre-approved set. rusqlite (bundled) owns the DB,
+# ulid mints run ids (ADR-010), sha2 hashes workspace roots (ADR-010),
+# serde/serde_json own meta.json + JSON columns (CONTRACTS §5/§6),
+# thiserror types StoreError.
+rusqlite = { version = "0.43", features = ["bundled"] }
+ulid = "1.2"
+sha2 = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[dev-dependencies]
+# Direct-SQL evidence in integration tests (schema/pragma dumps are
+# asserted against a raw connection, independent of Store queries).
+rusqlite = { version = "0.43", features = ["bundled"] }
