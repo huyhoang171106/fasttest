@@ -3,3 +3,5 @@ target/
 .fasttest/
 .env
 openkodo.txt
+
+Igel.lock.bin

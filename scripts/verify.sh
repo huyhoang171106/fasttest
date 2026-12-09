@@ -12,7 +12,7 @@ if [[ ! -f Cargo.toml ]]; then
 fi
 
 echo "== boundaries"
-if rg -n 'use crate::(exec|store|select)|fasttest_(exec|store)::' src/cli src/mcp 2>/dev/null; then
+if rg -n 'use crate::(exec|store|select)|fasttest_(exec|store)::' crates/fasttest/src/cli crates/fasttest/src/mcp; then
   echo "FAIL: cli/mcp must call only service (ARCHITECTURE §1)"; exit 1
 fi
 echo "== fmt";    igl fmt --check
