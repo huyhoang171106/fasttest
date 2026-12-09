@@ -1,0 +1,6 @@
+▸ resolved 2 packages (0ms)
+▸ created Cargo.lock
+
+✗ test binaries failed: crate-a (unit tests: lib), crate-b (unit tests: lib)
+  2 passed · 2 failed · 0 ignored · 0.12s
+  note: `igl test --failed` runs only what failed

@@ -1,0 +1,65 @@
+   Compiling crate-b v0.1.0 (/tmp/fasttest-capture/work/crate-b)
+   Compiling crate-a v0.1.0 (/tmp/fasttest-capture/work/crate-a)
+{"reason":"compiler-artifact","package_id":"path+file:///tmp/fasttest-capture/work/crate-a#0.1.0","manifest_path":"/tmp/fasttest-capture/work/crate-a/Cargo.toml","target":{"kind":["lib"],"crate_types":["lib"],"name":"crate_a","src_path":"/tmp/fasttest-capture/work/crate-a/src/lib.rs","edition":"2024","doc":true,"doctest":true,"test":true},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":false},"features":[],"filenames":["/tmp/fasttest-capture/work/target/debug/deps/libcrate_a-878ce48f0225f31e.rlib","/tmp/fasttest-capture/work/target/debug/deps/libcrate_a-878ce48f0225f31e.rmeta"],"executable":null,"fresh":false}
+{"reason":"compiler-artifact","package_id":"path+file:///tmp/fasttest-capture/work/crate-b#0.1.0","manifest_path":"/tmp/fasttest-capture/work/crate-b/Cargo.toml","target":{"kind":["lib"],"crate_types":["lib"],"name":"crate_b","src_path":"/tmp/fasttest-capture/work/crate-b/src/lib.rs","edition":"2024","doc":true,"doctest":true,"test":true},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":false},"features":[],"filenames":["/tmp/fasttest-capture/work/target/debug/deps/libcrate_b-ee97db1a6f91278b.rlib","/tmp/fasttest-capture/work/target/debug/deps/libcrate_b-ee97db1a6f91278b.rmeta"],"executable":null,"fresh":false}
+{"reason":"compiler-artifact","package_id":"path+file:///tmp/fasttest-capture/work/crate-b#0.1.0","manifest_path":"/tmp/fasttest-capture/work/crate-b/Cargo.toml","target":{"kind":["lib"],"crate_types":["lib"],"name":"crate_b","src_path":"/tmp/fasttest-capture/work/crate-b/src/lib.rs","edition":"2024","doc":true,"doctest":true,"test":true},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":true},"features":[],"filenames":["/tmp/fasttest-capture/work/target/debug/deps/crate_b-944184d72de9fc16"],"executable":"/tmp/fasttest-capture/work/target/debug/deps/crate_b-944184d72de9fc16","fresh":false}
+{"reason":"compiler-artifact","package_id":"path+file:///tmp/fasttest-capture/work/crate-a#0.1.0","manifest_path":"/tmp/fasttest-capture/work/crate-a/Cargo.toml","target":{"kind":["lib"],"crate_types":["lib"],"name":"crate_a","src_path":"/tmp/fasttest-capture/work/crate-a/src/lib.rs","edition":"2024","doc":true,"doctest":true,"test":true},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":true},"features":[],"filenames":["/tmp/fasttest-capture/work/target/debug/deps/crate_a-32a5eebedb8c0075"],"executable":"/tmp/fasttest-capture/work/target/debug/deps/crate_a-32a5eebedb8c0075","fresh":false}
+{"reason":"build-finished","success":true}
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/deps/crate_a-32a5eebedb8c0075)
+
+running 2 tests
+test tests::a_only ... ok
+test tests::shared_name ... FAILED
+
+failures:
+
+---- tests::shared_name stdout ----
+
+thread 'tests::shared_name' (295942) panicked at crate-a/src/lib.rs:4:24:
+boom
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::shared_name
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p crate-a --lib`
+     Running unittests src/lib.rs (target/debug/deps/crate_b-944184d72de9fc16)
+
+running 2 tests
+test tests::b_only ... ok
+test tests::shared_name ... FAILED
+
+failures:
+
+---- tests::shared_name stdout ----
+
+thread 'tests::shared_name' (295945) panicked at crate-b/src/lib.rs:4:24:
+boom
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::shared_name
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p crate-b --lib`
+   Doc-tests crate_a
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests crate_b
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: 2 targets failed:
+    `-p crate-a --lib`
+    `-p crate-b --lib`

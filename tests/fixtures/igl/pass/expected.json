@@ -1,0 +1,78 @@
+{
+  "candidate_verdict": "passed",
+  "diagnostics": [],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "igl",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "skipped",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::ignored_one",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::passes_one",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::passes_two",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "src/lib.rs - documented (line 7)",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 0,
+    "verdict": "passed",
+    "verified": true
+  },
+  "tests_run": 3,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 3,
+    "skipped": 1,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

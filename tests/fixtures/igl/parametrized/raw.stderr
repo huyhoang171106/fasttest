@@ -1,0 +1,6 @@
+▸ resolved 1 package (0ms)
+▸ created Cargo.lock
+
+✗ 1 test binary failed: probe (unit tests: lib)
+  10 passed · 1 failed · 1 ignored · 0.08s
+  note: `igl test --failed` runs only what failed

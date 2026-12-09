@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="3" skipped="0" failures="1" errors="0" uuid="00000000-0000-0000-0000-000000000000" timestamp="2026-01-01T00:00:00+00:00" time="0.01">
+    <testsuite name="probe" tests="3" skipped="0" errors="0" failures="1">
+        <testcase name="tests::passes_one" classname="probe" timestamp="2026-01-01T00:00:00+00:00" time="0.001"/>
+        <testcase name="tests::passes_two" classname="probe" timestamp="2026-01-01T00:00:00+00:00" time="0.002">
+            <failure message="thread &apos;tests::passes_two&apos; (424242) panicked at src/lib.rs:14:19" type="test failure with exit code 101">thread 'tests::passes_two' (424242) panicked at src/lib.rs:14:19:
+assertion `left == right` failed
+  left: 4
+ right: 99</failure>
+        </testcase>
+        <testcase name="tests::passes_three" classname="pro

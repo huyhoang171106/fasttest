@@ -1,0 +1,112 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "E0308",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "compile_error",
+      "message": "error[E0308]: mismatched types",
+      "origin": "build",
+      "raw_span": null,
+      "site": {
+        "col": 1,
+        "file": "src/lib.rs",
+        "line": 9,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "parsed",
+        "outcome": "parsed"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "thread 'tests::passes_two' (PID) panicked at src/lib.rs:14:19:\nassertion `left == right` failed\n  left: 4\n right: 99",
+      "origin": "test",
+      "raw_span": {
+        "end": 1601,
+        "start": 1446,
+        "stream": "stdout"
+      },
+      "site": {
+        "col": 19,
+        "file": "src/lib.rs",
+        "line": 14,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::passes_two",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": false,
+  "exit_agreement": "agrees",
+  "framework": "cargo",
+  "incomplete": true,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "parsed",
+  "outcomes": [
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::passes_one",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::passes_two",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 2,
+  "totals": {
+    "errored": 0,
+    "failed": 1,
+    "not_run": 0,
+    "passed": 1,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": [
+    "parse_error",
+    "doctests_not_run"
+  ]
+}

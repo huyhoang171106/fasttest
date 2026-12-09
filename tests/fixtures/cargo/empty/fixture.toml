@@ -1,0 +1,9 @@
+framework = "cargo"
+case = "empty"
+runner = "cargo"
+runner_version = "cargo 1.98.1 (797e8a9bc 2026-08-05)"
+command = "cargo test --message-format=json zz_no_match_zz"
+captured_at = "2026-12-09"
+exit_kind = "code:0"
+invocation = "test"
+doctests_present = true

@@ -1,0 +1,9 @@
+framework = "nextest"
+case = "timeout-partial"
+runner = "nextest"
+runner_version = "cargo-nextest 0.9.152 (26ebeda79 2026-11-13)"
+command = "cargo nextest run --tool-config-file fasttest:<run>/nextest-tool-config.toml (killed after 3s)"
+captured_at = "2026-12-09"
+exit_kind = "timed_out"
+invocation = "test"
+doctests_present = true

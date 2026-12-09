@@ -1,0 +1,32 @@
+   Compiling probe v0.1.0 (/tmp/fasttest-capture/work)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s
+────────────
+ Nextest run ID db24c513-a414-4113-a34b-98852dca2dbe with nextest profile: default
+    Starting 2 tests across 1 binary (1 test skipped)
+        PASS [   0.005s] (1/2) probe tests::passes_one
+        FAIL [   0.005s] (2/2) probe tests::passes_two
+  stdout ───
+
+    running 1 test
+    test tests::passes_two ... FAILED
+
+    failures:
+
+    failures:
+        tests::passes_two
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'tests::passes_two' (296267) panicked at src/lib.rs:23:9:
+    assertion `left == right` failed: wrong sum for ünicode テスト
+      left: 4
+     right: 99
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+  Cancelling due to test failure
+────────────
+     Summary [   0.006s] 2 tests run: 1 passed, 1 failed, 1 skipped
+        FAIL [   0.005s] (2/2) probe tests::passes_two
+error: test run failed

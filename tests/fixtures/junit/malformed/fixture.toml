@@ -1,0 +1,10 @@
+framework = "junit"
+case = "malformed"
+runner = "nextest"
+runner_version = "cargo-nextest 0.9.152 (26ebeda79 2026-11-13)"
+command = "cargo nextest run (hand-written truncated junit)"
+captured_at = "2026-12-09"
+exit_kind = "code:101"
+invocation = "test"
+doctests_present = true
+notes = "hand-written truncated capture"

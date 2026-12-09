@@ -1,0 +1,9 @@
+framework = "igl"
+case = "collection"
+runner = "igl"
+runner_version = "igl 2027.0.0 (f5cc921d4 2026-10-25)"
+command = "igl test --message-format=json "
+captured_at = "2026-12-09"
+exit_kind = "code:1"
+invocation = "test"
+doctests_present = true

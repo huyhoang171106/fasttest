@@ -1,0 +1,53 @@
+   Compiling probe v0.1.0 (/tmp/fasttest-capture/work)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+────────────
+ Nextest run ID 73cba766-df65-45cb-8607-8a9daed5a52a with nextest profile: default
+    Starting 4 tests across 1 binary (1 test skipped)
+        PASS [   0.003s] (1/4) probe tests::passes_two
+        FAIL [   0.004s] (2/4) probe unicode_cases::テスト_üricode
+  stdout ───
+
+    running 1 test
+    test unicode_cases::テスト_üricode ... FAILED
+
+    failures:
+
+    failures:
+        unicode_cases::テスト_üricode
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'unicode_cases::テスト_üricode' (296688) panicked at src/lib.rs:37:9:
+    assertion `left == right` failed: unicode ident failure ✓
+      left: 1
+     right: 2
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+  Cancelling due to test failure: 2 tests still running
+        FAIL [   0.003s] (3/4) probe unicode_cases::writes_non_utf8
+  stdout ───
+
+    running 1 test
+    raw �� bytestest unicode_cases::writes_non_utf8 ... FAILED
+
+    failures:
+
+    failures:
+        unicode_cases::writes_non_utf8
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'unicode_cases::writes_non_utf8' (296687) panicked at src/lib.rs:44:9:
+    after non-utf8
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        PASS [   0.004s] (4/4) probe tests::passes_one
+────────────
+     Summary [   0.004s] 4 tests run: 2 passed, 2 failed, 1 skipped
+        FAIL [   0.004s] (2/4) probe unicode_cases::テスト_üricode
+        FAIL [   0.003s] (3/4) probe unicode_cases::writes_non_utf8
+error: test run failed

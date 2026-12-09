@@ -1,0 +1,579 @@
+//! Shared JUnit XML parser (ARCHITECTURE §4, ADR-021, VAL-ADAPT1-008).
+//!
+//! One parser drives every JUnit reporter (nextest now; pytest,
+//! Maven, Gradle, playwright later) so totals cannot diverge between
+//! adapters. Streaming via quick-xml: malformed or truncated input
+//! keeps the testcases parsed so far, sets `incomplete`, and appends
+//! a `parse_error` diagnostic carrying a byte offset and tail — it
+//! never panics and never drops earlier cases.
+//!
+//! Format notes handled here:
+//! - `<testcase>` children `<failure>`/`<error>`/`<skipped>` carry
+//!   `message`/`type` attributes and a text body; `<system-out>` and
+//!   `<system-err>` are captured as fallback message sources.
+//! - Nameless `<testcase/>` elements (pytest writes one on SIGINT)
+//!   are ignored (ADR-021).
+//! - Parametrized names `test_x[case-1]` split into name + params so
+//!   `TestId` keeps them distinct (VAL-ADAPT1-011).
+//! - xunit1 `file`/`line` attributes are 0-based; callers from
+//!   pytest pass `line_zero_based: true` to convert to 1-based.
+
+use std::io::Cursor;
+
+use quick_xml::Reader;
+use quick_xml::events::Event;
+
+use crate::adapters::{MAX_JUNIT_TESTCASES, cap_message, common, push_warning};
+use crate::model::{
+    DiagKind, Diagnostic, Ecosystem, Evidence, FieldEvidence, Origin, Outcome, Site, TestId,
+};
+
+/// Context the shared parser needs from its caller.
+#[derive(Debug, Clone, Copy)]
+pub struct JunitCtx<'a> {
+    pub ecosystem: Ecosystem,
+    /// xunit1 lines are 0-based (pytest); nextest XML has no lines.
+    pub line_zero_based: bool,
+    /// Repo root for frame classification.
+    pub root: &'a str,
+}
+
+impl<'a> JunitCtx<'a> {
+    pub fn new(ecosystem: Ecosystem) -> Self {
+        Self {
+            ecosystem,
+            line_zero_based: false,
+            root: "",
+        }
+    }
+}
+
+/// Result of parsing one JUnit document.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct JunitOutcome {
+    pub records: Vec<crate::adapters::TestOutcomeRecord>,
+    pub diagnostics: Vec<Diagnostic>,
+    /// Truncated input, a read error, or the testcase cap was hit.
+    pub incomplete: bool,
+    /// Byte offset of the parse error, when truncated/malformed.
+    pub error_offset: Option<u64>,
+    /// Nameless testcase elements ignored (pytest SIGINT rule).
+    pub nameless_ignored: u32,
+}
+
+#[derive(Default)]
+struct CaseBuilder {
+    name: Option<String>,
+    classname: String,
+    file: String,
+    line: Option<u32>,
+    time_ms: Option<u64>,
+    failure_body: String,
+    failure_message: String,
+    failure_type: String,
+    error_body: String,
+    error_message: String,
+    error_type: String,
+    skipped_message: String,
+    system_out: String,
+    system_err: String,
+    has_failure: bool,
+    has_error: bool,
+    has_skipped: bool,
+}
+
+/// Unescape the five predefined XML entities plus numeric character
+/// references (quick-xml 0.41 no longer unescapes text events).
+fn xml_unescape(s: &str) -> String {
+    if !s.contains('&') {
+        return s.to_owned();
+    }
+    let mut out = String::with_capacity(s.len());
+    let bytes = s.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'&'
+            && let Some(semi) = s[i..].find(';')
+        {
+            let ent = &s[i + 1..i + semi];
+            let replacement: Option<String> = match ent {
+                "lt" => Some("<".to_owned()),
+                "gt" => Some(">".to_owned()),
+                "quot" => Some("\"".to_owned()),
+                "apos" => Some("'".to_owned()),
+                "amp" => Some("&".to_owned()),
+                _ => {
+                    if let Some(num) = ent.strip_prefix("#x").or_else(|| ent.strip_prefix("#X")) {
+                        u32::from_str_radix(num, 16)
+                            .ok()
+                            .and_then(char::from_u32)
+                            .map(|c| c.to_string())
+                    } else if let Some(num) = ent.strip_prefix('#') {
+                        num.parse::<u32>()
+                            .ok()
+                            .and_then(char::from_u32)
+                            .map(|c| c.to_string())
+                    } else {
+                        None
+                    }
+                }
+            };
+            if let Some(r) = replacement {
+                out.push_str(&r);
+                i += semi + 1;
+                continue;
+            }
+        }
+        // Push one full UTF-8 char.
+        let ch_len = utf8_len(bytes[i]);
+        let end = (i + ch_len).min(bytes.len());
+        out.push_str(&s[i..end]);
+        i = end;
+    }
+    out
+}
+
+fn utf8_len(b: u8) -> usize {
+    if b < 0x80 {
+        1
+    } else if b >> 5 == 0b110 {
+        2
+    } else if b >> 4 == 0b1110 {
+        3
+    } else {
+        4
+    }
+}
+
+fn attr_str(e: &quick_xml::events::BytesStart<'_>, key: &str) -> Option<String> {
+    for a in e.attributes().with_checks(false) {
+        let Ok(a) = a else { continue };
+        if a.key.as_ref() == key.as_bytes() {
+            if let Ok(v) = a.normalized_value(quick_xml::XmlVersion::Implicit1_0) {
+                return Some(v.into_owned());
+            }
+            return Some(String::from_utf8_lossy(&a.value).into_owned());
+        }
+    }
+    None
+}
+
+fn split_params(name: &str) -> (String, String) {
+    if let Some(open) = name.rfind('[')
+        && name.ends_with(']')
+        && open + 1 < name.len()
+    {
+        return (
+            name[..open].to_owned(),
+            name[open + 1..name.len() - 1].to_owned(),
+        );
+    }
+    (name.to_owned(), String::new())
+}
+
+fn parse_time_ms(s: &str) -> Option<u64> {
+    let secs: f64 = s.trim().parse().ok()?;
+    if secs.is_finite() && secs >= 0.0 {
+        Some((secs * 1000.0).round() as u64)
+    } else {
+        None
+    }
+}
+
+fn structured() -> FieldEvidence {
+    FieldEvidence {
+        outcome: Evidence::Structured,
+        message: Evidence::Structured,
+        frames: Evidence::Structured,
+        location: Evidence::Structured,
+    }
+}
+
+/// Parse a whole JUnit document (bounded, panic-free).
+pub fn parse_junit(bytes: &[u8], ctx: &JunitCtx<'_>) -> JunitOutcome {
+    let mut out = JunitOutcome::default();
+    let mut reader = Reader::from_reader(Cursor::new(bytes));
+    let mut buf: Vec<u8> = Vec::new();
+    let mut suite_name = String::new();
+    let mut suite_depth_suite: Vec<String> = Vec::new();
+    let mut case: Option<CaseBuilder> = None;
+    // Which element's text we are accumulating into.
+    let mut text_target: Option<&'static str> = None;
+    let mut text_buf = String::new();
+    let mut pending_error: Option<(String, String)> = None; // (message, type) for suite-level <error> outside testcase
+
+    macro_rules! finish_case {
+        () => {
+            if let Some(mut c) = case.take() {
+                emit_case(&mut out, &mut c, &suite_name, ctx);
+            }
+        };
+    }
+
+    loop {
+        if out.records.len() >= MAX_JUNIT_TESTCASES {
+            out.incomplete = true;
+            out.error_offset = Some(reader.buffer_position());
+            break;
+        }
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) => {
+                let tag = String::from_utf8_lossy(e.name().as_ref()).into_owned();
+                match tag.as_str() {
+                    "testsuite" => {
+                        suite_name = attr_str(&e, "name").unwrap_or_default();
+                        suite_depth_suite.push(suite_name.clone());
+                    }
+                    "testcase" => {
+                        finish_case!();
+                        let mut c = CaseBuilder {
+                            name: attr_str(&e, "name"),
+                            classname: attr_str(&e, "classname").unwrap_or_default(),
+                            file: attr_str(&e, "file").unwrap_or_default(),
+                            line: attr_str(&e, "line").and_then(|v| v.trim().parse().ok()),
+                            time_ms: attr_str(&e, "time").and_then(|v| parse_time_ms(&v)),
+                            ..CaseBuilder::default()
+                        };
+                        if c.name.as_deref().map(str::is_empty).unwrap_or(true) {
+                            out.nameless_ignored += 1;
+                            c.name = None;
+                        }
+                        case = Some(c);
+                    }
+                    "failure" => {
+                        text_target = Some("failure");
+                        text_buf.clear();
+                        if let Some(c) = &mut case {
+                            c.has_failure = true;
+                            c.failure_message = attr_str(&e, "message").unwrap_or_default();
+                            c.failure_type = attr_str(&e, "type").unwrap_or_default();
+                        }
+                    }
+                    "error" => {
+                        text_target = Some("error");
+                        text_buf.clear();
+                        let m = attr_str(&e, "message").unwrap_or_default();
+                        let t = attr_str(&e, "type").unwrap_or_default();
+                        if let Some(c) = &mut case {
+                            c.has_error = true;
+                            c.error_message = m;
+                            c.error_type = t;
+                        } else {
+                            pending_error = Some((m, t));
+                        }
+                    }
+                    "skipped" => {
+                        text_target = Some("skipped");
+                        text_buf.clear();
+                        if let Some(c) = &mut case {
+                            c.has_skipped = true;
+                            c.skipped_message = attr_str(&e, "message").unwrap_or_default();
+                        }
+                    }
+                    "system-out" => {
+                        text_target = Some("system-out");
+                        text_buf.clear();
+                    }
+                    "system-err" => {
+                        text_target = Some("system-err");
+                        text_buf.clear();
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Empty(e)) => {
+                let tag = String::from_utf8_lossy(e.name().as_ref()).into_owned();
+                if tag == "testcase" {
+                    finish_case!();
+                    let mut c = CaseBuilder {
+                        name: attr_str(&e, "name"),
+                        classname: attr_str(&e, "classname").unwrap_or_default(),
+                        file: attr_str(&e, "file").unwrap_or_default(),
+                        line: attr_str(&e, "line").and_then(|v| v.trim().parse().ok()),
+                        time_ms: attr_str(&e, "time").and_then(|v| parse_time_ms(&v)),
+                        ..CaseBuilder::default()
+                    };
+                    if c.name.as_deref().map(str::is_empty).unwrap_or(true) {
+                        out.nameless_ignored += 1;
+                        c.name = None;
+                    }
+                    case = Some(c);
+                    finish_case!();
+                } else if tag == "skipped"
+                    && let Some(c) = &mut case
+                {
+                    c.has_skipped = true;
+                }
+            }
+            Ok(Event::Text(e)) => {
+                if text_target.is_some() {
+                    let s = e
+                        .decode()
+                        .map(|c| c.into_owned())
+                        .unwrap_or_else(|_| String::from_utf8_lossy(e.as_ref()).into_owned());
+                    text_buf.push_str(&xml_unescape(&s));
+                }
+            }
+            Ok(Event::CData(e)) => {
+                if text_target.is_some() {
+                    text_buf.push_str(&String::from_utf8_lossy(e.as_ref()));
+                }
+            }
+            Ok(Event::End(e)) => {
+                let tag = String::from_utf8_lossy(e.name().as_ref()).into_owned();
+                match tag.as_str() {
+                    "failure" => {
+                        if let Some(c) = &mut case {
+                            c.failure_body = std::mem::take(&mut text_buf);
+                        }
+                        text_target = None;
+                    }
+                    "error" => {
+                        if let Some(c) = &mut case {
+                            c.error_body = std::mem::take(&mut text_buf);
+                        } else if let Some((m, t)) = pending_error.take() {
+                            let body = std::mem::take(&mut text_buf);
+                            let message = if body.trim().is_empty() {
+                                m.clone()
+                            } else {
+                                body.trim().to_owned()
+                            };
+                            out.diagnostics.push(Diagnostic {
+                                origin: Origin::Collection,
+                                kind: DiagKind::CollectionError,
+                                test: None,
+                                error_type: if t.is_empty() { None } else { Some(t) },
+                                message: cap_message(message),
+                                site: None,
+                                frames: Vec::new(),
+                                raw_span: None,
+                                evidence: structured(),
+                            });
+                        }
+                        text_target = None;
+                    }
+                    "skipped" => {
+                        if let Some(c) = &mut case {
+                            if c.skipped_message.is_empty() {
+                                c.skipped_message = std::mem::take(&mut text_buf);
+                            } else {
+                                text_buf.clear();
+                            }
+                        }
+                        text_target = None;
+                    }
+                    "system-out" => {
+                        if let Some(c) = &mut case {
+                            c.system_out = std::mem::take(&mut text_buf);
+                        }
+                        text_target = None;
+                    }
+                    "system-err" => {
+                        if let Some(c) = &mut case {
+                            c.system_err = std::mem::take(&mut text_buf);
+                        }
+                        text_target = None;
+                    }
+                    "testcase" => finish_case!(),
+                    "testsuite" => {
+                        finish_case!();
+                        suite_depth_suite.pop();
+                        suite_name = suite_depth_suite.last().cloned().unwrap_or_default();
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Eof) => break,
+            Ok(_) => {}
+            Err(_) => {
+                out.incomplete = true;
+                out.error_offset = Some(reader.buffer_position());
+                break;
+            }
+        }
+        buf.clear();
+    }
+    // A case still open at EOF is retained only if complete enough
+    // (named); truncated mid-case keeps earlier cases (VAL-ADAPT1-008).
+    finish_case!();
+
+    if out.incomplete {
+        let offset = out.error_offset.unwrap_or(0);
+        let tail_start = (offset as usize).min(bytes.len());
+        let tail: String = String::from_utf8_lossy(&bytes[tail_start..])
+            .chars()
+            .take(80)
+            .collect();
+        out.diagnostics.push(Diagnostic {
+            origin: Origin::Harness,
+            kind: DiagKind::ParseError,
+            test: None,
+            error_type: Some("junit_parse_error".to_owned()),
+            message: cap_message(format!("junit parse_error at byte {offset}: {tail}")),
+            site: None,
+            frames: Vec::new(),
+            raw_span: None,
+            evidence: common::parsed_evidence(),
+        });
+    }
+    out
+}
+
+fn emit_case(out: &mut JunitOutcome, c: &mut CaseBuilder, suite_name: &str, ctx: &JunitCtx<'_>) {
+    let Some(raw_name) = c.name.take() else {
+        return;
+    };
+    if raw_name.is_empty() {
+        out.nameless_ignored += 1;
+        return;
+    }
+    let (name, params) = split_params(&raw_name);
+    let suite = if !c.classname.is_empty() {
+        vec![c.classname.clone()]
+    } else if !suite_name.is_empty() {
+        vec![suite_name.to_owned()]
+    } else {
+        Vec::new()
+    };
+    let test = TestId {
+        ecosystem: ctx.ecosystem,
+        file: c.file.clone(),
+        suite,
+        name: name.clone(),
+        params,
+    };
+    let outcome = if c.has_error {
+        Outcome::Errored
+    } else if c.has_failure {
+        Outcome::Failed
+    } else if c.has_skipped {
+        Outcome::Skipped
+    } else {
+        Outcome::Passed
+    };
+    out.records.push(crate::adapters::TestOutcomeRecord {
+        test: test.clone(),
+        outcome,
+        duration_ms: c.time_ms,
+    });
+
+    if outcome == Outcome::Failed || outcome == Outcome::Errored {
+        let (body, msg_attr, ty) = if c.has_error {
+            (
+                std::mem::take(&mut c.error_body),
+                std::mem::take(&mut c.error_message),
+                std::mem::take(&mut c.error_type),
+            )
+        } else {
+            (
+                std::mem::take(&mut c.failure_body),
+                std::mem::take(&mut c.failure_message),
+                std::mem::take(&mut c.failure_type),
+            )
+        };
+        let mut message_src = if body.trim().is_empty() {
+            msg_attr.clone()
+        } else {
+            body.trim().to_owned()
+        };
+        if message_src.trim().is_empty() && !c.system_err.trim().is_empty() {
+            message_src = c.system_err.trim().to_owned();
+        }
+        // Rust panic site (nextest bodies) + doctest bundle mapping.
+        let (message, panic_site, frames) =
+            common::panic_diagnostic(&message_src, &raw_name, ctx.root);
+        let site = if !c.file.is_empty() {
+            let line = c.line.unwrap_or(0);
+            let line = if ctx.line_zero_based {
+                line.saturating_add(1)
+            } else {
+                line
+            };
+            Some(Site {
+                file: c.file.clone(),
+                line,
+                col: None,
+                symbol: None,
+            })
+        } else {
+            panic_site
+        };
+        out.diagnostics.push(Diagnostic {
+            origin: Origin::Test,
+            kind: if outcome == Outcome::Errored {
+                DiagKind::TestError
+            } else {
+                DiagKind::TestFailure
+            },
+            test: Some(test),
+            error_type: if ty.is_empty() { None } else { Some(ty) },
+            message,
+            site,
+            frames,
+            raw_span: None,
+            evidence: structured(),
+        });
+    }
+}
+
+/// The shared JUnit parser as a `Parser` (not a selectable runner;
+/// nextest's parser delegates here with the Nextest exit policy).
+#[derive(Debug, Default)]
+pub struct JunitParser;
+
+impl crate::adapters::Parser for JunitParser {
+    fn framework(&self) -> crate::model::Framework {
+        crate::model::Framework::Junit
+    }
+
+    fn parse(
+        &self,
+        stdout: &mut dyn std::io::Read,
+        stderr: &mut dyn std::io::Read,
+        ctx: &crate::adapters::ParseCtx,
+    ) -> crate::adapters::ParseResult {
+        let _ = crate::adapters::read_stream_bounded(stdout);
+        let _ = crate::adapters::read_stream_bounded(stderr);
+        let xml = ctx
+            .artifacts
+            .iter()
+            .find(|a| a.name.ends_with(".xml"))
+            .map(|a| a.bytes.as_slice())
+            .unwrap_or(&[]);
+        let res = parse_junit(xml, &JunitCtx::new(Ecosystem::Other));
+        let mut warnings = Vec::new();
+        if res.incomplete {
+            push_warning(&mut warnings, "parse_error");
+        }
+        let totals = crate::adapters::TestTotals::from_outcomes(&res.records);
+        let facts = crate::adapters::ParsedFacts {
+            failures: totals.failures(),
+            error_diagnostics: res
+                .diagnostics
+                .iter()
+                .filter(|d| d.origin == Origin::Collection)
+                .count() as u32,
+            tests_run: totals.executed(),
+            incomplete: res.incomplete,
+        };
+        let (candidate, agreement) =
+            crate::adapters::ExitPolicy::Junit.assess(ctx.exit, ctx.invocation, facts);
+        let min_evidence = crate::adapters::min_evidence_of(&res.diagnostics, Evidence::Structured);
+        crate::adapters::ParseResult {
+            diagnostics: res.diagnostics,
+            outcomes: res.records,
+            totals,
+            candidate_verdict: candidate,
+            exit_agreement: agreement,
+            min_evidence,
+            doctests_complete: true,
+            incomplete: res.incomplete,
+            warnings,
+            lint_warnings: 0,
+        }
+    }
+
+    fn exit_policy(&self) -> crate::adapters::ExitPolicy {
+        crate::adapters::ExitPolicy::Junit
+    }
+}

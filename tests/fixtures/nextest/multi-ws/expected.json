@@ -1,0 +1,108 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "test failure with exit code 101",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "thread tests::shared_name (300053) panicked at crate-a/src/lib.rs:4:24:\nboom\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": 24,
+        "file": "crate-a/src/lib.rs",
+        "line": 4,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::shared_name",
+        "params": "",
+        "suite": [
+          "crate-a"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "nextest",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::b_only",
+        "params": "",
+        "suite": [
+          "crate-b"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::shared_name",
+        "params": "",
+        "suite": [
+          "crate-b"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::shared_name",
+        "params": "",
+        "suite": [
+          "crate-a"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::a_only",
+        "params": "",
+        "suite": [
+          "crate-a"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 4,
+  "totals": {
+    "errored": 0,
+    "failed": 1,
+    "not_run": 0,
+    "passed": 3,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

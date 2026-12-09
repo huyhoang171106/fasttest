@@ -1,0 +1,76 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "parsed",
+        "outcome": "parsed"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Test executable failed (exit status: 101).\n\nstderr:\n\nthread 'main' (PID) panicked at /dev/shm/hoang-agent-tmp/rustdoctestMb8nyf/doctest_bundle_2024.rs:6:1:\nassertion `left == right` failed\n  left: 4\n right: 7\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+      "origin": "test",
+      "raw_span": {
+        "end": 1251,
+        "start": 908,
+        "stream": "stdout"
+      },
+      "site": {
+        "col": null,
+        "file": "src/lib.rs",
+        "line": 7,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "src/lib.rs - documented (line 7)",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "cargo",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "parsed",
+  "outcomes": [
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "src/lib.rs - documented (line 7)",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 1,
+  "totals": {
+    "errored": 0,
+    "failed": 1,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

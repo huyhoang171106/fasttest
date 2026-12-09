@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="4" skipped="0" failures="2" errors="0" uuid="73cba766-df65-45cb-8607-8a9daed5a52a" timestamp="2026-12-09T20:51:08.494+07:00" time="0.004">
+    <testsuite name="probe" tests="4" skipped="0" errors="0" failures="2">
+        <testcase name="tests::passes_two" classname="probe" timestamp="2026-12-09T20:51:08.494+07:00" time="0.003"/>
+        <testcase name="unicode_cases::テスト_üricode" classname="probe" timestamp="2026-12-09T20:51:08.494+07:00" time="0.004">
+            <failure message="thread &apos;unicode_cases::テスト_üricode&apos; (296688) panicked at src/lib.rs:37:9" type="test failure with exit code 101">thread &apos;unicode_cases::テスト_üricode&apos; (296688) panicked at src/lib.rs:37:9:
+assertion `left == right` failed: unicode ident failure ✓
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace</failure>
+            <system-out>
+running 1 test
+test unicode_cases::テスト_üricode ... FAILED
+
+failures:
+
+failures:
+    unicode_cases::テスト_üricode
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+</system-out>
+            <system-err>
+thread &apos;unicode_cases::テスト_üricode&apos; (296688) panicked at src/lib.rs:37:9:
+assertion `left == right` failed: unicode ident failure ✓
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+        </testcase>
+        <testcase name="unicode_cases::writes_non_utf8" classname="probe" timestamp="2026-12-09T20:51:08.494+07:00" time="0.003">
+            <failure message="thread &apos;unicode_cases::writes_non_utf8&apos; (296687) panicked at src/lib.rs:44:9" type="test failure with exit code 101">thread &apos;unicode_cases::writes_non_utf8&apos; (296687) panicked at src/lib.rs:44:9:
+after non-utf8
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace</failure>
+            <system-out>
+running 1 test
+raw �� bytestest unicode_cases::writes_non_utf8 ... FAILED
+
+failures:
+
+failures:
+    unicode_cases::writes_non_utf8
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+</system-out>
+            <system-err>
+thread &apos;unicode_cases::writes_non_utf8&apos; (296687) panicked at src/lib.rs:44:9:
+after non-utf8
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+        </testcase>
+        <testcase name="tests::passes_one" classname="probe" timestamp="2026-12-09T20:51:08.494+07:00" time="0.004"/>
+    </testsuite>
+</testsuites>

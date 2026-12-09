@@ -1,0 +1,12 @@
+   Compiling probe v0.1.0 (/tmp/fasttest-capture/work)
+error[E0308]: mismatched types
+  --> src/lib.rs:37:23
+   |
+37 |         let _x: i32 = "nope";
+   |                 ---   ^^^^^^ expected `i32`, found `&str`
+   |                 |
+   |                 expected due to this
+
+For more information about this error, try `rustc --explain E0308`.
+error: could not compile `probe` (lib test) due to 1 previous error
+error: command `/home/hoang/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo '--color=auto' test --no-run '--message-format=json-render-diagnostics'` exited with code 101

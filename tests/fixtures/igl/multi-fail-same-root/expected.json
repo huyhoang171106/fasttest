@@ -1,0 +1,125 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "thread 'tests::passes_one' (PID) panicked at src/lib.rs:18:9:\nassertion `left == right` failed: first failure\n  left: 3\n right: 31\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": 9,
+        "file": "src/lib.rs",
+        "line": 18,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::passes_one",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "thread 'tests::passes_two' (PID) panicked at src/lib.rs:23:9:\nassertion `left == right` failed: second failure\n  left: 4\n right: 41",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": 9,
+        "file": "src/lib.rs",
+        "line": 23,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::passes_two",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "igl",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "skipped",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::ignored_one",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::passes_one",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::passes_two",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 2,
+  "totals": {
+    "errored": 0,
+    "failed": 2,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 1,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

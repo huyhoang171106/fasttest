@@ -1,0 +1,15 @@
+{"reason":"compiler-artifact","package_id":"path+file://$PROJ#probe@0.1.0","manifest_path":"$PROJ/Cargo.toml","target":{"kind":["lib"],"crate_types":["lib"],"name":"probe","src_path":"$PROJ/src/lib.rs","edition":"2024","doc":true,"doctest":true,"test":true},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":true},"features":[],"filenames":["$PROJ/target/debug/deps/probe-0123456789abcdef"],"executable":"$PROJ/target/debug/deps/probe-0123456789abcdef","fresh":false}
+{"reason":"compiler-message","message":{"rendered":"error[E0308]: mismatched types\n","$schema":"https://doc.rust-lang.org/nightly/cargo.json","children":[],"code":{"code":"E0308","explanation":null},"level":"error","message":"mismatched types","spans":[{"byte_end":10,"byte_start":1,"column_end":5,"column_start":1,"expansion":null,"file_name":"src/lib.rs","is_primary":true,"label":"expected `i32`, found `&str`","line_end":9,"line_start":9,"suggested_replacement":null,"suggestion_applicability":null,"text":[{"highlight_end":5,"highlight_start":1,"line":9,"text":"    let _x: i32 = \"nope\";"}]}],"target":{"kind":["lib"],"crate_types":["lib"],"name":"probe","src_path":"$PROJ/src/lib.rs","edition":"2024","doc":true,"doctest":true,"test":true},"package_id":"path+file://$PROJ#probe@0.1.0"}}
+{"reason":"compiler-message","message":{"lev
+running 2 tests
+test tests::passes_one ... ok
+test tests::passes_two ... FAILED
+
+failures:
+
+---- tests::passes_two stdout ----
+
+thread 'tests::passes_two' (424242) panicked at src/lib.rs:14:19:
+assertion `left == right` failed
+  left: 4
+ right: 99

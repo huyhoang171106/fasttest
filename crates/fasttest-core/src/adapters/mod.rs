@@ -1,0 +1,488 @@
+//! Runner adapters: pure parsers (ARCHITECTURE §4, ADR-005/007/008/021).
+//!
+//! Split per ADR-005: this module is the pure half — `Parser::parse`
+//! turns raw streams + artifacts into diagnostics, per-test outcomes,
+//! totals, a candidate verdict, and an exit agreement. The bin crate's
+//! `adapters` module is the process-facing half (`detect`/`plan`/
+//! `rerun`/allowlist). Parsers never panic and bound their inputs;
+//! partial results are returned with `incomplete: true` rather than
+//! dropped (VAL-ADAPT1-008).
+
+pub mod cargo;
+pub mod common;
+pub mod igl;
+pub mod junit;
+pub mod nextest;
+
+pub use cargo::CargoParser;
+pub use igl::IglParser;
+pub use junit::{JunitCtx, JunitParser, parse_junit};
+pub use nextest::NextestParser;
+
+use std::io::Read;
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::{
+    Diagnostic, Evidence, ExitAgreement, Framework, InvocationKind, Outcome, TestId, Verdict,
+};
+
+/// Hard cap on bytes read from any one raw stream by a parser. The
+/// exec supervisor already caps raw output (default 64 MiB); this is
+/// defense in depth for direct parser use.
+pub const MAX_STREAM_BYTES: u64 = 256 * 1024 * 1024;
+/// Cap on per-diagnostic message bytes (Diagnostic contract; the
+/// distillation grouping re-applies the same cap).
+pub const MAX_MESSAGE_BYTES: usize = 8192;
+/// Cap on frames kept per diagnostic.
+pub const MAX_FRAMES: usize = 64;
+/// Cap on JUnit testcases materialized by the shared parser.
+pub const MAX_JUNIT_TESTCASES: usize = 250_000;
+
+/// How the child ended, as the supervisor reported it. Mirrors
+/// `fasttest_exec::ExitKind` without making core depend on exec.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitInfo {
+    Code(i32),
+    Signal(i32),
+    TimedOut,
+    Cancelled,
+    OutputLimit,
+}
+
+impl ExitInfo {
+    /// Convert a plain process exit code.
+    pub fn code(c: i32) -> Self {
+        Self::Code(c)
+    }
+}
+
+/// One artifact input for a parser (e.g. nextest's JUnit file).
+#[derive(Debug, Clone)]
+pub struct ArtifactInput {
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
+/// Everything a parser needs besides the two raw streams.
+#[derive(Debug, Clone)]
+pub struct ParseCtx {
+    pub artifacts: Vec<ArtifactInput>,
+    pub exit: ExitInfo,
+    /// Test | Build | Lint (ADR-013).
+    pub invocation: InvocationKind,
+    /// Repo root (absolute) for frame classification; "" if unknown.
+    pub root: String,
+    /// Whether the target has doctests, when known externally
+    /// (`cargo metadata`, nextest). `None` = derive from artifacts.
+    pub doctest_capable: Option<bool>,
+}
+
+impl ParseCtx {
+    /// Minimal context: no root, no artifacts, unknown doctest truth.
+    pub fn new(exit: ExitInfo, invocation: InvocationKind) -> Self {
+        Self {
+            artifacts: Vec::new(),
+            exit,
+            invocation,
+            root: String::new(),
+            doctest_capable: None,
+        }
+    }
+}
+
+/// Per-outcome tallies (CONTRACTS §2 `data.totals` shape).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TestTotals {
+    pub passed: u32,
+    pub failed: u32,
+    pub errored: u32,
+    pub skipped: u32,
+    pub xfailed: u32,
+    pub xpassed: u32,
+    pub timeout: u32,
+    pub not_run: u32,
+}
+
+impl TestTotals {
+    /// Every recorded outcome.
+    pub fn recorded(&self) -> u32 {
+        self.passed
+            + self.failed
+            + self.errored
+            + self.skipped
+            + self.xfailed
+            + self.xpassed
+            + self.timeout
+            + self.not_run
+    }
+
+    /// Outcomes that actually executed (V1 `tests_run`): skipped and
+    /// not-run do not count as evidence the suite ran.
+    pub fn executed(&self) -> u32 {
+        self.passed + self.failed + self.errored + self.xfailed + self.xpassed + self.timeout
+    }
+
+    /// Failed + errored outcomes.
+    pub fn failures(&self) -> u32 {
+        self.failed + self.errored
+    }
+
+    pub fn add(&mut self, outcome: Outcome) {
+        match outcome {
+            Outcome::Passed => self.passed += 1,
+            Outcome::Failed => self.failed += 1,
+            Outcome::Errored => self.errored += 1,
+            Outcome::Skipped => self.skipped += 1,
+            Outcome::XFailed => self.xfailed += 1,
+            Outcome::XPassed => self.xpassed += 1,
+            Outcome::Timeout => self.timeout += 1,
+            Outcome::NotRun => self.not_run += 1,
+        }
+    }
+
+    pub fn add_totals(&mut self, other: &TestTotals) {
+        self.passed += other.passed;
+        self.failed += other.failed;
+        self.errored += other.errored;
+        self.skipped += other.skipped;
+        self.xfailed += other.xfailed;
+        self.xpassed += other.xpassed;
+        self.timeout += other.timeout;
+        self.not_run += other.not_run;
+    }
+
+    pub fn from_outcomes(outcomes: &[TestOutcomeRecord]) -> Self {
+        let mut t = TestTotals::default();
+        for o in outcomes {
+            t.add(o.outcome);
+        }
+        t
+    }
+}
+
+/// One test's observed outcome (persisted by the store for history).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TestOutcomeRecord {
+    pub test: TestId,
+    pub outcome: Outcome,
+    pub duration_ms: Option<u64>,
+}
+
+/// What a parser produced. `candidate_verdict` + `exit_agreement` +
+/// `min_evidence` feed `RunStatus::derive` unchanged.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParseResult {
+    pub diagnostics: Vec<Diagnostic>,
+    pub outcomes: Vec<TestOutcomeRecord>,
+    pub totals: TestTotals,
+    pub candidate_verdict: Verdict,
+    pub exit_agreement: ExitAgreement,
+    pub min_evidence: Evidence,
+    pub doctests_complete: bool,
+    pub incomplete: bool,
+    /// Machine-readable warning codes (`doctests_not_run`,
+    /// `duplicate_test_names`, `parse_error`,
+    /// `junit_missing_text_fallback`, `nameless_testcase_ignored`, …).
+    pub warnings: Vec<String>,
+    /// Warning-severity lint diagnostics (clippy) that are not errors.
+    pub lint_warnings: u32,
+}
+
+impl ParseResult {
+    /// V1 `tests_run`: executed tests.
+    pub fn tests_run(&self) -> u32 {
+        self.totals.executed()
+    }
+
+    /// Error-severity Build/Lint diagnostics (derive input).
+    pub fn error_diagnostics(&self) -> u32 {
+        self.diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d.origin,
+                    crate::model::Origin::Build | crate::model::Origin::Lint
+                )
+            })
+            .count() as u32
+    }
+}
+
+/// Per-framework exit-code policy (ADR-021). `assess` maps the child
+/// exit plus parsed facts to the candidate verdict and agreement the
+/// adapter reports to `RunStatus::derive`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitPolicy {
+    Cargo,
+    Nextest,
+    Igl,
+    Junit,
+}
+
+/// Parsed facts the exit assessment needs.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ParsedFacts {
+    /// Failed + errored test outcomes.
+    pub failures: u32,
+    /// Build/Lint/Collection error diagnostics.
+    pub error_diagnostics: u32,
+    /// Executed tests.
+    pub tests_run: u32,
+    /// The parse was truncated (e.g. malformed JUnit tail).
+    pub incomplete: bool,
+}
+
+impl ExitPolicy {
+    /// Map exit + facts to (candidate verdict, agreement).
+    pub fn assess(
+        self,
+        exit: ExitInfo,
+        invocation: InvocationKind,
+        facts: ParsedFacts,
+    ) -> (Verdict, ExitAgreement) {
+        match exit {
+            ExitInfo::TimedOut => (Verdict::Timeout, ExitAgreement::Agrees),
+            ExitInfo::OutputLimit => (Verdict::OutputLimit, ExitAgreement::Agrees),
+            ExitInfo::Cancelled => (Verdict::Interrupted, ExitAgreement::Agrees),
+            ExitInfo::Signal(s) => (
+                Verdict::Failed,
+                ExitAgreement::Contradicts(crate::model::Contradiction::KilledByUnsentSignal {
+                    signal: s,
+                }),
+            ),
+            ExitInfo::Code(code) => self.assess_code(code, invocation, facts),
+        }
+    }
+
+    fn assess_code(
+        self,
+        code: i32,
+        invocation: InvocationKind,
+        facts: ParsedFacts,
+    ) -> (Verdict, ExitAgreement) {
+        use crate::model::Contradiction;
+        use ExitAgreement::{Agrees, Contradicts, Unknown};
+
+        enum Kind {
+            Pass,
+            Fail,
+            NoTests,
+            BuildFail,
+            SetupError,
+            Interrupted,
+            Infra,
+        }
+        let kind = match (self, code) {
+            (_, 0) => Kind::Pass,
+            (ExitPolicy::Cargo, 101) => Kind::Fail,
+            (ExitPolicy::Nextest, 4) => Kind::NoTests,
+            (ExitPolicy::Nextest, 100) => Kind::Fail,
+            (ExitPolicy::Nextest, 101) => Kind::BuildFail,
+            (ExitPolicy::Nextest, 102) => Kind::SetupError,
+            (ExitPolicy::Nextest, 105) => Kind::Interrupted,
+            // igl: test failures exit 101, compile/build failures 1.
+            (ExitPolicy::Igl, 101 | 1) => Kind::Fail,
+            (ExitPolicy::Junit, 1) => Kind::Fail,
+            (ExitPolicy::Junit, 5) => Kind::NoTests,
+            _ => Kind::Infra,
+        };
+        let has_failures = facts.failures > 0 || facts.error_diagnostics > 0;
+        match kind {
+            Kind::Pass => {
+                if has_failures {
+                    (
+                        Verdict::Failed,
+                        Contradicts(Contradiction::ZeroExitWithParsedFailures),
+                    )
+                } else if invocation == InvocationKind::Test && facts.tests_run == 0 {
+                    (Verdict::NoTests, Agrees)
+                } else if facts.incomplete {
+                    (Verdict::Unparsed, Unknown)
+                } else {
+                    (Verdict::Passed, Agrees)
+                }
+            }
+            Kind::Fail | Kind::BuildFail => {
+                if has_failures {
+                    (Verdict::Failed, Agrees)
+                } else {
+                    (
+                        Verdict::Failed,
+                        Contradicts(Contradiction::NonZeroExitWithoutParsedFailures),
+                    )
+                }
+            }
+            Kind::NoTests => (Verdict::NoTests, Agrees),
+            Kind::SetupError | Kind::Infra => (Verdict::InfraError, Unknown),
+            Kind::Interrupted => (Verdict::Interrupted, Agrees),
+        }
+    }
+}
+
+/// The pure parser half of an adapter (ARCHITECTURE §4).
+pub trait Parser: Sync {
+    fn framework(&self) -> Framework;
+    fn parse(&self, stdout: &mut dyn Read, stderr: &mut dyn Read, ctx: &ParseCtx) -> ParseResult;
+    fn exit_policy(&self) -> ExitPolicy;
+}
+
+/// Static parser registry for the Tier-1 Rust runners plus the
+/// shared JUnit parser (not a selectable runner, CONTRACTS §3).
+pub fn parsers() -> [&'static dyn Parser; 4] {
+    construction()
+}
+
+fn construction() -> [&'static dyn Parser; 4] {
+    // Statics so `parsers()` can return trait objects without leaking.
+    static CARGO: CargoParser = CargoParser;
+    static NEXTTEST: NextestParser = NextestParser;
+    static IGL: IglParser = IglParser;
+    static JUNIT: JunitParser = JunitParser;
+    [&CARGO, &NEXTTEST, &IGL, &JUNIT]
+}
+
+/// Flatten a `ParseResult` into the `derive` inputs that do not
+/// depend on scope/modifiers (service fills the rest).
+pub fn facts_of(result: &ParseResult) -> ParsedFacts {
+    ParsedFacts {
+        failures: result.totals.failures(),
+        error_diagnostics: result.error_diagnostics(),
+        tests_run: result.tests_run(),
+        incomplete: result.incomplete,
+    }
+}
+
+/// Merge a doctest phase result into a primary result (nextest
+/// `verify`: primary run + `cargo test --doc`). Totals, outcomes and
+/// diagnostics concatenate; the candidate verdict becomes `Failed`
+/// when either side failed, `NoTests` when neither ran anything,
+/// otherwise `Passed`. `doctests_not_run` is dropped once the phase
+/// ran; agreement keeps the worst of the two sides.
+pub fn merge_doctest_results(mut primary: ParseResult, doctest: ParseResult) -> ParseResult {
+    use ExitAgreement::{Agrees, Contradicts, Unknown};
+    primary.totals.add_totals(&doctest.totals);
+    primary.outcomes.extend(doctest.outcomes);
+    primary.diagnostics.extend(doctest.diagnostics);
+    primary.lint_warnings += doctest.lint_warnings;
+    primary.min_evidence = primary.min_evidence.min(doctest.min_evidence);
+    primary.incomplete = primary.incomplete || doctest.incomplete;
+    primary.warnings.retain(|w| w != "doctests_not_run");
+    for w in &doctest.warnings {
+        if !primary.warnings.contains(w) {
+            primary.warnings.push(w.clone());
+        }
+    }
+    let doctest_executed = doctest.totals.executed() > 0;
+    primary.doctests_complete =
+        primary.doctests_complete || doctest_executed || doctest.doctests_complete;
+    primary.exit_agreement = match (primary.exit_agreement, doctest.exit_agreement) {
+        (Contradicts(c), _) => Contradicts(c),
+        (_, Contradicts(c)) => Contradicts(c),
+        (Unknown, _) | (_, Unknown) => {
+            if primary.candidate_verdict == Verdict::Passed
+                && doctest.candidate_verdict == Verdict::Passed
+            {
+                Unknown
+            } else {
+                Agrees
+            }
+        }
+        _ => Agrees,
+    };
+    let either_failed = primary.candidate_verdict == Verdict::Failed
+        || doctest.candidate_verdict == Verdict::Failed
+        || primary.totals.failures() > 0
+        || primary.error_diagnostics() > 0;
+    primary.candidate_verdict = if either_failed {
+        Verdict::Failed
+    } else if primary.totals.executed() == 0
+        && matches!(
+            primary.candidate_verdict,
+            Verdict::NoTests | Verdict::Unparsed
+        )
+    {
+        primary.candidate_verdict
+    } else if matches!(
+        doctest.candidate_verdict,
+        Verdict::Timeout | Verdict::Interrupted | Verdict::OutputLimit
+    ) {
+        doctest.candidate_verdict
+    } else if matches!(
+        primary.candidate_verdict,
+        Verdict::Timeout | Verdict::Interrupted | Verdict::OutputLimit
+    ) {
+        primary.candidate_verdict
+    } else {
+        Verdict::Passed
+    };
+    primary
+}
+
+/// Read a whole stream, lossy-bounded. Returns (bytes, over_cap).
+pub fn read_stream_bounded(r: &mut dyn Read) -> (Vec<u8>, bool) {
+    let mut buf = Vec::new();
+    let mut limited = r.take(MAX_STREAM_BYTES + 1);
+    let mut chunk = [0u8; 8192];
+    loop {
+        match limited.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            Err(_) => break,
+        }
+    }
+    let over = buf.len() as u64 > MAX_STREAM_BYTES;
+    if over {
+        buf.truncate(MAX_STREAM_BYTES as usize);
+    }
+    (buf, over)
+}
+
+/// Split raw bytes into lines without assuming UTF-8 (lossy per
+/// line). Returns (line_text, byte_start, byte_end_excluding_newline)
+/// per line, so `RawSpan`s stay byte-accurate even when a line
+/// contains non-UTF-8 bytes (VAL-ADAPT1-011).
+pub fn split_lines_lossy(bytes: &[u8]) -> Vec<(String, u64, u64)> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    for (i, &b) in bytes.iter().enumerate() {
+        if b == b'\n' {
+            let line = String::from_utf8_lossy(&bytes[start..i]);
+            out.push((line.into_owned(), start as u64, i as u64));
+            start = i + 1;
+        }
+    }
+    if start < bytes.len() {
+        let line = String::from_utf8_lossy(&bytes[start..]);
+        out.push((line.into_owned(), start as u64, bytes.len() as u64));
+    }
+    out
+}
+
+/// Truncate a message to the parser cap on a char boundary.
+pub fn cap_message(mut s: String) -> String {
+    if s.len() > MAX_MESSAGE_BYTES {
+        let mut end = MAX_MESSAGE_BYTES;
+        while end > 0 && !s.is_char_boundary(end) {
+            end -= 1;
+        }
+        s.truncate(end);
+    }
+    s
+}
+
+/// Deduplicate warning codes preserving order.
+pub fn push_warning(warnings: &mut Vec<String>, code: &str) {
+    if !warnings.iter().any(|w| w == code) {
+        warnings.push(code.to_owned());
+    }
+}
+
+/// Minimum evidence over diagnostics, or `fallback` when empty.
+pub fn min_evidence_of(diags: &[Diagnostic], fallback: Evidence) -> Evidence {
+    let mut m = fallback;
+    for d in diags {
+        m = m.min(d.evidence.minimum());
+    }
+    m
+}

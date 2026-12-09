@@ -1,0 +1,31 @@
+   Compiling probe v0.1.0 (/tmp/fasttest-capture/work)
+{"reason":"compiler-artifact","package_id":"path+file:///tmp/fasttest-capture/work#probe@0.1.0","manifest_path":"/tmp/fasttest-capture/work/Cargo.toml","target":{"kind":["lib"],"crate_types":["lib"],"name":"probe","src_path":"/tmp/fasttest-capture/work/src/lib.rs","edition":"2024","doc":true,"doctest":true,"test":true},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":false},"features":[],"filenames":["/tmp/fasttest-capture/work/target/debug/deps/libprobe-21f430d877181ea9.rlib","/tmp/fasttest-capture/work/target/debug/deps/libprobe-21f430d877181ea9.rmeta"],"executable":null,"fresh":false}
+{"reason":"build-finished","success":true}
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.06s
+   Doc-tests probe
+
+running 1 test
+test src/lib.rs - documented (line 7) ... FAILED
+
+failures:
+
+---- src/lib.rs - documented (line 7) stdout ----
+Test executable failed (exit status: 101).
+
+stderr:
+
+thread 'main' (295408) panicked at /dev/shm/hoang-agent-tmp/rustdoctestMb8nyf/doctest_bundle_2024.rs:6:1:
+assertion `left == right` failed
+  left: 4
+ right: 7
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+
+failures:
+    src/lib.rs - documented (line 7)
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+all doctests ran in 0.11s; merged doctests compilation took 0.11s
+error: doctest failed, to rerun pass `--doc`

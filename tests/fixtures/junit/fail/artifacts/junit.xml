@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="2" skipped="0" failures="1" errors="0" uuid="db24c513-a414-4113-a34b-98852dca2dbe" timestamp="2026-12-09T20:51:07.824+07:00" time="0.006">
+    <testsuite name="probe" tests="2" skipped="0" errors="0" failures="1">
+        <testcase name="tests::passes_one" classname="probe" timestamp="2026-12-09T20:51:07.824+07:00" time="0.005"/>
+        <testcase name="tests::passes_two" classname="probe" timestamp="2026-12-09T20:51:07.824+07:00" time="0.005">
+            <failure message="thread &apos;tests::passes_two&apos; (296267) panicked at src/lib.rs:23:9" type="test failure with exit code 101">thread &apos;tests::passes_two&apos; (296267) panicked at src/lib.rs:23:9:
+assertion `left == right` failed: wrong sum for ünicode テスト
+  left: 4
+ right: 99
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace</failure>
+            <system-out>
+running 1 test
+test tests::passes_two ... FAILED
+
+failures:
+
+failures:
+    tests::passes_two
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+</system-out>
+            <system-err>
+thread &apos;tests::passes_two&apos; (296267) panicked at src/lib.rs:23:9:
+assertion `left == right` failed: wrong sum for ünicode テスト
+  left: 4
+ right: 99
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+        </testcase>
+    </testsuite>
+</testsuites>

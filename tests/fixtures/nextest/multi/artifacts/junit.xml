@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="2" skipped="0" failures="2" errors="0" uuid="1910f8f2-32c9-4620-abfe-68e30d125438" timestamp="2026-12-09T20:51:08.058+07:00" time="0.006">
+    <testsuite name="probe" tests="2" skipped="0" errors="0" failures="2">
+        <testcase name="tests::passes_one" classname="probe" timestamp="2026-12-09T20:51:08.059+07:00" time="0.005">
+            <failure message="thread &apos;tests::passes_one&apos; (296428) panicked at src/lib.rs:18:9" type="test failure with exit code 101">thread &apos;tests::passes_one&apos; (296428) panicked at src/lib.rs:18:9:
+assertion `left == right` failed: first failure
+  left: 3
+ right: 31
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace</failure>
+            <system-out>
+running 1 test
+test tests::passes_one ... FAILED
+
+failures:
+
+failures:
+    tests::passes_one
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+</system-out>
+            <system-err>
+thread &apos;tests::passes_one&apos; (296428) panicked at src/lib.rs:18:9:
+assertion `left == right` failed: first failure
+  left: 3
+ right: 31
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+        </testcase>
+        <testcase name="tests::passes_two" classname="probe" timestamp="2026-12-09T20:51:08.059+07:00" time="0.005">
+            <failure message="thread &apos;tests::passes_two&apos; (296429) panicked at src/lib.rs:23:9" type="test failure with exit code 101">thread &apos;tests::passes_two&apos; (296429) panicked at src/lib.rs:23:9:
+assertion `left == right` failed: second failure
+  left: 4
+ right: 41
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace</failure>
+            <system-out>
+running 1 test
+test tests::passes_two ... FAILED
+
+failures:
+
+failures:
+    tests::passes_two
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+</system-out>
+            <system-err>
+thread &apos;tests::passes_two&apos; (296429) panicked at src/lib.rs:23:9:
+assertion `left == right` failed: second failure
+  left: 4
+ right: 41
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+        </testcase>
+    </testsuite>
+</testsuites>

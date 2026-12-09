@@ -1,0 +1,22 @@
+   Compiling probe v0.1.0 (/tmp/fasttest-capture/work)
+{"reason":"compiler-artifact","package_id":"path+file:///tmp/fasttest-capture/work#probe@0.1.0","manifest_path":"/tmp/fasttest-capture/work/Cargo.toml","target":{"kind":["lib"],"crate_types":["lib"],"name":"probe","src_path":"/tmp/fasttest-capture/work/src/lib.rs","edition":"2024","doc":true,"doctest":true,"test":true},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":false},"features":[],"filenames":["/tmp/fasttest-capture/work/target/debug/deps/libprobe-21f430d877181ea9.rlib","/tmp/fasttest-capture/work/target/debug/deps/libprobe-21f430d877181ea9.rmeta"],"executable":null,"fresh":false}
+{"reason":"compiler-artifact","package_id":"path+file:///tmp/fasttest-capture/work#probe@0.1.0","manifest_path":"/tmp/fasttest-capture/work/Cargo.toml","target":{"kind":["lib"],"crate_types":["lib"],"name":"probe","src_path":"/tmp/fasttest-capture/work/src/lib.rs","edition":"2024","doc":true,"doctest":true,"test":true},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":true},"features":[],"filenames":["/tmp/fasttest-capture/work/target/debug/deps/probe-c72ddeb5d2f14778"],"executable":"/tmp/fasttest-capture/work/target/debug/deps/probe-c72ddeb5d2f14778","fresh":false}
+{"reason":"build-finished","success":true}
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src/lib.rs (target/debug/deps/probe-c72ddeb5d2f14778)
+
+running 3 tests
+test tests::ignored_one ... ignored
+test tests::passes_one ... ok
+test tests::passes_two ... ok
+
+test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests probe
+
+running 1 test
+test src/lib.rs - documented (line 7) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+all doctests ran in 0.11s; merged doctests compilation took 0.11s

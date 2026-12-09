@@ -1,0 +1,139 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "test failure with exit code 101",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "thread unicode_cases::テスト_üricode (296688) panicked at src/lib.rs:37:9:\nassertion `left == right` failed: unicode ident failure ✓\n  left: 1\n right: 2\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": 9,
+        "file": "src/lib.rs",
+        "line": 37,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "unicode_cases::テスト_üricode",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    },
+    {
+      "error_type": "test failure with exit code 101",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "thread unicode_cases::writes_non_utf8 (296687) panicked at src/lib.rs:44:9:\nafter non-utf8\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": 9,
+        "file": "src/lib.rs",
+        "line": 44,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "unicode_cases::writes_non_utf8",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": false,
+  "exit_agreement": "agrees",
+  "framework": "nextest",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::passes_two",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "unicode_cases::テスト_üricode",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "unicode_cases::writes_non_utf8",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::passes_one",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 4,
+  "totals": {
+    "errored": 0,
+    "failed": 2,
+    "not_run": 0,
+    "passed": 2,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": [
+    "doctests_not_run"
+  ]
+}

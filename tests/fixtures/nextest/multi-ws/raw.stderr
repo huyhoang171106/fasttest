@@ -1,0 +1,33 @@
+   Compiling crate-a v0.1.0 (/tmp/fasttest-capture/work/crate-a)
+   Compiling crate-b v0.1.0 (/tmp/fasttest-capture/work/crate-b)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+────────────
+ Nextest run ID 052e8b33-b705-4faa-bb63-db03f189b518 with nextest profile: default
+    Starting 4 tests across 2 binaries
+        PASS [   0.004s] (1/4) crate-b tests::b_only
+        PASS [   0.004s] (2/4) crate-b tests::shared_name
+        FAIL [   0.004s] (3/4) crate-a tests::shared_name
+  stdout ───
+
+    running 1 test
+    test tests::shared_name ... FAILED
+
+    failures:
+
+    failures:
+        tests::shared_name
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'tests::shared_name' (300053) panicked at crate-a/src/lib.rs:4:24:
+    boom
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+  Cancelling due to test failure: 1 test still running
+        PASS [   0.004s] (4/4) crate-a tests::a_only
+────────────
+     Summary [   0.004s] 4 tests run: 3 passed, 1 failed, 0 skipped
+        FAIL [   0.004s] (3/4) crate-a tests::shared_name
+error: test run failed

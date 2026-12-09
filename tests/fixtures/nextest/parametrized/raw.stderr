@@ -1,0 +1,41 @@
+   Compiling probe v0.1.0 (/tmp/fasttest-capture/work)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+────────────
+ Nextest run ID dcc3cff2-2cd4-433d-940e-b4a79f6adaaf with nextest profile: default
+    Starting 11 tests across 1 binary (1 test skipped)
+        PASS [   0.004s] ( 1/11) probe matrix::matrix_case_6
+        PASS [   0.004s] ( 2/11) probe matrix::matrix_case_7
+        FAIL [   0.004s] ( 3/11) probe matrix::matrix_case_bad
+  stdout ───
+
+    running 1 test
+    test matrix::matrix_case_bad ... FAILED
+
+    failures:
+
+    failures:
+        matrix::matrix_case_bad
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'matrix::matrix_case_bad' (296858) panicked at src/lib.rs:43:36:
+    assertion `left == right` failed
+      left: 6
+     right: 99
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+  Cancelling due to test failure: 8 tests still running
+        PASS [   0.005s] ( 4/11) probe matrix::matrix_case_4
+        PASS [   0.005s] ( 5/11) probe matrix::matrix_case_2
+        PASS [   0.005s] ( 6/11) probe tests::passes_one
+        PASS [   0.005s] ( 7/11) probe matrix::matrix_case_0
+        PASS [   0.006s] ( 8/11) probe matrix::matrix_case_3
+        PASS [   0.006s] ( 9/11) probe matrix::matrix_case_1
+        PASS [   0.006s] (10/11) probe matrix::matrix_case_5
+        PASS [   0.006s] (11/11) probe tests::passes_two
+────────────
+     Summary [   0.006s] 11 tests run: 10 passed, 1 failed, 1 skipped
+        FAIL [   0.004s] ( 3/11) probe matrix::matrix_case_bad
+error: test run failed

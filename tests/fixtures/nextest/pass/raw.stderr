@@ -1,0 +1,9 @@
+   Compiling probe v0.1.0 (/tmp/fasttest-capture/work)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+────────────
+ Nextest run ID 157fb29d-1d57-4b28-ad24-19466c1a34d0 with nextest profile: default
+    Starting 2 tests across 1 binary (1 test skipped)
+        PASS [   0.005s] (1/2) probe tests::passes_two
+        PASS [   0.005s] (2/2) probe tests::passes_one
+────────────
+     Summary [   0.005s] 2 tests run: 2 passed, 1 skipped

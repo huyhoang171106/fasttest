@@ -1,0 +1,51 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "E0308",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "compile_error",
+      "message": "error[E0308]: mismatched types\n  --> src/lib.rs:33:26\n   |\n33 | pub fn broken() -> i32 { \"x\" }\n   |                    ---   ^^^ expected `i32`, found `&str`\n   |                    |\n   |                    expected `i32` because of return type",
+      "origin": "build",
+      "raw_span": null,
+      "site": {
+        "col": 26,
+        "file": "src/lib.rs",
+        "line": 33,
+        "symbol": null
+      },
+      "test": null
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "cargo",
+  "incomplete": false,
+  "invocation": "build",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 0,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

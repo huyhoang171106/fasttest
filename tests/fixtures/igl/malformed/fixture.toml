@@ -1,0 +1,10 @@
+framework = "igl"
+case = "malformed"
+runner = "igl"
+runner_version = "igl 2027.0.0 (f5cc921d4 2026-10-25)"
+command = "igl test --message-format=json (hand-written truncated)"
+captured_at = "2026-12-09"
+exit_kind = "code:101"
+invocation = "test"
+doctests_present = true
+notes = "hand-written truncated capture"

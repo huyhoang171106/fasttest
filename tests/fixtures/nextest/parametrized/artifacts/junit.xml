@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="11" skipped="0" failures="1" errors="0" uuid="dcc3cff2-2cd4-433d-940e-b4a79f6adaaf" timestamp="2026-12-09T20:51:08.746+07:00" time="0.006">
+    <testsuite name="probe" tests="11" skipped="0" errors="0" failures="1">
+        <testcase name="matrix::matrix_case_6" classname="probe" timestamp="2026-12-09T20:51:08.746+07:00" time="0.004"/>
+        <testcase name="matrix::matrix_case_7" classname="probe" timestamp="2026-12-09T20:51:08.746+07:00" time="0.004"/>
+        <testcase name="matrix::matrix_case_bad" classname="probe" timestamp="2026-12-09T20:51:08.746+07:00" time="0.004">
+            <failure message="thread &apos;matrix::matrix_case_bad&apos; (296858) panicked at src/lib.rs:43:36" type="test failure with exit code 101">thread &apos;matrix::matrix_case_bad&apos; (296858) panicked at src/lib.rs:43:36:
+assertion `left == right` failed
+  left: 6
+ right: 99
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace</failure>
+            <system-out>
+running 1 test
+test matrix::matrix_case_bad ... FAILED
+
+failures:
+
+failures:
+    matrix::matrix_case_bad
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.00s
+
+</system-out>
+            <system-err>
+thread &apos;matrix::matrix_case_bad&apos; (296858) panicked at src/lib.rs:43:36:
+assertion `left == right` failed
+  left: 6
+ right: 99
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+        </testcase>
+        <testcase name="matrix::matrix_case_4" classname="probe" timestamp="2026-12-09T20:51:08.746+07:00" time="0.005"/>
+        <testcase name="matrix::matrix_case_2" classname="probe" timestamp="2026-12-09T20:51:08.746+07:00" time="0.005"/>
+        <testcase name="tests::passes_one" classname="probe" timestamp="2026-12-09T20:51:08.746+07:00" time="0.005"/>
+        <testcase name="matrix::matrix_case_0" classname="probe" timestamp="2026-12-09T20:51:08.746+07:00" time="0.005"/>
+        <testcase name="matrix::matrix_case_3" classname="probe" timestamp="2026-12-09T20:51:08.746+07:00" time="0.006"/>
+        <testcase name="matrix::matrix_case_1" classname="probe" timestamp="2026-12-09T20:51:08.746+07:00" time="0.006"/>
+        <testcase name="matrix::matrix_case_5" classname="probe" timestamp="2026-12-09T20:51:08.746+07:00" time="0.006"/>
+        <testcase name="tests::passes_two" classname="probe" timestamp="2026-12-09T20:51:08.746+07:00" time="0.006"/>
+    </testsuite>
+</testsuites>

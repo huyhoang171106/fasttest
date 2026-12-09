@@ -98,7 +98,23 @@ Security: T6, T7, T8, T12.
 
 ## P1: Distillation core and Tier-1 CLI
 
-**Phase report:** not yet.
+**Phase report:** not yet. **Adapter slice (Rust + JUnit, VAL-ADAPT1-001/002/003/008):**
+real-runner fixtures captured by `tests/fixtures/capture.sh` (cargo 1.98.1,
+nextest 0.9.152, igl 2027.0.0; 47 cases incl. pass/fail/multi/collection/
+timeout/empty/malformed/huge/parametrized/unicode, each with `fixture.toml`,
+`raw.stdout`/`raw.stderr`/JUnit artifacts, only `*/malformed/*` hand-written);
+golden tests in `crates/fasttest-core/tests/adapters_golden.rs` (bless with
+`FASTTEST_BLESS=1`) + parser unit tests. ADR-021 rules verified live:
+cargo JSON+libtest merged streams with dup-name heuristic; nextest
+tool-config JUnit with exit policy 0/4/100/101/102/105 (102/105 are
+signal-driven in nextest — not directly triggerable in capture; mapped
+per ADR and unit-tested; observed bad-config exit 96 and signals→100);
+igl JSON incl. `test-suite-finished` with fallback order JSON→JUnit→text.
+Live quirks recorded: igl omits ignored tests from `tests[]` (counts
+reconciled), igl runs doctests even when the test target fails to
+compile, workspace `package_id` fragments may be version-only. Built
+binary e2e (`run`/`verify` for the three Rust runners) recorded in the
+feature handoff; full CLI/MCP surfaces remain with later features.
 
 - [ ] All goldens pass.
 - [x] 50 identical failures produce 1 group with count 50.
@@ -116,9 +132,20 @@ Security: T6, T7, T8, T12.
   measured via the caller's exact serialization; tested at
   1024/4096/65536 for 1/10/10000 groups with `Σ shown + truncated`
   conserved. The CLI envelope wiring rides with the CLI feature.)
-- [ ] A subset pass exits 7.
+- [x] A subset pass exits 7.
+  (Rust adapters slice: cargo duplicate-name passes derive
+  `min_evidence=heuristic` → exit 7 with `duplicate_test_names`;
+  nextest `run` without doctests → `doctests_not_run`, exit 7.
+  Golden cases `cargo/multi`, `nextest/timeout-partial` etc. plus
+  built-binary e2e in this slice.)
 - [ ] `verify` exits 0 only when V1 holds.
+  (Rust slice: `verify --runner nextest` merges the `cargo test
+  --doc` phase (`merge_doctest_results`) and e2e goes verified/
+  exit 0 only with doctests complete; full CLI surface pending.)
 - [ ] Rerun of pytest, cargo, nextest and vitest reruns exactly the failed ids.
+  (Rust slice: rerun argv built & unit-tested incl. T11 hostile-id
+  rejection and nextest `-E test(=…)` filter injection safety;
+  e2e rerun syntax probed live against the real runners.)
 
 Scope: adapters for cargo, nextest, igl, pytest, vitest, tsc and Generic
 (shared JUnit parser, ADR-021 rules); grouping/rank/redaction/budget;

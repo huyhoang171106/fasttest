@@ -1,0 +1,284 @@
+//! Unit tests for adapter exit policies, shared-JUnit edge cases,
+//! doctest-phase merge, and parser fuzz smoke (VAL-ADAPT1-002/008).
+
+use std::io::Cursor;
+
+use fasttest_core::adapters::cargo::CargoParser;
+use fasttest_core::adapters::igl::IglParser;
+use fasttest_core::adapters::junit::{JunitCtx, parse_junit};
+use fasttest_core::adapters::nextest::NextestParser;
+use fasttest_core::{
+    ArtifactInput, Ecosystem, ExitAgreement, ExitInfo, ExitPolicy, InvocationKind, ParseCtx,
+    ParsedFacts, Parser, Verdict, merge_doctest_results,
+};
+
+fn assess(
+    policy: ExitPolicy,
+    code: i32,
+    inv: InvocationKind,
+    facts: ParsedFacts,
+) -> (Verdict, ExitAgreement) {
+    policy.assess(ExitInfo::Code(code), inv, facts)
+}
+
+fn facts(failures: u32, diags: u32, run: u32) -> ParsedFacts {
+    ParsedFacts {
+        failures,
+        error_diagnostics: diags,
+        tests_run: run,
+        incomplete: false,
+    }
+}
+
+#[test]
+fn nextest_exit_policy_table() {
+    use ExitPolicy::Nextest;
+    let t = InvocationKind::Test;
+    assert_eq!(assess(Nextest, 0, t, facts(0, 0, 3)).0, Verdict::Passed);
+    assert_eq!(assess(Nextest, 4, t, facts(0, 0, 0)).0, Verdict::NoTests);
+    assert_eq!(assess(Nextest, 100, t, facts(2, 0, 5)).0, Verdict::Failed);
+    assert_eq!(assess(Nextest, 101, t, facts(0, 1, 0)).0, Verdict::Failed);
+    assert_eq!(
+        assess(Nextest, 102, t, facts(0, 0, 0)).0,
+        Verdict::InfraError
+    );
+    assert_eq!(
+        assess(Nextest, 105, t, facts(0, 0, 0)).0,
+        Verdict::Interrupted
+    );
+    // Exit 0 but failures parsed: contradiction, never a pass.
+    let (v, a) = assess(Nextest, 0, t, facts(1, 0, 3));
+    assert_eq!(v, Verdict::Failed);
+    assert!(matches!(a, ExitAgreement::Contradicts(_)));
+    // Exit 100 with nothing parsed: contradiction (nonzero w/o failures).
+    let (v, a) = assess(Nextest, 100, t, facts(0, 0, 0));
+    assert_eq!(v, Verdict::Failed);
+    assert!(matches!(a, ExitAgreement::Contradicts(_)));
+}
+
+#[test]
+fn cargo_and_igl_exit_policy_table() {
+    let t = InvocationKind::Test;
+    let b = InvocationKind::Build;
+    assert_eq!(
+        assess(ExitPolicy::Cargo, 101, t, facts(1, 0, 3)).0,
+        Verdict::Failed
+    );
+    assert_eq!(
+        assess(ExitPolicy::Cargo, 101, b, facts(0, 1, 0)).0,
+        Verdict::Failed
+    );
+    assert_eq!(
+        assess(ExitPolicy::Cargo, 0, t, facts(0, 0, 0)).0,
+        Verdict::NoTests
+    );
+    // igl: test failure 101, compile failure 1 (both captured live).
+    assert_eq!(
+        assess(ExitPolicy::Igl, 101, t, facts(1, 0, 3)).0,
+        Verdict::Failed
+    );
+    assert_eq!(
+        assess(ExitPolicy::Igl, 1, b, facts(0, 1, 0)).0,
+        Verdict::Failed
+    );
+    assert_eq!(
+        assess(ExitPolicy::Igl, 0, t, facts(0, 0, 2)).0,
+        Verdict::Passed
+    );
+}
+
+#[test]
+fn supervisor_outcomes_override_codes() {
+    let f = facts(0, 0, 0);
+    assert_eq!(
+        ExitPolicy::Cargo
+            .assess(ExitInfo::TimedOut, InvocationKind::Test, f)
+            .0,
+        Verdict::Timeout
+    );
+    assert_eq!(
+        ExitPolicy::Cargo
+            .assess(ExitInfo::Cancelled, InvocationKind::Test, f)
+            .0,
+        Verdict::Interrupted
+    );
+    let (v, a) = ExitPolicy::Cargo.assess(ExitInfo::Signal(9), InvocationKind::Test, f);
+    assert_eq!(v, Verdict::Failed);
+    assert!(matches!(
+        a,
+        ExitAgreement::Contradicts(fasttest_core::Contradiction::KilledByUnsentSignal {
+            signal: 9
+        })
+    ));
+    // Truncated parse + exit 0 must never pass.
+    let mut f2 = facts(0, 0, 3);
+    f2.incomplete = true;
+    assert_eq!(
+        ExitPolicy::Cargo
+            .assess(ExitInfo::Code(0), InvocationKind::Test, f2)
+            .0,
+        Verdict::Unparsed
+    );
+}
+
+#[test]
+fn junit_parametrized_nameless_and_truncated() {
+    let xml = br#"<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="4">
+  <testsuite name="tests.test_x">
+    <testcase name="test_one[case-1]" classname="tests.test_x"/>
+    <testcase name="test_one[case-2]" classname="tests.test_x"/>
+    <testcase classname="tests.test_x"/>
+    <testcase name="test_two" classname="tests.test_x"><failure message="boom &apos;x&apos;" type="AssertionError">expected 1 got 2</failure></testcase>
+    <testcase name="test_three" classname="tests.test_x"><skipped/></testcase>
+  </testsuite>
+</testsuites>"#;
+    let res = parse_junit(xml, &JunitCtx::new(Ecosystem::Python));
+    assert!(!res.incomplete);
+    assert_eq!(res.nameless_ignored, 1);
+    assert_eq!(res.records.len(), 4);
+    // Parametrized ids stay distinct via params.
+    assert_eq!(res.records[0].test.name, "test_one");
+    assert_eq!(res.records[0].test.params, "case-1");
+    assert_eq!(res.records[1].test.params, "case-2");
+    assert_ne!(res.records[0].test, res.records[1].test);
+    assert_eq!(res.diagnostics.len(), 1);
+    assert_eq!(res.diagnostics[0].message, "expected 1 got 2");
+
+    // Truncated mid-case: prefix cases retained + parse_error diag.
+    let cut = &xml[..xml.len() - 60];
+    let res2 = parse_junit(cut, &JunitCtx::new(Ecosystem::Python));
+    assert!(res2.incomplete);
+    assert!(!res2.records.is_empty());
+    assert!(
+        res2.diagnostics
+            .iter()
+            .any(|d| d.error_type.as_deref() == Some("junit_parse_error")),
+        "parse_error diagnostic present"
+    );
+    assert!(
+        res2.diagnostics
+            .last()
+            .is_some_and(|d| d.message.contains("byte "))
+    );
+}
+
+#[test]
+fn junit_suite_level_error_is_collection() {
+    let xml = br#"<testsuites><testsuite name="s"><error message="import boom" type="ImportError">trace</error></testsuite></testsuites>"#;
+    let res = parse_junit(xml, &JunitCtx::new(Ecosystem::Python));
+    assert_eq!(res.diagnostics.len(), 1);
+    assert_eq!(res.diagnostics[0].origin, fasttest_core::Origin::Collection);
+}
+
+#[test]
+fn merge_doctest_phase() {
+    // Primary (nextest-style) passed but doctests gap; doctest phase passes.
+    let mut so = Cursor::new(Vec::new());
+    let mut se = Cursor::new(Vec::new());
+    let primary_parser = NextestParser;
+    let mut ctx = ParseCtx::new(ExitInfo::Code(0), InvocationKind::Test);
+    ctx.doctest_capable = Some(true);
+    ctx.artifacts = vec![ArtifactInput {
+        name: "junit.xml".to_owned(),
+        bytes: br#"<testsuites><testsuite name="probe"><testcase name="tests::a" classname="probe"/></testsuite></testsuites>"#.to_vec(),
+    }];
+    let primary = primary_parser.parse(&mut so, &mut se, &ctx);
+    assert!(!primary.doctests_complete);
+    assert!(primary.warnings.iter().any(|w| w == "doctests_not_run"));
+
+    // Doctest phase via cargo parser on a doctest-only capture.
+    let doctest_out = br#"
+running 1 test
+test src/lib.rs - documented (line 5) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+"#
+    .to_vec();
+    let cargo = CargoParser;
+    let dctx = ParseCtx::new(ExitInfo::Code(0), InvocationKind::Test);
+    let mut so2 = Cursor::new(doctest_out);
+    let mut se2 = Cursor::new(Vec::new());
+    let doctest = cargo.parse(&mut so2, &mut se2, &dctx);
+    assert_eq!(doctest.totals.passed, 1);
+
+    let merged = merge_doctest_results(primary, doctest);
+    assert!(merged.doctests_complete);
+    assert_eq!(merged.candidate_verdict, Verdict::Passed);
+    assert_eq!(merged.totals.passed, 2);
+    assert!(!merged.warnings.iter().any(|w| w == "doctests_not_run"));
+}
+
+#[test]
+fn merge_doctest_failure_fails_overall() {
+    let mut base = fasttest_core::ParseResult {
+        diagnostics: Vec::new(),
+        outcomes: Vec::new(),
+        totals: fasttest_core::TestTotals {
+            passed: 2,
+            ..Default::default()
+        },
+        candidate_verdict: Verdict::Passed,
+        exit_agreement: ExitAgreement::Agrees,
+        min_evidence: fasttest_core::Evidence::Structured,
+        doctests_complete: false,
+        incomplete: false,
+        warnings: vec!["doctests_not_run".to_owned()],
+        lint_warnings: 0,
+    };
+    let doctest = fasttest_core::ParseResult {
+        totals: fasttest_core::TestTotals {
+            failed: 1,
+            ..Default::default()
+        },
+        candidate_verdict: Verdict::Failed,
+        ..base.clone()
+    };
+    base.outcomes.clear();
+    let merged = merge_doctest_results(base, doctest);
+    assert_eq!(merged.candidate_verdict, Verdict::Failed);
+    assert_eq!(merged.totals.failed, 1);
+}
+
+/// Fuzz smoke: parsers never panic on arbitrary bytes (VAL-ADAPT1-008
+/// release-gate style, deterministic pseudo-random inputs).
+#[test]
+fn parsers_never_panic_on_garbage() {
+    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let parsers: [&dyn Parser; 3] = [&CargoParser, &NextestParser, &IglParser];
+    for i in 0..300u64 {
+        let len = (next() % 4096) as usize;
+        let mut buf = vec![0u8; len];
+        for b in &mut buf {
+            *b = (next() % 256) as u8;
+        }
+        // Bias some iterations toward structured prefixes.
+        if i % 3 == 0 && len > 16 {
+            let pfx = b"{\"reason\":\"test";
+            buf[..pfx.len()].copy_from_slice(pfx);
+        }
+        if i % 5 == 0 && len > 18 {
+            let pfx = b"<testsuites><test";
+            buf[..pfx.len()].copy_from_slice(pfx);
+        }
+        for p in &parsers {
+            let mut ctx = ParseCtx::new(ExitInfo::Code(101), InvocationKind::Test);
+            ctx.artifacts = vec![ArtifactInput {
+                name: "junit.xml".to_owned(),
+                bytes: buf.clone(),
+            }];
+            let mut so = Cursor::new(buf.clone());
+            let mut se = Cursor::new(buf.clone());
+            let r = p.parse(&mut so, &mut se, &ctx);
+            assert!(r.totals.recorded() as usize <= r.outcomes.len() + (r.totals.skipped as usize));
+        }
+        let res = parse_junit(&buf, &JunitCtx::new(Ecosystem::Rust));
+        assert!(res.records.len() <= 250_000);
+    }
+}

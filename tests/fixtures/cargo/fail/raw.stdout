@@ -1,0 +1,29 @@
+   Compiling probe v0.1.0 (/tmp/fasttest-capture/work)
+{"reason":"compiler-artifact","package_id":"path+file:///tmp/fasttest-capture/work#probe@0.1.0","manifest_path":"/tmp/fasttest-capture/work/Cargo.toml","target":{"kind":["lib"],"crate_types":["lib"],"name":"probe","src_path":"/tmp/fasttest-capture/work/src/lib.rs","edition":"2024","doc":true,"doctest":true,"test":true},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":false},"features":[],"filenames":["/tmp/fasttest-capture/work/target/debug/deps/libprobe-21f430d877181ea9.rlib","/tmp/fasttest-capture/work/target/debug/deps/libprobe-21f430d877181ea9.rmeta"],"executable":null,"fresh":false}
+{"reason":"compiler-artifact","package_id":"path+file:///tmp/fasttest-capture/work#probe@0.1.0","manifest_path":"/tmp/fasttest-capture/work/Cargo.toml","target":{"kind":["lib"],"crate_types":["lib"],"name":"probe","src_path":"/tmp/fasttest-capture/work/src/lib.rs","edition":"2024","doc":true,"doctest":true,"test":true},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":true},"features":[],"filenames":["/tmp/fasttest-capture/work/target/debug/deps/probe-c72ddeb5d2f14778"],"executable":"/tmp/fasttest-capture/work/target/debug/deps/probe-c72ddeb5d2f14778","fresh":false}
+{"reason":"build-finished","success":true}
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src/lib.rs (target/debug/deps/probe-c72ddeb5d2f14778)
+
+running 3 tests
+test tests::ignored_one ... ignored
+test tests::passes_one ... ok
+test tests::passes_two ... FAILED
+
+failures:
+
+---- tests::passes_two stdout ----
+
+thread 'tests::passes_two' (293573) panicked at src/lib.rs:23:9:
+assertion `left == right` failed: wrong sum for ünicode テスト
+  left: 4
+ right: 99
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::passes_two
+
+test result: FAILED. 1 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

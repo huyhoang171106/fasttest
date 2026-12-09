@@ -1,0 +1,9 @@
+   Compiling probe v0.1.0 (/tmp/fasttest-capture/work)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+────────────
+ Nextest run ID e435def0-397b-40e0-9273-d30bf0fc195f with nextest profile: default
+    Starting 0 tests across 1 binary (3 tests skipped)
+────────────
+     Summary [   0.000s] 0 tests run: 0 passed, 3 skipped
+error: no tests to run
+(hint: use `--no-tests` to customize)

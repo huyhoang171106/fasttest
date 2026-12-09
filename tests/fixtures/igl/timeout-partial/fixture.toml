@@ -1,0 +1,9 @@
+framework = "igl"
+case = "timeout-partial"
+runner = "igl"
+runner_version = "igl 2027.0.0 (f5cc921d4 2026-10-25)"
+command = "igl test --message-format=json (killed after 3s)"
+captured_at = "2026-12-09"
+exit_kind = "timed_out"
+invocation = "test"
+doctests_present = true

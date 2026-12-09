@@ -4,6 +4,7 @@
 //! `RunStatus::derive` — the sole constructor of a terminal run
 //! status, implementing V1 (ADR-007) and the ADR-008 exit table.
 
+pub mod adapters;
 pub mod derive;
 pub mod distill;
 pub mod model;
@@ -17,6 +18,10 @@ pub use distill::{
     resolve_site, sanitize, secrets_from_env, truncate_bytes, validate_summary_max,
 };
 
+pub use adapters::{
+    ArtifactInput, ExitInfo, ExitPolicy, ParseCtx, ParseResult, ParsedFacts, Parser,
+    TestOutcomeRecord, TestTotals, facts_of, merge_doctest_results, parsers,
+};
 pub use derive::{DeriveInput, RunPhase, RunStatus};
 pub use model::{
     ClusterKey, Contradiction, DiagKind, Diagnostic, Ecosystem, Evidence, ExitAgreement,

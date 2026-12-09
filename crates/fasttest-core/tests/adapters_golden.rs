@@ -1,0 +1,543 @@
+//! Golden adapter tests (VAL-ADAPT1-001/002/003/008): real captured
+//! runner output under `tests/fixtures/<fw>/<case>/` parses to
+//! `expected.json`. Independent per-case assertions below pin the
+//! verdict/exit/verified outcomes from the ADR-021 probes; the
+//! golden files pin the full projection. Bless with
+//! `FASTTEST_BLESS=1` after eyeballing the diff.
+
+use std::collections::BTreeMap;
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use fasttest_core::adapters::cargo::CargoParser;
+use fasttest_core::adapters::igl::IglParser;
+use fasttest_core::adapters::nextest::NextestParser;
+use fasttest_core::{
+    ArtifactInput, DeriveInput, ExitInfo, InvocationKind, ParseCtx, Parser, RunStatus, ScopeKind,
+};
+use regex::Regex;
+use serde_json::{Value, json};
+
+fn must<T, E: std::fmt::Debug>(r: Result<T, E>, what: &str) -> T {
+    match r {
+        Ok(v) => v,
+        Err(e) => panic!("{what}: {e:?}"),
+    }
+}
+
+fn fixtures_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures")
+}
+
+struct Fixture {
+    framework: String,
+    invocation: InvocationKind,
+    exit: ExitInfo,
+    doctests_present: bool,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+    artifacts: Vec<ArtifactInput>,
+}
+
+fn read_fixture(fw: &str, case: &str) -> (Fixture, PathBuf) {
+    let dir = fixtures_root().join(fw).join(case);
+    let toml = must(
+        std::fs::read_to_string(dir.join("fixture.toml")),
+        "fixture.toml",
+    );
+    let mut kv: BTreeMap<String, String> = BTreeMap::new();
+    for line in toml.lines() {
+        if let Some((k, v)) = line.split_once('=') {
+            kv.insert(k.trim().to_owned(), v.trim().trim_matches('"').to_owned());
+        }
+    }
+    let get = |k: &str| kv.get(k).cloned().unwrap_or_default();
+    let invocation = match get("invocation").as_str() {
+        "build" => InvocationKind::Build,
+        "lint" => InvocationKind::Lint,
+        _ => InvocationKind::Test,
+    };
+    let exit_kind = get("exit_kind");
+    let exit = if exit_kind == "timed_out" {
+        ExitInfo::TimedOut
+    } else if let Some(code) = exit_kind.strip_prefix("code:") {
+        ExitInfo::Code(code.trim().parse().unwrap_or(-1))
+    } else {
+        ExitInfo::Code(-1)
+    };
+    let read_or_empty = |name: &str| std::fs::read(dir.join(name)).unwrap_or_default();
+    let mut artifacts = Vec::new();
+    let art_dir = dir.join("artifacts");
+    if let Ok(entries) = std::fs::read_dir(&art_dir) {
+        let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+        paths.sort();
+        for p in paths {
+            if p.is_file() {
+                let name = p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                artifacts.push(ArtifactInput {
+                    name,
+                    bytes: must(std::fs::read(&p), "artifact"),
+                });
+            }
+        }
+    }
+    (
+        Fixture {
+            framework: get("framework"),
+            invocation,
+            exit,
+            doctests_present: get("doctests_present") == "true",
+            stdout: read_or_empty("raw.stdout"),
+            stderr: read_or_empty("raw.stderr"),
+            artifacts,
+        },
+        dir,
+    )
+}
+
+fn parser_for(fw: &str) -> &'static dyn Parser {
+    // Statics for trait objects.
+    static CARGO: CargoParser = CargoParser;
+    static NEXTTEST: NextestParser = NextestParser;
+    static IGL: IglParser = IglParser;
+    match fw {
+        "nextest" | "junit" => &NEXTTEST,
+        "igl" => &IGL,
+        _ => &CARGO,
+    }
+}
+
+fn normalize_str(s: &str) -> String {
+    static PID: OnceLock<Regex> = OnceLock::new();
+    static HASH: OnceLock<Regex> = OnceLock::new();
+    static ROOT: OnceLock<Regex> = OnceLock::new();
+    let pid = PID.get_or_init(|| must(Regex::new(r"thread '([^']*)' \(\d+\)"), "pid regex"));
+    let hash = HASH.get_or_init(|| {
+        must(
+            Regex::new(r"([A-Za-z_][A-Za-z0-9_]*)-[0-9a-f]{16}\b"),
+            "hash regex",
+        )
+    });
+    let root = ROOT.get_or_init(|| must(Regex::new(r"/tmp/fasttest-capture/work"), "root regex"));
+    let s = pid.replace_all(s, "thread '$1' (PID)").into_owned();
+    let s = hash.replace_all(&s, "$1-HASH").into_owned();
+    root.replace_all(&s, "$PROJ").into_owned()
+}
+
+fn normalize(v: &Value) -> Value {
+    match v {
+        Value::String(s) => Value::String(normalize_str(s)),
+        Value::Array(a) => Value::Array(a.iter().map(normalize).collect()),
+        Value::Object(m) => Value::Object(
+            m.iter()
+                .map(|(k, val)| (k.clone(), normalize(val)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+fn projection(fw: &str, fx: &Fixture) -> Value {
+    let parser = parser_for(fw);
+    let mut ctx = ParseCtx::new(fx.exit, fx.invocation);
+    ctx.artifacts = fx.artifacts.clone();
+    if fw == "nextest" || fw == "junit" {
+        ctx.doctest_capable = Some(fx.doctests_present);
+    }
+    let mut so = Cursor::new(fx.stdout.clone());
+    let mut se = Cursor::new(fx.stderr.clone());
+    let res = parser.parse(&mut so, &mut se, &ctx);
+
+    let status = RunStatus::derive(DeriveInput {
+        scope_kind: ScopeKind::Full,
+        candidate_verdict: res.candidate_verdict,
+        min_evidence: res.min_evidence,
+        exit_agreement: res.exit_agreement,
+        invocation: fx.invocation,
+        tests_run: res.tests_run(),
+        error_diagnostics: res.error_diagnostics(),
+        doctests_complete: res.doctests_complete,
+        plugin_loaded: false,
+        allow_unverified: false,
+        flaky_pass: false,
+    });
+
+    let totals = &res.totals;
+    let agreement = match &res.exit_agreement {
+        fasttest_core::ExitAgreement::Agrees => "agrees".to_owned(),
+        fasttest_core::ExitAgreement::Unknown => "unknown".to_owned(),
+        fasttest_core::ExitAgreement::Contradicts(c) => {
+            format!("contradicts:{}", c.group_kind())
+        }
+    };
+    let diags: Vec<Value> = res
+        .diagnostics
+        .iter()
+        .map(|d| must(serde_json::to_value(d), "diag json"))
+        .collect();
+    let outcomes: Vec<Value> = res
+        .outcomes
+        .iter()
+        .map(|o| {
+            json!({
+                "test": must(serde_json::to_value(&o.test), "test json"),
+                "outcome": must(serde_json::to_value(o.outcome), "outcome json"),
+            })
+        })
+        .collect();
+    normalize(&json!({
+        "framework": fx.framework,
+        "invocation": must(serde_json::to_value(fx.invocation), "inv json"),
+        "totals": {
+            "passed": totals.passed, "failed": totals.failed, "errored": totals.errored,
+            "skipped": totals.skipped, "xfailed": totals.xfailed, "xpassed": totals.xpassed,
+            "timeout": totals.timeout, "not_run": totals.not_run,
+        },
+        "tests_run": res.tests_run(),
+        "candidate_verdict": must(serde_json::to_value(res.candidate_verdict), "verdict json"),
+        "exit_agreement": agreement,
+        "min_evidence": must(serde_json::to_value(res.min_evidence), "evidence json"),
+        "doctests_complete": res.doctests_complete,
+        "incomplete": res.incomplete,
+        "warnings": res.warnings,
+        "lint_warnings": res.lint_warnings,
+        "diagnostics": diags,
+        "outcomes": outcomes,
+        "status": {
+            "verdict": must(serde_json::to_value(status.verdict()), "status verdict"),
+            "verified": status.verified(),
+            "exit_code": status.exit_code(),
+        },
+    }))
+}
+
+/// (framework, case, passed, failed, skipped, candidate, verified, exit, warning-substr or "")
+#[allow(clippy::too_many_arguments)]
+fn check(
+    fw: &str,
+    case: &str,
+    passed: u32,
+    failed: u32,
+    skipped: u32,
+    candidate: &str,
+    verified: bool,
+    exit_code: u64,
+    warning: &str,
+) {
+    let (fx, dir) = read_fixture(fw, case);
+    let actual = projection(fw, &fx);
+    let t = &actual["totals"];
+    assert_eq!(t["passed"], passed, "{fw}/{case} passed: {actual}");
+    assert_eq!(t["failed"], failed, "{fw}/{case} failed");
+    assert_eq!(t["skipped"], skipped, "{fw}/{case} skipped");
+    assert_eq!(
+        actual["candidate_verdict"].as_str(),
+        Some(candidate),
+        "{fw}/{case} candidate"
+    );
+    assert_eq!(
+        actual["status"]["verified"], verified,
+        "{fw}/{case} verified"
+    );
+    assert_eq!(
+        actual["status"]["exit_code"], exit_code,
+        "{fw}/{case} exit_code"
+    );
+    if !warning.is_empty() {
+        let ws: Vec<&str> = actual["warnings"]
+            .as_array()
+            .unwrap_or_else(|| panic!("warnings array"))
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(
+            ws.iter().any(|w| w.contains(warning)),
+            "{fw}/{case} warnings {ws:?} should contain {warning}"
+        );
+    }
+    // Golden file compare / bless.
+    let expected_path = dir.join("expected.json");
+    if std::env::var_os("FASTTEST_BLESS").is_some() {
+        let text = must(serde_json::to_string_pretty(&actual), "pretty");
+        must(
+            std::fs::write(&expected_path, format!("{text}\n")),
+            "write golden",
+        );
+        return;
+    }
+    let expected_text = must(
+        std::fs::read_to_string(&expected_path),
+        "expected.json (bless with FASTTEST_BLESS=1)",
+    );
+    let expected: Value = must(serde_json::from_str(&expected_text), "expected parse");
+    assert_eq!(
+        actual, expected,
+        "{fw}/{case} golden mismatch (eyeball, then FASTTEST_BLESS=1)"
+    );
+}
+
+#[test]
+fn cargo_goldens() {
+    check("cargo", "pass", 3, 0, 1, "passed", true, 0, "");
+    check(
+        "cargo",
+        "fail",
+        1,
+        1,
+        1,
+        "failed",
+        false,
+        1,
+        "doctests_not_run",
+    );
+    check(
+        "cargo",
+        "multi-fail-same-root",
+        0,
+        2,
+        1,
+        "failed",
+        false,
+        1,
+        "",
+    );
+    check("cargo", "collection", 0, 0, 0, "failed", false, 1, "");
+    check("cargo", "unicode", 2, 2, 1, "failed", false, 1, "");
+    check("cargo", "parametrized", 10, 1, 1, "failed", false, 1, "");
+    check("cargo", "huge", 1202, 2, 1, "failed", false, 1, "");
+    check("cargo", "empty", 0, 0, 0, "no_tests", false, 5, "");
+    check("cargo", "timeout-partial", 2, 0, 1, "timeout", false, 4, "");
+    check(
+        "cargo",
+        "multi",
+        4,
+        0,
+        0,
+        "passed",
+        false,
+        7,
+        "duplicate_test_names",
+    );
+    check(
+        "cargo",
+        "multi-fail",
+        2,
+        2,
+        0,
+        "failed",
+        false,
+        1,
+        "duplicate_test_names",
+    );
+    check("cargo", "doctest-fail", 0, 1, 0, "failed", false, 1, "");
+    check("cargo", "build-fail", 0, 0, 0, "failed", false, 1, "");
+    check("cargo", "check-fail", 0, 0, 0, "failed", false, 1, "");
+    check("cargo", "clippy-warn", 0, 0, 0, "passed", true, 0, "");
+    check(
+        "cargo",
+        "malformed",
+        1,
+        1,
+        0,
+        "failed",
+        false,
+        1,
+        "parse_error",
+    );
+}
+
+#[test]
+fn nextest_goldens() {
+    check(
+        "nextest",
+        "pass",
+        2,
+        0,
+        0,
+        "passed",
+        false,
+        7,
+        "doctests_not_run",
+    );
+    check(
+        "nextest",
+        "fail",
+        1,
+        1,
+        0,
+        "failed",
+        false,
+        1,
+        "doctests_not_run",
+    );
+    check("nextest", "multi", 0, 2, 0, "failed", false, 1, "");
+    check(
+        "nextest",
+        "collection",
+        0,
+        0,
+        0,
+        "failed",
+        false,
+        1,
+        "junit_missing_text_fallback",
+    );
+    check("nextest", "unicode", 2, 2, 0, "failed", false, 1, "");
+    check("nextest", "parametrized", 10, 1, 0, "failed", false, 1, "");
+    check("nextest", "huge", 1202, 2, 0, "failed", false, 1, "");
+    check("nextest", "empty", 0, 0, 0, "no_tests", false, 5, "");
+    check(
+        "nextest",
+        "timeout-partial",
+        2,
+        0,
+        0,
+        "timeout",
+        false,
+        4,
+        "junit_missing_text_fallback",
+    );
+    check("nextest", "multi-ws", 3, 1, 0, "failed", false, 1, "");
+    check(
+        "nextest",
+        "malformed",
+        1,
+        1,
+        0,
+        "failed",
+        false,
+        1,
+        "parse_error",
+    );
+}
+
+#[test]
+fn igl_goldens() {
+    check("igl", "pass", 3, 0, 1, "passed", true, 0, "");
+    check("igl", "fail", 1, 1, 1, "failed", false, 1, "");
+    check(
+        "igl",
+        "multi-fail-same-root",
+        0,
+        2,
+        1,
+        "failed",
+        false,
+        1,
+        "",
+    );
+    // igl still runs doctests when the lib-test target fails to
+    // compile (real captured behavior), hence passed=1.
+    check("igl", "collection", 1, 0, 0, "failed", false, 1, "");
+    check("igl", "unicode", 2, 2, 1, "failed", false, 1, "");
+    check("igl", "parametrized", 10, 1, 1, "failed", false, 1, "");
+    check("igl", "huge", 1202, 2, 1, "failed", false, 1, "");
+    check("igl", "empty", 0, 0, 0, "no_tests", false, 5, "");
+    check("igl", "timeout-partial", 0, 0, 0, "timeout", false, 4, "");
+    check("igl", "multi", 4, 0, 0, "passed", true, 0, "");
+    check("igl", "multi-fail", 2, 2, 0, "failed", false, 1, "");
+    check("igl", "doctest-fail", 0, 1, 0, "failed", false, 1, "");
+    check("igl", "build-fail", 0, 0, 0, "failed", false, 1, "");
+    check("igl", "check-fail", 0, 0, 0, "failed", false, 1, "");
+    check("igl", "clippy-warn", 0, 0, 0, "passed", true, 0, "");
+    check(
+        "igl",
+        "malformed",
+        1,
+        1,
+        0,
+        "failed",
+        false,
+        1,
+        "parse_error",
+    );
+}
+
+#[test]
+fn junit_goldens() {
+    check(
+        "junit",
+        "pass",
+        2,
+        0,
+        0,
+        "passed",
+        false,
+        7,
+        "doctests_not_run",
+    );
+    check("junit", "fail", 1, 1, 0, "failed", false, 1, "");
+    check("junit", "huge", 1202, 2, 0, "failed", false, 1, "");
+    check(
+        "junit",
+        "malformed",
+        1,
+        1,
+        0,
+        "failed",
+        false,
+        1,
+        "parse_error",
+    );
+}
+
+/// VAL-ADAPT1-008: the same JUnit bytes parsed directly and through
+/// the nextest adapter yield identical totals and outcomes.
+#[test]
+fn junit_identical_across_reporters() {
+    use fasttest_core::adapters::junit::{JunitCtx, parse_junit};
+    for case in ["pass", "fail", "huge"] {
+        let (fx, _) = read_fixture("junit", case);
+        let xml = fx
+            .artifacts
+            .iter()
+            .find(|a| a.name.ends_with(".xml"))
+            .unwrap_or_else(|| panic!("junit artifact {case}"));
+        let direct = parse_junit(&xml.bytes, &JunitCtx::new(fasttest_core::Ecosystem::Rust));
+        let direct_totals = fasttest_core::TestTotals::from_outcomes(&direct.records);
+
+        let parser = NextestParser;
+        let mut ctx = ParseCtx::new(fx.exit, InvocationKind::Test);
+        ctx.artifacts = fx.artifacts.clone();
+        let mut so = Cursor::new(fx.stdout.clone());
+        let mut se = Cursor::new(fx.stderr.clone());
+        let via = parser.parse(&mut so, &mut se, &ctx);
+        assert_eq!(via.totals, direct_totals, "junit/{case} totals diverge");
+        assert_eq!(
+            via.outcomes.len(),
+            direct.records.len(),
+            "junit/{case} outcomes diverge"
+        );
+        assert_eq!(
+            via.diagnostics.len(),
+            direct.diagnostics.len(),
+            "junit/{case} diagnostics diverge"
+        );
+    }
+}
+
+/// VAL-ADAPT1-003: the same test has the same canonical TestId under
+/// cargo, nextest and igl (history continuity across Rust runners).
+#[test]
+fn canonical_test_id_across_rust_runners() {
+    let mut ids: Vec<Value> = Vec::new();
+    for fw in ["cargo", "nextest", "igl"] {
+        let (fx, _) = read_fixture(fw, "pass");
+        let actual = projection(fw, &fx);
+        let mine: Vec<&Value> = actual["outcomes"]
+            .as_array()
+            .unwrap_or_else(|| panic!("outcomes"))
+            .iter()
+            .filter(|o| o["test"]["name"] == "tests::passes_one")
+            .collect();
+        assert_eq!(mine.len(), 1, "{fw} passes_one outcome count");
+        ids.push(mine[0]["test"].clone());
+    }
+    assert_eq!(ids[0]["ecosystem"], "rust");
+    assert_eq!(ids[0], ids[1], "cargo and nextest TestId must match");
+    assert_eq!(ids[0], ids[2], "cargo and igl TestId must match");
+}

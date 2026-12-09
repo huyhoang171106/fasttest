@@ -1,0 +1,80 @@
+{
+  "candidate_verdict": "passed",
+  "diagnostics": [],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "cargo",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "heuristic",
+  "outcomes": [
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::a_only",
+        "params": "",
+        "suite": [
+          "crate-a"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::shared_name",
+        "params": "",
+        "suite": [
+          "crate-a"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::b_only",
+        "params": "",
+        "suite": [
+          "crate-b"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::shared_name",
+        "params": "",
+        "suite": [
+          "crate-b"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 7,
+    "verdict": "passed",
+    "verified": false
+  },
+  "tests_run": 4,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 4,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": [
+    "duplicate_test_names"
+  ]
+}

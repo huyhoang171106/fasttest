@@ -1,0 +1,10 @@
+framework = "junit"
+case = "fail"
+runner = "nextest"
+runner_version = "cargo-nextest 0.9.152 (26ebeda79 2026-11-13)"
+command = "cargo nextest run --tool-config-file fasttest:<run>/nextest-tool-config.toml (junit artifact copied from nextest/fail)"
+captured_at = "2026-12-09"
+exit_kind = "code:100"
+invocation = "test"
+doctests_present = true
+notes = "shared JUnit parser input; captured from nextest"
