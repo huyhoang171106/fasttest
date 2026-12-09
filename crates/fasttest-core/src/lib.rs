@@ -5,7 +5,17 @@
 //! status, implementing V1 (ADR-007) and the ADR-008 exit table.
 
 pub mod derive;
+pub mod distill;
 pub mod model;
+
+pub use distill::{
+    AmbGroup, BudgetError, BudgetGroupInput, BudgetedSummary, DEFAULT_SUMMARY_MAX_BYTES,
+    FingerprintInputs, FingerprintOutcome, MIN_SUMMARY_MAX_BYTES, MaskKind, Snippet, SnippetError,
+    SummaryGroupView, Truncated, apply_budget, classify_frame_path, classify_frames, confine_path,
+    discriminant, extract_snippet, extract_snippet_zero_based, fingerprint, group_diagnostics,
+    is_boilerplate_line, mask_message, rank_groups, redact_range, redact_text, render_snippet,
+    resolve_site, sanitize, secrets_from_env, truncate_bytes, validate_summary_max,
+};
 
 pub use derive::{DeriveInput, RunPhase, RunStatus};
 pub use model::{

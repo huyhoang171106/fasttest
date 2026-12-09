@@ -101,9 +101,21 @@ Security: T6, T7, T8, T12.
 **Phase report:** not yet.
 
 - [ ] All goldens pass.
-- [ ] 50 identical failures produce 1 group with count 50.
-- [ ] Distinct literal values produce distinct groups (the `401`/`500` fixture).
-- [ ] Every summary is ≤ 4096 B.
+- [x] 50 identical failures produce 1 group with count 50.
+  (Distillation core: `group_diagnostics` in
+  `crates/fasttest-core/src/distill/group.rs`; test
+  `fifty_identical_collapse_to_one_group_count_50` in
+  `tests/distill_budget.rs`, all 50 occurrences retained. Runner
+  fixtures ride with the adapter features.)
+- [x] Distinct literal values produce distinct groups (the `401`/`500` fixture).
+  (Core: `fp_strict` LITERAL-sensitive / `cluster` invariant under
+  proptest in `tests/distill_fp.rs`; 401-vs-500 diagnostics yield 2
+  groups, `cluster_size=2`, counts conserved.)
+- [x] Every summary is ≤ 4096 B.
+  (Core: exact-byte ADR-015 budget L0–L2 in `distill/budget.rs`,
+  measured via the caller's exact serialization; tested at
+  1024/4096/65536 for 1/10/10000 groups with `Σ shown + truncated`
+  conserved. The CLI envelope wiring rides with the CLI feature.)
 - [ ] A subset pass exits 7.
 - [ ] `verify` exits 0 only when V1 holds.
 - [ ] Rerun of pytest, cargo, nextest and vitest reruns exactly the failed ids.

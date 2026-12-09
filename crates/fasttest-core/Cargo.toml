@@ -10,6 +10,13 @@ workspace = true
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
+# STANDARDS §2.4 pre-approved set: serde_json owns envelope bytes, regex
+# owns the VOLATILE/LITERAL/redaction-shape masks, sha2 owns fp1 hashes
+# (ADR-006), thiserror types distill errors.
+serde_json = "1"
+regex = "1"
+sha2 = "0.10"
+thiserror = "2"
 
 [dev-dependencies]
 proptest = "1"
