@@ -168,12 +168,20 @@ impl ParseCtx {
 }
 
 /// Per-outcome tallies (CONTRACTS §2 `data.totals` shape).
+///
+/// `flaky` is an annotation, not an additional outcome: it counts
+/// testcases whose final outcome is `Passed` but whose runner
+/// recorded a failed earlier attempt (nextest `<flakyFailure>` /
+/// `<flakyError>` / text `FLAKY`). Those testcases also count in
+/// `passed`; `flaky` is what makes the candidate verdict
+/// `PassedWithFlaky` (ADR-008 exit 1 by default, VAL-CORE-007).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TestTotals {
     pub passed: u32,
     pub failed: u32,
     pub errored: u32,
     pub skipped: u32,
+    pub flaky: u32,
     pub xfailed: u32,
     pub xpassed: u32,
     pub timeout: u32,
@@ -222,6 +230,7 @@ impl TestTotals {
         self.failed += other.failed;
         self.errored += other.errored;
         self.skipped += other.skipped;
+        self.flaky += other.flaky;
         self.xfailed += other.xfailed;
         self.xpassed += other.xpassed;
         self.timeout += other.timeout;
@@ -324,6 +333,11 @@ pub struct ParsedFacts {
     pub tests_run: u32,
     /// The parse was truncated (e.g. malformed JUnit tail).
     pub incomplete: bool,
+    /// Testcases whose final outcome is `Passed` but whose runner
+    /// recorded a failed earlier attempt (nextest retries,
+    /// VAL-CORE-007). A clean exit with retries hidden becomes
+    /// `PassedWithFlaky`, never `Passed`.
+    pub flaky: u32,
 }
 
 impl ExitPolicy {
@@ -399,6 +413,14 @@ impl ExitPolicy {
                         Verdict::Failed,
                         Contradicts(Contradiction::ZeroExitWithParsedFailures),
                     )
+                } else if invocation == InvocationKind::Test && facts.flaky > 0 {
+                    // Runner retries hid a failure (VAL-CORE-007): the
+                    // run is never a clean pass. `PassedWithFlaky`
+                    // exits 1 by default and 0 only under
+                    // `--flaky pass`, and V1 requires `Passed`, so it
+                    // is never `verified`. A retry-hidden failure
+                    // outranks an incomplete parse (1 > 5).
+                    (Verdict::PassedWithFlaky, Agrees)
                 } else if invocation == InvocationKind::Test && facts.tests_run == 0 {
                     (Verdict::NoTests, Agrees)
                 } else if facts.incomplete {
@@ -554,6 +576,30 @@ pub fn stderr_tail(bytes: &[u8], max: usize) -> String {
     String::from_utf8_lossy(&bytes[start..]).into_owned()
 }
 
+/// Retried-then-passed guard (VAL-CORE-007, false-green stop rule).
+///
+/// A Test invocation whose runner retries hid a failure must never
+/// reach `RunStatus::derive` as a clean `Passed`: it becomes
+/// `PassedWithFlaky`, which V1 never verifies and which exits 1 by
+/// default (`--flaky pass` is the only opt-out). Every other
+/// candidate is untouched — `Failed`/`Timeout`/contradictions already
+/// outrank flakiness, and `PassedWithFlaky` is returned unchanged so
+/// the caller can apply this unconditionally after parsing.
+pub fn candidate_with_flaky(
+    verdict: Verdict,
+    totals: &TestTotals,
+    invocation: InvocationKind,
+) -> Verdict {
+    if invocation == InvocationKind::Test
+        && totals.flaky > 0
+        && matches!(verdict, Verdict::Passed | Verdict::PassedWithFlaky)
+    {
+        Verdict::PassedWithFlaky
+    } else {
+        verdict
+    }
+}
+
 /// Flatten a `ParseResult` into the `derive` inputs that do not
 /// depend on scope/modifiers (service fills the rest).
 pub fn facts_of(result: &ParseResult) -> ParsedFacts {
@@ -562,6 +608,7 @@ pub fn facts_of(result: &ParseResult) -> ParsedFacts {
         error_diagnostics: result.error_diagnostics(),
         tests_run: result.tests_run(),
         incomplete: result.incomplete,
+        flaky: result.totals.flaky,
     }
 }
 
@@ -569,8 +616,9 @@ pub fn facts_of(result: &ParseResult) -> ParsedFacts {
 /// `verify`: primary run + `cargo test --doc`). Totals, outcomes and
 /// diagnostics concatenate; the candidate verdict becomes `Failed`
 /// when either side failed, `NoTests` when neither ran anything,
-/// otherwise `Passed`. `doctests_not_run` is dropped once the phase
-/// ran; agreement keeps the worst of the two sides.
+/// `PassedWithFlaky` when either side hid a failure behind retries
+/// (VAL-CORE-007), otherwise `Passed`. `doctests_not_run` is dropped
+/// once the phase ran; agreement keeps the worst of the two sides.
 pub fn merge_doctest_results(mut primary: ParseResult, doctest: ParseResult) -> ParseResult {
     use ExitAgreement::{Agrees, Contradicts, Unknown};
     primary.totals.add_totals(&doctest.totals);
@@ -606,6 +654,10 @@ pub fn merge_doctest_results(mut primary: ParseResult, doctest: ParseResult) -> 
         || doctest.candidate_verdict == Verdict::Failed
         || primary.totals.failures() > 0
         || primary.error_diagnostics() > 0;
+    let either_flaky = primary.candidate_verdict == Verdict::PassedWithFlaky
+        || doctest.candidate_verdict == Verdict::PassedWithFlaky
+        || primary.totals.flaky > 0
+        || doctest.totals.flaky > 0;
     primary.candidate_verdict = if either_failed {
         Verdict::Failed
     } else if primary.totals.executed() == 0
@@ -625,6 +677,11 @@ pub fn merge_doctest_results(mut primary: ParseResult, doctest: ParseResult) -> 
         Verdict::Timeout | Verdict::Interrupted | Verdict::OutputLimit
     ) {
         primary.candidate_verdict
+    } else if either_flaky {
+        // A retry-hidden failure survives the doctest merge
+        // (VAL-CORE-007): the added doctest phase must not launder
+        // `PassedWithFlaky` back into a clean `Passed`.
+        Verdict::PassedWithFlaky
     } else {
         Verdict::Passed
     };

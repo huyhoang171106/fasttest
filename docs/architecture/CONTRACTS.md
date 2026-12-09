@@ -164,6 +164,7 @@ Warning codes:
 
 Invariants (golden + property tests):
 - `groups` is ordered by rank.
+- `totals.flaky` counts testcases whose final outcome is a pass but whose runner recorded a failed earlier attempt (nextest retries, `<flakyFailure>`/`<flakyError>`/text `FLAKY`). They are also counted in `totals.passed`; `flaky > 0` makes `status.verdict` `passed_with_flaky` (exit 1 by default, 0 only under `--flaky pass`, never `verified`; VAL-CORE-007).
 - The sum of `count` over shown plus hidden groups equals failing test occurrences (`origin = test`) plus `diagnostics_total` (build, lint, collection, crash, harness).
 - A `ref` stays stable for as long as the run is retained.
 - The serialized size is at most `summary_max_bytes` (minimum 1024).

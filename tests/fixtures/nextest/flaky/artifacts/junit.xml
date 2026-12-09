@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="3" skipped="0" failures="0" errors="0" uuid="49b2bc85-6610-481f-81bb-80422e343274" timestamp="2026-12-10T05:44:09.258+07:00" time="0.009">
+    <testsuite name="probe" tests="3" skipped="0" errors="0" failures="0">
+        <testcase name="tests::passes_one" classname="probe" timestamp="2026-12-10T05:44:09.258+07:00" time="0.004"/>
+        <testcase name="tests::passes_two" classname="probe" timestamp="2026-12-10T05:44:09.258+07:00" time="0.005"/>
+        <testcase name="flaky_case::flakes_on_first_attempt" classname="probe" timestamp="2026-12-10T05:44:09.262+07:00" time="0.004">
+            <flakyFailure timestamp="2026-12-10T05:44:09.258+07:00" time="0.004" message="thread &apos;flaky_case::flakes_on_first_attempt&apos; (2191663) panicked at src/lib.rs:40:9" type="test failure with exit code 101">thread &apos;flaky_case::flakes_on_first_attempt&apos; (2191663) panicked at src/lib.rs:40:9:
+assertion `left != right` failed: attempt 1 fails, retry passes
+  left: &quot;1&quot;
+ right: &quot;1&quot;
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+                <system-out>
+running 1 test
+test flaky_case::flakes_on_first_attempt ... FAILED
+
+failures:
+
+failures:
+    flaky_case::flakes_on_first_attempt
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+</system-out>
+                <system-err>
+thread &apos;flaky_case::flakes_on_first_attempt&apos; (2191663) panicked at src/lib.rs:40:9:
+assertion `left != right` failed: attempt 1 fails, retry passes
+  left: &quot;1&quot;
+ right: &quot;1&quot;
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+            </flakyFailure>
+        </testcase>
+    </testsuite>
+</testsuites>

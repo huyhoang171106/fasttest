@@ -835,6 +835,59 @@ PASS, three concrete non-blocking notes):
 `scripts/verify.sh` green at handoff; V1/exits/fp1 and the
 sidecar/cgroup/MCP goldens otherwise unchanged.
 
+## E2E defect fix: retry-hidden failure was a false green (2026-12-10)
+
+From the `e2e-verify-core-engine` round-1 report (VAL-CORE-007 FAIL,
+the mission's false-green stop rule).
+
+**Defect.** nextest `retries > 0` (`.config/nextest.toml`) writes the
+failed attempts as `<flakyFailure>`/`<flakyError>` children of a
+testcase whose final outcome is `Passed`, and the run exits 0. The
+shared JUnit parser ignored those elements, so a retry-hidden failure
+became `verdict: passed`, `verified: true`, exit 0 — reproducibly, with
+a real nextest 0.9.152 fixture. `PassedWithFlaky` was unreachable from
+any adapter, and `--flaky pass`/`--flaky fail` produced byte-identical
+envelopes (the contract's 1/0/1 ladder did not exist).
+
+**Fix (V1 and the exit table untouched).** The shared JUnit parser
+recognises `<flakyFailure>`/`<flakyError>` (and self-closing forms) as
+a *retried-then-passed* signal: the testcase record stays `Passed`,
+`JunitOutcome::flaky` counts it, and the nested `<system-out>`/
+`<system-err>` are not captured as the passing case's failure text.
+`<rerunFailure>`/`<rerunError>` (which follow a real failure) are not
+flaky. `TestTotals` gained a `flaky` field (additive, `schema_version`
+1) and `ParsedFacts.flaky` feeds `ExitPolicy::assess`, which maps a
+clean test exit with hidden retries to `PassedWithFlaky` (a real
+failure or timeout still wins). nextest's text fallback also maps the
+`FLAKY` progress line. `merge_doctest_results` keeps
+`PassedWithFlaky` (the `verify` doctest phase must not launder it), and
+`service::execute_core` re-applies `candidate_with_flaky` and stores
+`totals.flaky`. `detached::outcome_from_meta` and `render_json` now
+surface the stored flaky count instead of hardcoding 0. Per U2,
+`PassedWithFlaky` exits 1 by default, 0 only under `--flaky pass`, and
+is never `verified`.
+
+**Fixtures.** `tests/fixtures/nextest/flaky/` captured from real
+cargo-nextest 0.9.152 with `.config/nextest.toml` `retries = 1` (test
+fails on `NEXTEST_ATTEMPT=1`, deterministic by attempt, not timing);
+re-runnable via `tests/fixtures/capture.sh`. Only the new fixture's
+`expected.json` was eyeballed-then-blessed by hand; the other 188
+adapter goldens were re-blessed by the harness and the diff is exactly
+the additive `"flaky": 0` line.
+
+**Tests (all fail before the fix).** `adapters_unit::
+junit_flaky_failure_is_retried_then_passed`,
+`adapters_unit::flaky_facts_assess_to_passed_with_flaky`,
+`adapters_unit::merge_doctest_preserves_passed_with_flaky`, the
+`nextest/flaky` golden, and the end-to-end
+`cli_contract::flaky::nextest_retry_hidden_failure_is_never_verified` /
+`flaky::flaky_exit_ladder_pass_and_fail` (replay the captured real
+JUnit through a fake `cargo` on PATH so the real adapter, parser,
+service, derive and exit table run). Verified live against the real
+nextest fixture: `verify --json` → `passed_with_flaky`,
+`verified: false`, exit 1; `--flaky pass` exit 0; `--flaky fail` exit 1;
+the same verdict/totals over MCP `run_tests` and `get_run_status`.
+
 ## Open defaults in use (OPEN.md)
 
 - U1 exit 7 kept, `--allow-unverified` for `run`/`rerun` only.

@@ -15,6 +15,14 @@
 //! - `<testcase>` children `<failure>`/`<error>`/`<skipped>` carry
 //!   `message`/`type` attributes and a text body; `<system-out>` and
 //!   `<system-err>` are captured as fallback message sources.
+//! - `<flakyFailure>`/`<flakyError>` (nextest retries) and their
+//!   `<rerunFailure>`/`<rerunError>` continuation siblings record a
+//!   *failed earlier attempt* of a testcase whose final outcome is
+//!   `Passed`. They are counted as `flaky` (never as a failure, never
+//!   as extra diagnostics) so the exit policy can produce
+//!   `PassedWithFlaky` instead of a false-green `Passed`
+//!   (VAL-CORE-007). Nested `<system-out>`/`<system-err>` inside them
+//!   must not leak into the testcase's own fallback message.
 //! - Nameless `<testcase/>` elements (pytest writes one on SIGINT)
 //!   are ignored (ADR-021).
 //! - Parametrized names `test_x[case-1]` split into name + params so
@@ -63,6 +71,12 @@ pub struct JunitOutcome {
     pub error_offset: Option<u64>,
     /// Nameless testcase elements ignored (pytest SIGINT rule).
     pub nameless_ignored: u32,
+    /// Testcases whose final outcome is `Passed` but which carry a
+    /// `<flakyFailure>`/`<flakyError>` (nextest retries hid a
+    /// failure). Counted in `records` as `Passed`; the adapters fold
+    /// this into `TestTotals::flaky` so the exit policy yields
+    /// `PassedWithFlaky` (VAL-CORE-007).
+    pub flaky: u32,
 }
 
 #[derive(Default)]
@@ -84,6 +98,14 @@ struct CaseBuilder {
     has_failure: bool,
     has_error: bool,
     has_skipped: bool,
+    /// A `<flakyFailure>`/`<flakyError>` child was seen: this
+    /// testcase's final outcome is a pass that hides an earlier
+    /// failure (nextest retries).
+    has_flaky: bool,
+    /// Depth of the open `<flakyFailure>`/`<flakyError>` element
+    /// (>0 while inside it). Suppresses capture of its nested
+    /// `<system-out>`/`<system-err>` into the testcase fields.
+    flaky_depth: u32,
 }
 
 /// Unescape the five predefined XML entities plus numeric character
@@ -320,12 +342,48 @@ pub fn parse_junit(bytes: &[u8], ctx: &JunitCtx<'_>) -> JunitOutcome {
                             c.skipped_message = attr_str(&e, "message").unwrap_or_default();
                         }
                     }
+                    // nextest retries: a failed earlier attempt of a
+                    // testcase that ultimately passed. The body and
+                    // its nested `<system-out>`/`<system-err>` are
+                    // *not* the testcase's failure: record the fact
+                    // only (VAL-CORE-007). `<rerunFailure>`/
+                    // `<rerunError>` follow a real `<failure>`/
+                    // `<error>` (test still failing) and carry no new
+                    // pass/fail signal, so they are marked flaky-free.
+                    "flakyFailure" | "flakyError" => {
+                        text_target = Some("flaky");
+                        text_buf.clear();
+                        if let Some(c) = &mut case {
+                            c.has_flaky = true;
+                            c.flaky_depth += 1;
+                        }
+                    }
+                    "rerunFailure" | "rerunError" => {
+                        text_target = Some("rerun");
+                        text_buf.clear();
+                        if let Some(c) = &mut case {
+                            c.flaky_depth += 1;
+                        }
+                    }
                     "system-out" => {
-                        text_target = Some("system-out");
+                        // Inside a retry element this is the failing
+                        // attempt's output, not the passing testcase's
+                        // fallback message: skip it.
+                        let inside_retry = case.as_ref().is_some_and(|c| c.flaky_depth > 0);
+                        text_target = if inside_retry {
+                            None
+                        } else {
+                            Some("system-out")
+                        };
                         text_buf.clear();
                     }
                     "system-err" => {
-                        text_target = Some("system-err");
+                        let inside_retry = case.as_ref().is_some_and(|c| c.flaky_depth > 0);
+                        text_target = if inside_retry {
+                            None
+                        } else {
+                            Some("system-err")
+                        };
                         text_buf.clear();
                     }
                     _ => {}
@@ -357,6 +415,12 @@ pub fn parse_junit(bytes: &[u8], ctx: &JunitCtx<'_>) -> JunitOutcome {
                     && let Some(c) = &mut case
                 {
                     c.has_skipped = true;
+                } else if (tag == "flakyFailure" || tag == "flakyError")
+                    && let Some(c) = &mut case
+                {
+                    // Self-closing retry record (no body): still a
+                    // hidden failure of a passing testcase.
+                    c.has_flaky = true;
                 }
             }
             Ok(Event::Text(e)) => {
@@ -417,16 +481,38 @@ pub fn parse_junit(bytes: &[u8], ctx: &JunitCtx<'_>) -> JunitOutcome {
                         text_target = None;
                     }
                     "system-out" => {
-                        if let Some(c) = &mut case {
+                        let inside_retry = case.as_ref().is_some_and(|c| c.flaky_depth > 0);
+                        if inside_retry {
+                            text_buf.clear();
+                        } else if let Some(c) = &mut case {
                             c.system_out = std::mem::take(&mut text_buf);
                         }
                         text_target = None;
                     }
                     "system-err" => {
-                        if let Some(c) = &mut case {
+                        let inside_retry = case.as_ref().is_some_and(|c| c.flaky_depth > 0);
+                        if inside_retry {
+                            text_buf.clear();
+                        } else if let Some(c) = &mut case {
                             c.system_err = std::mem::take(&mut text_buf);
                         }
                         text_target = None;
+                    }
+                    "flakyFailure" | "flakyError" => {
+                        // Retry body ends here; the fact was recorded
+                        // when the element opened. Discard the text.
+                        text_buf.clear();
+                        text_target = None;
+                        if let Some(c) = &mut case {
+                            c.flaky_depth = c.flaky_depth.saturating_sub(1);
+                        }
+                    }
+                    "rerunFailure" | "rerunError" => {
+                        text_buf.clear();
+                        text_target = None;
+                        if let Some(c) = &mut case {
+                            c.flaky_depth = c.flaky_depth.saturating_sub(1);
+                        }
                     }
                     "testcase" => finish_case!(),
                     "testsuites" => {
@@ -626,6 +712,12 @@ fn emit_case(out: &mut JunitOutcome, c: &mut CaseBuilder, suite_name: &str, ctx:
     } else {
         Outcome::Passed
     };
+    if outcome == Outcome::Passed && c.has_flaky {
+        // The runner retried a failure and the last attempt passed:
+        // the testcase is recorded `Passed` but counted flaky so no
+        // adapter can report a clean verified pass (VAL-CORE-007).
+        out.flaky += 1;
+    }
     out.records.push(crate::adapters::TestOutcomeRecord {
         test: test.clone(),
         outcome,
@@ -758,7 +850,10 @@ impl crate::adapters::Parser for JunitParser {
         if res.incomplete {
             push_warning(&mut warnings, "parse_error");
         }
-        let totals = crate::adapters::TestTotals::from_outcomes(&res.records);
+        let totals = crate::adapters::TestTotals {
+            flaky: res.flaky,
+            ..crate::adapters::TestTotals::from_outcomes(&res.records)
+        };
         let facts = crate::adapters::ParsedFacts {
             failures: totals.failures(),
             error_diagnostics: res
@@ -768,6 +863,7 @@ impl crate::adapters::Parser for JunitParser {
                 .count() as u32,
             tests_run: totals.executed(),
             incomplete: res.incomplete,
+            flaky: totals.flaky,
         };
         let (candidate, agreement) =
             crate::adapters::ExitPolicy::Junit.assess(ctx.exit, ctx.invocation, facts);

@@ -200,6 +200,7 @@ impl crate::adapters::Parser for TscParser {
             error_diagnostics,
             tests_run: 0,
             incomplete,
+            flaky: 0,
         };
         let (candidate, agreement) = POLICY.assess(ctx.exit, ctx.invocation, facts);
 

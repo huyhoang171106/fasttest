@@ -165,7 +165,7 @@ pub fn render_json(
                     "totals": {
                         "passed": totals.passed, "failed": totals.failed,
                         "errored": totals.errored, "skipped": totals.skipped,
-                        "flaky": 0, "xfailed": totals.xfailed, "xpassed": totals.xpassed,
+                        "flaky": totals.flaky, "xfailed": totals.xfailed, "xpassed": totals.xpassed,
                         "timeout": totals.timeout, "not_run": totals.not_run,
                     },
                     "diagnostics_total": diagnostics_total,

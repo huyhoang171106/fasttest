@@ -1152,6 +1152,7 @@ fn outcome_from_meta(
                 failed: clamp(totals.failed),
                 errored: clamp(totals.errored),
                 skipped: clamp(totals.skipped),
+                flaky: clamp(totals.flaky),
                 xfailed: clamp(totals.xfailed),
                 xpassed: clamp(totals.xpassed),
                 timeout: clamp(totals.timeout),

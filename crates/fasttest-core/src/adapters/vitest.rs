@@ -202,6 +202,7 @@ impl crate::adapters::Parser for VitestParser {
             error_diagnostics,
             tests_run: totals.executed(),
             incomplete,
+            flaky: totals.flaky,
         };
         let (mut candidate, mut agreement) = POLICY.assess(ctx.exit, ctx.invocation, facts);
         if zero_tests && matches!(ctx.exit, ExitInfo::Code(_)) {

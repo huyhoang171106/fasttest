@@ -426,6 +426,7 @@ impl crate::adapters::Parser for GoParser {
             error_diagnostics,
             tests_run: totals.executed(),
             incomplete,
+            flaky: totals.flaky,
         };
         let (candidate, agreement) = ExitPolicy::Junit.assess(ctx.exit, ctx.invocation, facts);
         let fallback = if saw_event {

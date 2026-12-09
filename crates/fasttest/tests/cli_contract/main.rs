@@ -5,6 +5,7 @@
 
 mod cgroup;
 mod common;
+mod flaky;
 mod history;
 mod p9;
 mod plugin;

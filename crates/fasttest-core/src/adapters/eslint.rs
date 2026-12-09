@@ -194,6 +194,7 @@ impl crate::adapters::Parser for EslintParser {
             error_diagnostics,
             tests_run: 0,
             incomplete,
+            flaky: 0,
         };
         let (candidate, agreement) = ExitPolicy::Lint.assess(ctx.exit, InvocationKind::Lint, facts);
         let fallback = if structured {

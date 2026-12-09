@@ -444,6 +444,7 @@ impl crate::adapters::Parser for CargoParser {
                 .count() as u32,
             tests_run: totals.executed(),
             incomplete,
+            flaky: totals.flaky,
         };
         let (candidate, agreement) = POLICY.assess(ctx.exit, ctx.invocation, facts);
 

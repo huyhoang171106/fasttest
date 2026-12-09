@@ -266,8 +266,8 @@ fn projection(fw: &str, fx: &Fixture) -> Value {
         "invocation": must(serde_json::to_value(fx.invocation), "inv json"),
         "totals": {
             "passed": totals.passed, "failed": totals.failed, "errored": totals.errored,
-            "skipped": totals.skipped, "xfailed": totals.xfailed, "xpassed": totals.xpassed,
-            "timeout": totals.timeout, "not_run": totals.not_run,
+            "skipped": totals.skipped, "flaky": totals.flaky, "xfailed": totals.xfailed,
+            "xpassed": totals.xpassed, "timeout": totals.timeout, "not_run": totals.not_run,
         },
         "tests_run": res.tests_run(),
         "candidate_verdict": must(serde_json::to_value(res.candidate_verdict), "verdict json"),
@@ -474,6 +474,21 @@ fn nextest_goldens() {
         "junit_missing_text_fallback",
     );
     check("nextest", "multi-ws", 3, 1, 0, "failed", false, 1, "");
+    // VAL-CORE-007: real nextest capture with `.config/nextest.toml`
+    // `retries = 1`. junit.xml carries `<flakyFailure>` and the run
+    // exits 0; the candidate must be `PassedWithFlaky`, never a
+    // verified `Passed` (the previous false green).
+    check(
+        "nextest",
+        "flaky",
+        3,
+        0,
+        0,
+        "passed_with_flaky",
+        false,
+        1,
+        "doctests_not_run",
+    );
     check(
         "nextest",
         "malformed",
@@ -893,6 +908,7 @@ fn tier1_fixture_matrix_present() {
             &[
                 "pass",
                 "fail",
+                "flaky",
                 "multi",
                 "collection",
                 "timeout-partial",

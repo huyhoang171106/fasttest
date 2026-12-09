@@ -854,9 +854,20 @@ fn execute_core(
         req.scope_kind(),
         ScopeKind::Full | ScopeKind::Affected | ScopeKind::Rerun
     );
+    // A Test invocation whose runner retries hid a failure must never
+    // reach derive as a clean `Passed` (VAL-CORE-007, false-green stop
+    // rule). Parsers already report `PassedWithFlaky` for their
+    // structured retry signal; this guard also covers a parser that
+    // only counted the flaky total, and it never upgrades a
+    // failure/timeout/contradiction.
+    let candidate_verdict = fasttest_core::candidate_with_flaky(
+        result.candidate_verdict,
+        &result.totals,
+        req.detection.invocation,
+    );
     let derive_input = DeriveInput {
         scope_kind: req.scope_kind(),
-        candidate_verdict: result.candidate_verdict,
+        candidate_verdict,
         min_evidence: result.min_evidence,
         exit_agreement: result.exit_agreement,
         invocation: req.detection.invocation,
@@ -873,7 +884,8 @@ fn execute_core(
         failed: i64::from(result.totals.failed),
         errored: i64::from(result.totals.errored),
         skipped: i64::from(result.totals.skipped),
-        flaky: 0,
+        // Runner retries hid a failure: CONTRACTS `totals.flaky`.
+        flaky: i64::from(result.totals.flaky),
         xfailed: i64::from(result.totals.xfailed),
         xpassed: i64::from(result.totals.xpassed),
         timeout: i64::from(result.totals.timeout),

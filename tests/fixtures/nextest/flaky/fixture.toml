@@ -1,0 +1,10 @@
+framework = "nextest"
+case = "flaky"
+runner = "nextest"
+runner_version = "cargo-nextest 0.9.152 (26ebeda79 2026-11-13)"
+command = "cargo nextest run --tool-config-file fasttest:<run>/nextest-tool-config.toml (project .config/nextest.toml: retries = 1)"
+captured_at = "2026-12-10"
+exit_kind = "code:0"
+invocation = "test"
+doctests_present = true
+notes = "retries=1; test fails on NEXTEST_ATTEMPT=1 then passes, so junit.xml carries <flakyFailure> and the run exits 0 (VAL-CORE-007 false-green reproducer)"

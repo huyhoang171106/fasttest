@@ -1,0 +1,69 @@
+{
+  "candidate_verdict": "passed_with_flaky",
+  "diagnostics": [],
+  "doctests_complete": false,
+  "exit_agreement": "agrees",
+  "framework": "nextest",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::passes_one",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "tests::passes_two",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "rust",
+        "file": "",
+        "name": "flaky_case::flakes_on_first_attempt",
+        "params": "",
+        "suite": [
+          "probe"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "passed_with_flaky",
+    "verified": false
+  },
+  "tests_run": 3,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "flaky": 1,
+    "not_run": 0,
+    "passed": 3,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": [
+    "doctests_not_run"
+  ]
+}

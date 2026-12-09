@@ -201,6 +201,7 @@ impl crate::adapters::Parser for GenericParser {
             error_diagnostics,
             tests_run: 0,
             incomplete,
+            flaky: 0,
         };
         let (mut candidate, mut agreement) = POLICY.assess(ctx.exit, InvocationKind::Build, facts);
         // Wrap semantics: exit 0 with heuristic error lines is a

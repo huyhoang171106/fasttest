@@ -220,6 +220,25 @@ mod unicode_cases {
 '''
 open(p, "w").write(s)
 PY
+# Retry-hidden failure (VAL-CORE-007): fails on NEXTEST_ATTEMPT=1 only,
+# so the nextest retry turns it into a pass and junit.xml carries
+# <flakyFailure>. Deterministic by attempt number, not by timing.
+cat > "$SCRATCH/muts/flaky.py" <<'PY'
+import sys
+p = sys.argv[1]; s = open(p).read()
+s += '''
+#[cfg(test)]
+mod flaky_case {
+    /// Panics on the first attempt only; the retry passes.
+    #[test]
+    fn flakes_on_first_attempt() {
+        let attempt = std::env::var("NEXTEST_ATTEMPT").unwrap_or_default();
+        assert_ne!(attempt, "1", "attempt 1 fails, retry passes");
+    }
+}
+'''
+open(p, "w").write(s)
+PY
 python3 - > "$SCRATCH/muts/parametrized.py" <<'PY'
 print("import sys")
 print("p = sys.argv[1]")
@@ -315,6 +334,19 @@ nextest_case unicode "$SCRATCH/muts/unicode.py"
 nextest_case parametrized "$SCRATCH/muts/parametrized.py"
 nextest_case huge "$SCRATCH/muts/huge.py"
 nextest_case empty "$SCRATCH/muts/pass.py" zz_no_match_zz
+# nextest flaky (retries = 1 via the project's .config/nextest.toml;
+# the test fails on attempt 1 and passes on the retry, so the run
+# exits 0 with <flakyFailure> in the JUnit — VAL-CORE-007).
+dir="$(gp nextest flaky)"; work="$(fresh_single)"
+python3 "$SCRATCH/muts/flaky.py" "$work/src/lib.rs"
+mkdir -p "$work/.config"
+printf '[profile.default]\nretries = 1\n' > "$work/.config/nextest.toml"
+rm -f "$dir/artifacts/junit.xml"
+tc="$(nextest_junit_config "$SCRATCH/junit.xml")"; rm -f "$SCRATCH/junit.xml"
+in_work "$work" cap_with_exit "$dir" 0 0 -- cargo nextest run --tool-config-file "fasttest:$tc"
+if [[ -f "$SCRATCH/junit.xml" ]]; then cp "$SCRATCH/junit.xml" "$dir/artifacts/junit.xml"; fi
+write_toml "$dir" nextest flaky nextest "$NEXTEST_VER" "cargo nextest run --tool-config-file fasttest:<run>/nextest-tool-config.toml (project .config/nextest.toml: retries = 1)" "$EXIT_KIND_OVERRIDE" test true \
+  "retries=1; test fails on NEXTEST_ATTEMPT=1 then passes, so junit.xml carries <flakyFailure> and the run exits 0 (VAL-CORE-007 false-green reproducer)"
 # nextest timeout-partial (killed; junit absent)
 dir="$(gp nextest timeout-partial)"; work="$(fresh_single)"; python3 "$SCRATCH/muts/timeout.py" "$work/src/lib.rs"
 tc="$(nextest_junit_config "$SCRATCH/junit.xml")"; rm -f "$SCRATCH/junit.xml"; rm -f "$dir/artifacts/junit.xml"

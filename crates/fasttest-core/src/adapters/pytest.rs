@@ -161,6 +161,9 @@ impl crate::adapters::Parser for PytestParser {
         let mut diagnostics: Vec<Diagnostic> = Vec::new();
         let mut nameless_ignored = 0u32;
         let mut source = Evidence::Structured;
+        // Retried-then-passed testcases from the shared JUnit parser
+        // (`<flakyFailure>`/`<flakyError>`), VAL-CORE-007.
+        let mut flaky = 0u32;
 
         let summary = parse_summary_lines(
             out_lines
@@ -196,6 +199,7 @@ impl crate::adapters::Parser for PytestParser {
             outcomes = res.records;
             diagnostics = res.diagnostics;
             nameless_ignored = res.nameless_ignored;
+            flaky = res.flaky;
             incomplete = incomplete || res.incomplete;
             if res.incomplete {
                 push_warning(&mut warnings, "parse_error");
@@ -254,7 +258,10 @@ impl crate::adapters::Parser for PytestParser {
             remap_nodeids(&summary, &mut outcomes, &mut diagnostics);
         }
 
-        let totals = TestTotals::from_outcomes(&outcomes);
+        let totals = TestTotals {
+            flaky,
+            ..TestTotals::from_outcomes(&outcomes)
+        };
         let error_diagnostics = diagnostics
             .iter()
             .filter(|d| matches!(d.origin, Origin::Build | Origin::Lint | Origin::Collection))
@@ -264,6 +271,7 @@ impl crate::adapters::Parser for PytestParser {
             error_diagnostics,
             tests_run: totals.executed(),
             incomplete,
+            flaky: totals.flaky,
         };
         let (mut candidate, mut agreement) = POLICY.assess(ctx.exit, ctx.invocation, facts);
 

@@ -165,6 +165,7 @@
   "totals": {
     "errored": 0,
     "failed": 1,
+    "flaky": 0,
     "not_run": 0,
     "passed": 8,
     "skipped": 0,

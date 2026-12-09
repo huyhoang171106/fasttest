@@ -129,6 +129,7 @@ impl crate::adapters::Parser for JestParser {
             error_diagnostics,
             tests_run: totals.executed(),
             incomplete,
+            flaky: totals.flaky,
         };
         let (mut candidate, mut agreement) =
             ExitPolicy::Vitest.assess(ctx.exit, ctx.invocation, facts);

@@ -69,6 +69,9 @@ impl crate::adapters::Parser for IglParser {
         let mut suites_seen = 0usize;
         let mut text_lines: Vec<(String, u64, u64)> = Vec::new();
         let mut saw_json = false;
+        // Retried-then-passed testcases from the JUnit fallback
+        // (`<flakyFailure>`/`<flakyError>`), VAL-CORE-007.
+        let mut flaky = 0u32;
 
         for (line, start, end) in &out_lines {
             let trimmed = line.trim_start();
@@ -231,6 +234,7 @@ impl crate::adapters::Parser for IglParser {
                 let res = parse_junit(&art.bytes, &JunitCtx::new(Ecosystem::Rust));
                 outcomes = res.records;
                 diagnostics.extend(res.diagnostics);
+                flaky += res.flaky;
                 incomplete = incomplete || res.incomplete;
                 if res.incomplete {
                     push_warning(&mut warnings, "parse_error");
@@ -285,7 +289,10 @@ impl crate::adapters::Parser for IglParser {
             }
         }
 
-        let mut totals = TestTotals::from_outcomes(&outcomes);
+        let mut totals = TestTotals {
+            flaky,
+            ..TestTotals::from_outcomes(&outcomes)
+        };
         totals.skipped += ignored_diff;
         let facts = ParsedFacts {
             failures: totals.failures(),
@@ -295,6 +302,7 @@ impl crate::adapters::Parser for IglParser {
                 .count() as u32,
             tests_run: totals.executed(),
             incomplete,
+            flaky: totals.flaky,
         };
         let (candidate, agreement) = POLICY.assess(ctx.exit, ctx.invocation, facts);
         let min_ev = if source_evidence == Evidence::Structured && suites_seen > 0 {

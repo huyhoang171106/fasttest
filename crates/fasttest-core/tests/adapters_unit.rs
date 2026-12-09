@@ -28,6 +28,7 @@ fn facts(failures: u32, diags: u32, run: u32) -> ParsedFacts {
         error_diagnostics: diags,
         tests_run: run,
         incomplete: false,
+        flaky: 0,
     }
 }
 
@@ -285,6 +286,114 @@ fn junit_suite_level_error_is_collection() {
     assert_eq!(res.diagnostics[0].origin, fasttest_core::Origin::Collection);
 }
 
+/// VAL-CORE-007 regression (false-green stop rule): the shared JUnit
+/// parser used to ignore `<flakyFailure>`/`<flakyError>`, so a nextest
+/// run with `retries = 1` that hid a failure reported a verified
+/// `Passed`. The retry element is now a retried-then-passed signal
+/// (`JunitOutcome::flaky`), counted as a `Passed` record but never as
+/// a failure diagnostic, so the exit policy yields `PassedWithFlaky`.
+#[test]
+fn junit_flaky_failure_is_retried_then_passed() {
+    // Shape captured from nextest 0.9.152 with `.config/nextest.toml`
+    // `retries = 1` (tests/fixtures/nextest/flaky/artifacts/junit.xml),
+    // trimmed to the elements that matter here.
+    let xml = br#"<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="2" skipped="0" failures="0" errors="0">
+  <testsuite name="probe" tests="2" skipped="0" errors="0" failures="0">
+    <testcase name="tests::plain_pass" classname="probe"/>
+    <testcase name="tests::flaky" classname="probe">
+      <flakyFailure message="panicked" type="test failure with exit code 101">boom
+        <system-out>attempt 1 output</system-out>
+        <system-err>attempt 1 stderr</system-err>
+      </flakyFailure>
+    </testcase>
+  </testsuite>
+</testsuites>"#;
+    let res = parse_junit(xml, &JunitCtx::new(Ecosystem::Rust));
+    assert!(!res.incomplete, "a well-formed retry document is complete");
+    assert_eq!(res.flaky, 1, "the flaky testcase is counted");
+    assert_eq!(res.records.len(), 2);
+    assert!(
+        res.records
+            .iter()
+            .all(|r| r.outcome == fasttest_core::Outcome::Passed),
+        "a retried-then-passed case is a pass outcome: {:?}",
+        res.records
+    );
+    assert!(
+        res.diagnostics.is_empty(),
+        "a hidden failure is not a failure diagnostic: {:?}",
+        res.diagnostics
+    );
+
+    // `<flakyError>` (an errored earlier attempt) is the same signal.
+    let xml = br#"<testsuites tests="1"><testsuite name="p" tests="1"><testcase name="tests::flaky_err" classname="p"><flakyError message="killed" type="test error with exit code 101">trace</flakyError></testcase></testsuite></testsuites>"#;
+    let res = parse_junit(xml, &JunitCtx::new(Ecosystem::Rust));
+    assert_eq!(res.flaky, 1);
+    assert!(res.diagnostics.is_empty());
+
+    // Self-closing retry element still marks the case flaky.
+    let xml = br#"<testsuites tests="1"><testsuite name="p" tests="1"><testcase name="t" classname="p"><flakyFailure/></testcase></testsuite></testsuites>"#;
+    let res = parse_junit(xml, &JunitCtx::new(Ecosystem::Rust));
+    assert_eq!(res.flaky, 1);
+
+    // `<rerunFailure>` follows a real `<failure>` (still failing): it
+    // is not a hidden failure and must not be counted flaky.
+    let xml = br#"<testsuites tests="1" failures="1"><testsuite name="p" tests="1" failures="1"><testcase name="t" classname="p"><failure message="boom">boom</failure><rerunFailure message="boom">boom</rerunFailure></testcase></testsuite></testsuites>"#;
+    let res = parse_junit(xml, &JunitCtx::new(Ecosystem::Rust));
+    assert_eq!(res.flaky, 0, "a failing test is not flaky");
+    assert_eq!(res.records[0].outcome, fasttest_core::Outcome::Failed);
+
+    // Through the nextest Parser entry point (exit 0): the candidate
+    // verdict is `PassedWithFlaky` and the totals carry `flaky: 1`.
+    let mut ctx = ParseCtx::new(ExitInfo::Code(0), InvocationKind::Test);
+    ctx.artifacts = vec![ArtifactInput {
+        name: "junit.xml".to_owned(),
+        bytes: br#"<testsuites name="nextest-run" tests="2" skipped="0" failures="0" errors="0"><testsuite name="probe" tests="2" skipped="0" errors="0" failures="0"><testcase name="tests::plain_pass" classname="probe"/><testcase name="tests::flaky" classname="probe"><flakyFailure message="panicked" type="test failure with exit code 101">boom</flakyFailure></testcase></testsuite></testsuites>"#.to_vec(),
+    }];
+    let mut so = Cursor::new(Vec::new());
+    let mut se = Cursor::new(Vec::new());
+    let r = NextestParser.parse(&mut so, &mut se, &ctx);
+    assert_eq!(r.totals.flaky, 1, "one retried-then-passed testcase");
+    assert_eq!(r.totals.passed, 2);
+    assert_eq!(r.candidate_verdict, Verdict::PassedWithFlaky);
+    assert_eq!(r.exit_agreement, ExitAgreement::Agrees);
+}
+
+/// VAL-CORE-007: a clean exit with a retry-hidden failure never maps
+/// to `Passed`, and the flaky row is reachable through `assess`.
+#[test]
+fn flaky_facts_assess_to_passed_with_flaky() {
+    use fasttest_core::ParsedFacts;
+    let t = InvocationKind::Test;
+    let flaky = ParsedFacts {
+        flaky: 1,
+        tests_run: 3,
+        ..ParsedFacts::default()
+    };
+    let (v, a) = assess(ExitPolicy::Nextest, 0, t, flaky);
+    assert_eq!(v, Verdict::PassedWithFlaky);
+    assert_eq!(a, ExitAgreement::Agrees);
+    // Non-test invocations (build/lint) are unaffected.
+    assert_eq!(
+        assess(ExitPolicy::Nextest, 0, InvocationKind::Build, flaky).0,
+        Verdict::Passed
+    );
+    // A real failure still wins over flakiness.
+    let both = ParsedFacts {
+        flaky: 1,
+        failures: 1,
+        tests_run: 3,
+        ..ParsedFacts::default()
+    };
+    assert_eq!(assess(ExitPolicy::Nextest, 0, t, both).0, Verdict::Failed);
+    // A timeout still wins over flakiness.
+    assert_eq!(
+        ExitPolicy::Nextest.assess(ExitInfo::TimedOut, t, flaky).0,
+        Verdict::Timeout
+    );
+}
+
 #[test]
 fn merge_doctest_phase() {
     // Primary (nextest-style) passed but doctests gap; doctest phase passes.
@@ -352,6 +461,63 @@ fn merge_doctest_failure_fails_overall() {
     let merged = merge_doctest_results(base, doctest);
     assert_eq!(merged.candidate_verdict, Verdict::Failed);
     assert_eq!(merged.totals.failed, 1);
+}
+
+/// VAL-CORE-007: the `verify` doctest phase merge must not launder a
+/// retry-hidden failure back into a clean `Passed`. `merge_doctest_results`
+/// used to overwrite any non-Failed candidate with `Passed`.
+#[test]
+fn merge_doctest_preserves_passed_with_flaky() {
+    let mut base = fasttest_core::ParseResult {
+        diagnostics: Vec::new(),
+        outcomes: Vec::new(),
+        totals: fasttest_core::TestTotals {
+            passed: 2,
+            flaky: 1,
+            ..Default::default()
+        },
+        candidate_verdict: Verdict::PassedWithFlaky,
+        exit_agreement: ExitAgreement::Agrees,
+        min_evidence: fasttest_core::Evidence::Structured,
+        doctests_complete: false,
+        incomplete: false,
+        warnings: vec!["doctests_not_run".to_owned()],
+        lint_warnings: 0,
+    };
+    let doctest = fasttest_core::ParseResult {
+        totals: fasttest_core::TestTotals {
+            passed: 1,
+            ..Default::default()
+        },
+        candidate_verdict: Verdict::Passed,
+        ..base.clone()
+    };
+    base.outcomes.clear();
+    let merged = merge_doctest_results(base, doctest);
+    assert_eq!(
+        merged.candidate_verdict,
+        Verdict::PassedWithFlaky,
+        "the doctest phase must not rescue a retry-hidden failure"
+    );
+    assert_eq!(merged.totals.flaky, 1);
+    assert!(merged.doctests_complete);
+
+    // Flakiness reported only on the doctest side also survives.
+    let mut base2 = merged.clone();
+    base2.candidate_verdict = Verdict::Passed;
+    base2.totals.flaky = 0;
+    let doctest2 = fasttest_core::ParseResult {
+        totals: fasttest_core::TestTotals {
+            passed: 1,
+            flaky: 1,
+            ..Default::default()
+        },
+        candidate_verdict: Verdict::PassedWithFlaky,
+        ..base2.clone()
+    };
+    let merged2 = merge_doctest_results(base2, doctest2);
+    assert_eq!(merged2.candidate_verdict, Verdict::PassedWithFlaky);
+    assert_eq!(merged2.totals.flaky, 1);
 }
 
 /// Regression (P4 follow-up): the shared cargo parser never called

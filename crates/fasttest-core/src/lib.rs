@@ -21,7 +21,7 @@ pub use distill::{
 
 pub use adapters::{
     ArtifactInput, ExitInfo, ExitPolicy, ParseCtx, ParseResult, ParsedFacts, Parser,
-    TestOutcomeRecord, TestTotals, facts_of, merge_doctest_results, parsers,
+    TestOutcomeRecord, TestTotals, candidate_with_flaky, facts_of, merge_doctest_results, parsers,
 };
 pub use derive::{DeriveInput, RunPhase, RunStatus};
 pub use model::{
