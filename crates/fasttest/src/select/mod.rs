@@ -11,8 +11,16 @@
 //! closure over workspace members), Go graph tier (`go list -deps
 //! -test -json` reverse closure), vitest/jest native tier
 //! (`vitest related` / jest `--findRelatedTests` argv). pytest has
-//! no default selector (coverage is P7, opt-in only): affected
-//! planning always resolves to Full with a reason.
+//! no default selector: affected planning always resolves to Full
+//! with a reason.
+//!
+//! Coverage tier (P7, ADR-024): `--select=coverage` is opt-in only
+//! and currently **deferred** — the bench measurement in
+//! `docs/verification/bench.md` (VAL-COVISO-003) did not justify
+//! exposing a coverage subset, so every coverage request resolves
+//! to Full with reason `coverage_tier_deferred` and no coverage
+//! map is ever read (stale, missing, or current maps are equally
+//! untrusted). Never the default; no repo-config key enables it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
@@ -31,6 +39,11 @@ pub const MODULE: &str = "select";
 
 /// ADR-009 item 5: tree-hash work is time-boxed to 2 s.
 pub const TREE_HASH_BUDGET: Duration = Duration::from_secs(2);
+
+/// P7 coverage tier deferral reason (ADR-024): emitted on every
+/// Full selection produced for an explicit `--select=coverage`
+/// request. The subset tier is not exposed.
+pub const COVERAGE_DEFERRED_REASON: &str = "coverage_tier_deferred";
 
 /// Runner cache dirs churn on every execution; hashing them would
 /// make the tree hash stale after any run (same set the P1 status
@@ -801,6 +814,11 @@ pub struct SelectionInput {
     pub user_args: Vec<OsString>,
     /// `--base <run>` explicit baseline (never a git ref).
     pub base_ref: Option<String>,
+    /// `--select=coverage` explicitly requested (P7). The tier is
+    /// deferred (ADR-024): opt-in always resolves to Full with
+    /// reason `coverage_tier_deferred`; never set by default or
+    /// by repo config.
+    pub coverage_opt_in: bool,
     pub cfg: SelectCfg,
     /// Extra env-allowlist names for the scope key.
     pub extra_env: Vec<String>,
@@ -1434,11 +1452,18 @@ pub fn compute_selection(input: &SelectionInput, metas: &[RunMeta]) -> Selection
     );
     let snapshot = compute_manifest(&input.root, TREE_HASH_BUDGET);
     let mut warnings: Vec<String> = Vec::new();
-    let finish = |selection: Selection,
+    let coverage_opt_in = input.coverage_opt_in;
+    let finish = |mut selection: Selection,
                   changed: Vec<Change>,
                   baseline_run: Option<String>,
                   warnings: Vec<String>,
                   snapshot: TreeSnapshot| {
+        // P7 deferred tier (ADR-024): an explicit coverage request
+        // is always Full and always names the deferral, on every
+        // early-return path too. No coverage map is read here.
+        if coverage_opt_in && let Selection::Full { reasons } = &mut selection {
+            push_reason(reasons, COVERAGE_DEFERRED_REASON.to_owned());
+        }
         SelectionOutcome {
             selection,
             changed,
@@ -1510,6 +1535,12 @@ pub fn compute_selection(input: &SelectionInput, metas: &[RunMeta]) -> Selection
         // Named even when another trigger fires first: pytest
         // has no default selector at any change size.
         push_reason(&mut reasons, "pytest_no_default_selector".to_owned());
+    }
+    if input.coverage_opt_in {
+        // P7 (ADR-024): the coverage tier is deferred, so an
+        // explicit request forces Full on every framework — the
+        // graph/native selectors below are never reached.
+        push_reason(&mut reasons, COVERAGE_DEFERRED_REASON.to_owned());
     }
     if !reasons.is_empty() {
         return finish(

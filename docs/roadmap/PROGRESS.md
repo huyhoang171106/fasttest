@@ -569,11 +569,29 @@ Dependencies: P3.
 
 ## P7: Coverage-tier selection (opt-in)
 
-**Phase report:** not yet.
+**Phase report:** deferred (bench-gated justify-or-defer, ADR-024).
+Measured before exposure on a 15-test pytest corpus (9 seeded
+breakages, harness `benches/coverage/measure.py`): breakage recall
+9/9 only with forced-Full rules on unattributed lines, subset
+aggregate precision 9/13 = 0.69 (worst case 0.25), map capture
+1.60× bare wall time. Rust probe: `igl coverage` aggregate output
+has no per-test attribution in one pass (one filtered run per test
+required). Decision: do not ship the subset tier — pytest-cov is a
+per-repo dependency absent here, the map would be coverage.py's
+internal SQLite format or a self-captured instrumented run, toy
+recall does not transfer to subprocess/uncovered-line hazards, and
+ADR-009 forbids skipping on doubt. Shipped instead: `--select=coverage`
+on `run`/`plan` as an explicit deferred opt-in that always
+resolves to Full with reason `coverage_tier_deferred` and reads no
+coverage map (stale, missing and current maps alike). Full
+measurement and rationale: `docs/verification/bench.md`
+2026-12-10 entry and ADR-024. Schema stays 1 (additive flag).
 
-- [ ] It is never the default.
-- [ ] A stale map forces a full run.
-- [ ] Its precision and recall are measured before it is exposed.
+- [x] It is never the default.
+- [x] A stale map forces a full run. (No map is ever trusted in the
+  deferred tier; stale/missing/current all resolve Full.)
+- [x] Its precision and recall are measured before it is exposed.
+  (Measured; exposure deferred per ADR-024, not shipped.)
 
 Scope: `--select=coverage` for pytest (coverage.py contexts) and for Rust
 (`igl coverage`). Dependencies: P3, P6.

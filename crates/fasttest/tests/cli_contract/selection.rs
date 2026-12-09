@@ -858,6 +858,141 @@ fn pytest_has_no_default_selector() {
     fx.cleanup();
 }
 
+/// P7 (VAL-COVISO-001..003, ADR-024): `--select=coverage` is
+/// opt-in only and the tier is deferred — every coverage request
+/// is Full with `coverage_tier_deferred`, no coverage map is ever
+/// read (stale/missing/current alike), defaults never name it,
+/// and misuse (unknown tier, verify, --strategy combo) exits 2.
+#[test]
+fn coverage_select_opt_in_always_full() {
+    if !tool_ok("pytest") || !tool_ok("cargo") {
+        eprintln!("skip: pytest/cargo unavailable");
+        return;
+    }
+    let fx = Fixture::new("sel-coverage");
+    fx.write(
+        "pyproject.toml",
+        "[project]\nname=\"p\"\nversion=\"0.1.0\"\n",
+    );
+    fx.write(
+        "util.py",
+        "def util():\n    return 1\n# f1\n# f2\n# f3\n# f4\n",
+    );
+    for i in 0..4 {
+        fx.write(&format!("filler{i}.py"), &format!("X{i} = {i}\n"));
+    }
+    fx.write(
+        "test_util.py",
+        "from util import util\ndef test_u():\n    assert util() == 1\n",
+    );
+    git(&fx.dir, &["add", "-A"]);
+
+    // Opt-in with no baseline yet: still Full, and the deferral
+    // reason rides along on the early-return path too.
+    let out = fx.ft(&["plan", "--runner", "pytest", "--select=coverage", "--json"]);
+    assert_eq!(out.exit, 0, "no-baseline plan stderr: {}", out.stderr);
+    let data = out.json()["data"].clone();
+    assert_eq!(ptr(&data, "/scope/kind"), Some(&s("full")), "{data}");
+    assert!(
+        reasons(&data).iter().any(|r| r == "coverage_tier_deferred"),
+        "reasons: {:?}",
+        reasons(&data)
+    );
+
+    baseline(&fx, "pytest");
+
+    // Never the default: an ordinary plan names no coverage tier.
+    let data = plan_data(&fx, "pytest");
+    assert!(
+        !reasons(&data).iter().any(|r| r == "coverage_tier_deferred"),
+        "default plan must not name the deferred tier: {data}"
+    );
+
+    // Explicit opt-in on a clean tree: Full (the tier is
+    // deferred), no selector tier, deferral reason recorded.
+    let out = fx.ft(&["plan", "--runner", "pytest", "--select=coverage", "--json"]);
+    assert_eq!(out.exit, 0, "coverage plan stderr: {}", out.stderr);
+    let data = out.json()["data"].clone();
+    assert_eq!(ptr(&data, "/scope/kind"), Some(&s("full")), "{data}");
+    assert_eq!(ptr(&data, "/tier"), Some(&Value::Null), "{data}");
+    assert!(
+        reasons(&data).iter().any(|r| r == "coverage_tier_deferred"),
+        "reasons: {:?}",
+        reasons(&data)
+    );
+
+    // A coverage run executes the full suite: verified pass.
+    let out = fx.ft(&["run", "--runner", "pytest", "--select=coverage", "--json"]);
+    assert_eq!(out.exit, 0, "coverage run stderr: {}", out.stderr);
+    let value = out.json();
+    assert_eq!(
+        ptr(&value, "/status/scope/kind"),
+        Some(&s("full")),
+        "{value}"
+    );
+    assert_eq!(ptr(&value, "/status/verified"), Some(&Value::Bool(true)));
+
+    // Stale/missing maps are equally untrusted: plant bogus map
+    // artifacts and a source change; the plan stays Full+deferred
+    // and never subsets from the planted map.
+    fx.write(".coverage", "not a coverage database");
+    fx.write("coverage-map.json", "{\"tree_hash\":\"current\"}");
+    fx.write(
+        "util.py",
+        "def util():\n    return 2\n# f1\n# f2\n# f3\n# f4\n",
+    );
+    let out = fx.ft(&["plan", "--runner", "pytest", "--select=coverage", "--json"]);
+    assert_eq!(out.exit, 0, "stale-map plan stderr: {}", out.stderr);
+    let data = out.json()["data"].clone();
+    assert_eq!(ptr(&data, "/scope/kind"), Some(&s("full")), "{data}");
+    assert!(
+        reasons(&data).iter().any(|r| r == "coverage_tier_deferred"),
+        "reasons: {:?}",
+        reasons(&data)
+    );
+
+    // Misuse is a usage error (exit 2), never a silent subset.
+    for args in [
+        vec!["plan", "--runner", "pytest", "--select=bogus", "--json"],
+        vec![
+            "verify",
+            "--runner",
+            "pytest",
+            "--select=coverage",
+            "--json",
+        ],
+        vec![
+            "run",
+            "--runner",
+            "pytest",
+            "--select=coverage",
+            "--strategy",
+            "failed-first",
+            "--json",
+        ],
+    ] {
+        let out = fx.ft(&args);
+        assert_eq!(out.exit, 2, "{args:?} must exit 2: {}", out.stdout);
+    }
+    fx.cleanup();
+
+    // Rust: --select=coverage never subsets even where the graph
+    // tier would (ADR-009 closure proven by the test above).
+    let fx = cargo_ws("sel-coverage-cargo");
+    baseline(&fx, "cargo");
+    fx.write("core/src/lib.rs", CORE_COMMENT);
+    let out = fx.ft(&["plan", "--runner", "cargo", "--select=coverage", "--json"]);
+    assert_eq!(out.exit, 0, "cargo coverage plan: {}", out.stderr);
+    let data = out.json()["data"].clone();
+    assert_eq!(ptr(&data, "/scope/kind"), Some(&s("full")), "{data}");
+    assert!(
+        reasons(&data).iter().any(|r| r == "coverage_tier_deferred"),
+        "reasons: {:?}",
+        reasons(&data)
+    );
+    fx.cleanup();
+}
+
 fn js_fixture(tag: &str, runner: &str) -> Option<Fixture> {
     if !tool_ok("node") || !tool_ok("npm") {
         eprintln!("skip: node/npm unavailable");

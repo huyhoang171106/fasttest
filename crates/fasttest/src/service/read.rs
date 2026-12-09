@@ -1024,15 +1024,18 @@ pub fn flaky(
     })))
 }
 
-/// `plan [--runner <fw>] [--base <run>]`: spawns nothing, creates
-/// no run. Returns the identical ADR-009 selection a
-/// `run --affected` would use on this tree (S2), including
-/// selector argv and machine-readable Full reasons (S3).
+/// `plan [--runner <fw>] [--base <run>] [--select=coverage]`:
+/// spawns nothing, creates no run. Returns the identical ADR-009
+/// selection a `run --affected` would use on this tree (S2),
+/// including selector argv and machine-readable Full reasons
+/// (S3). `select_coverage` is the P7 deferred opt-in (ADR-024):
+/// the plan is always Full with `coverage_tier_deferred`.
 pub fn plan(
     root: &Path,
     state_dir: Option<PathBuf>,
     runner: Option<&str>,
     base: Option<&str>,
+    select_coverage: bool,
     cfg: &Config,
 ) -> Result<ReadResult, ServiceError> {
     let canonical = std::fs::canonicalize(root).map_err(|e| {
@@ -1063,6 +1066,7 @@ pub fn plan(
         framework,
         user_args: Vec::new(),
         base_ref: base.map(ToOwned::to_owned),
+        coverage_opt_in: select_coverage,
         cfg: crate::select::SelectCfg {
             always_full_globs: cfg.always_full_globs.clone(),
             max_changed_ratio: cfg.max_changed_ratio,

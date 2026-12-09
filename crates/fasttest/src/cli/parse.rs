@@ -53,6 +53,9 @@ pub struct Parsed {
     pub affected: bool,
     pub base: Option<String>,
     pub strategy: Option<String>,
+    /// `--select=<tier>` (only `coverage` defined; P7 deferred
+    /// tier, ADR-024). `run`/`plan` only, never the default.
+    pub select: Option<String>,
     pub timeout: Option<Duration>,
     pub idle_timeout: Option<Duration>,
     pub summary_max_bytes: Option<usize>,
@@ -87,6 +90,7 @@ const VALUE_FLAGS: &[&str] = &[
     "--suite",
     "--base",
     "--strategy",
+    "--select",
     "--timeout",
     "--idle-timeout",
     "--summary-max-bytes",
@@ -128,8 +132,9 @@ fn check_allowed(command: &str, flag: &str) -> Result<bool, ParseError> {
         "verify" => {
             let mut v = VALUE_FLAGS.to_vec();
             v.extend(RUNTIME_VALUE.iter().copied());
-            // verify takes --runner/--suite but not --affected/--base/--strategy
-            v.retain(|f| !matches!(*f, "--base" | "--strategy"));
+            // verify takes --runner/--suite but not
+            // --affected/--base/--strategy/--select
+            v.retain(|f| !matches!(*f, "--base" | "--strategy" | "--select"));
             v
         }
         "wrap" => {
@@ -155,7 +160,7 @@ fn check_allowed(command: &str, flag: &str) -> Result<bool, ParseError> {
             .filter(|f| {
                 matches!(
                     *f,
-                    "--root" | "--state-dir" | "--color" | "--runner" | "--base"
+                    "--root" | "--state-dir" | "--color" | "--runner" | "--base" | "--select"
                 )
             })
             .collect(),
@@ -301,6 +306,16 @@ fn apply_value(parsed: &mut Parsed, flag: &str, value: String) -> Result<(), Par
             }
             parsed.strategy = Some(value);
         }
+        "--select" => {
+            // P7 (ADR-024): only `coverage` is defined, and the
+            // tier is deferred (always Full). Opt-in only.
+            if value != "coverage" {
+                return Err(bad(format!(
+                    "unknown --select {value:?} (only coverage is defined)"
+                )));
+            }
+            parsed.select = Some(value);
+        }
         "--timeout" => {
             parsed.timeout = Some(parse_duration(&value).ok_or_else(|| {
                 bad(format!(
@@ -418,6 +433,13 @@ fn validate_positionals(parsed: &Parsed) -> Result<(), ParseError> {
             command,
             "--runner and --suite are mutually exclusive",
             "pass exactly one of --runner/--suite",
+        ));
+    }
+    if parsed.select.is_some() && parsed.strategy.is_some() {
+        return Err(ParseError::new(
+            command,
+            "--select=coverage cannot be combined with --strategy failed-first",
+            "drop one of the two",
         ));
     }
     if command == "wrap" && parsed.runner_args.is_empty() {

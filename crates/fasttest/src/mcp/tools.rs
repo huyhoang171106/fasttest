@@ -825,7 +825,9 @@ pub fn handle_call(
             let root = shared.root.clone();
             let state = shared.state_dir.clone();
             read_tool(shared, "plan", move |cfg, _secrets| {
-                read::plan(&root, state, runner.as_deref(), base.as_deref(), cfg)
+                // MCP has no coverage selector input: the P7 tier
+                // is CLI-opt-in only (and deferred, ADR-024).
+                read::plan(&root, state, runner.as_deref(), base.as_deref(), false, cfg)
             })
         }
         "test_history" => {

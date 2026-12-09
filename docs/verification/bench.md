@@ -292,3 +292,94 @@ breakdown isolates link ≥15% and ≥2 s.
   behavior. Workflow YAML itself cannot be executed locally; the
   step list mirrors `scripts/verify.sh` as before.
 
+## 2026-12-10 — P7 coverage tier: precision/recall measurement, DEFER (VAL-COVISO-001..003)
+
+Host: Linux 7.0.0-44-generic x86_64, Intel Core i5-12450HX (12th Gen,
+12 CPUs), 27 GiB RAM, NVMe. fasttest commit at measurement:
+ae5caa2 (the harness below is committed with this entry; the
+binary changes in the same commit only add the deferred flag).
+Runner versions: python 3.12.3, pytest 9.2.0, coverage.py 7.18.0,
+pytest-cov 7.1.0 (scratch venv `/tmp/cov-venv` recipe in
+`benches/coverage/README.md`; the system python has **no**
+`coverage` module — `import coverage` fails there), igl 2027.0.0,
+cargo 1.98.1.
+Target corpora: (a) `benches/coverage/fixture/` — a 15-test pytest
+project created for this measurement (5 modules, cross-module
+`invoice` composition); (b) a throwaway 2-test Rust crate generated
+by `benches/coverage/probe-rust.sh`.
+
+Exact commands:
+
+- `python3 -m venv /tmp/cov-venv && /tmp/cov-venv/bin/pip install coverage pytest-cov pytest`
+- `/tmp/cov-venv/bin/python benches/coverage/measure.py` (injection
+  harness: baseline coverage-context map, 9 seeded one-line
+  breakages applied one at a time to copies, full-run ground truth)
+- `bash benches/coverage/probe-rust.sh`
+- shipped surface check: `fasttest plan --runner pytest --select=coverage --json`
+  (Full + `coverage_tier_deferred`; see cli_contract test
+  `coverage_select_opt_in_always_full`)
+
+Pre-registered ship criteria (stated in the harness before the
+first run): recall 1.0 across all seeded breakages AND aggregate
+subset precision ≥ 0.50 AND capture overhead < 2×. The toy corpus
+meets them; the tier is nevertheless **deferred** (decision below).
+
+### Python prototype results (measure.py, N=20, warmup 3 discarded)
+
+Selector: tests whose baseline context (`--cov-context=test`)
+covers a changed line; lines with only the empty import-time
+context force Full. Precision = selected-and-failing / selected;
+breakage recall = seeded breakages caught / seeded.
+
+| mutation | decision | truth failing | selected | precision | test recall |
+|---|---|---|---|---|---|
+| calc_add_sign | subset | 1 | 1 | 1.00 | 1.00 |
+| textutil_shout_case | subset | 2 | 2 | 1.00 | 1.00 |
+| geo_circle_pi | subset | 1 | 1 | 1.00 | 1.00 |
+| logic_pass_threshold | subset | 1 | 4 | 0.25 | 1.00 |
+| logic_borderline_threshold | subset | 1 | 2 | 0.50 | 1.00 |
+| invoice_total_op | subset | 1 | 1 | 1.00 | 1.00 |
+| calc_mul_op | subset | 2 | 2 | 1.00 | 1.00 |
+| logic_pass_mark_constant | **Full-forced** (import-time line unattributed) | 1 | 0 naive | 0.07 as Full | 1.00 |
+| geo_import_deleted | **Full-forced** (deleted line, positional diff over-selects) | 2 | 3 naive | 0.13 as Full | 1.00 |
+
+- Breakage recall: **9/9 = 1.000** (7 by subset, 2 only via the
+  forced-Full rules). Test recall 1.00 on every mutation.
+- Subset precision: aggregate **9/13 = 0.692**, mean 0.821, worst
+  case **0.25** (a branch line executed by 4 tests, 1 failing).
+- Map capture (bare vs `--cov-context=test` full run, median/p90):
+  bare 0.1377 s / 0.1429 s; capture 0.2197 s / 0.2239 s;
+  overhead **1.60×**. Peak RSS (`/usr/bin/time -v`, one run each):
+  bare 31,568 KiB, capture 38,904 KiB. Raw-vs-summary bytes: n/a
+  (this measures selection quality + capture cost, not output
+  distillation; no summary is produced by the prototype).
+
+### Rust probe results (probe-rust.sh)
+
+- Cold first aggregate run: `igl coverage --lcov` on the 2-test
+  crate took 4.13 s wall (instrumented build included).
+- Aggregate LCOV/llvm-cov JSON: per-file line counts and function
+  counts only — **no per-test→line attribution in one pass**.
+- Filtered run (`igl coverage t_add --lcov`) does attribute
+  (`FNDA:1,covrs::add` / `FNDA:0,covrs::sub`), so a Rust map needs
+  **one filtered coverage run per test** (O(tests) capture runs,
+  each with llvm-cov export/merge). Warm (CAS) timings are lower
+  bounds only: per-test coverage 55,544 KiB peak RSS vs bare
+  `igl test` 22,456 KiB (≈2.5×) on this 2-test crate.
+
+### Decision: DEFERRED (ADR-024)
+
+Ship only the opt-in surface: `--select=coverage` on `run`/`plan`
+always Full with reason `coverage_tier_deferred`, no map read,
+never default, no config key. Rationale: (1) per-test contexts
+need pytest-cov, a per-repo dependency absent here — the tier
+would be inert/Full without it; (2) the only map source today is
+coverage.py's internal SQLite format, or fasttest must self-capture
+with an extra instrumented run (1.60× measured) plus ADR-021
+injection collisions; (3) recall 9/9 on a 15-test toy where every
+line is asserted does not transfer — the toy already needed two
+forced-Full rules, and subprocess/uncovered-line/shared-state
+hazards are unmeasured, while ADR-009 forbids skipping on doubt;
+(4) Rust has no one-pass attribution (O(tests) capture). Revisit
+criteria are recorded in ADR-024.
+

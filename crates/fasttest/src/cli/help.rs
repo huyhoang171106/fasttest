@@ -52,13 +52,17 @@ pub fn command_help(command: &str) -> Option<&'static str> {
         "run" => {
             "\
 usage: fasttest run [--runner <fw>] [--suite <name>] [--affected [--base <run>]]
-                    [--strategy failed-first] [runtime] [--allow-unverified]
-                    [--plugin] [--explain] [--json] [-- <runner args>]
+                    [--strategy failed-first] [--select=coverage] [runtime]
+                    [--allow-unverified] [--plugin] [--explain] [--json]
+                    [-- <runner args>]
 
 Runs the suite once and prints a distilled, verified summary.
 Exit 0 requires V1 (full scope, parsed-or-better evidence, agreeing
 exit, doctests complete, no plugin); an unverified pass exits 7
 (--allow-unverified turns 7 into 0 for run/rerun only).
+--select=coverage is an opt-in, currently deferred (ADR-024): it
+always runs the full suite with reason coverage_tier_deferred and
+reads no coverage map. It is never the default.
 
 runners: cargo, nextest, igl, pytest, vitest, jest, go, tsc, eslint, ruff, clippy, maven, gradle, dotnet, playwright
 "
@@ -83,10 +87,12 @@ evidence. Always unverified (exit 7 on pass). CLI only.
         }
         "plan" => {
             "\
-usage: fasttest plan [--runner <fw>] [--base <run>] [--json]
+usage: fasttest plan [--runner <fw>] [--base <run>] [--select=coverage] [--json]
 
 Prints the selection plan and spawns nothing. --base takes a run
 reference (prefix >= 6 chars or `last`), never a git ref.
+--select=coverage shows the deferred coverage tier (always Full,
+reason coverage_tier_deferred; ADR-024).
 "
         }
         "status" => {

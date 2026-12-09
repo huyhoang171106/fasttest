@@ -13,13 +13,13 @@ Adding an optional field is not a breaking change.
 
 ```
 fasttest run     [--runner <fw>] [--suite <name>] [--affected [--base <run>]] [--strategy failed-first]
-                 [RUNTIME] [--allow-unverified] [--plugin] [--explain] [--json] [-- <runner args>]
+                 [--select=coverage] [RUNTIME] [--allow-unverified] [--plugin] [--explain] [--json] [-- <runner args>]
 fasttest verify  [--runner <fw>] [--suite <name>] [RUNTIME] [--no-doctests] [--json] [-- <runner args>]
                  # full scope; exits 0 only if verified; never loads plugins
   RUNTIME = [--timeout <dur>] [--idle-timeout <dur>] [--summary-max-bytes N] [--max-raw-bytes <size>]
             [--flaky fail|pass] [--isolate none|cgroup] [--sweep-orphans] [--allow-empty]
 fasttest wrap    [--timeout <dur>] [--json] -- <argv...>         # CLI only, never MCP; always unverified
-fasttest plan    [--runner <fw>] [--base <run>] [--json]        # Selection, spawns nothing
+fasttest plan    [--runner <fw>] [--base <run>] [--select=coverage] [--json]  # Selection, spawns nothing
 fasttest status  [--runner <fw>] [--suite <name>] [--json]      # is the current tree verified green?
 fasttest trust   [--revoke] [--json]                            # trust this repo's fasttest.toml for MCP suites
 fasttest cancel  <run> [--json]
@@ -49,6 +49,12 @@ fasttest mcp
   `base` inputs (`run_tests`, `plan_tests`) have the same meaning.
 - **`verify --suite`** combined with trailing `-- <runner args>` is a usage
   error (exit 2), matching MCP `run_tests{verify:true}` (R4-G3).
+- **`--select=coverage`** (`run`/`plan` only; rejected on `verify`, and with
+  `--strategy`) is the opt-in P7 coverage tier (ADR-024). The tier is
+  **deferred**: every coverage request resolves to a full run/plan whose
+  `status.scope.reasons` include `coverage_tier_deferred`, and no coverage
+  map is read. It is never the default and no config key enables it.
+  Additive optional flag: `schema_version` unchanged.
 
 ### Exit codes (ADR-008)
 | Code | Meaning |

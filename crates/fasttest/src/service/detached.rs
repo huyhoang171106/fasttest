@@ -347,6 +347,9 @@ struct SuperviseSpec {
     /// plan). Defaulted for spec back-compat.
     #[serde(default)]
     affected: bool,
+    /// `--select=coverage` opt-in (P7 deferred tier, ADR-024).
+    #[serde(default)]
+    select_coverage: bool,
     #[serde(default)]
     base_ref: Option<String>,
     #[serde(default)]
@@ -522,6 +525,7 @@ pub fn spawn_run(req: &RunRequest) -> Result<SpawnedRun, ServiceError> {
         sweep_orphans: req.sweep_orphans,
         reference: None,
         affected: req.affected,
+        select_coverage: req.select_coverage,
         base_ref: req.base_ref.clone(),
         always_full_globs: req.select_cfg.always_full_globs.clone(),
         max_changed_ratio: req.select_cfg.max_changed_ratio,
@@ -566,6 +570,7 @@ pub fn spawn_rerun(
         sweep_orphans,
         reference: Some(reference.to_owned()),
         affected: false,
+        select_coverage: false,
         base_ref: None,
         always_full_globs: Vec::new(),
         max_changed_ratio: 0.30,
@@ -653,6 +658,7 @@ pub fn supervise_main(spec_path: &Path) -> i32 {
         req.flaky_pass = spec.flaky_pass;
         req.sweep_orphans = spec.sweep_orphans;
         req.affected = spec.affected;
+        req.select_coverage = spec.select_coverage;
         req.base_ref = spec.base_ref.clone();
         req.select_cfg = crate::select::SelectCfg {
             always_full_globs: spec.always_full_globs.clone(),

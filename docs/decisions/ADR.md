@@ -430,6 +430,46 @@ Reviewer A ran these probes on this host. The lead re-verifies each one in P1 fi
   path is dominated by the libsqlite3-sys C build script; igl traces
   have no separate link phase and incremental relink totals ~1.1 s).
 
+## ADR-024: P7 coverage tier deferred (bench-gated justify-or-defer)
+- **Decision:** the `--select=coverage` subset tier is **not shipped**.
+  The flag exists on `run`/`plan` (CLI only, never MCP, never the
+  default, no repo-config key) as an explicitly deferred opt-in:
+  every coverage request resolves to Full with machine-readable
+  reason `coverage_tier_deferred`, runs the full suite, and reads
+  no coverage map — stale, missing and current maps are equally
+  untrusted, so a stale map trivially forces Full (VAL-COVISO-001..003,
+  deferral branch). Additive optional flag; `schema_version`
+  unchanged (no envelope field added or changed).
+- **Measurement** (`docs/verification/bench.md` 2026-12-10 entry,
+  harness `benches/coverage/`): on a 15-test pytest corpus with 9
+  seeded one-line breakages, a coverage-context prototype reached
+  breakage recall 9/9 (two hazards only via forced-Full rules) and
+  subset aggregate precision 9/13 = 0.69 (worst case 0.25 on a
+  shared branch line), at 1.60x map-capture overhead. On Rust,
+  `igl coverage` aggregate output carries no per-test→line
+  attribution in one pass; attribution needs one filtered coverage
+  run per test (probe measured on a 2-test crate).
+- **Why defer despite toy-corpus recall 1.0:** (1) per-test contexts
+  require pytest-cov (`--cov-context=test`), a per-repo dependency
+  absent from this environment's Python — the tier would be inert
+  or Full on repos without it; (2) the map would be coverage.py's
+  internal SQLite format (a versioned schema owned by another
+  tool) or would force fasttest to capture maps itself with an
+  extra instrumented full run and ADR-021 argv/env injection
+  collisions; (3) recall 9/9 on a 15-test toy where every line is
+  asserted does not transfer — the toy already needed two
+  forced-Full rules (import-time lines, deleted lines), and
+  subprocess/uncovered-line/shared-state hazards remain unmeasured,
+  while ADR-009 forbids skipping on doubt and the graph/native
+  tiers hold 100% recall structurally; (4) Rust capture is
+  O(tests) filtered runs with no one-pass attribution.
+- **Revisit when:** a maintained per-test coverage export fasttest
+  can read without parsing coverage.py's database exists; recall
+  is measured on ≥2 non-toy corpora including subprocess,
+  uncovered-line and shared-state hazards with the forced-Full
+  rules enumerated; and Rust per-test capture cost is measured on
+  a mid-size crate. Until then `--select=coverage` stays Full-only.
+
 ## Index of superseded drafts
 | Old | Status |
 |---|---|

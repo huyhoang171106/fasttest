@@ -246,6 +246,11 @@ pub struct RunRequest {
     /// `--affected`: compute the ADR-009 selection in `run()`
     /// (subset with selector args, or Full with reasons).
     pub affected: bool,
+    /// `--select=coverage` (P7, ADR-024): explicit opt-in to the
+    /// deferred coverage tier. Selection still runs, but always
+    /// resolves to Full with `coverage_tier_deferred`; no coverage
+    /// map is read. Never set by default or repo config.
+    pub select_coverage: bool,
     /// `--strategy failed-first` (ADR-009 composite, P6): rerun
     /// the last failures, then the affected subset, then a full
     /// run; the final scope is full. `run()` orchestrates the
@@ -301,6 +306,7 @@ impl RunRequest {
             grace: Duration::from_secs(2),
             base_ref: None,
             affected: false,
+            select_coverage: false,
             strategy_failed_first: false,
             selector_args: Vec::new(),
             selection_key: String::new(),
@@ -449,6 +455,7 @@ fn apply_selection(
         framework: req.adapter.framework(),
         user_args: req.user_args.clone(),
         base_ref: req.base_ref.clone(),
+        coverage_opt_in: req.select_coverage,
         cfg: req.select_cfg.clone(),
         extra_env: req.extra_env.clone(),
     };
@@ -593,6 +600,7 @@ fn run_failed_first(req: &RunRequest) -> Result<RunOutcome, ServiceError> {
     }
     let mut full = req.clone();
     full.affected = false;
+    full.select_coverage = false;
     full.strategy_failed_first = false;
     full.scope = if user_filtered(full.adapter.framework(), &full.user_args) {
         Scope::Filtered
@@ -620,9 +628,11 @@ fn run_single(req: &RunRequest) -> Result<RunOutcome, ServiceError> {
     }
     // Selection + scope key (ADR-009). The scope key is computed
     // for every run so a later verified full run can serve as a
-    // baseline; selection itself only runs for `--affected`.
+    // baseline; selection itself only runs for `--affected` (or
+    // an explicit `--select=coverage`, which always resolves to
+    // Full per ADR-024).
     let mut owned = req.clone();
-    if owned.affected && !owned.verify {
+    if (owned.affected || owned.select_coverage) && !owned.verify {
         let metas = read::load_metas(&prepared.dir);
         apply_selection(&mut owned, &root, &metas);
     } else {
@@ -977,10 +987,12 @@ pub fn explain_plan(req: &RunRequest) -> Result<Explained, ServiceError> {
     // Selection agreement (VAL-CLI-008): `--affected --explain`
     // runs the identical selection computation as the run, so
     // the explained argv carries the same selector injection.
+    // `--select=coverage --explain` likewise shows the deferred
+    // Full scope (ADR-024).
     let mut owned = req.clone();
     let mut selection_scope: Option<serde_json::Value> = None;
     let mut selector_args: Vec<String> = Vec::new();
-    if owned.affected && !owned.verify {
+    if (owned.affected || owned.select_coverage) && !owned.verify {
         let metas = read::resolve_dir(&root, req.state_dir.clone())
             .map(|dir| read::load_metas(&dir))
             .unwrap_or_default();

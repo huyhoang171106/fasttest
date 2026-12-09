@@ -218,9 +218,11 @@ fn build_run_request(
             ));
         };
         let (detection, args) = build_detection(framework, &parsed.runner_args);
-        let scope = if parsed.affected {
+        let scope = if parsed.affected || parsed.select.is_some() {
             // ADR-009 selection runs inside service::run (shared
             // with plan/--explain/MCP); placeholder until then.
+            // --select=coverage follows the same path (P7 deferred
+            // tier always resolves to Full inside the service).
             Scope::Affected {
                 reasons: Vec::new(),
                 tier: None,
@@ -278,6 +280,7 @@ fn build_run_request(
     req.grace = cfg.grace;
     req.base_ref = parsed.base.clone();
     req.affected = parsed.affected && command == "run";
+    req.select_coverage = parsed.select.is_some() && command == "run";
     req.strategy_failed_first = parsed.strategy.is_some() && command == "run";
     req.select_cfg = crate::select::SelectCfg {
         always_full_globs: cfg.always_full_globs.clone(),
@@ -292,7 +295,7 @@ fn build_run_request(
         && parsed.suite.is_none()
         && command != "wrap"
         && user_filtered(req.adapter.framework(), &req.user_args)
-        && !(parsed.affected || parsed.strategy.is_some())
+        && !(parsed.affected || parsed.strategy.is_some() || parsed.select.is_some())
     {
         req.scope = Scope::Filtered;
     }
@@ -465,6 +468,7 @@ fn dispatch_read(
             state,
             parsed.runner.as_deref(),
             parsed.base.as_deref(),
+            parsed.select.is_some(),
             cfg,
         )?,
         "trust" => read::trust(&root, state, parsed.revoke)?,
