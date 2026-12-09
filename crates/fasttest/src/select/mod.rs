@@ -2137,8 +2137,12 @@ mod tests {
     #[test]
     fn manifest_timeout_is_reported_not_partial_subset() {
         let dir = std::env::temp_dir().join(format!("fasttest-select-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("src")).unwrap();
-        std::fs::write(dir.join("src/lib.rs"), b"pub fn f(){}").unwrap();
+        if let Err(e) = std::fs::create_dir_all(dir.join("src")) {
+            panic!("create fixture dir: {e}");
+        }
+        if let Err(e) = std::fs::write(dir.join("src/lib.rs"), b"pub fn f(){}") {
+            panic!("write fixture file: {e}");
+        }
         let snap = compute_manifest(&dir, Duration::ZERO);
         assert!(snap.timed_out, "zero budget must time out: {snap:?}");
         let _ = std::fs::remove_dir_all(&dir);

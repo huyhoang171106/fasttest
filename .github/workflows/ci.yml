@@ -3,6 +3,13 @@ name: verify
 # CI mirror of scripts/verify.sh. `igl` is a local-only binary, so CI uses
 # the documented cargo fallback (AGENTS.md rule 2); every other verify.sh
 # step runs unchanged. Keep the step list in sync with scripts/verify.sh.
+#
+# Toolchain/cache pinning (ADR-023, measured in docs/verification/bench.md):
+# rustc is pinned to 1.98.1 (also rust-toolchain.toml) instead of floating
+# @stable, every action is pinned to a full commit SHA, and the cargo
+# registry/target are cached. The local igl path already links hyprlnk
+# with line-tables-only dependency debuginfo; this workflow is the cargo
+# path (rust-lld, line-tables-only via [profile.dev.package."*"]).
 on:
   push:
     branches: [main]
@@ -11,8 +18,12 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      # Ephemeral CI runners: incremental artifacts only add
+      # serialization overhead and cache churn here (ADR-023).
+      CARGO_INCREMENTAL: "0"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install fd and ripgrep
         # Ubuntu names the binary fdfind; verify.sh calls it fd.
@@ -20,10 +31,22 @@ jobs:
           sudo apt-get update && sudo apt-get install -y fd-find ripgrep
           sudo ln -s "$(command -v fdfind)" /usr/local/bin/fd
 
-      - name: Install Rust (stable, rustfmt, clippy)
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust 1.98.1 (rustfmt, clippy)
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
+          toolchain: "1.98.1"
           components: rustfmt, clippy
+
+      - name: Assert pinned toolchain
+        run: |
+          rustc -vV
+          test "$(rustc --version | awk '{print $2}')" = "1.98.1"
+
+      # LGPL-3.0 applies to the action only (CI-only, never shipped with
+      # this MIT OR Apache-2.0 repo). Fallback if that is ever objected
+      # to: stock actions/cache over ~/.cargo/registry and target/.
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: trim-2 is unchanged
         run: |

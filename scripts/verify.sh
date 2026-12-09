@@ -43,5 +43,9 @@ if check_boundaries crates/fasttest/src/cli crates/fasttest/src/mcp; then
 fi
 echo "== fmt";    igl fmt --check
 echo "== clippy"; igl clippy --all-targets -- -D warnings
-echo "== test";   igl test
+# --test-jobs 4: measured 2026-12-10 (docs/verification/bench.md, ADR-023):
+# serial execution median ~39s vs --test-jobs 4 median ~17.5s over repeated
+# full-suite passes incl. fasttest-exec/fasttest-store/cli_contract.
+# Per-binary process semantics are kept (--schedule tests was not adopted).
+echo "== test";   igl test --test-jobs 4
 echo "OK"

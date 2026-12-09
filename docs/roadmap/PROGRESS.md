@@ -532,6 +532,21 @@ the checklist, each shipped only when its benchmark justifies it:
 
 Dependencies: P3, P4.
 
+## Toolchain native tuning + CI cache (2026-12-10, ADR-023)
+
+Neon-corrected dual baseline (local igl+hyprlnk+CAS vs CI cargo+rust-lld)
+measured in `docs/verification/bench.md`: cold CAS-isolated build
+26.3–39.5 s dominated by the libsqlite3-sys C build script;
+`--test-jobs 4` adopted in `scripts/verify.sh` (serial ~39 s → median
+17.53 s, full suite repeatedly green incl. exec/store/cli_contract);
+`build.feature-unification=workspace` deferred (no measured win);
+external-linker gate (link ≥15% and ≥2 s) not met — nothing installed.
+CI pinned to rustc 1.98.1 (`rust-toolchain.toml` + workflow assertion),
+all actions to 40-char SHAs, `Swatinem/rust-cache` v2.9.3 added,
+`CARGO_INCREMENTAL=0`, line-tables-only dependency debuginfo for the
+cargo path. Three pre-existing cargo-only clippy sites in test code
+fixed so the cargo CI path is green (igl clippy already passed).
+
 ## Open defaults in use (OPEN.md)
 
 - U1 exit 7 kept, `--allow-unverified` for `run`/`rerun` only.

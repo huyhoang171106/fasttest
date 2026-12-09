@@ -393,6 +393,43 @@ Reviewer A ran these probes on this host. The lead re-verifies each one in P1 fi
 - MCP tool descriptions state that `message`, `snippet` and `raw` fields are untrusted program output.
 - MCP `isError` is true only for exit codes 2, 3 and 6, and for tool-level errors. Test failures are normal results.
 
+## ADR-023: Dual build-path baseline, toolchain pinning, CI cache, native test parallelism
+
+- **Baseline (Neon-corrected, verified 2026-12-10):** two distinct build
+  paths. Local `igl` (verify.sh) invokes rustc directly, links with
+  built-in `hyprlnk`, caches in `~/.igel/cas`, and compiles dependencies
+  with line-tables-only debuginfo. CI uses plain `cargo` (rust-lld).
+  Neither path is a wrapper of the other; tuning one does not tune the
+  other. Measurements: `docs/verification/bench.md` 2026-12-10 entry.
+- **Toolchain pin:** `rustc`/`cargo` 1.98.1 is pinned in
+  `rust-toolchain.toml` and in CI (`dtolnay/rust-toolchain` with
+  `toolchain: "1.98.1"`, plus a version assertion step) instead of
+  floating `@stable`. All CI actions are pinned to full 40-char commit
+  SHAs (checkout v4, rust-toolchain master, Swatinem/rust-cache v2.9.3).
+- **CI cache:** `Swatinem/rust-cache` v2.9.3 (SHA-pinned) caches the
+  cargo registry/target on ephemeral runners; LGPL-3.0 applies to the
+  action only (CI-only, not shipped). Fallback if objected to: stock
+  `actions/cache`. `CARGO_INCREMENTAL=0` in CI, and
+  `[profile.dev.package."*"] debug = "line-tables-only"` in the
+  workspace manifest mirrors igl's dependency debuginfo on the cargo
+  path.
+- **CAS isolation caveat:** on igl 2027.0.0, `--config cas.dir=…` /
+  `cas.enabled=false` per-run overrides are *not* effective (verified:
+  override dir never created, global CAS serves). Cold measurements
+  must use a project `Igel.toml` `cas.dir` (or accept warm-CAS labels).
+- **Test parallelism:** `scripts/verify.sh` runs
+  `igl test --test-jobs 4` (measured serial ~39 s vs jobs4 median
+  17.53 s over repeated full-suite passes incl. exec/store/
+  cli_contract). `--schedule tests` and `--test-jobs 12` were not
+  adopted (no meaningful further gain; schedule changes intra-binary
+  process sharing). `build.feature-unification=workspace` showed no
+  measured win at 4 crates and is deferred.
+- **External tools gate:** no mold/sccache/wild/zccache/Buck2/Bazel/
+  Blaze/huacnlee-cargo. Adoption requires timings proving link ≥15%
+  and ≥2 s; the 2026-12-10 baseline does not meet it (cold critical
+  path is dominated by the libsqlite3-sys C build script; igl traces
+  have no separate link phase and incremental relink totals ~1.1 s).
+
 ## Index of superseded drafts
 | Old | Status |
 |---|---|

@@ -12,6 +12,13 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
 
+# Plain-cargo path (CI / documented fallback): dependency debuginfo is
+# line-tables-only, matching what `igl` already does locally
+# (build.dependency-debuginfo=false). Keeps backtraces/line info while
+# shrinking CI link inputs. See ADR-023 and docs/verification/bench.md.
+[profile.dev.package."*"]
+debug = "line-tables-only"
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 

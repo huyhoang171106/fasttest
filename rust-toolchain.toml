@@ -1,0 +1,7 @@
+# Pinned toolchain (ADR-023). Local builds run through `igl`, which uses
+# the installed rustc 1.98.1; this file pins the plain-cargo path (CI and
+# the documented cargo fallback) to the same version instead of floating
+# on whatever `stable` happens to be.
+[toolchain]
+channel = "1.98.1"
+components = ["rustfmt", "clippy"]

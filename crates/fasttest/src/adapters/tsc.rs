@@ -151,7 +151,8 @@ mod tests {
         let _ = std::fs::write(bin.join("tsc"), "#!/bin/sh\n");
         let found = find_tsc_binary(&nested);
         assert_eq!(found, bin.join("tsc"), "upward search finds ancestor .bin");
-        assert_ne!(program_name(&OsString::from(found.as_os_str())), "npx");
+        let found_name = program_name(&OsString::from(found.as_os_str()));
+        assert_ne!(found_name.as_str(), "npx");
         // No .bin anywhere: plain tsc (PATH), still never npx.
         let empty_root = dir.join("nowhere");
         let _ = std::fs::create_dir_all(&empty_root);
@@ -159,7 +160,7 @@ mod tests {
         // root whose ancestors we control by checking the suffix)
         let fb = find_tsc_binary(&empty_root);
         assert!(
-            fb == PathBuf::from("tsc") || fb.ends_with("node_modules/.bin/tsc"),
+            fb == std::path::Path::new("tsc") || fb.ends_with("node_modules/.bin/tsc"),
             "{fb:?}"
         );
         assert_ne!(fb, PathBuf::from("npx"));

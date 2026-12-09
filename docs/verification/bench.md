@@ -158,3 +158,137 @@ target of an unchanged includer's `include!`) or ONLY
 `include_target_changed:<target>` and the affected run fails
 (test `include_target_only_change_forces_full`). No other recall or
 savings numbers are claimed anywhere.
+
+## 2026-12-10 — Toolchain baseline split, native tuning, CI pin/cache (Neon ranks 0–2)
+
+Scope: user-approved 2026-12-09 Neon-corrected plan
+(`research/cargo-alts/neon-review.md` ranks 0–2; `synthesis.md` superseded
+where Neon disagrees). No external linker/cache was installed
+(`mold`/`sccache`/`wild`/`zccache` absent from `PATH` before and after;
+Buck2/Bazel/Blaze/huacnlee-cargo untouched).
+
+Host: Linux 7.0.0-44-generic x86_64, Intel Core i5-12450HX (12th Gen,
+12 CPUs), 27 GiB RAM, NVMe (/dev/nvme0n1p2, 25 GiB free at start, 95%).
+Base commit: bad73c6. Versions: igl 2027.0.0, cargo/rustc 1.98.1.
+
+### Method (CAS isolation — one correction to the Neon recipe)
+
+- Dual baseline confirmed live: `igl doctor` reports linking with
+  built-in `hyprlnk`, line-tables-only dependency debuginfo, CAS at
+  `~/.igel/cas` (9.3 GiB); the CI `cargo` path links `rust-lld`.
+- **Verified experiment:** `igl --config cas.dir='<fresh>' build` does
+  *not* isolate on igl 2027.0.0 — the override directory was never
+  created and the global CAS served "66 cached" in 0.15 s from a
+  scratch copy with no `.igel/` at all (`cas.enabled=false` via
+  `--config` behaved the same). Isolation that works: a scratch copy
+  with a project `Igel.toml` setting `cas.dir` to a fresh directory
+  (`igl config set cas.dir <dir>`; `igl config list` shows it as the
+  project layer). All "cold" rows below use that + a fresh
+  `.igel/target`, one lazy scratch copy at a time (source only:
+  `target/`, `.igel/`, `.git/`, `.fasttest/` excluded), `df` guard
+  aborting below 10 GiB free (observed range 21–25 GiB, never approached).
+- Incremental reps append a *unique* comment per rep to
+  `crates/fasttest-exec/src/lib.rs` in the scratch copy (identical
+  content would be a CAS hit and poison the rep, per Neon §5.5).
+- `igl build --timings` Chrome trace (80 events, parsed) reports
+  per-crate compile+link combined — there is no separate link phase
+  event in igl 2027.0.0. Link share below is therefore *bounded*, not
+  split, and no stronger claim is made.
+
+### Baseline split (measured)
+
+Warm no-op context (`igl build --timings`, main repo): 0.03 s,
+0 compiled · 66 cached.
+
+Cold CAS-isolated `igl build --timings` (66 compiled · 0 cached):
+
+| rep | wall | critical chain | libsqlite3-sys build script | fasttest bin step (compile+link) |
+|---|---|---|---|---|
+| A | 39.53 s | 35.2 s (7 steps) | 23.79 s (60% of wall) | 5.20 s (13% of wall) |
+| B | 26.28 s | 25.8 s (7 steps) | 16.32 s (62% of wall) | 4.77 s (18% of wall) |
+
+Median of the 2 reps: 32.9 s. The A/B spread is host variance (the
+single-threaded `cc` compile of the SQLite amalgamation dominates the
+critical chain in both reps; every Rust unit overlaps behind it).
+Cold `igl test --no-run` after rep B's build (test units + dev-deps
+cold, 66 dep units CAS-warm): 60.75 s; no-op repeat 0.46 s. So a fully
+cold test build is ≈87–100 s of *building*, of which the bin build is
+26–40 s and the test-binary build ≈61 s, before any test executes.
+
+Incremental unique-comment reps (warm global CAS, scratch):
+`igl test --no-run` 6.01 s (rep 1, includes the first relink set) /
+1.14 s / 1.11 s — median 1.14 s for exec-lib recompile + relink of all
+dependent test binaries. Full `igl test` on the same reps:
+79.40 s / 48.64 s / 44.53 s. Execution-only (warm binaries, isolated
+CAS B): serial `igl test` 38.83 s.
+
+Cargo path check: `cargo test --no-run` with `CARGO_INCREMENTAL=0`
+and the new `[profile.dev.package."*"] debug = "line-tables-only"`
+exited 0 in 11.78 s (target/ already warmed by the preceding
+`cargo clippy` run; all 21 test executables built+linked via
+rust-lld). This row is a correctness check of the new profile, not a
+cold measurement.
+
+### Native tuning trials (measured, scratch; full suite each run)
+
+| mode | runs (s, all exit 0) | median |
+|---|---|---|
+| serial (default `test.jobs=1`) | 38.83 (exec-only), 39.86 (warm full) | ~39 s |
+| `igl test --test-jobs 4` | 19.00, 17.53, 15.97 | 17.53 s |
+| `igl test --test-jobs 12` | 17.00 (N=1) | 17.00 s |
+| `igl test --schedule tests` | 18.62, 18.18 | 18.40 s |
+
+`--test-jobs 4` passes the full suite repeatedly, including
+`fasttest-exec` (`supervised.rs` pidfd/timeout tests),
+`fasttest-store`, and `cli_contract` (which spawns nested tool runs).
+Adopted: `scripts/verify.sh` now runs `igl test --test-jobs 4`
+(per-binary process semantics kept). `--schedule tests` was *not*
+adopted despite similar speed: it splits tests within a binary into
+separate processes, a semantics change the ~0.9 s median difference
+does not justify. `--test-jobs 12` (N=1) showed no further gain.
+
+`build.feature-unification=workspace` trial (cold `-p fasttest-exec`,
+fresh isolated CAS per mode): selected 5.38 s (36 compiled) vs
+workspace 9.00 s (36 compiled — same unit count); warm repeats both
+≈0.02 s no-op. No measured win at 4 crates (whole-workspace builds,
+as in `verify.sh`, unify features either way). **Deferred, not
+adopted.**
+
+### External-tool gate verdict
+
+Gate (pre-registered): adopt an external linker/cache only if timings
+prove link ≥15% *and* ≥2 s. **Not met; nothing installed.** Evidence:
+the igl trace has no link phase, so link-alone time cannot be shown
+to reach the bar — the largest single bin step (compile+link
+combined, an upper bound on its link share) is 4.77–5.20 s, and
+relining every dependent test binary after a one-crate change totals
+1.11–1.14 s end-to-end (compile included). The cold critical path is
+dominated by the `libsqlite3-sys` C build script (16.3–23.8 s), which
+a Rust linker cannot shorten; CI's `rust-cache` (below) is what
+caches that on ephemeral runners. Revisit only if a future timing
+breakdown isolates link ≥15% and ≥2 s.
+
+### CI changes shipped with this entry (validated locally)
+
+- `rust-toolchain.toml` pins channel `1.98.1` (+ rustfmt/clippy
+  components); workflow also sets `toolchain: "1.98.1"` and asserts
+  `rustc --version` = 1.98.1. No more floating `@stable`.
+- All actions pinned to full 40-char SHAs (verified via `gh api`
+  commit peeling, YAML parsed): `actions/checkout` v4
+  `11d5960a326750d5838078e36cf38b85af677262`,
+  `dtolnay/rust-toolchain` `df2a88e9fe4098bad09cb42c3dec7187f15861fc`,
+  `Swatinem/rust-cache` v2.9.3
+  `d1527c8f67ef9af357290475d4af4b0fab8f12e0` (LGPL-3.0 CI-only;
+  fallback noted in the workflow is stock `actions/cache`).
+- `CARGO_INCREMENTAL=0` in the CI job env;
+  `[profile.dev.package."*"] debug = "line-tables-only"` in the
+  workspace `Cargo.toml` (cargo path; igl already did this for deps).
+- Local cargo equivalents pass: `cargo fmt --check` exit 0,
+  `cargo clippy --all-targets -- -D warnings` exit 0. The clippy pass
+  required fixing 3 pre-existing cargo-only lint sites in test code
+  (`select/mod.rs` fixture `unwrap()`s, `tsc.rs` owned-comparison) —
+  `igl clippy` already passed on the identical code, so the cargo CI
+  path had never been green; the fixes are test-only and change no
+  behavior. Workflow YAML itself cannot be executed locally; the
+  step list mirrors `scripts/verify.sh` as before.
+
