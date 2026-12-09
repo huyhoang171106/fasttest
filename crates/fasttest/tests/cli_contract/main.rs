@@ -4,6 +4,7 @@
 //! through the real binary in isolated state dirs.
 
 mod common;
+mod history;
 mod rerun;
 mod selection;
 
@@ -729,11 +730,13 @@ fn lifecycle_trust_reindex_doctor_history_cancel() {
     assert_eq!(get_u64(&env, "schema_version"), 1);
     assert!(get_bool(get(&env, "data"), "healthy"));
 
-    // gc stub reports without deleting runs.
+    // gc under default retention (100 runs / 1 GiB) prunes
+    // nothing here; the latest failing run survives regardless
+    // (it is pinned as latest-failing per scope key).
     let out = fx.ft(&["gc", "--json"]);
     assert_eq!(out.exit, 0);
     let after_gc = fx.ft(&["failures", "last", "--json"]);
-    assert_eq!(after_gc.exit, 0, "runs must survive gc stub");
+    assert_eq!(after_gc.exit, 0, "runs must survive default gc");
     fx.cleanup();
 }
 

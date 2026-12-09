@@ -11,6 +11,7 @@
 //! through `RunStatus::derive` only; it is never deserialized.
 
 pub mod error;
+pub mod history;
 pub mod ids;
 pub mod layout;
 pub mod meta;
@@ -20,6 +21,11 @@ pub mod store;
 
 pub use error::{Result, StoreError};
 pub use fasttest_core::{DeriveInput, RunPhase, RunStatus};
+pub use history::{
+    FLAKY_ALPHA, FLAKY_WINDOW, FlakyEntry, FlakyStats, GcReport, GroupHistoryEntry, HistoryEntry,
+    Obs, RetentionConfig, TestStatsRow, counted_flip, flaky_stats, outcome_eligible,
+    outcome_polarity,
+};
 pub use ids::{
     FP12_LEN, GROUP_REF_RUN_PREFIX, GroupRef, MIN_RUN_PREFIX, format_group_ref, is_valid_run_id,
     new_run_id, parse_group_ref, parse_run_id, validate_run_ref,

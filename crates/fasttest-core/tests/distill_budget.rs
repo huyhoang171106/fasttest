@@ -105,6 +105,7 @@ fn budget_input(i: usize, message: &str, tests: Vec<String>) -> BudgetGroupInput
         count: 1,
         is_new: false,
         is_flaky: false,
+        is_regression: false,
         message: message.to_owned(),
         site: Some(format!("src/auth.rs:{}", 40 + i)),
         tests,

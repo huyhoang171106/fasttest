@@ -425,8 +425,9 @@ fn segment_match(pat: &str, seg: &str) -> bool {
 // ---------------------------------------------------------------------------
 // Scope key (ADR-009): sha256(root-relative cwd, normalized argv
 // sans verbosity/user filters, adapter, env allowlist, tool
-// versions). Stored as the run's `env_fp` so the baseline lookup
-// is keyed exactly per scope.
+// versions). Stored as the run's `scope_key`; the baseline lookup
+// keys on it exactly per scope. (`env_fp` is the pure environment
+// fingerprint from [`env_fingerprint`], ADR-011.)
 
 /// Flags (with separate values) that are user test filters: they
 /// never change the baseline identity.
@@ -608,8 +609,8 @@ fn env_allowlist_entries(extra: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// The ADR-009 scope key (stored as `env_fp`). `root_rel_cwd` is
-/// "" for the normal root-anchored invocation.
+/// The ADR-009 scope key (stored as `scope_key`). `root_rel_cwd`
+/// is "" for the normal root-anchored invocation.
 pub fn scope_key(
     root: &Path,
     framework: Framework,
@@ -632,6 +633,43 @@ pub fn scope_key(
         &env_allowlist_entries(extra_env),
         &tool,
     )
+}
+
+/// Pure environment fingerprint (ADR-011 flaky rule): sha256 over
+/// the resolved tool binary+version and the ADR-009 env allowlist
+/// entries — deliberately excluding argv/cwd/scope identity, so
+/// two runs of the same suite under different test filters share
+/// an `env_fp` while a toolchain/env change does not. Stored as
+/// the run's `env_fp` (the scope key lives in `scope_key`).
+pub fn env_fingerprint(root: &Path, framework: Framework, extra_env: &[String]) -> String {
+    let mut tool = tool_version(root, framework);
+    let toolbin = which_tool(root, framework);
+    if !toolbin.is_empty() {
+        tool = format!("{toolbin}@{tool}");
+    }
+    let mut parts: Vec<String> = vec![format!("tool:{tool}")];
+    parts.extend(
+        env_allowlist_entries(extra_env)
+            .iter()
+            .map(|e| format!("env:{e}")),
+    );
+    sha256_hex(parts.join("\0").as_bytes())
+}
+
+/// Current git HEAD (`git rev-parse HEAD`, read-only; never a
+/// filter or index write — T1c). `None` outside a git repo or on
+/// any failure. Recorded on the run for ADR-011 ancestor checks.
+pub fn git_head(root: &Path) -> Option<String> {
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(root)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let head = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    if head.is_empty() { None } else { Some(head) }
 }
 
 fn scope_key_with(
@@ -839,7 +877,13 @@ fn resolve_baseline(
     }
     let mut best: Option<&RunMeta> = None;
     for meta in metas {
-        if meta.env_fp != key {
+        // Baseline identity is the scope key (ADR-009). Pre-P6
+        // metas stored the key in `env_fp` instead (their
+        // `scope_key` column held a coarse literal), so accept
+        // either column for backward compatibility; `env_fp`
+        // now carries the pure ADR-011 environment fingerprint,
+        // which cannot collide with a scope key in practice.
+        if meta.scope_key != key && meta.env_fp != key {
             continue;
         }
         if !matches!(meta.status, MetaStatus::Done { verified: true, .. }) {

@@ -16,7 +16,6 @@
 //! Opening a database whose `user_version` exceeds this binary
 //! yields a read-only store instead of downgrading it.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
@@ -245,6 +244,16 @@ const RUN_COLS: &str = "id, scope_key, parent_run_id, kind, scope_json, framewor
     argv_json, cwd, env_fp, tool_versions_json, tree_hash, git_head, status, verdict, verified, \
     exit_code, supervisor_pid, started_at, ended_at, raw_bytes, raw_pruned, schema_version";
 
+/// `RUN_COLS` for the history module's queries.
+pub(crate) fn run_cols() -> &'static str {
+    RUN_COLS
+}
+
+/// `parse_run_row` for the history module's queries.
+pub(crate) fn parse_run_row_pub(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRow> {
+    parse_run_row(row)
+}
+
 const MAX_ID_ATTEMPTS: u32 = 16;
 
 /// The store handle. All methods take `&self`; the connection is
@@ -422,7 +431,7 @@ impl Store {
         self.recovery.lock().map(|g| g.clone()).unwrap_or_default()
     }
 
-    fn ensure_writable(&self) -> Result<()> {
+    pub(crate) fn ensure_writable(&self) -> Result<()> {
         if self.read_only {
             Err(StoreError::ReadOnly)
         } else {
@@ -430,7 +439,7 @@ impl Store {
         }
     }
 
-    fn lock(&self) -> Result<MutexGuard<'_, Connection>> {
+    pub(crate) fn lock(&self) -> Result<MutexGuard<'_, Connection>> {
         self.conn.lock().map_err(|_| StoreError::Invariant {
             message: "store lock poisoned".to_owned(),
         })
@@ -600,6 +609,11 @@ impl Store {
                     }
                 });
             }
+            // The run is `done` now: refresh history stats for its
+            // tests (the record-time refresh could not yet count
+            // this run's observations). Same transaction, so the
+            // status flip and the stats commit together.
+            crate::history::refresh_test_stats_at_completion(&tx, id.as_str())?;
             tx.commit()?;
         }
         meta.status = MetaStatus::Done {
@@ -710,14 +724,32 @@ impl Store {
     // -- recording ---------------------------------------------------
 
     /// Upsert test identities + results for a run (DB and meta).
+    /// Refreshes `test_stats` for the affected tests (ADR-011
+    /// history semantics in `history.rs`): the folded base is
+    /// snapshotted before the insert so cumulative counters
+    /// survive later results folding.
     pub fn record_results(&self, id: &RunId, records: &[ResultRecord]) -> Result<()> {
         self.ensure_writable()?;
         let mut meta = self.require_meta(id)?;
         {
             let mut conn = self.lock()?;
             let tx = conn.transaction()?;
+            let mut resolved: Vec<(i64, &ResultRecord)> = Vec::with_capacity(records.len());
             for record in records {
                 let test_id = upsert_test(&tx, &record.test)?;
+                resolved.push((test_id, record));
+            }
+            let mut affected: Vec<i64> = Vec::new();
+            for (test_id, _) in &resolved {
+                if !affected.contains(test_id) {
+                    affected.push(*test_id);
+                }
+            }
+            let bases: Vec<(i64, (i64, i64, i64))> = affected
+                .iter()
+                .map(|tid| Ok((*tid, crate::history::stats_base(&tx, *tid)?)))
+                .collect::<Result<Vec<_>>>()?;
+            for (test_id, record) in &resolved {
                 tx.execute(
                     "INSERT INTO results(run_id, test_id, attempt, outcome, duration_ms) \
                      VALUES(?1, ?2, ?3, ?4, ?5) \
@@ -732,6 +764,7 @@ impl Store {
                     ],
                 )?;
             }
+            crate::history::refresh_test_stats(&tx, &affected, &bases)?;
             tx.commit()?;
         }
         for record in records {
@@ -1481,56 +1514,22 @@ fn insert_manifest(conn: &Connection, run_id: &RunId, entry: &ManifestEntry) -> 
     Ok(())
 }
 
-/// Recompute `test_stats` basic counters from rebuilt results:
-/// runs, fails (failed/errored), flips (outcome transitions in
-/// chronological order), last outcome/run. EWMA columns stay NULL;
-/// the P6 history layer owns flaky/duration semantics.
+/// Recompute `test_stats` from rebuilt results with the P6
+/// history semantics (`history.rs`): row-count runs/fails,
+/// counted flips over done eligible observations, EWMA duration
+/// and flaky score over the scored window. Called by `reindex`
+/// after clearing `test_stats`, so the folded base is zero.
 fn recompute_test_stats(conn: &Connection) -> Result<()> {
-    let mut stmt = conn.prepare(
-        "SELECT r.test_id, r.outcome, r.run_id, runs.started_at FROM results r \
-         JOIN runs ON runs.id = r.run_id ORDER BY r.test_id, runs.started_at, runs.id, r.attempt",
-    )?;
-    let rows = stmt.query_map([], |r| {
-        Ok((
-            r.get::<_, i64>(0)?,
-            r.get::<_, String>(1)?,
-            r.get::<_, String>(2)?,
-            r.get::<_, i64>(3)?,
-        ))
-    })?;
-    let mut by_test: BTreeMap<i64, Vec<(String, String)>> = BTreeMap::new();
+    let mut stmt = conn.prepare("SELECT DISTINCT test_id FROM results ORDER BY test_id")?;
+    let rows = stmt.query_map([], |r| r.get::<_, i64>(0))?;
+    let mut test_ids: Vec<i64> = Vec::new();
     for row in rows {
-        let (test_id, outcome, run_id, _started) = row?;
-        by_test.entry(test_id).or_default().push((outcome, run_id));
+        test_ids.push(row?);
     }
     drop(stmt);
-    for (test_id, history) in &by_test {
-        let runs = i64::try_from(history.len()).unwrap_or(i64::MAX);
-        let fails = i64::try_from(
-            history
-                .iter()
-                .filter(|(o, _)| o == "failed" || o == "errored")
-                .count(),
-        )
-        .unwrap_or(i64::MAX);
-        let mut flips: i64 = 0;
-        for pair in history.windows(2) {
-            if pair[0].0 != pair[1].0 {
-                flips += 1;
-            }
-        }
-        let (last_outcome, last_run) = history
-            .last()
-            .map(|(o, r)| (o.clone(), r.clone()))
-            .unwrap_or_default();
-        conn.execute(
-            "INSERT INTO test_stats(test_id, runs, fails, flips, last_outcome, last_run_id, \
-             ewma_duration_ms, flaky_score) VALUES(?1, ?2, ?3, ?4, ?5, ?6, NULL, NULL) \
-             ON CONFLICT(test_id) DO UPDATE SET runs = excluded.runs, fails = excluded.fails, \
-             flips = excluded.flips, last_outcome = excluded.last_outcome, \
-             last_run_id = excluded.last_run_id",
-            params![test_id, runs, fails, flips, last_outcome, last_run],
-        )?;
+    for test_id in &test_ids {
+        let present = crate::history::present_stats(conn, *test_id)?;
+        crate::history::write_test_stats(conn, *test_id, (0, 0, 0), &present)?;
     }
     Ok(())
 }

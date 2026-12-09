@@ -362,8 +362,9 @@ graph closure (`-p` + `--no-fail-fast`), go graph via
 `--findRelatedTests` native tiers (tool absent → Full with
 reason); pytest has no default selector and resolves Full.
 Subsets never verify (S1): a passing affected run exits 7.
-`--strategy failed-first` still falls back to full with
-`selection_full_fallback`; risk-ordered failed-first is P6 scope.
+`--strategy failed-first` fell back to full with
+`selection_full_fallback` in P3; the risk-ordered strategy
+(rerun -> affected -> full) landed in P6.
 New `go` and `jest` adapters land with this phase (full Tier-2
 goldens remain P4). Scope JSON grew optional `reasons`/`tier`/
 `selected` fields; plain full serializes exactly as before
@@ -428,11 +429,65 @@ per-test events and exact ids (ADR-017). Dependencies: P4.
 
 ## P6: History intelligence
 
-**Phase report:** not yet.
+**Phase report:** shipped. History intelligence lives in
+`fasttest-store/src/history.rs` (SQL, deterministic) with the
+service layer (`service/history.rs`) supplying git ancestry.
+Observations collapse per (run, test) at the highest attempt over
+`done` runs; a counted flip is a polarity change between
+consecutive eligible observations at the same `tree_hash` and
+same `env_fp`, or a rerun flipping its parent at the same tree.
+Flaky iff same-(tree, env) outcomes disagree or a rerun flips;
+`flaky_score` is an EWMA (alpha 0.1, seed 0) over counted-flip
+indicators of the last 50 eligible observations, exposed as
+`flaky:{flips, window}` and recomputed deterministically in
+`test_stats` (cumulative across results folding via folded-base
+accounting). Regression only when a test fails now and passed in
+the last verified run at a different tree whose `git_head` is an
+ancestor of the current head (never unverified, divergent, or
+same-tree). Runs now record the real ADR-011 `env_fp`
+(tool@version + env allowlist) and `git_head`; `group_view`/`detail`
+annotate `new`/`flaky`/`regression` per stored run (detached
+reconstruction matches foreground). `history [--test|--group]
+[--limit] [--json]` and `flaky [--json]` are store-backed,
+redacted, carry `history_depth` and `aggregated`, and match MCP
+`test_history` byte-identically (read parity test). Retention
+defaults 100 runs / 1 GiB (`[retention]` in `fasttest.toml`),
+first-hit, oldest unpinned first; GC pins active leases, the last
+verified baseline and latest failing run per `scope_key`, and
+running runs, warns `retention_pinned_exceeds_budget` and deletes
+nothing pinned when pins exceed budget, prunes raw under
+`gc.lock` via resumable `.trash/<id>` (crash leftovers resumed
+first), folds results older than the newest 1000 runs into
+`test_stats` (`aggregated:true`), and a pruned run's raw reads as
+`error.code="raw_pruned"` exit 3, never empty success. `reindex`
+rebuilds from `meta.json` alone (corrupt DB renamed
+`state.db.corrupt-<ts>`). `--strategy failed-first` is implemented
+(risk-ordered rerun -> affected -> full, final scope full, phases
+recorded under `data.strategy.phases`; P3's full fallback retired).
+schema_version stays 1 (additive optional fields only;
+`run-envelope.json` golden refreshed for truthful `new` and the
+new optional `regression`).
 
-- [ ] A deterministic SQL test suite.
-- [ ] A flaky fixture is detected at the same tree.
-- [ ] A regression is detected only against a verified ancestor.
+Measured: `scripts/verify.sh` green, 262 tests (store
+`history.rs` suite 9 deterministic SQL tests VAL-HIST-001..008,
+plus 6 binary-level tests in `cli_contract/history.rs`: same-tree
+flaky fixture, regression vs verified ancestor / divergent /
+unverified controls, GC prune + `raw_pruned`, failed-first
+phases, history redaction). Manual binary exercise confirmed:
+same-tree flip annotated `flaky:true, regression:false`,
+`flaky` score 0.1 flips 1/window 2, failed-first phases
+rerun/affected/full with final scope full, gc warning
+`retention_pinned_exceeds_budget` with 3 pinned runs retained.
+Known gaps: the meta-missing DB fallback in `group_view` still
+reports `flaky`/`regression` false (annotations need the store +
+git, only computed on the meta path); the rerun phase run carries
+the pre-existing coarse `rerun:<parent>` scope key. The live
+>2 s tree-hash proof remains the zero-budget unit path (disk-tight
+workspace).
+
+- [x] A deterministic SQL test suite.
+- [x] A flaky fixture is detected at the same tree.
+- [x] A regression is detected only against a verified ancestor.
 
 Scope: flaky scoring, regression detection, `history`, `flaky`, the
 `failed-first` ordering by risk, retention and GC with leases.

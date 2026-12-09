@@ -91,6 +91,7 @@ fn group_inputs(
                 count: g.group.count,
                 is_new: g.is_new,
                 is_flaky: g.is_flaky,
+                is_regression: g.is_regression,
                 message: derived_text(&rep.message, secrets, patterns),
                 site: rep
                     .site
@@ -185,6 +186,14 @@ pub fn render_json(
                     {"command": "verify", "args": {}},
                 ],
             });
+            let mut env = env;
+            if !outcome.strategy_phases.is_empty() {
+                // --strategy failed-first phase records (P6): the
+                // final phase's envelope carries the whole chain.
+                env["data"]["strategy"] = serde_json::json!({
+                    "phases": outcome.strategy_phases,
+                });
+            }
             serde_json::to_vec(&env).unwrap_or_default()
         };
 
@@ -225,6 +234,12 @@ fn render_minimal(outcome: &RunOutcome, command: &str) -> String {
         "warnings": warning_objects(&outcome.warnings),
         "next": [{"command": "failures", "args": {"run_id": outcome.run_id.as_str()}}],
     });
+    let mut env = env;
+    if !outcome.strategy_phases.is_empty() {
+        env["data"]["strategy"] = serde_json::json!({
+            "phases": outcome.strategy_phases,
+        });
+    }
     serde_json::to_string(&env).unwrap_or_default()
 }
 

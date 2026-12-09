@@ -1,8 +1,7 @@
 //! Read-side service queries behind the CONTRACTS §1 read and
-//! lifecycle commands. Front ends (CLI now, MCP in P2) render the
-//! envelope; this module owns resolution, pagination, redaction
-//! and the P1 versions of status/history/flaky (full history
-//! semantics land in P6, selection in P3).
+//! lifecycle commands. Front ends (CLI and MCP) render the
+//! envelope; this module owns resolution, pagination, redaction,
+//! store-backed history/flaky (ADR-011), and retention GC.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -218,6 +217,8 @@ fn group_view(
     meta: &RunMeta,
     group: &fasttest_store::MetaGroup,
     metas: &[RunMeta],
+    store: &Store,
+    root: &Path,
     cfg: &Config,
     secrets: &[String],
 ) -> serde_json::Value {
@@ -238,13 +239,30 @@ fn group_view(
         tests.push(format!("+{hidden}"));
     }
     let snippet = snippet_value(meta, group, cfg, secrets);
+    // ADR-011 annotations from the store (includes pruned runs'
+    // group rows; falls back to the meta scan when the store
+    // query fails). `seen_before` remains the fallback for `new`.
+    let is_new = store
+        .seen_fp_stable_before(group.group.fp_stable.as_str(), &meta.run_id)
+        .unwrap_or_else(|_| !seen_before(metas, meta, group.group.fp_stable.as_str()));
+    let mut is_flaky = false;
+    let mut is_regression = false;
+    for test in &occ_tests {
+        if super::history::is_flaky_test_at(store, test, &meta.run_id).unwrap_or(false) {
+            is_flaky = true;
+        }
+        if super::history::is_regression_test(store, root, &meta.run_id, test).unwrap_or(false) {
+            is_regression = true;
+        }
+    }
     serde_json::json!({
         "ref": format_group_ref(&meta.run_id, group.group.fp_strict.as_str()),
         "origin": value(&rep.origin),
         "kind": value(&rep.kind),
         "count": group.group.count,
-        "new": !seen_before(metas, meta, group.group.fp_stable.as_str()),
-        "flaky": false,
+        "new": is_new,
+        "flaky": is_flaky,
+        "regression": is_regression,
         "error_type": rep.error_type.as_ref().map(|e| redact_text(e, cfg, secrets)),
         "message": redact_text(truncate_bytes(&rep.message, 1024), cfg, secrets),
         "site": rep
@@ -343,7 +361,7 @@ pub fn failures(
             sorted.sort_by_key(|g| g.rank);
             let views: Vec<serde_json::Value> = sorted
                 .iter()
-                .map(|g| group_view(meta, g, &metas, cfg, secrets))
+                .map(|g| group_view(meta, g, &metas, &store, root, cfg, secrets))
                 .collect();
             let (phase, status) = meta_phase_status(meta);
             (views, phase, status, Some(meta.scope.clone()))
@@ -360,8 +378,11 @@ pub fn failures(
                         "origin": value(&r.origin),
                         "kind": value(&r.kind),
                         "count": r.count,
-                        "new": false,
+                        "new": !store
+                            .seen_fp_stable_before(&r.fp_stable, &run_id)
+                            .unwrap_or(false),
                         "flaky": false,
+                        "regression": false,
                         "error_type": r.error_type.as_ref().map(|e| redact_text(e, cfg, secrets)),
                         "message": redact_text(truncate_bytes(&r.message, 1024), cfg, secrets),
                         "site": r.file.as_ref().map(|f| {
@@ -520,8 +541,26 @@ pub fn detail(
         "first_seen_run": seen.first().map(|m| m.run_id.as_str()),
         "last_seen_run": seen.last().map(|m| m.run_id.as_str()),
         "seen_runs": seen.len(),
-        "aggregated": false,
+        "aggregated": store.has_folded_results().unwrap_or(false),
     });
+    // Regression annotation for this group's tests (ADR-011).
+    let mut is_regression = false;
+    {
+        let mut seen_tests: Vec<String> = Vec::new();
+        for occ in &occurrences {
+            if let Some(t) = &occ.test {
+                let label = test_label(t);
+                if seen_tests.contains(&label) {
+                    continue;
+                }
+                seen_tests.push(label);
+                if super::history::is_regression_test(&store, root, &run_id, t).unwrap_or(false) {
+                    is_regression = true;
+                    break;
+                }
+            }
+        }
+    }
     let (phase, status) = meta_phase_status(&meta);
     let mut result = ReadResult::new(serde_json::json!({
         "ref": format_group_ref(&run_id, &fp_strict),
@@ -532,6 +571,7 @@ pub fn detail(
         "next_offset": next_offset,
         "occurrences": slice,
         "cluster_siblings": siblings,
+        "regression": is_regression,
         "history": history,
         "snippet": snippet_value(&meta, group, cfg, secrets),
         "fingerprint_inputs": redact_value(&group.fp_inputs, cfg, secrets),
@@ -829,8 +869,11 @@ pub fn status(
     Ok(result)
 }
 
-/// `history [--test <id>|--group <fp>] [--limit N]`: P1 meta scan
-/// (full EWMA/regression semantics land in P6).
+/// `history [--test <id>|--group <fp>] [--limit N]`: store-backed
+/// (ADR-011). Responses carry `history_depth` (done runs in the
+/// store) and `aggregated` (results folded into `test_stats`).
+/// All strings are redacted (T3) before they reach the envelope;
+/// MCP `test_history` renders the identical bytes.
 pub fn history(
     root: &Path,
     state_dir: Option<PathBuf>,
@@ -842,80 +885,93 @@ pub fn history(
 ) -> Result<ReadResult, ServiceError> {
     let limit = limit.clamp(1, 200);
     let dir = resolve_dir(root, state_dir)?;
-    let mut metas = load_metas(&dir);
-    metas.sort_by_key(|m| std::cmp::Reverse(m.started_at));
+    let Some(store) = open_reader_if_db(&dir)? else {
+        return Ok(ReadResult::new(serde_json::json!({
+            "entries": [],
+            "aggregated": false,
+            "history_depth": 0,
+        })));
+    };
+    let aggregated = store.has_folded_results().unwrap_or(false);
+    let history_depth = store.history_depth().unwrap_or(0);
     let mut entries: Vec<serde_json::Value> = Vec::new();
-    for meta in &metas {
-        if entries.len() >= limit {
-            break;
+    if let Some(want) = test {
+        // Match against redacted labels, as before; merge the
+        // matched tests' histories newest-first.
+        let mut matched: Vec<(i64, String)> = Vec::new();
+        for (tid, test_id) in store.all_tests()? {
+            let label = redact_text(&test_label(&test_id), cfg, secrets);
+            if label == want || label.contains(want) {
+                matched.push((tid, label));
+            }
         }
-        if let Some(want) = test {
-            for record in &meta.tests {
-                let label = redact_text(&test_label(&record.test), cfg, secrets);
-                if label == want || label.contains(want) {
-                    entries.push(serde_json::json!({
-                        "run_id": meta.run_id.as_str(),
-                        "started_at": meta.started_at,
+        let mut rows: Vec<(i64, String, RunId, serde_json::Value)> = Vec::new();
+        for (tid, label) in &matched {
+            for e in store.test_history(*tid, limit)? {
+                rows.push((
+                    e.started_at,
+                    label.clone(),
+                    e.run_id.clone(),
+                    serde_json::json!({
+                        "run_id": e.run_id.as_str(),
+                        "started_at": e.started_at,
                         "test": label,
-                        "outcome": value(&record.outcome),
-                        "tree_hash": meta.tree_hash,
-                    }));
-                    if entries.len() >= limit {
-                        break;
-                    }
-                }
+                        "outcome": value(&e.outcome),
+                        "tree_hash": e.tree_hash,
+                        "env_fp": e.env_fp,
+                        "git_head": e.git_head,
+                        "verified": e.verified,
+                        "kind": e.kind,
+                    }),
+                ));
             }
-        } else if let Some(want) = group {
-            let needle = want.to_ascii_lowercase();
-            for g in &meta.groups {
-                if g.group.fp_strict.as_str().starts_with(&needle)
-                    || g.group.fp_stable.as_str().starts_with(&needle)
-                {
-                    entries.push(serde_json::json!({
-                        "run_id": meta.run_id.as_str(),
-                        "started_at": meta.started_at,
-                        "ref": format_group_ref(&meta.run_id, g.group.fp_strict.as_str()),
-                        "fp_stable": g.group.fp_stable.as_str().chars().take(12).collect::<String>(),
-                        "count": g.group.count,
-                        "origin": value(&g.group.representative.origin),
-                        "kind": value(&g.group.representative.kind),
-                    }));
-                    if entries.len() >= limit {
-                        break;
-                    }
-                }
-            }
-        } else {
-            let (verdict, verified, exit_code) = match &meta.status {
-                MetaStatus::Done {
-                    verdict,
-                    verified,
-                    exit_code,
-                    ..
-                } => (Some(value(verdict)), Some(*verified), Some(*exit_code)),
-                _ => (None, None, None),
-            };
+        }
+        rows.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| b.2.as_str().cmp(a.2.as_str()))
+                .then_with(|| a.1.cmp(&b.1))
+        });
+        entries = rows.into_iter().take(limit).map(|(_, _, _, v)| v).collect();
+    } else if let Some(want) = group {
+        for e in store.group_history(want, limit)? {
             entries.push(serde_json::json!({
-                "run_id": meta.run_id.as_str(),
-                "started_at": meta.started_at,
-                "kind": meta.kind,
-                "framework": value(&meta.framework),
-                "scope_key": meta.scope_key,
-                "verdict": verdict,
-                "verified": verified,
-                "exit_code": exit_code,
-                "tree_hash": meta.tree_hash,
+                "run_id": e.run_id.as_str(),
+                "started_at": e.started_at,
+                "ref": format_group_ref(&e.run_id, &e.fp_strict),
+                "fp_stable": e.fp_stable.chars().take(12).collect::<String>(),
+                "count": e.count,
+                "origin": e.origin,
+                "kind": e.kind,
+            }));
+        }
+    } else {
+        for row in store.recent_runs(limit)? {
+            entries.push(serde_json::json!({
+                "run_id": row.id.as_str(),
+                "started_at": row.started_at,
+                "kind": row.kind,
+                "framework": value(&row.framework),
+                "scope_key": row.scope_key,
+                "verdict": row.verdict.map(|v| value(&v)),
+                "verified": row.verdict.is_some().then_some(row.verified),
+                "exit_code": row.exit_code,
+                "tree_hash": row.tree_hash,
+                "env_fp": row.env_fp,
+                "git_head": row.git_head,
             }));
         }
     }
     Ok(ReadResult::new(serde_json::json!({
         "entries": entries,
-        "aggregated": false,
+        "aggregated": aggregated,
+        "history_depth": history_depth,
     })))
 }
 
-/// `flaky`: tests whose outcome disagreed across runs (P1 scan;
-/// EWMA scoring lands in P6).
+/// `flaky`: tests passing the ADR-011 flaky detection rule,
+/// scored with the store EWMA over the last 50 eligible runs.
+/// Each entry carries `flaky:{flips, window}` plus the flat
+/// counters; responses carry `history_depth` and `aggregated`.
 pub fn flaky(
     root: &Path,
     state_dir: Option<PathBuf>,
@@ -923,51 +979,32 @@ pub fn flaky(
     secrets: &[String],
 ) -> Result<ReadResult, ServiceError> {
     let dir = resolve_dir(root, state_dir)?;
-    let metas = load_metas(&dir);
-    let mut by_test: std::collections::BTreeMap<String, Vec<(i64, Outcome, String)>> =
-        std::collections::BTreeMap::new();
-    for meta in &metas {
-        for record in &meta.tests {
-            let label = redact_text(&test_label(&record.test), cfg, secrets);
-            by_test.entry(label).or_default().push((
-                meta.started_at,
-                record.outcome,
-                meta.run_id.as_str().to_owned(),
-            ));
-        }
-    }
+    let Some(store) = open_reader_if_db(&dir)? else {
+        return Ok(ReadResult::new(serde_json::json!({
+            "flaky": [],
+            "aggregated": false,
+            "history_depth": 0,
+        })));
+    };
     let mut entries: Vec<serde_json::Value> = Vec::new();
-    for (label, mut obs) in by_test {
-        obs.sort_by_key(|(at, _, _)| *at);
-        let passed = obs.iter().filter(|(_, o, _)| *o == Outcome::Passed).count();
-        let failed = obs
-            .iter()
-            .filter(|(_, o, _)| matches!(o, Outcome::Failed | Outcome::Errored))
-            .count();
-        if passed == 0 || failed == 0 {
-            continue;
-        }
-        let mut flips = 0usize;
-        for pair in obs.windows(2) {
-            if pair[0].1 != pair[1].1 && pair[0].2 != pair[1].2 {
-                flips += 1;
-            }
-        }
-        let runs = obs.len();
-        let score = if runs > 1 {
-            (flips as f64) / ((runs - 1) as f64)
-        } else {
-            0.0
-        };
+    for entry in store.flaky_tests()? {
+        let label = redact_text(&test_label(&entry.test), cfg, secrets);
+        let stats = &entry.stats;
+        let score = (stats.flaky_score * 10000.0).round() / 10000.0;
         entries.push(serde_json::json!({
             "test": label,
-            "observations": runs,
-            "passed": passed,
-            "failed": failed,
-            "flips": flips,
-            "flaky_score": (score * 10000.0).round() / 10000.0,
-            "first_seen_run": obs.first().map(|(_, _, r)| r.as_str()),
-            "last_seen_run": obs.last().map(|(_, _, r)| r.as_str()),
+            "observations": stats.eligible,
+            "passed": stats.passed,
+            "failed": stats.failed,
+            "flips": stats.flips_window,
+            "window": stats.window,
+            "flaky_score": score,
+            "flaky": {
+                "flips": stats.flips_window,
+                "window": stats.window,
+            },
+            "first_seen_run": entry.first_seen_run.as_ref().map(|r| r.as_str()),
+            "last_seen_run": entry.last_seen_run.as_ref().map(|r| r.as_str()),
         }));
     }
     entries.sort_by(|a, b| {
@@ -980,7 +1017,11 @@ pub fn flaky(
                 .cmp(b["test"].as_str().unwrap_or_default())
         })
     });
-    Ok(ReadResult::new(serde_json::json!({"flaky": entries})))
+    Ok(ReadResult::new(serde_json::json!({
+        "flaky": entries,
+        "aggregated": store.has_folded_results().unwrap_or(false),
+        "history_depth": store.history_depth().unwrap_or(0),
+    })))
 }
 
 /// `plan [--runner <fw>] [--base <run>]`: spawns nothing, creates
@@ -1164,21 +1205,47 @@ pub fn cancel(
     Ok(result)
 }
 
-/// `gc`: P1 stub wired to the store — prune expired leases and
-/// report sizes; retention pruning itself lands in P6 (ADR-011).
-pub fn gc(root: &Path, state_dir: Option<PathBuf>) -> Result<ReadResult, ServiceError> {
+/// `gc`: retention pruning (ADR-011) — expired leases, then the
+/// 100-run / 1 GiB first-hit caps over unpinned runs (pinned =
+/// active leases, baselines, latest failing per scope_key,
+/// running runs), `.trash` resume, and results folding into
+/// `test_stats`. Warns `retention_pinned_exceeds_budget` when
+/// pinned runs alone exceed a cap.
+pub fn gc(
+    root: &Path,
+    state_dir: Option<PathBuf>,
+    cfg: &Config,
+) -> Result<ReadResult, ServiceError> {
     let (_canonical, store, prepared) = open_writer_store(root, state_dir)?;
-    let pruned = store.prune_expired_leases(now_ms())?;
+    let report = store.run_gc(
+        &fasttest_store::RetentionConfig {
+            max_runs: cfg.retention_max_runs,
+            max_raw_bytes: cfg.retention_max_raw,
+            results_runs: cfg.retention_results_runs,
+        },
+        now_ms(),
+    )?;
     let metas = load_metas(&prepared.dir);
-    let raw_bytes: i64 = metas.iter().map(|m| m.raw_bytes.unwrap_or(0)).sum();
-    Ok(ReadResult::new(serde_json::json!({
+    let mut result = ReadResult::new(serde_json::json!({
         "runs": metas.len(),
-        "raw_bytes": raw_bytes,
-        "leases_pruned": pruned,
-        "pruned_runs": 0,
-        "pruned_bytes": 0,
-        "note": "retention_gc_lands_p6",
-    })))
+        "raw_bytes": report.raw_bytes_retained,
+        "leases_pruned": report.leases_pruned,
+        "pruned_runs": report.pruned_runs.len(),
+        "pruned_run_ids": report.pruned_runs.iter().map(|r| r.as_str()).collect::<Vec<_>>(),
+        "pruned_bytes": report.pruned_bytes,
+        "pinned_runs": report.pinned_runs,
+        "pinned_exceeds_budget": report.pinned_exceeds_budget,
+        "folded_results": report.folded_results,
+        "trash_resumed": report.trash_resumed,
+        "retained_runs": report.runs_retained,
+        "retained_raw_bytes": report.raw_bytes_retained,
+    }));
+    if report.pinned_exceeds_budget {
+        result
+            .warnings
+            .push("retention_pinned_exceeds_budget".to_owned());
+    }
+    Ok(result)
 }
 
 /// `reindex`: rebuild the DB from `runs/*/meta.json`.

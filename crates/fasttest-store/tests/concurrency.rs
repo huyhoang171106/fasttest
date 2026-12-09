@@ -7,8 +7,7 @@ mod common;
 
 use std::path::Path;
 
-use common::{TempDir, must, new_run};
-use fasttest_store::Store;
+use common::{TempDir, must, new_run, open_writer_retry};
 
 const HELPER_ENV: &str = "FASTTEST_STORE_TEST_WRITER";
 const RUNS_PER_WRITER: usize = 25;
@@ -18,7 +17,7 @@ fn concurrent_writer_helper() {
     let Ok(dir) = std::env::var(HELPER_ENV) else {
         return;
     };
-    let store = must(Store::open_writer(Path::new(&dir)), "helper open");
+    let store = open_writer_retry(Path::new(&dir));
     for _ in 0..RUNS_PER_WRITER {
         must(store.begin_run(new_run()), "helper begin_run");
     }

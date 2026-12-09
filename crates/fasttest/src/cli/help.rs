@@ -19,7 +19,7 @@ commands:
   rerun     rerun exactly the failed tests of a run
   history   past outcomes for a test, group, or recent runs
   flaky     tests observed flaking across runs
-  gc        retention housekeeping (leases; pruning lands in P6)
+  gc        retention housekeeping (100 runs / 1 GiB, leases+pinned kept)
   reindex   rebuild the store from runs/*/meta.json
   doctor    store health report
   mcp       MCP stdio server (9 tools, NDJSON over stdio)
@@ -152,7 +152,8 @@ cargo, nextest, vitest). Scope is `rerun`: a pass exits 7.
 usage: fasttest history [--test <id>|--group <fp>] [--limit N] [--json]
 
 Past outcomes, newest first. --limit defaults to 50, max 200.
-Full flaky/regression semantics land in P6.
+Responses carry history_depth and aggregated (ADR-011); all
+output is redacted.
 "
         }
         "flaky" => {
@@ -166,8 +167,9 @@ Tests whose outcome disagreed across recorded runs.
             "\
 usage: fasttest gc [--json]
 
-Prunes expired reader leases and reports retention sizes
-(retention pruning lands in P6).
+Enforces retention caps (max_runs=100, max_raw=1GiB, whichever
+first) over unpinned runs; leased, baseline and latest-failing
+runs are kept. Pruned raw reads fail with raw_pruned (exit 3).
 "
         }
         "reindex" => {

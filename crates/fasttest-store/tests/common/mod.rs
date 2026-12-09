@@ -21,6 +21,30 @@ pub fn must<T, E: Debug>(r: Result<T, E>, what: &str) -> T {
     }
 }
 
+/// Bounded busy-retry for `Store::open_writer` under parallel
+/// test load (P6 hardening from the p1 concurrency flake: a
+/// `DatabaseBusy` at helper open with no retry). Retries only
+/// locked/busy-shaped errors, up to ~2 s total, then fails hard.
+pub fn open_writer_retry(dir: &Path) -> fasttest_store::Store {
+    let mut delay_ms: u64 = 10;
+    let mut waited_ms: u64 = 0;
+    loop {
+        match fasttest_store::Store::open_writer(dir) {
+            Ok(store) => return store,
+            Err(e) => {
+                let text = e.to_string().to_ascii_lowercase();
+                let busy = text.contains("locked") || text.contains("busy");
+                if !busy || waited_ms >= 2000 {
+                    panic!("open_writer_retry {dir:?}: {e:?}");
+                }
+                std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                waited_ms += delay_ms;
+                delay_ms = (delay_ms * 2).min(200);
+            }
+        }
+    }
+}
+
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 pub struct TempDir {

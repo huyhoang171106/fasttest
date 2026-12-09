@@ -17,14 +17,18 @@ pub const MAX_MESSAGE_BYTES: usize = 8192;
 pub const MAX_FRAMES: usize = 64;
 
 /// One `fp_strict` group with all its occurrences. `is_new` /
-/// `is_flaky` are annotations set by `service` (from store history)
-/// before [`rank_groups`]; they default to `false`.
+/// `is_flaky` / `is_regression` are annotations set by `service`
+/// (from store history) before [`rank_groups`]; they default to
+/// `false`. `is_regression` means a test in this group fails now
+/// and passed in the last verified run on an ancestor tree
+/// (ADR-011, VAL-HIST-004).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AmbGroup {
     pub group: Group,
     pub occurrences: Vec<Diagnostic>,
     pub is_new: bool,
     pub is_flaky: bool,
+    pub is_regression: bool,
     /// First-seen index in the input order (rank tiebreak).
     pub first_seen: usize,
 }
@@ -80,6 +84,7 @@ pub fn group_diagnostics(
                     occurrences: vec![stored],
                     is_new: false,
                     is_flaky: false,
+                    is_regression: false,
                     first_seen: idx,
                 });
             }

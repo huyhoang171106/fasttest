@@ -275,6 +275,7 @@ fn group_ref_stable_across_views() {
         count: 1,
         is_new: false,
         is_flaky: false,
+        is_regression: false,
         message: "boom 123".to_owned(),
         site: Some("src/a.rs:3".to_owned()),
         tests: Vec::new(),

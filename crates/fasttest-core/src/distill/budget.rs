@@ -67,6 +67,9 @@ pub struct BudgetGroupInput {
     pub count: u32,
     pub is_new: bool,
     pub is_flaky: bool,
+    /// Regression annotation (ADR-011): a test here passed in the
+    /// last verified run on an ancestor tree and fails now.
+    pub is_regression: bool,
     pub message: String,
     pub site: Option<String>,
     pub tests: Vec<String>,
@@ -101,6 +104,8 @@ pub struct SummaryGroupView {
     pub is_new: Option<bool>,
     #[serde(rename = "flaky", skip_serializing_if = "Option::is_none")]
     pub is_flaky: Option<bool>,
+    #[serde(rename = "regression", skip_serializing_if = "Option::is_none")]
+    pub is_regression: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_type: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -160,6 +165,7 @@ fn view_at(input: &BudgetGroupInput, level: u8) -> SummaryGroupView {
         count: input.count,
         is_new: None,
         is_flaky: None,
+        is_regression: None,
         error_type: None,
         message: None,
         site: None,
@@ -181,6 +187,7 @@ fn view_at(input: &BudgetGroupInput, level: u8) -> SummaryGroupView {
         v.origin = Some(input.origin);
         v.is_new = Some(input.is_new);
         v.is_flaky = Some(input.is_flaky);
+        v.is_regression = Some(input.is_regression);
         v.error_type = input.error_type.clone();
         let mut tests: Vec<String> = input.tests.iter().take(L2_MAX_TESTS).cloned().collect();
         if input.tests.len() > L2_MAX_TESTS {

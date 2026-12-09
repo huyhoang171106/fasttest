@@ -1084,10 +1084,23 @@ fn outcome_from_meta(
         groups.push(AmbGroup {
             is_new: !read::seen_before(metas, meta, mg.group.fp_stable.as_str()),
             is_flaky: false,
+            is_regression: false,
             first_seen: idx,
             group: mg.group.clone(),
             occurrences,
         });
+    }
+    // ADR-011 annotations via the store when readable (the
+    // foreground path annotates in execute_core; detached
+    // reconstruction must render the same group flags so CLI and
+    // MCP envelopes stay byte-identical).
+    if let Ok(store) = fasttest_store::Store::open_reader(dir) {
+        let _ = super::history::annotate_groups(
+            &store,
+            Path::new(&meta.cwd),
+            &meta.run_id,
+            &mut groups,
+        );
     }
     // diagnostics_total comes from the stored totals (the exact
     // pre-grouping count the foreground run rendered).
@@ -1146,6 +1159,7 @@ fn outcome_from_meta(
         warnings: Vec::new(),
         scope: meta.scope.clone(),
         tree_hash: meta.tree_hash.clone(),
+        strategy_phases: Vec::new(),
     }
 }
 

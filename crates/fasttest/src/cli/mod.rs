@@ -119,7 +119,7 @@ fn build_run_request(
 ) -> Result<RunRequest, ServiceError> {
     let command = parsed.command.as_str();
     let is_verify = command == "verify";
-    let mut extra_warnings: Vec<String> = Vec::new();
+    let extra_warnings: Vec<String> = Vec::new();
     let (adapter, detection, user_args, scope, scope_key) = if command == "wrap" {
         let Some(adapter) = by_framework(Framework::Generic) else {
             return Err(ServiceError::coded(
@@ -227,8 +227,10 @@ fn build_run_request(
                 selected: Vec::new(),
             }
         } else if parsed.strategy.is_some() {
-            // Composite failed-first strategy lands in P6.
-            extra_warnings.push("selection_full_fallback".to_owned());
+            // --strategy failed-first (P6): service::run executes
+            // rerun -> affected -> full; the placeholder scope
+            // here is full because the composite's final scope is
+            // full (the service recomputes per phase).
             Scope::full_plain()
         } else if user_filtered(framework, &args) {
             Scope::Filtered
@@ -270,6 +272,7 @@ fn build_run_request(
     req.grace = cfg.grace;
     req.base_ref = parsed.base.clone();
     req.affected = parsed.affected && command == "run";
+    req.strategy_failed_first = parsed.strategy.is_some() && command == "run";
     req.select_cfg = crate::select::SelectCfg {
         always_full_globs: cfg.always_full_globs.clone(),
         max_changed_ratio: cfg.max_changed_ratio,
@@ -312,7 +315,7 @@ fn dispatch_run_family(
                     fasttest_core::sanitize(&fasttest_core::redact_text(a, secrets, &patterns))
                 })
                 .collect();
-            let env = serde_json::json!({
+            let mut env = serde_json::json!({
                 "schema_version": fasttest_core::SCHEMA_VERSION,
                 "command": parsed.command,
                 "run_id": null,
@@ -336,6 +339,14 @@ fn dispatch_run_family(
                 "warnings": [],
                 "next": [],
             });
+            if parsed.strategy.is_some() {
+                // --explain shows the final (full) phase argv; the
+                // composite runs rerun -> affected -> full (P6).
+                env["data"]["strategy"] = serde_json::json!({
+                    "phases": ["rerun", "affected", "full"],
+                    "final_scope": "full",
+                });
+            }
             print_stdout(&env.to_string());
         } else if !parsed.quiet {
             print_stdout(explain(&req)?.trim_end());
@@ -456,7 +467,7 @@ fn dispatch_read(
             state,
             parsed.positionals.first().map_or("", String::as_str),
         )?,
-        "gc" => read::gc(&root, state)?,
+        "gc" => read::gc(&root, state, cfg)?,
         "reindex" => read::reindex(&root, state)?,
         "doctor" => read::doctor(&root, state)?,
         other => {

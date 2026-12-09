@@ -543,7 +543,12 @@ fn normalize_run(v: &mut serde_json::Value) {
         serde_json::Value::Object(map) => {
             for (k, val) in map.iter_mut() {
                 match k.as_str() {
-                    "run_id" | "duration_ms" | "ref" => {
+                    // History-dependent group annotations (P6:
+                    // new/flaky/regression) legitimately differ
+                    // between the CLI run (first in this state)
+                    // and the later MCP run; same-run annotation
+                    // parity is asserted byte-identically above.
+                    "run_id" | "duration_ms" | "ref" | "new" | "flaky" | "regression" => {
                         *val = serde_json::json!("<norm>");
                     }
                     _ => normalize_run(val),

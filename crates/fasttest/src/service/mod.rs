@@ -7,6 +7,7 @@
 //! `trust`/`cancel`/`gc`/`reindex`/`doctor` (see `read`).
 
 pub mod detached;
+pub mod history;
 pub mod read;
 pub mod render;
 
@@ -239,11 +240,17 @@ pub struct RunRequest {
     /// `--affected`: compute the ADR-009 selection in `run()`
     /// (subset with selector args, or Full with reasons).
     pub affected: bool,
+    /// `--strategy failed-first` (ADR-009 composite, P6): rerun
+    /// the last failures, then the affected subset, then a full
+    /// run; the final scope is full. `run()` orchestrates the
+    /// phases; each phase is its own stored run.
+    pub strategy_failed_first: bool,
     /// Selection-injected selector argv (set by selection in
     /// `run()`, or directly by tests).
     pub selector_args: Vec<OsString>,
-    /// ADR-009 scope key stored as the run's `env_fp` (computed
-    /// in `run()` when empty).
+    /// ADR-009 scope key stored as the run's `scope_key`
+    /// (computed in `run()` when empty). The run's `env_fp` is
+    /// the pure environment fingerprint (ADR-011).
     pub selection_key: String,
     /// Precomputed tree snapshot from selection (avoids hashing
     /// twice on the affected path).
@@ -287,6 +294,7 @@ impl RunRequest {
             grace: Duration::from_secs(2),
             base_ref: None,
             affected: false,
+            strategy_failed_first: false,
             selector_args: Vec::new(),
             selection_key: String::new(),
             manifest_snapshot: None,
@@ -302,10 +310,15 @@ impl RunRequest {
         self.scope.kind()
     }
 
-    /// Store scope key for this request.
+    /// Store scope key for this request: explicit override, then
+    /// the ADR-009 key computed in `run()` (`selection_key`),
+    /// then coarse fallbacks for paths that never compute it.
     pub fn effective_scope_key(&self) -> String {
         if let Some(key) = &self.scope_key {
             return key.clone();
+        }
+        if !self.selection_key.is_empty() {
+            return self.selection_key.clone();
         }
         match &self.scope {
             Scope::Full { .. } => "full".to_owned(),
@@ -343,6 +356,9 @@ pub struct RunOutcome {
     pub scope: Scope,
     /// Content tree hash recorded for the run, when computed.
     pub tree_hash: Option<String>,
+    /// `--strategy failed-first` phase records (P6), rendered as
+    /// `data.strategy.phases` when non-empty. Empty for plain runs.
+    pub strategy_phases: Vec<serde_json::Value>,
 }
 
 fn exit_info(kind: &ExitKind) -> ExitInfo {
@@ -463,8 +479,127 @@ fn apply_selection(
     outcome
 }
 
-/// Execute, parse, group, persist, and derive one run.
+/// Execute one run, or the `--strategy failed-first` composite
+/// (ADR-009 P6): rerun the last failures, then the affected
+/// subset, then a full run whose scope is `full` (the envelope
+/// and verdict come from that final phase). Each phase is its
+/// own stored run; phase records ride on the final outcome as
+/// `data.strategy.phases`. A predetermined run id (MCP detached)
+/// bypasses the composite — MCP never requests the strategy.
 pub fn run(req: &RunRequest) -> Result<RunOutcome, ServiceError> {
+    if req.strategy_failed_first && !req.verify && req.predetermined_run_id.is_none() {
+        return run_failed_first(req);
+    }
+    run_single(req)
+}
+
+/// The rerun phase of failed-first: rerun the exact failed ids
+/// of the latest failing run for this scope key + framework.
+/// `None` (skip) when no such run exists or the rerun cannot be
+/// reconstructed — the later phases still run.
+fn rerun_phase(req: &RunRequest) -> Option<(RunOutcome, String)> {
+    let dir = read::resolve_dir(&req.root, req.state_dir.clone()).ok()?;
+    let metas = read::load_metas(&dir);
+    let key = req.scope_key.clone().unwrap_or_else(|| {
+        crate::select::scope_key(
+            &req.root,
+            req.adapter.framework(),
+            &req.user_args,
+            &req.extra_env,
+        )
+    });
+    let parent = metas
+        .iter()
+        .filter(|m| {
+            m.scope_key == key
+                && m.framework == req.adapter.framework()
+                && matches!(m.status, fasttest_store::MetaStatus::Done { .. })
+                && m.tests.iter().any(|r| {
+                    matches!(
+                        r.outcome,
+                        fasttest_core::Outcome::Failed
+                            | fasttest_core::Outcome::Errored
+                            | fasttest_core::Outcome::Timeout
+                    )
+                })
+        })
+        .max_by_key(|m| (m.started_at, m.run_id.as_str().to_owned()))?;
+    let parent_id = parent.run_id.as_str().to_owned();
+    let rr = read::RerunRequest {
+        root: req.root.clone(),
+        state_dir: req.state_dir.clone(),
+        reference: parent_id.clone(),
+        timeout: req.timeout,
+        max_raw_bytes: req.max_raw_bytes,
+        grace: req.grace,
+        allow_unverified: false,
+        flaky_pass: req.flaky_pass,
+        idle_timeout: req.idle_timeout,
+        sweep_orphans: req.sweep_orphans,
+        predetermined_run_id: None,
+    };
+    read::rerun(&rr).ok().map(|o| (o, parent_id))
+}
+
+fn phase_record(phase: &str, outcome: &RunOutcome) -> serde_json::Value {
+    serde_json::json!({
+        "phase": phase,
+        "run_id": outcome.run_id.as_str(),
+        "verdict": serde_json::to_value(outcome.status.verdict()).unwrap_or(serde_json::Value::Null),
+        "exit_code": outcome.status.exit_code(),
+        "scope_kind": serde_json::to_value(outcome.scope.kind()).unwrap_or(serde_json::Value::Null),
+    })
+}
+
+/// Risk-ordered composite: rerun -> affected -> full.
+fn run_failed_first(req: &RunRequest) -> Result<RunOutcome, ServiceError> {
+    let mut phases: Vec<serde_json::Value> = Vec::new();
+    match rerun_phase(req) {
+        Some((outcome, parent_id)) => {
+            let mut rec = phase_record("rerun", &outcome);
+            rec["parent_run_id"] = serde_json::Value::String(parent_id);
+            phases.push(rec);
+        }
+        None => {
+            phases.push(serde_json::json!({
+                "phase": "rerun",
+                "skipped": "no_prior_failures",
+            }));
+        }
+    }
+    let mut aff = req.clone();
+    aff.affected = true;
+    aff.strategy_failed_first = false;
+    let aff_outcome = run_single(&aff)?;
+    let aff_is_full = aff_outcome.scope.kind() == ScopeKind::Full;
+    phases.push(phase_record("affected", &aff_outcome));
+    if aff_is_full {
+        // The affected selection already decided Full (classifier
+        // or no selector tier): that execution IS the final full
+        // phase — record it as such instead of running twice.
+        let mut rec = phase_record("full", &aff_outcome);
+        rec["note"] = serde_json::json!("affected_selection_full");
+        phases.push(rec);
+        let mut fin = aff_outcome;
+        fin.strategy_phases = phases;
+        return Ok(fin);
+    }
+    let mut full = req.clone();
+    full.affected = false;
+    full.strategy_failed_first = false;
+    full.scope = if user_filtered(full.adapter.framework(), &full.user_args) {
+        Scope::Filtered
+    } else {
+        Scope::full_plain()
+    };
+    let mut fin = run_single(&full)?;
+    phases.push(phase_record("full", &fin));
+    fin.strategy_phases = phases;
+    Ok(fin)
+}
+
+/// Execute, parse, group, persist, and derive one run.
+fn run_single(req: &RunRequest) -> Result<RunOutcome, ServiceError> {
     if req.isolate_cgroup {
         return Err(ServiceError::usage(
             "usage",
@@ -554,10 +689,14 @@ fn execute_core(
             invocation: req.detection.invocation,
             argv: argv_strings(&spec.argv),
             cwd: root.to_path_buf(),
-            env_fp: req.selection_key.clone(),
+            // ADR-011: `env_fp` is the pure environment
+            // fingerprint (tool + env allowlist), NOT the scope
+            // key — flaky detection keys on it. The scope key is
+            // stored separately in `scope_key`.
+            env_fp: crate::select::env_fingerprint(root, req.adapter.framework(), &req.extra_env),
             tool_versions: None,
             tree_hash: tree_hash.clone(),
-            git_head: None,
+            git_head: crate::select::git_head(root),
             supervisor_pid: Some(i64::from(std::process::id())),
             started_at: None,
         },
@@ -606,9 +745,11 @@ fn execute_core(
         Some(&root_str),
         &fallback_scope,
     );
-    fasttest_core::rank_groups(&mut groups);
+    // Ranking happens after history annotation below (ADR-011
+    // annotations feed the rank: new/flaky ordering).
 
-    // Persist results/groups/occurrences.
+    // Persist results first; groups/occurrences are recorded
+    // after completion + annotation.
     let records: Vec<ResultRecord> = result
         .outcomes
         .iter()
@@ -620,36 +761,6 @@ fn execute_core(
         })
         .collect();
     store.record_results(run_id, &records)?;
-    let mut group_records = Vec::new();
-    let mut occurrence_records = Vec::new();
-    for (idx, g) in groups.iter().enumerate() {
-        let rep = &g.group.representative;
-        let fp_inputs = rep.site.as_ref().map(|site| {
-            let out = fasttest_core::fingerprint(rep, site, Some(&root_str));
-            serde_json::to_value(&out.inputs).unwrap_or(serde_json::Value::Null)
-        });
-        let snippet = rep.site.as_ref().and_then(|site| {
-            render::snippet_for_site(root, &site.file, site.line)
-                .and_then(|s| serde_json::to_value(&s).ok())
-        });
-        group_records.push(RecordGroup {
-            group: g.group.clone(),
-            rank: i64::try_from(idx + 1).unwrap_or(i64::MAX),
-            fp_inputs: fp_inputs.unwrap_or(serde_json::Value::Null),
-            snippet,
-        });
-        for (seq, occ) in g.occurrences.iter().enumerate() {
-            occurrence_records.push(OccurrenceRecord {
-                fp_strict: g.group.fp_strict.as_str().to_owned(),
-                seq: i64::try_from(seq).unwrap_or(i64::MAX),
-                test: occ.test.clone(),
-                raw_span: occ.raw_span,
-                frames: occ.frames.clone(),
-            });
-        }
-    }
-    store.record_groups(run_id, &group_records)?;
-    store.record_occurrences(run_id, &occurrence_records)?;
 
     let doctests_complete = if req.no_doctests {
         true // explicitly waived (DeriveInput contract)
@@ -708,6 +819,42 @@ fn execute_core(
         },
     )?;
 
+    // History annotation (ADR-011) against the now-done run:
+    // new/flaky/regression per group, then rank, then persist
+    // groups + occurrences with their final ranks.
+    history::annotate_groups(store, root, run_id, &mut groups)?;
+    fasttest_core::rank_groups(&mut groups);
+    let mut group_records = Vec::new();
+    let mut occurrence_records = Vec::new();
+    for (idx, g) in groups.iter().enumerate() {
+        let rep = &g.group.representative;
+        let fp_inputs = rep.site.as_ref().map(|site| {
+            let out = fasttest_core::fingerprint(rep, site, Some(&root_str));
+            serde_json::to_value(&out.inputs).unwrap_or(serde_json::Value::Null)
+        });
+        let snippet = rep.site.as_ref().and_then(|site| {
+            render::snippet_for_site(root, &site.file, site.line)
+                .and_then(|s| serde_json::to_value(&s).ok())
+        });
+        group_records.push(RecordGroup {
+            group: g.group.clone(),
+            rank: i64::try_from(idx + 1).unwrap_or(i64::MAX),
+            fp_inputs: fp_inputs.unwrap_or(serde_json::Value::Null),
+            snippet,
+        });
+        for (seq, occ) in g.occurrences.iter().enumerate() {
+            occurrence_records.push(OccurrenceRecord {
+                fp_strict: g.group.fp_strict.as_str().to_owned(),
+                seq: i64::try_from(seq).unwrap_or(i64::MAX),
+                test: occ.test.clone(),
+                raw_span: occ.raw_span,
+                frames: occ.frames.clone(),
+            });
+        }
+    }
+    store.record_groups(run_id, &group_records)?;
+    store.record_occurrences(run_id, &occurrence_records)?;
+
     let stdout_bytes = std::fs::metadata(run_dir.join("stdout"))
         .map(|m| m.len())
         .unwrap_or(0);
@@ -738,6 +885,7 @@ fn execute_core(
         warnings,
         scope: req.scope.clone(),
         tree_hash,
+        strategy_phases: Vec::new(),
     })
 }
 

@@ -16,7 +16,7 @@ commands:
   rerun     rerun exactly the failed tests of a run
   history   past outcomes for a test, group, or recent runs
   flaky     tests observed flaking across runs
-  gc        retention housekeeping (leases; pruning lands in P6)
+  gc        retention housekeeping (100 runs / 1 GiB, leases+pinned kept)
   reindex   rebuild the store from runs/*/meta.json
   doctor    store health report
   mcp       MCP stdio server (9 tools, NDJSON over stdio)
