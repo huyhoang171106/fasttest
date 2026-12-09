@@ -42,9 +42,20 @@ pub struct Shared {
     pub suppressed: Arc<Mutex<HashSet<String>>>,
     /// Request key → active run (for cancel routing).
     pub active: Arc<Mutex<HashMap<String, ActiveInfo>>>,
+    /// Serializes run-limit check → spawn → registration so two
+    /// pipelined requests cannot both pass the limit before
+    /// either registers. Held only across admission, never
+    /// across waiting for the run to finish.
+    pub run_gate: Arc<Mutex<()>>,
 }
 
 impl Shared {
+    /// Lock the admission gate (poison-tolerant, like the other
+    /// shared maps). Hold only across check → spawn → register.
+    pub fn lock_run_gate(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.run_gate.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
     pub fn is_suppressed(&self, key: &str) -> bool {
         self.suppressed
             .lock()
@@ -186,6 +197,7 @@ pub fn serve(root: &Path, state_dir: Option<PathBuf>) -> i32 {
         state_dir,
         suppressed: Arc::new(Mutex::new(HashSet::new())),
         active: Arc::new(Mutex::new(HashMap::new())),
+        run_gate: Arc::new(Mutex::new(())),
     });
 
     // Writer thread: the only stdout writer, so frames (including

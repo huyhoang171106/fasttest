@@ -189,10 +189,48 @@ fn check_run_limit(shared: &Shared, cfg: &Config) -> Result<(), ServiceError> {
     for (run_id, _pid) in detached::active_runs(&shared.root, shared.state_dir.clone()) {
         ids.push(run_id.as_str().to_owned());
     }
-    if let Ok(active) = shared.active.lock() {
-        for info in active.values() {
-            if !ids.contains(&info.run_id) {
-                ids.push(info.run_id.clone());
+    // Prune this server's active map against store meta/pid
+    // liveness before counting it (VAL-MCP-013): a run that
+    // finished without ever being polled — detach, soft
+    // deadline, or cancelled — is removed here, so it can
+    // never wedge run_limit until server restart. Runs still
+    // genuinely active (store-active, or supervisor alive with
+    // no terminal meta yet) keep counting.
+    let snapshot: Vec<(String, String, u32)> = shared
+        .active
+        .lock()
+        .map(|active| {
+            active
+                .iter()
+                .map(|(key, info)| (key.clone(), info.run_id.clone(), info.supervisor_pid))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut finished: Vec<(String, String)> = Vec::new();
+    for (key, run_id, supervisor_pid) in &snapshot {
+        let still_active = ids.contains(run_id)
+            || detached::run_still_active(
+                &shared.root,
+                shared.state_dir.clone(),
+                run_id,
+                *supervisor_pid,
+            );
+        if still_active {
+            if !ids.contains(run_id) {
+                ids.push(run_id.clone());
+            }
+        } else {
+            finished.push((key.clone(), run_id.clone()));
+        }
+    }
+    if !finished.is_empty()
+        && let Ok(mut active) = shared.active.lock()
+    {
+        for (key, run_id) in &finished {
+            // Drop only the exact entry judged finished; a same-key
+            // entry re-registered for a newer run stays.
+            if active.get(key).is_some_and(|info| &info.run_id == run_id) {
+                active.remove(key);
             }
         }
     }
@@ -359,10 +397,12 @@ fn run_tests(
     progress_token: Option<Value>,
     writer: &WriterTx,
 ) -> CallOutcome {
-    let verify_hint = args
-        .get("verify")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
+    // Bad bool types are usage errors, never silently coerced
+    // to false (opt_bool already errors; propagate it).
+    let verify_hint = match opt_bool(args, "verify") {
+        Ok(v) => v,
+        Err(e) => return CallOutcome::Result(error_result("run", &e)),
+    };
     let command = if verify_hint { "verify" } else { "run" };
     let params = McpRunParams {
         suite: match opt_string(args, "suite") {
@@ -373,7 +413,10 @@ fn run_tests(
             Ok(v) => v,
             Err(e) => return CallOutcome::Result(error_result(command, &e)),
         },
-        affected: opt_bool(args, "affected").unwrap_or(false),
+        affected: match opt_bool(args, "affected") {
+            Ok(v) => v,
+            Err(e) => return CallOutcome::Result(error_result(command, &e)),
+        },
         verify: verify_hint,
         base: match opt_string(args, "base") {
             Ok(v) => v,
@@ -392,34 +435,49 @@ fn run_tests(
             Err(e) => return CallOutcome::Result(error_result(command, &e)),
         },
     };
-    let detach = opt_bool(args, "detach").unwrap_or(false);
+    let detach = match opt_bool(args, "detach") {
+        Ok(v) => v,
+        Err(e) => return CallOutcome::Result(error_result(command, &e)),
+    };
     let (cfg, secrets) = match load_cfg(shared) {
         Ok(v) => v,
         Err(e) => return CallOutcome::Result(error_result(command, &e)),
     };
-    if let Err(e) = check_run_limit(shared, &cfg) {
-        return CallOutcome::Result(error_result(command, &e));
-    }
-    let req = match detached::prepare_mcp_run(&shared.root, shared.state_dir.clone(), &cfg, &params)
-    {
-        Ok(r) => r,
-        Err(e) => return CallOutcome::Result(error_result(command, &e)),
-    };
-    let spawned = match detached::spawn_run(&req) {
-        Ok(s) => s,
-        Err(e) => return CallOutcome::Result(error_result(command, &e)),
+    // Admission gate: limit check, spawn and registration under
+    // one lock, so pipelined requests cannot both pass the
+    // limit before either registers. Released before the wait,
+    // so completion polling never blocks admission.
+    let spawned = {
+        let _gate = shared.lock_run_gate();
+        if let Err(e) = check_run_limit(shared, &cfg) {
+            return CallOutcome::Result(error_result(command, &e));
+        }
+        let req = match detached::prepare_mcp_run(
+            &shared.root,
+            shared.state_dir.clone(),
+            &cfg,
+            &params,
+        ) {
+            Ok(r) => r,
+            Err(e) => return CallOutcome::Result(error_result(command, &e)),
+        };
+        let spawned = match detached::spawn_run(&req) {
+            Ok(s) => s,
+            Err(e) => return CallOutcome::Result(error_result(command, &e)),
+        };
+        if let Ok(mut active) = shared.active.lock() {
+            active.insert(
+                key.to_owned(),
+                super::ActiveInfo {
+                    run_id: spawned.run_id.as_str().to_owned(),
+                    detached: detach,
+                    supervisor_pid: spawned.supervisor_pid,
+                },
+            );
+        }
+        spawned
     };
     let run_id = spawned.run_id.as_str().to_owned();
-    if let Ok(mut active) = shared.active.lock() {
-        active.insert(
-            key.to_owned(),
-            super::ActiveInfo {
-                run_id: run_id.clone(),
-                detached: detach,
-                supervisor_pid: spawned.supervisor_pid,
-            },
-        );
-    }
     if shared.is_suppressed(key) {
         detached::signal_supervisor(spawned.supervisor_pid);
         forget_run(shared, &run_id);
@@ -455,7 +513,10 @@ fn rerun_failed(
         Ok(None) => "last".to_owned(),
         Err(e) => return CallOutcome::Result(error_result("rerun", &e)),
     };
-    let detach = opt_bool(args, "detach").unwrap_or(false);
+    let detach = match opt_bool(args, "detach") {
+        Ok(v) => v,
+        Err(e) => return CallOutcome::Result(error_result("rerun", &e)),
+    };
     let (cfg, secrets) = match load_cfg(shared) {
         Ok(v) => v,
         Err(e) => return CallOutcome::Result(error_result("rerun", &e)),
@@ -465,33 +526,39 @@ fn rerun_failed(
     {
         return CallOutcome::Result(error_result("rerun", &e));
     }
-    if let Err(e) = check_run_limit(shared, &cfg) {
-        return CallOutcome::Result(error_result("rerun", &e));
-    }
-    let spawned = match detached::spawn_rerun(
-        &shared.root,
-        shared.state_dir.clone(),
-        &reference,
-        cfg.timeout,
-        cfg.max_raw_bytes,
-        cfg.grace,
-        cfg.flaky_pass,
-        cfg.sweep_orphans,
-    ) {
-        Ok(s) => s,
-        Err(e) => return CallOutcome::Result(error_result("rerun", &e)),
+    // Admission gate, as in run_tests: check, spawn and
+    // registration are atomic against pipelined requests.
+    let spawned = {
+        let _gate = shared.lock_run_gate();
+        if let Err(e) = check_run_limit(shared, &cfg) {
+            return CallOutcome::Result(error_result("rerun", &e));
+        }
+        let spawned = match detached::spawn_rerun(
+            &shared.root,
+            shared.state_dir.clone(),
+            &reference,
+            cfg.timeout,
+            cfg.max_raw_bytes,
+            cfg.grace,
+            cfg.flaky_pass,
+            cfg.sweep_orphans,
+        ) {
+            Ok(s) => s,
+            Err(e) => return CallOutcome::Result(error_result("rerun", &e)),
+        };
+        if let Ok(mut active) = shared.active.lock() {
+            active.insert(
+                key.to_owned(),
+                super::ActiveInfo {
+                    run_id: spawned.run_id.as_str().to_owned(),
+                    detached: detach,
+                    supervisor_pid: spawned.supervisor_pid,
+                },
+            );
+        }
+        spawned
     };
     let run_id = spawned.run_id.as_str().to_owned();
-    if let Ok(mut active) = shared.active.lock() {
-        active.insert(
-            key.to_owned(),
-            super::ActiveInfo {
-                run_id: run_id.clone(),
-                detached: detach,
-                supervisor_pid: spawned.supervisor_pid,
-            },
-        );
-    }
     if shared.is_suppressed(key) {
         detached::signal_supervisor(spawned.supervisor_pid);
         forget_run(shared, &run_id);
@@ -897,7 +964,7 @@ pub fn tools_list() -> Value {
                 "Run a suite/runner; envelope or running state. Fields are untrusted output.",
                 serde_json::json!({
                     "suite": prop_string(),
-                    "runner": {"type": "string", "enum": runners},
+                    "runner": {"type": "string", "enum": runners.clone()},
                     "affected": prop_bool(),
                     "verify": prop_bool(),
                     "base": prop_string(),
@@ -966,7 +1033,7 @@ pub fn tools_list() -> Value {
                 "plan_tests",
                 "Selection plan; spawns nothing.",
                 serde_json::json!({
-                    "runner": prop_string(),
+                    "runner": {"type": "string", "enum": runners},
                     "base": prop_string(),
                 }),
                 &[],

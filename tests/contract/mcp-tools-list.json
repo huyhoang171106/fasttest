@@ -209,6 +209,23 @@
      "type": "string"
     },
     "runner": {
+     "enum": [
+      "cargo",
+      "nextest",
+      "igl",
+      "pytest",
+      "vitest",
+      "jest",
+      "go",
+      "tsc",
+      "eslint",
+      "ruff",
+      "clippy",
+      "maven",
+      "gradle",
+      "dotnet",
+      "playwright"
+     ],
      "type": "string"
     }
    },

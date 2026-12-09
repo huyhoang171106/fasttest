@@ -217,19 +217,27 @@ pub fn validate_mcp_args(
             continue;
         }
         // Flag token: `--name`, `--name=v`, `-f`, `-f=v`, `-fv`,
-        // or a boolean bundle `-vq`.
+        // a boolean bundle `-vq`, or a multi-char single-dash
+        // flag (`-run`, `-timeout`, ...; go style).
         let (name_part, inline) = match tok.split_once('=') {
             Some((n, v)) => (n.to_owned(), Some(v.to_owned())),
             None => (tok.clone(), None),
         };
         let is_long = name_part.starts_with("--");
-        let lookup_name: String = if !is_long && name_part.len() > 2 && inline.is_none() {
-            name_part[..2].to_owned()
+        // Two-char prefix, only for the denylist check on
+        // attached/bundled short forms (`-pfoo` still hits the
+        // `-p` denylist entry). Char-based: never panics on a
+        // non-ASCII flag body.
+        let short_prefix: String = if !is_long && name_part.chars().count() > 2 {
+            name_part.chars().take(2).collect()
         } else {
             name_part.clone()
         };
-        if denied.contains(&lookup_name.as_str()) || denied.contains(&name_part.as_str()) {
-            return Err(deny(&lookup_name));
+        if denied.contains(&name_part.as_str()) {
+            return Err(deny(&name_part));
+        }
+        if denied.contains(&short_prefix.as_str()) {
+            return Err(deny(&short_prefix));
         }
         if runner == "maven" && tok.starts_with("-D") {
             return Err(deny("-D"));
@@ -242,19 +250,22 @@ pub fn validate_mcp_args(
             continue;
         };
         let rules = adapter.allowed_flags();
-        if is_long || name_part.len() == 2 || inline.is_some() {
-            let Some(rule) = rule_for(rules, &lookup_name) else {
-                return Err(deny(&lookup_name));
-            };
+        // Full-token match first: long flags, two-char shorts,
+        // and multi-char single-dash flags (go `-run`,
+        // `-timeout`, `-tags`, ...) in space and `=` forms.
+        // Truncating these to two chars denied `-run TestAdd`
+        // as `-r` (VAL-MCP-010); only tokens that match no rule
+        // in full fall through to the attached-short assumption.
+        if let Some(rule) = rule_for(rules, &name_part) {
             if rule.takes_value && inline.is_none() {
                 let Some(value) = args.get(i + 1) else {
                     return Err(ServiceError::usage(
                         "usage",
-                        format!("flag {lookup_name} needs a value"),
+                        format!("flag {name_part} needs a value"),
                         "pass a value after the flag, or --flag=value",
                     ));
                 };
-                if lookup_name == "--dir" {
+                if name_part == "--dir" {
                     check_inside_root(root, value)?;
                 }
                 i += 2;
@@ -263,9 +274,12 @@ pub fn validate_mcp_args(
             }
             continue;
         }
+        if is_long || name_part.len() == 2 || inline.is_some() {
+            return Err(deny(&name_part));
+        }
         // Short token, len > 2, no '=': attached value for a
         // takes-value flag (`-kexpr`), else a boolean bundle.
-        let first = &name_part[..2];
+        let first = &short_prefix;
         if let Some(rule) = rule_for(rules, first) {
             if rule.takes_value {
                 i += 1;
@@ -958,6 +972,34 @@ pub fn active_runs(root: &Path, state_dir: Option<PathBuf>) -> Vec<(RunId, i64)>
         .collect()
 }
 
+/// Whether a run this server spawned is still genuinely active,
+/// judged from the store meta + supervisor liveness alone (never
+/// from whether anyone polled its status). A run whose meta is
+/// terminal (`Done`/`Abandoned`), or whose running meta's
+/// supervisor is dead, is finished — even if nobody ever called
+/// `get_run_status` for it (VAL-MCP-013). A missing meta with a
+/// live supervisor is the just-spawned race and still counts as
+/// active; a missing meta with a dead supervisor does not.
+pub fn run_still_active(
+    root: &Path,
+    state_dir: Option<PathBuf>,
+    run_id: &str,
+    supervisor_pid: u32,
+) -> bool {
+    let Ok(dir) = read::resolve_dir(root, state_dir) else {
+        // No store to consult: fall back to supervisor liveness.
+        return supervisor_pid == 0 || pid_alive(i64::from(supervisor_pid));
+    };
+    let metas = read::load_metas(&dir);
+    match metas.iter().find(|m| m.run_id.as_str() == run_id) {
+        Some(meta) => match &meta.status {
+            MetaStatus::Running => meta.supervisor_pid.is_none_or(pid_alive),
+            MetaStatus::Done { .. } | MetaStatus::Abandoned => false,
+        },
+        None => supervisor_pid == 0 || pid_alive(i64::from(supervisor_pid)),
+    }
+}
+
 /// Signal a supervisor process (SIGTERM wakes its signal self-pipe
 /// and starts the SIGINT→SIGTERM→SIGKILL group escalation).
 pub fn signal_supervisor(pid: u32) -> bool {
@@ -1331,4 +1373,99 @@ pub fn validate_rerun_target(
         ));
     }
     Ok(run_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn adapter_for(fw: Framework) -> &'static dyn Adapter {
+        by_framework(fw).unwrap_or_else(|| panic!("adapter for {fw:?} registered"))
+    }
+
+    fn code_of(runner: &str, adapter: Option<&dyn Adapter>, args: &[&str]) -> String {
+        let owned: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        match validate_mcp_args(
+            runner,
+            adapter,
+            &owned,
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR")),
+        ) {
+            Ok(()) => "ok".to_owned(),
+            Err(e) => e.code_and_exit().0.to_owned(),
+        }
+    }
+
+    /// VAL-MCP-010 scrutiny regression: Go's multi-char single-dash
+    /// allowed flags were truncated to two chars, so the space
+    /// form (`-run TestAdd`) was falsely rejected while `-run=X`
+    /// passed. Every Go flag must be accepted in space form.
+    #[test]
+    fn go_multichar_single_dash_space_forms_accepted() {
+        let go = adapter_for(Framework::GoTest);
+        for args in [
+            &["-run", "TestAdd"][..],
+            &["-count", "1"][..],
+            &["-timeout", "30s"][..],
+            &["-tags", "foo"][..],
+            &["-parallel", "2"][..],
+            &["-cpu", "2"][..],
+            &["-bench", "."][..],
+            &["-run", "TestAdd", "-count", "1"][..],
+            &["-short"][..],
+            &["-short", "."][..],
+            &["-v"][..],
+        ] {
+            assert_eq!(
+                code_of("go", Some(go), args),
+                "ok",
+                "go space form {args:?} must be accepted"
+            );
+        }
+        // Equals forms keep working.
+        assert_eq!(code_of("go", Some(go), &["-run=TestAdd"]), "ok");
+        assert_eq!(code_of("go", Some(go), &["-short=true"]), "ok");
+    }
+
+    /// `-exec`/`-toolexec` stay rejected in both forms, unknown
+    /// multi-char single-dash flags stay rejected, and a missing
+    /// flag value is a usage error (not silently accepted).
+    #[test]
+    fn go_exec_and_unknown_single_dash_rejected() {
+        let go = adapter_for(Framework::GoTest);
+        for args in [
+            &["-exec", "/bin/evil"][..],
+            &["-exec=/bin/evil"][..],
+            &["-toolexec", "/bin/evil"][..],
+            &["-toolexec=/bin/evil"][..],
+            &["-runx", "TestAdd"][..],
+            &["-bogus", "x"][..],
+        ] {
+            assert_eq!(
+                code_of("go", Some(go), args),
+                "command_not_allowed",
+                "go {args:?} must be rejected"
+            );
+        }
+        assert_eq!(code_of("go", Some(go), &["-run"]), "usage");
+    }
+
+    /// The full-token match must not break the pre-existing short
+    /// forms for other runners: attached values (`-kexpr`),
+    /// boolean bundles (`-vq`), and space values (`-k expr`).
+    #[test]
+    fn short_attached_bundle_and_space_forms_still_work() {
+        let pytest = adapter_for(Framework::Pytest);
+        assert_eq!(code_of("pytest", Some(pytest), &["-k", "test_add"]), "ok");
+        assert_eq!(code_of("pytest", Some(pytest), &["-ktest_add"]), "ok");
+        assert_eq!(code_of("pytest", Some(pytest), &["-vq"]), "ok");
+        assert_eq!(
+            code_of("pytest", Some(pytest), &["-p", "evil"]),
+            "command_not_allowed"
+        );
+        assert_eq!(
+            code_of("pytest", Some(pytest), &["-pevil"]),
+            "command_not_allowed"
+        );
+    }
 }

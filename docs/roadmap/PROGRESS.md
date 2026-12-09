@@ -281,7 +281,8 @@ entries). Security: T2, T3, T4, T5, T9, T10, T11.
   and `run_limit` (`max_active_runs`) are enforced in `service`
   before spawn. User-global config (`~/.config/fasttest/config.toml`)
   now loads under the repo file.
-- Measured (verified, this host): `tools/list` frame 3232 B ≤ 5120 B
+- Measured (verified, this host): `tools/list` frame 3365 B ≤ 5120 B
+  (3232 B before the round-1 `plan_tests` runner enum, below)
   (golden `tests/contract/mcp-tools-list.json`); CLI/MCP read
   envelopes byte-identical on the same run, run envelopes identical
   modulo run_id/duration/argv-run-dir; detach survived SIGKILL of
@@ -299,6 +300,35 @@ entries). Security: T2, T3, T4, T5, T9, T10, T11.
   (`tests/contract/mcp_raw_client.py`, all PASS) + Droid client
   (`droid mcp list` connected, 9 tools, protocol 2025-11-25;
   plan/run/failures/status called live, then removed).
+
+**Scrutiny round-1 fixes (VAL-MCP-013/010, synthesis p2-mcp-server):**
+run_limit wedge fixed by pruning `Shared.active` in
+`check_run_limit` against store meta/pid liveness
+(`service::detached::run_still_active`): detached, soft-deadline
+and cancelled runs that finish without a `get_run_status` poll no
+longer block new runs on the same server (regression tests
+`detach_complete_unpolled_then_new_run_succeeds`,
+`cancelled_unpolled_then_new_run_succeeds`,
+`soft_deadline_complete_unpolled_then_new_run_succeeds`, each
+failing before the fix; a genuinely-running run still hits
+run_limit). Go multi-char single-dash flags
+(`-run/-count/-timeout/-tags/-parallel/-cpu/-bench/-short`) are
+matched in full before the attached-short assumption in
+`validate_mcp_args`, so the space form is accepted while
+`-exec`/`-toolexec` stay rejected in both forms (unit tests in
+`service/detached.rs` plus a live `go test` fixture test).
+Non-blocking synthesis items dispositioned: bad-bool coercion
+fixed (`opt_bool` errors now propagate as usage at every call
+site instead of `unwrap_or(false)`); `plan_tests` schema now
+carries the contracted 15-name runner enum (golden updated,
+frame 3365 B); check-then-register race fixed with an admission
+gate (`Shared.run_gate`) held across check → spawn → register
+(`pipelined_run_tests_only_one_admitted`). Deferred, recorded:
+a missing `protocolVersion` still negotiates the newest version
+(lenient by design in `mcp::negotiate`; unsupported-only offers
+are still rejected per VAL-MCP-009) — no contract clause
+requires rejecting a missing version; revisit only if
+CONTRACTS §3 changes.
 
 - [x] CLI/MCP parity is byte-identical.
 - [x] A 10-minute run survives a 60 s client timeout through detach and long-poll.

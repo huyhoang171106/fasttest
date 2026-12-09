@@ -280,6 +280,50 @@ fn heartbeat_size(fx: &Fixture) -> u64 {
         .unwrap_or(0)
 }
 
+const BRIEF_SLOW: &str = "\
+import time
+
+def test_brief():
+    time.sleep(3)
+    assert True
+";
+const QUICK: &str = "def test_quick():\n    assert True\n";
+
+/// Terminal phase read straight from the run's meta.json, so a
+/// test can observe completion WITHOUT polling the MCP server's
+/// get_run_status (the poll itself used to be what pruned the
+/// server's active map, hiding the VAL-MCP-013 wedge).
+fn meta_phase(fx: &Fixture, run_id: &str) -> Option<String> {
+    let path = fx.state.join("runs").join(run_id).join("meta.json");
+    let bytes = std::fs::read(path).ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    value["status"]["phase"].as_str().map(ToOwned::to_owned)
+}
+
+fn wait_meta_terminal(fx: &Fixture, run_id: &str, timeout: Duration) -> String {
+    let deadline = Instant::now() + timeout;
+    let mut last = None;
+    while Instant::now() < deadline {
+        last = meta_phase(fx, run_id);
+        if let Some(phase) = &last
+            && phase != "running"
+        {
+            return phase.clone();
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    panic!("run {run_id} never reached a terminal meta phase (last: {last:?})");
+}
+
+fn only_run_id(fx: &Fixture) -> String {
+    let mut ids: Vec<String> = std::fs::read_dir(fx.state.join("runs"))
+        .unwrap_or_else(|e| panic!("read runs dir: {e}"))
+        .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
+        .collect();
+    assert_eq!(ids.len(), 1, "expected exactly one run dir, got {ids:?}");
+    ids.pop().unwrap_or_default()
+}
+
 #[test]
 fn tools_list_exact_size_annotations_and_negotiation() {
     let fx = mixed_fixture("tools");
@@ -385,6 +429,32 @@ fn tools_list_exact_size_annotations_and_negotiation() {
     assert_eq!(props["max_bytes"]["minimum"], 1024);
     assert_eq!(props["max_bytes"]["maximum"], 65536);
     assert_eq!(props["args"]["maxItems"], 64);
+    // plan_tests carries the same contracted runner enum as
+    // run_tests (15 names, `generic` deliberately absent).
+    let plan_tests = tools
+        .iter()
+        .find(|t| t["name"] == "plan_tests")
+        .unwrap_or_else(|| panic!("plan_tests missing"));
+    let plan_runner = &plan_tests["inputSchema"]["properties"]["runner"];
+    assert_eq!(
+        plan_runner["enum"], props["runner"]["enum"],
+        "plan_tests runner enum must match run_tests"
+    );
+    let enum_names: Vec<&str> = plan_runner["enum"]
+        .as_array()
+        .unwrap_or_else(|| panic!("plan_tests runner enum: {plan_runner}"))
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect();
+    assert_eq!(
+        enum_names.len(),
+        15,
+        "15 contracted runners: {enum_names:?}"
+    );
+    assert!(
+        !enum_names.contains(&"generic"),
+        "generic excluded: {enum_names:?}"
+    );
     mcp.shutdown();
     fx.cleanup();
 }
@@ -673,6 +743,307 @@ fn cancel_run_and_notifications_cancelled_kill_group() {
     fx.cleanup();
 }
 
+/// VAL-MCP-013 scrutiny regression: a detached run that finishes
+/// without ever being polled via get_run_status must not wedge
+/// run_limit on the same server. While it is genuinely running a
+/// second run is still refused (no over-pruning).
+#[test]
+fn detach_complete_unpolled_then_new_run_succeeds() {
+    let fx = Fixture::new("detach-unpolled");
+    fx.write("pyproject.toml", PYPROJECT);
+    fx.write("test_brief.py", BRIEF_SLOW);
+    fx.write("test_quick.py", QUICK);
+    let mut mcp = Mcp::start(&fx, &[]);
+    mcp.initialize("2025-06-18");
+    let res = mcp.call(
+        "run_tests",
+        serde_json::json!({"runner": "pytest", "detach": true, "args": ["-k", "test_brief"]}),
+    );
+    let run_id = structured(&res)["data"]["run_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("detach run_id: {res}"))
+        .to_owned();
+
+    // Still genuinely running: run_limit must still fire.
+    let limited = mcp.call(
+        "run_tests",
+        serde_json::json!({"runner": "pytest", "args": ["-k", "test_quick"]}),
+    );
+    assert_eq!(
+        error_code(&limited),
+        "run_limit",
+        "while running: {limited}"
+    );
+
+    // Completion observed only via meta.json — no get_run_status
+    // poll on this server, so nothing prunes its active map here.
+    assert_eq!(
+        wait_meta_terminal(&fx, &run_id, Duration::from_secs(60)),
+        "done"
+    );
+
+    // A new run on the SAME server must now be admitted.
+    let res2 = mcp.call(
+        "run_tests",
+        serde_json::json!({"runner": "pytest", "args": ["-k", "test_quick"]}),
+    );
+    assert_eq!(
+        res2["isError"], false,
+        "new run after unpolled detach: {res2}"
+    );
+    let sc2 = structured(&res2);
+    assert_eq!(sc2["status"]["phase"], "done");
+    assert_ne!(sc2["run_id"].as_str(), Some(run_id.as_str()));
+    mcp.shutdown();
+    fx.cleanup();
+}
+
+/// VAL-MCP-013 scrutiny regression (cancel paths): a run ended
+/// via notifications/cancelled, or via cancel_run and then never
+/// polled, must not wedge run_limit on the same server.
+#[test]
+fn cancelled_unpolled_then_new_run_succeeds() {
+    // (a) notifications/cancelled on a non-detached run.
+    let fx = Fixture::new("cancel-unpolled");
+    fx.write("pyproject.toml", PYPROJECT);
+    fx.write("test_slow.py", SLOW);
+    fx.write("test_quick.py", QUICK);
+    let mut mcp = Mcp::start(&fx, &[("FASTTEST_RUN_MCP_SOFT_DEADLINE", "50s")]);
+    mcp.initialize("2025-06-18");
+    let req_id = mcp.next_id;
+    mcp.next_id += 1;
+    mcp.send(serde_json::json!({
+        "jsonrpc": "2.0", "id": req_id, "method": "tools/call",
+        "params": {
+            "name": "run_tests",
+            "arguments": {"runner": "pytest", "args": ["-k", "test_slow"]},
+            "_meta": {"progressToken": "tok-cancel"},
+        },
+    }));
+    let _progress = mcp.recv_for(
+        |f| f.get("method") == Some(&serde_json::json!("notifications/progress")),
+        Duration::from_secs(15),
+        "first progress notification",
+    );
+    mcp.notify_cancelled(req_id);
+    let drain_end = Instant::now() + Duration::from_secs(4);
+    while Instant::now() < drain_end {
+        let _ = mcp.recv(Duration::from_millis(500));
+    }
+    let run_id = only_run_id(&fx);
+    assert_eq!(
+        wait_meta_terminal(&fx, &run_id, Duration::from_secs(60)),
+        "done",
+        "cancelled run must reach a terminal meta phase"
+    );
+    // No get_run_status poll happened; a new run must succeed.
+    let res = mcp.call(
+        "run_tests",
+        serde_json::json!({"runner": "pytest", "args": ["-k", "test_quick"]}),
+    );
+    assert_eq!(
+        res["isError"], false,
+        "new run after notifications/cancelled: {res}"
+    );
+    assert_eq!(structured(&res)["status"]["phase"], "done");
+    mcp.shutdown();
+    fx.cleanup();
+
+    // (b) cancel_run on a detached run, then never polled.
+    let fx = Fixture::new("cancel-tool-unpolled");
+    fx.write("pyproject.toml", PYPROJECT);
+    fx.write("test_slow.py", SLOW);
+    fx.write("test_quick.py", QUICK);
+    let mut mcp = Mcp::start(&fx, &[]);
+    mcp.initialize("2025-06-18");
+    let res = mcp.call(
+        "run_tests",
+        serde_json::json!({"runner": "pytest", "detach": true, "args": ["-k", "test_slow"]}),
+    );
+    let run_id = structured(&res)["data"]["run_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("detach run_id: {res}"))
+        .to_owned();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while heartbeat_size(&fx) == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert!(heartbeat_size(&fx) > 0, "heartbeat never started");
+    let cancel = mcp.call("cancel_run", serde_json::json!({"run_id": run_id}));
+    assert_eq!(structured(&cancel)["data"]["cancelled"], true);
+    // Deliberately no get_run_status poll after cancelling.
+    assert_eq!(
+        wait_meta_terminal(&fx, &run_id, Duration::from_secs(60)),
+        "done"
+    );
+    let res2 = mcp.call(
+        "run_tests",
+        serde_json::json!({"runner": "pytest", "args": ["-k", "test_quick"]}),
+    );
+    assert_eq!(res2["isError"], false, "new run after cancel_run: {res2}");
+    assert_eq!(structured(&res2)["status"]["phase"], "done");
+    mcp.shutdown();
+    fx.cleanup();
+}
+
+/// VAL-MCP-013 scrutiny regression (soft-deadline path): a
+/// non-detached run that hits the soft deadline returns the
+/// running envelope and keeps going; when it later finishes
+/// unpolled, the next run on the same server must be admitted.
+#[test]
+fn soft_deadline_complete_unpolled_then_new_run_succeeds() {
+    let fx = Fixture::new("soft-unpolled");
+    fx.write("pyproject.toml", PYPROJECT);
+    fx.write("test_slow.py", SLOW);
+    fx.write("test_quick.py", QUICK);
+    let mut mcp = Mcp::start(&fx, &[("FASTTEST_RUN_MCP_SOFT_DEADLINE", "2s")]);
+    mcp.initialize("2025-06-18");
+    let res = mcp.call(
+        "run_tests",
+        serde_json::json!({"runner": "pytest", "args": ["-k", "test_slow"]}),
+    );
+    let sc = structured(&res);
+    assert_eq!(sc["status"]["phase"], "running", "soft deadline: {sc}");
+    let run_id = sc["data"]["run_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("soft run_id: {sc}"))
+        .to_owned();
+    assert_eq!(
+        wait_meta_terminal(&fx, &run_id, Duration::from_secs(60)),
+        "done"
+    );
+    let res2 = mcp.call(
+        "run_tests",
+        serde_json::json!({"runner": "pytest", "args": ["-k", "test_quick"]}),
+    );
+    assert_eq!(
+        res2["isError"], false,
+        "new run after soft deadline: {res2}"
+    );
+    let sc2 = structured(&res2);
+    assert!(
+        sc2["status"]["phase"] == "done" || sc2["status"]["phase"] == "running",
+        "admitted (done or still running past the 2s deadline): {sc2}"
+    );
+    mcp.shutdown();
+    fx.cleanup();
+}
+
+/// VAL-MCP-013 scrutiny regression (check-then-register race):
+/// two pipelined run_tests on one server — exactly one may be
+/// admitted; the other must get run_limit.
+#[test]
+fn pipelined_run_tests_only_one_admitted() {
+    let fx = Fixture::new("pipelined");
+    fx.write("pyproject.toml", PYPROJECT);
+    fx.write("test_brief.py", BRIEF_SLOW);
+    fx.write("test_quick.py", QUICK);
+    let mut mcp = Mcp::start(&fx, &[]);
+    mcp.initialize("2025-06-18");
+    let mut ids = Vec::new();
+    for args in [["-k", "test_brief"], ["-k", "test_quick"]] {
+        let id = mcp.next_id;
+        mcp.next_id += 1;
+        ids.push(id);
+        mcp.send(serde_json::json!({
+            "jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": {"name": "run_tests",
+                       "arguments": {"runner": "pytest", "args": args}},
+        }));
+    }
+    // Collect both responses in arrival order (either may land
+    // first); recv_for would discard the other id's frame.
+    let mut frames: Vec<serde_json::Value> = Vec::new();
+    let collect_deadline = Instant::now() + Duration::from_secs(120);
+    while frames.len() < ids.len() {
+        let remain = collect_deadline
+            .checked_duration_since(Instant::now())
+            .unwrap_or_else(|| panic!("timed out waiting for pipelined responses: {frames:?}"));
+        let frame = mcp
+            .recv(remain)
+            .unwrap_or_else(|| panic!("timed out waiting for pipelined responses: {frames:?}"));
+        if ids
+            .iter()
+            .any(|id| frame.get("id") == Some(&serde_json::json!(id)))
+        {
+            frames.push(frame);
+        }
+    }
+    let mut limited = 0;
+    let mut admitted = 0;
+    for frame in &frames {
+        let id = &frame["id"];
+        let result = &frame["result"];
+        if result["isError"] == true && result["structuredContent"]["error"]["code"] == "run_limit"
+        {
+            limited += 1;
+        } else if result["isError"] == false {
+            admitted += 1;
+        } else {
+            panic!("unexpected pipelined outcome for id {id}: {frame}");
+        }
+    }
+    assert_eq!(
+        (limited, admitted),
+        (1, 1),
+        "exactly one pipelined run may be admitted"
+    );
+    mcp.shutdown();
+    fx.cleanup();
+}
+
+/// VAL-MCP-010 live positive control: real `go test` through MCP
+/// with the space form `-run TestAdd` must be accepted and run
+/// (previously falsely rejected command_not_allowed), while
+/// `-exec` is still rejected in both forms.
+#[test]
+fn go_space_form_flags_accepted_live_and_exec_rejected() {
+    let go_present = Command::new("go")
+        .arg("version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !go_present {
+        // Toolchain-gated like the cli_contract live tests.
+        return;
+    }
+    let fx = Fixture::new("go-flags");
+    fx.write("go.mod", "module example.com/x\n\ngo 1.21\n");
+    fx.write(
+        "x_test.go",
+        "package x\n\nimport \"testing\"\n\n\
+         func TestAdd(t *testing.T) {\n\tif 1+1 != 2 {\n\t\tt.Fatal(\"bad math\")\n\t}\n}\n\n\
+         func TestOther(t *testing.T) {\n\tt.Fatal(\"must be filtered out by -run\")\n}\n",
+    );
+    let mut mcp = Mcp::start(&fx, &[]);
+    mcp.initialize("2025-06-18");
+    let res = mcp.call(
+        "run_tests",
+        serde_json::json!({"runner": "go", "args": ["-run", "TestAdd", "-count", "1"]}),
+    );
+    assert_eq!(
+        res["isError"], false,
+        "go -run space form must be accepted: {res}"
+    );
+    assert_eq!(
+        structured(&res)["status"]["phase"],
+        "done",
+        "go -run space form must run: {res}"
+    );
+    for args in [&["-exec", "/bin/evil"][..], &["-exec=/bin/evil"][..]] {
+        let denied = mcp.call(
+            "run_tests",
+            serde_json::json!({"runner": "go", "args": args}),
+        );
+        assert_eq!(denied["isError"], true, "go {args:?} must be rejected");
+        assert_eq!(error_code(&denied), "command_not_allowed");
+    }
+    mcp.shutdown();
+    fx.cleanup();
+}
+
 #[test]
 fn allowlist_trust_and_cardinality() {
     let fx = mixed_fixture("allow");
@@ -746,6 +1117,11 @@ fn allowlist_trust_and_cardinality() {
         serde_json::json!({"runner": "pytest", "timeout_s": 90000}),
         serde_json::json!({"runner": "pytest", "max_bytes": 512}),
         serde_json::json!({"runner": "pytest", "args": vec!["-q"; 65]}),
+        // Bad bool types are usage errors, never silently coerced
+        // to false (opt_bool call sites must propagate, not unwrap).
+        serde_json::json!({"runner": "pytest", "detach": "yes"}),
+        serde_json::json!({"runner": "pytest", "affected": "yes"}),
+        serde_json::json!({"runner": "pytest", "verify": "yes"}),
     ];
     for case in usage_cases {
         let res = mcp.call("run_tests", case.clone());
