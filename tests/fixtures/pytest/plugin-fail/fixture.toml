@@ -1,0 +1,10 @@
+framework = "pytest"
+case = "plugin-fail"
+runner = "pytest"
+runner_version = "pytest 9.1.1"
+command = "fasttest run --plugin --runner pytest (pytest -o junit_family=xunit1 --junitxml=<run> -rfE, PYTEST_ADDOPTS=-p fasttest_reporter)"
+captured_at = "2026-12-09"
+exit_kind = "code:1"
+invocation = "test"
+doctests_present = false
+notes = "P5 plugin JSONL (hello/collected/reprcrash) + JUnit both captured; parser must prefer JSONL"

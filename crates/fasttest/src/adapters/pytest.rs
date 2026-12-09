@@ -18,7 +18,7 @@ use fasttest_exec::{ArtifactSpec, CommandSpec};
 
 use crate::adapters::{
     Adapter, Detection, DetectionKind, FlagRule, ManifestSnapshot, PlanError, PlanReq, flag,
-    flag_value, has_flag, os, program_name, spec, validate_rerun_segment, wrapper_token_index,
+    flag_value, os, program_name, spec, validate_rerun_segment, wrapper_token_index,
 };
 
 /// Config files whose `addopts` the collision rule scans (ADR-005).
@@ -106,6 +106,41 @@ pub fn has_ini_override(args: &[OsString], key: &str) -> bool {
 #[derive(Debug, Default)]
 pub struct PytestAdapter;
 
+/// Length of a `python[3] [-I|-E|-s|…] -m pytest` launcher prefix
+/// in `argv`, if present. Isolation flags are consumed so the
+/// exact prefix (and the P5 env guards, VAL-PLUGIN-004) see them.
+pub fn python_pytest_prefix_len(argv: &[OsString]) -> Option<usize> {
+    let prog = program_name(argv.first()?);
+    if prog != "python" && prog != "python3" {
+        return None;
+    }
+    let is_flag = |t: &str| -> bool {
+        matches!(t, "-I" | "-E" | "-s" | "-S" | "-B" | "-u" | "-x")
+            || (t.starts_with('-')
+                && !t.starts_with("--")
+                && t.len() > 1
+                && t[1..].chars().all(|c| "IEsSBu".contains(c)))
+    };
+    let mut i = 1;
+    while i < argv.len() {
+        let tok = argv[i].to_string_lossy();
+        if is_flag(&tok) {
+            i += 1;
+            continue;
+        }
+        break;
+    }
+    if argv.get(i).is_some_and(|a| a.to_string_lossy() == "-m")
+        && argv
+            .get(i + 1)
+            .is_some_and(|a| a.to_string_lossy() == "pytest")
+    {
+        Some(i + 2)
+    } else {
+        None
+    }
+}
+
 impl PytestAdapter {
     fn exact(prefix: Vec<OsString>, args_from: usize) -> Detection {
         Detection {
@@ -142,11 +177,8 @@ impl Adapter for PytestAdapter {
         if prog == "pytest" || prog == "py.test" {
             return Some(Self::exact(vec![argv[0].clone()], 1));
         }
-        if (prog == "python" || prog == "python3")
-            && a(1).as_deref() == Some("-m")
-            && a(2).as_deref() == Some("pytest")
-        {
-            return Some(Self::exact(argv[..3].to_vec(), 3));
+        if let Some(n) = python_pytest_prefix_len(argv) {
+            return Some(Self::exact(argv[..n].to_vec(), n));
         }
         if prog == "uv" && a(1).as_deref() == Some("run") && a(2).as_deref() == Some("pytest") {
             return Some(Self::exact(argv[..3].to_vec(), 3));
@@ -204,12 +236,22 @@ impl Adapter for PytestAdapter {
             argv.push(os("-o"));
             argv.push(os("junit_family=xunit1"));
         }
-        if !has_flag(&req.user_args, "-rfE")
-            && !req.user_args.iter().any(|a| a.to_string_lossy() == "-rfE")
+        // `-rfExX` (ADR-021 `-rfE` ids plus XFAIL/XPASS lines):
+        // the x/xpass summary lines let the parser remap JUnit
+        // `<skipped>` xfail cases onto XFailed outcomes, keeping
+        // JUnit-fallback counts identical to the plugin path
+        // (VAL-PLUGIN-001). A user/config `-rfE`/`-rA` stands.
+        let summary_flag_present = |toks: &[OsString]| {
+            toks.iter().any(|a| {
+                let s = a.to_string_lossy();
+                s == "-rfE" || s == "-rfExX"
+            })
+        };
+        if !summary_flag_present(&req.user_args)
             && !addopts.contains("-rfE")
             && !addopts.contains("-rA")
         {
-            argv.push(os("-rfE"));
+            argv.push(os("-rfExX"));
         }
         // Inner timeout (ADR-004.9): stacks at wall-15s; the wall
         // timeout still ends the run, never faulthandler.
@@ -275,7 +317,7 @@ impl Adapter for PytestAdapter {
         )));
         argv.push(os("-o"));
         argv.push(os("junit_family=xunit1"));
-        argv.push(os("-rfE"));
+        argv.push(os("-rfExX"));
         argv.push(os("--"));
         for n in &nodeids {
             argv.push(os(n));
@@ -351,7 +393,7 @@ impl PytestAdapter {
             parts.push("-o junit_family=xunit1".to_owned());
         }
         if !existing.contains("-rfE") && !addopts.contains("-rfE") && !addopts.contains("-rA") {
-            parts.push("-rfE".to_owned());
+            parts.push("-rfExX".to_owned());
         }
         let joined = format!("{} {}", existing, parts.join(" "))
             .trim()

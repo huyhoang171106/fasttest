@@ -1,0 +1,22 @@
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/math.test.js > math > fails
+AssertionError: expected 401 to be 500 // Object.is equality
+
+- Expected
++ Received
+
+- 500
++ 401
+
+ ❯ tests/math.test.js:4:37
+      2| describe('math', () => {
+      3|   test('adds', () => { expect(1 + 1).toBe(2); });
+      4|   test('fails', () => { expect(401).toBe(500); });
+       |                                     ^
+      5|   test.skip('skipped one', () => { expect(false).toBe(true); });
+      6| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

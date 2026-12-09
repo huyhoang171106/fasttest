@@ -64,6 +64,7 @@ pub struct Parsed {
     pub allow_unverified: bool,
     pub explain: bool,
     pub plugin: bool,
+    pub plugin_path: Option<String>,
     pub no_doctests: bool,
     pub revoke: bool,
     pub unredacted: bool,
@@ -572,12 +573,15 @@ pub fn parse(args: &[OsString]) -> Result<ParseOutcome, ParseError> {
                 ));
             }
             apply_bool(&mut parsed, flag)?;
-            if flag == "--plugin"
-                && inline.is_none()
-                && tokens.get(i + 1).is_some_and(|next| !next.starts_with('-'))
-            {
-                // Optional plugin path value.
-                i += 1;
+            if flag == "--plugin" {
+                if let Some(v) = inline.clone() {
+                    // `--plugin=<path>` form.
+                    parsed.plugin_path = Some(v);
+                } else if tokens.get(i + 1).is_some_and(|next| !next.starts_with('-')) {
+                    // Optional plugin path value.
+                    i += 1;
+                    parsed.plugin_path = tokens.get(i).cloned();
+                }
             }
         }
         i += 1;

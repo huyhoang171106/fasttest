@@ -1,0 +1,11 @@
+
+ RUN  v5.1.2 /tmp/fasttest-capture/plugin-vitest
+
+ ✓ tests/pass.test.js (2 tests) 3ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  01:11:01
+   Duration  99ms (import 42%, transform 28%, tests 16%, worker 13%, environment 1%)
+
+JSON report written to /tmp/fasttest-capture/plugin-state-vitest-pass/runs/01M9E00TMX9PDABSQY947DV63E/vitest.json

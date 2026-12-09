@@ -1,0 +1,10 @@
+framework = "pytest"
+case = "plugin-fallback"
+runner = "pytest"
+runner_version = "pytest 9.1.1"
+command = "fasttest run --plugin=<no-hello variant dir> --runner pytest"
+captured_at = "2026-12-09"
+exit_kind = "code:1"
+invocation = "test"
+doctests_present = false
+notes = "VAL-PLUGIN-001: hello missing -> JUnit fallback, totals/outcomes identical to plugin-fail"

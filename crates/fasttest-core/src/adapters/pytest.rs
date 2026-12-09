@@ -25,8 +25,8 @@ use crate::adapters::{
     cap_message, min_evidence_of, push_warning, read_stream_bounded, split_lines_lossy,
 };
 use crate::model::{
-    DiagKind, Diagnostic, Ecosystem, Evidence, ExitAgreement, Framework, Origin, RawSpan,
-    RawStream, TestId, Verdict,
+    DiagKind, Diagnostic, Ecosystem, Evidence, ExitAgreement, FieldEvidence, Framework, Origin,
+    RawSpan, RawStream, Site, TestId, Verdict,
 };
 
 const POLICY: ExitPolicy = ExitPolicy::Pytest;
@@ -169,11 +169,26 @@ impl crate::adapters::Parser for PytestParser {
                 .map(|(l, _, _)| l.as_str()),
         );
 
+        // P5 reporter plugin (ADR-017): JSONL with a `hello` record
+        // is the structured source (exact node ids); without hello
+        // we fall back to JUnit with identical verdict/counts
+        // (VAL-PLUGIN-001).
+        let plugin_records = crate::adapters::plugin_artifact(&ctx.artifacts)
+            .and_then(|a| crate::adapters::plugin_jsonl_records(&a.bytes));
         let junit = ctx
             .artifacts
             .iter()
             .find(|a| a.name.ends_with(".xml") && !a.bytes.is_empty());
-        if let Some(art) = junit {
+        if let Some(records) = &plugin_records {
+            parse_plugin_records(
+                records,
+                &ctx.root,
+                ctx.exit,
+                &mut outcomes,
+                &mut diagnostics,
+                &mut incomplete,
+            );
+        } else if let Some(art) = junit {
             let mut jctx = JunitCtx::new(Ecosystem::Python);
             jctx.line_zero_based = true;
             jctx.root = &ctx.root;
@@ -233,8 +248,11 @@ impl crate::adapters::Parser for PytestParser {
         // JUnit identity matches the summary node id (same file,
         // same suite, same trailing name+params) onto the node-id
         // TestId. Suite is required: same-name tests in two
-        // classes must keep distinct identities.
-        remap_nodeids(&summary, &mut outcomes, &mut diagnostics);
+        // classes must keep distinct identities. Plugin records
+        // already carry exact node ids.
+        if plugin_records.is_none() {
+            remap_nodeids(&summary, &mut outcomes, &mut diagnostics);
+        }
 
         let totals = TestTotals::from_outcomes(&outcomes);
         let error_diagnostics = diagnostics
@@ -293,6 +311,327 @@ impl crate::adapters::Parser for PytestParser {
     }
 }
 
+/// Derive an error type from a failure message's first line
+/// (`ValueError: boom` -> `ValueError`; a bare `assert ...` ->
+/// `AssertionError`), mirroring the plugin-side computation.
+fn derive_error_type(message: &str) -> Option<String> {
+    let first = message.lines().next().unwrap_or("");
+    if first.starts_with("assert") {
+        return Some("AssertionError".to_owned());
+    }
+    let (head, _) = first.split_once(':')?;
+    let head = head.trim();
+    if !head.is_empty()
+        && head.len() <= 64
+        && !head.contains(' ')
+        && head
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+        && (head.ends_with("Error")
+            || head.ends_with("Exception")
+            || head.ends_with("Warning")
+            || head.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+    {
+        return Some(head.to_owned());
+    }
+    None
+}
+
+/// Relativize a plugin crash path against the repo root.
+fn plugin_rel_path(path: &str, root: &str) -> String {
+    if !root.is_empty() {
+        let prefix = format!("{}/", root.trim_end_matches('/'));
+        if let Some(rel) = path.strip_prefix(&prefix) {
+            return rel.to_owned();
+        }
+    }
+    path.strip_prefix("./").unwrap_or(path).to_owned()
+}
+
+/// One phase record -> (outcome, precedence rank). Higher wins
+/// when setup/call/teardown records combine into one outcome:
+/// errored > failed > skipped > xfailed > xpassed > passed.
+fn plugin_record_outcome(rec: &serde_json::Value) -> Option<(crate::model::Outcome, u8)> {
+    use crate::model::Outcome;
+    let outcome = rec.get("outcome")?.as_str()?;
+    let when = rec
+        .get("phase")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("call");
+    let xfail = rec
+        .get("xfail")
+        .is_some_and(|v| !v.is_null() && v.as_str() != Some(""));
+    Some(match outcome {
+        "failed" if when == "call" => (Outcome::Failed, 4),
+        "failed" => (Outcome::Errored, 5),
+        "skipped" if xfail => (Outcome::XFailed, 2),
+        "skipped" => (Outcome::Skipped, 3),
+        "passed" if xfail => (Outcome::XPassed, 1),
+        "passed" => (Outcome::Passed, 0),
+        _ => return None,
+    })
+}
+
+/// Build outcomes + diagnostics from reporter-plugin JSONL records
+/// (ADR-017). Under xdist the controller echoes worker reports
+/// with `worker: null`; when any worker records exist only those
+/// count, so every test is accounted exactly once (VAL-PLUGIN-002).
+#[allow(clippy::too_many_arguments)]
+fn parse_plugin_records(
+    records: &[serde_json::Value],
+    root: &str,
+    exit: ExitInfo,
+    outcomes: &mut Vec<TestOutcomeRecord>,
+    diagnostics: &mut Vec<Diagnostic>,
+    incomplete: &mut bool,
+) {
+    use crate::model::Outcome;
+    let rec_type = |r: &serde_json::Value| {
+        r.get("type")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+    };
+    let is_worker_rec = |r: &serde_json::Value| {
+        r.get("worker")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|w| !w.is_empty())
+    };
+    let any_worker = records
+        .iter()
+        .filter(|r| rec_type(r).as_deref() == Some("test"))
+        .any(is_worker_rec);
+    let in_stream = |r: &serde_json::Value| !any_worker || is_worker_rec(r);
+
+    struct Acc {
+        outcome: Outcome,
+        rank: u8,
+        duration_ms: u64,
+        crash: Option<serde_json::Value>,
+    }
+    let mut order: Vec<String> = Vec::new();
+    let mut by_nodeid: std::collections::HashMap<String, Acc> = std::collections::HashMap::new();
+    let mut collected: Option<u64> = None;
+    let mut sessionfinish = false;
+
+    for rec in records {
+        match rec_type(rec).as_deref() {
+            Some("collected") => {
+                if let Some(n) = rec.get("count").and_then(serde_json::Value::as_u64) {
+                    collected = Some(collected.map_or(n, |c: u64| c.max(n)));
+                }
+            }
+            Some("sessionfinish") => sessionfinish = true,
+            Some("collection_error") => {
+                if !in_stream(rec) {
+                    continue;
+                }
+                let crash = rec
+                    .get("reprcrash")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null);
+                let message = crash
+                    .get("message")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("collection error")
+                    .to_owned();
+                let nodeid = rec
+                    .get("nodeid")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("");
+                // Site: `<file>.py:<line>: in <module>` in the message.
+                let mut site: Option<Site> = None;
+                for line in message.lines() {
+                    let t = line.trim();
+                    let Some(head) = t.strip_suffix(": in <module>") else {
+                        continue;
+                    };
+                    let Some(pos) = head.rfind(':') else { continue };
+                    if let Ok(ln) = head[pos + 1..].parse::<u32>() {
+                        let f = plugin_rel_path(&head[..pos], root);
+                        if !f.is_empty() {
+                            site = Some(Site {
+                                file: f,
+                                line: ln,
+                                col: None,
+                                symbol: None,
+                            });
+                        }
+                        break;
+                    }
+                }
+                let file = site
+                    .as_ref()
+                    .map(|s| s.file.clone())
+                    .filter(|f| f.ends_with(".py"))
+                    .unwrap_or_else(|| nodeid.to_owned());
+                let stem = std::path::Path::new(&file)
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let test = if file.is_empty() {
+                    None
+                } else {
+                    Some(TestId {
+                        ecosystem: Ecosystem::Python,
+                        file: file.clone(),
+                        suite: Vec::new(),
+                        name: stem,
+                        params: String::new(),
+                    })
+                };
+                let error_type = crash
+                    .get("error_type")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+                    .or_else(|| derive_error_type(&message));
+                diagnostics.push(Diagnostic {
+                    origin: Origin::Collection,
+                    kind: DiagKind::CollectionError,
+                    test,
+                    error_type,
+                    message: cap_message(message),
+                    site,
+                    frames: Vec::new(),
+                    raw_span: None,
+                    evidence: crate::adapters::common::structured_evidence(),
+                });
+            }
+            Some("test") => {
+                if !in_stream(rec) {
+                    continue;
+                }
+                let Some(nodeid) = rec.get("nodeid").and_then(serde_json::Value::as_str) else {
+                    continue;
+                };
+                let Some((outcome, rank)) = plugin_record_outcome(rec) else {
+                    continue;
+                };
+                if split_nodeid(nodeid).is_none() {
+                    continue;
+                }
+                let duration = rec
+                    .get("duration_ms")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0);
+                let acc = by_nodeid.entry(nodeid.to_owned()).or_insert_with(|| {
+                    order.push(nodeid.to_owned());
+                    Acc {
+                        outcome,
+                        rank,
+                        duration_ms: 0,
+                        crash: None,
+                    }
+                });
+                acc.duration_ms = acc.duration_ms.saturating_add(duration);
+                if rank > acc.rank {
+                    acc.outcome = outcome;
+                    acc.rank = rank;
+                    acc.crash = rec.get("reprcrash").cloned();
+                } else if acc.crash.is_none() && rec.get("reprcrash").is_some_and(|c| !c.is_null())
+                {
+                    acc.crash = rec.get("reprcrash").cloned();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // Clean exit but collected > accounted and no sessionfinish:
+    // the plugin died mid-run; honest incompleteness.
+    if !sessionfinish
+        && exit == ExitInfo::Code(0)
+        && collected.is_some_and(|c| c > order.len() as u64)
+    {
+        *incomplete = true;
+    }
+
+    for nodeid in &order {
+        let Some(acc) = by_nodeid.get(nodeid) else {
+            continue;
+        };
+        let Some((file, suite, name, params)) = split_nodeid(nodeid) else {
+            continue;
+        };
+        let test = TestId {
+            ecosystem: Ecosystem::Python,
+            file,
+            suite,
+            name,
+            params,
+        };
+        outcomes.push(TestOutcomeRecord {
+            test: test.clone(),
+            outcome: acc.outcome,
+            duration_ms: Some(acc.duration_ms),
+        });
+        if acc.outcome != Outcome::Failed && acc.outcome != Outcome::Errored {
+            continue;
+        }
+        let crash = acc.crash.clone().unwrap_or(serde_json::Value::Null);
+        let message = crash
+            .get("message")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let site = crash
+            .get("path")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|p| {
+                let file = plugin_rel_path(p, root);
+                let line = crash
+                    .get("lineno")
+                    .and_then(serde_json::Value::as_u64)
+                    .filter(|n| *n > 0)
+                    .map(|n| u32::try_from(n).unwrap_or(u32::MAX))?;
+                if file.is_empty() {
+                    None
+                } else {
+                    Some(Site {
+                        file,
+                        line,
+                        col: None,
+                        symbol: None,
+                    })
+                }
+            });
+        let error_type = crash
+            .get("error_type")
+            .and_then(serde_json::Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .or_else(|| derive_error_type(&message));
+        diagnostics.push(Diagnostic {
+            origin: Origin::Test,
+            kind: if acc.outcome == Outcome::Failed {
+                DiagKind::TestFailure
+            } else {
+                DiagKind::TestError
+            },
+            test: Some(test),
+            error_type,
+            message: cap_message(if message.is_empty() {
+                format!("{nodeid} failed")
+            } else {
+                message
+            }),
+            site: site.clone(),
+            frames: Vec::new(),
+            raw_span: None,
+            evidence: if site.is_some() {
+                crate::adapters::common::structured_evidence()
+            } else {
+                FieldEvidence {
+                    outcome: Evidence::Structured,
+                    message: Evidence::Structured,
+                    frames: Evidence::Parsed,
+                    location: Evidence::Parsed,
+                }
+            },
+        });
+    }
+}
+
 /// Canonicalize JUnit `classname` suites onto node-id shape:
 /// `test_probe.TestGroup` (file stem `test_probe`) -> suite
 /// `["TestGroup"]`; a bare module classname -> `[]`. Passing and
@@ -329,13 +668,16 @@ fn canonicalize_suites(outcomes: &mut [TestOutcomeRecord], diagnostics: &mut [Di
 }
 
 /// Remap JUnit-derived ids onto `-rfE` node ids where they match.
+/// XFAIL/XPASS summary lines additionally remap the JUnit
+/// `<skipped>`/passed xfail cases onto XFailed/XPassed so counts
+/// match the reporter-plugin path (VAL-PLUGIN-001).
 fn remap_nodeids(
     summary: &[SummaryLine],
     outcomes: &mut [TestOutcomeRecord],
     diagnostics: &mut [Diagnostic],
 ) {
     for s in summary {
-        if s.word != "FAILED" && s.word != "ERROR" {
+        if s.word != "FAILED" && s.word != "ERROR" && s.word != "XFAIL" && s.word != "XPASS" {
             continue;
         }
         let Some((file, suite, name, params)) = split_nodeid(&s.nodeid) else {
@@ -356,6 +698,24 @@ fn remap_nodeids(
                 && o.test.params == params
                 && (o.test.file.is_empty() || o.test.file == file)
             {
+                o.test = node_test.clone();
+            } else if s.word == "XFAIL"
+                && o.outcome == crate::model::Outcome::Skipped
+                && o.test.suite == node_test.suite
+                && o.test.name == name
+                && o.test.params == params
+                && (o.test.file.is_empty() || o.test.file == file)
+            {
+                o.outcome = crate::model::Outcome::XFailed;
+                o.test = node_test.clone();
+            } else if s.word == "XPASS"
+                && o.outcome == crate::model::Outcome::Passed
+                && o.test.suite == node_test.suite
+                && o.test.name == name
+                && o.test.params == params
+                && (o.test.file.is_empty() || o.test.file == file)
+            {
+                o.outcome = crate::model::Outcome::XPassed;
                 o.test = node_test.clone();
             }
         }
@@ -551,6 +911,86 @@ mod tests {
         let mut se = std::io::Cursor::new(Vec::new());
         let r2 = p.parse(&mut so, &mut se, &c2);
         assert_eq!(r2.diagnostics[0].site.as_ref().map(|s| s.line), Some(6));
+    }
+
+    #[test]
+    fn plugin_jsonl_hello_exact_ids_and_fallback_without_hello() {
+        use crate::model::Outcome;
+        let p = PytestParser;
+        // Plugin records (hello present): exact node ids win over
+        // JUnit; setup/teardown phases combine; xdist controller
+        // echoes (worker=null) are ignored when workers reported.
+        let jsonl = concat!(
+            "{\"type\":\"hello\",\"phase\":\"init\",\"version\":1,\"pid\":7,\"worker\":null}\n",
+            "{\"type\":\"collected\",\"phase\":\"collection\",\"count\":3,\"worker\":null}\n",
+            "{\"type\":\"test\",\"phase\":\"call\",\"nodeid\":\"tests/test_a.py::test_ok\",\"outcome\":\"passed\",\"duration_ms\":1,\"xfail\":null,\"worker\":\"gw0\"}\n",
+            "{\"type\":\"test\",\"phase\":\"setup\",\"nodeid\":\"tests/test_a.py::TestG::test_bad[401]\",\"outcome\":\"passed\",\"duration_ms\":0,\"xfail\":null,\"worker\":\"gw0\"}\n",
+            "{\"type\":\"test\",\"phase\":\"call\",\"nodeid\":\"tests/test_a.py::TestG::test_bad[401]\",\"outcome\":\"failed\",\"duration_ms\":2,\"xfail\":null,\"worker\":\"gw0\",\"reprcrash\":{\"path\":\"/repo/tests/test_a.py\",\"lineno\":9,\"message\":\"AssertionError: wrong\",\"error_type\":\"AssertionError\"}}\n",
+            "{\"type\":\"test\",\"phase\":\"call\",\"nodeid\":\"tests/test_a.py::TestG::test_bad[401]\",\"outcome\":\"passed\",\"duration_ms\":2,\"xfail\":null,\"worker\":null}\n",
+            "{\"type\":\"test\",\"phase\":\"call\",\"nodeid\":\"tests/test_a.py::test_skip\",\"outcome\":\"skipped\",\"duration_ms\":0,\"xfail\":\"reason\",\"worker\":\"gw1\"}\n",
+        );
+        let xml = br#"<?xml version="1.0"?><testsuites><testsuite name="pytest"><testcase classname="test_a" name="test_junit_only" file="tests/test_a.py" time="0.001"/></testsuite></testsuites>"#;
+        let mut c = ctx(ExitInfo::Code(1));
+        c.root = "/repo".to_owned();
+        c.artifacts.push(crate::adapters::ArtifactInput {
+            name: "fasttest-plugin.jsonl".to_owned(),
+            bytes: jsonl.as_bytes().to_vec(),
+        });
+        c.artifacts.push(crate::adapters::ArtifactInput {
+            name: "junit.xml".to_owned(),
+            bytes: xml.to_vec(),
+        });
+        let mut so = std::io::Cursor::new(Vec::new());
+        let mut se = std::io::Cursor::new(Vec::new());
+        let r = p.parse(&mut so, &mut se, &c);
+        assert_eq!(r.totals.passed, 1, "{r:?}");
+        assert_eq!(r.totals.failed, 1);
+        assert_eq!(r.totals.xfailed, 1);
+        assert_eq!(r.outcomes.len(), 3);
+        let failed = r
+            .outcomes
+            .iter()
+            .find(|o| o.outcome == Outcome::Failed)
+            .unwrap_or_else(|| panic!("failed outcome"));
+        assert_eq!(failed.test.suite, vec!["TestG".to_owned()]);
+        assert_eq!(failed.test.params, "401");
+        assert_eq!(
+            nodeid_of(&failed.test),
+            "tests/test_a.py::TestG::test_bad[401]"
+        );
+        assert_eq!(r.diagnostics.len(), 1);
+        assert_eq!(
+            r.diagnostics[0].error_type.as_deref(),
+            Some("AssertionError")
+        );
+        assert_eq!(
+            r.diagnostics[0]
+                .site
+                .as_ref()
+                .map(|s| (s.file.as_str(), s.line)),
+            Some(("tests/test_a.py", 9))
+        );
+        assert!(crate::adapters::plugin_loaded_from_artifacts(&c.artifacts));
+
+        // Same bytes minus hello: JUnit fallback, plugin not loaded.
+        let no_hello = jsonl.replace("\"type\":\"hello\"", "\"type\":\"xello\"");
+        let mut c2 = ctx(ExitInfo::Code(1));
+        c2.artifacts.push(crate::adapters::ArtifactInput {
+            name: "fasttest-plugin.jsonl".to_owned(),
+            bytes: no_hello.as_bytes().to_vec(),
+        });
+        c2.artifacts.push(crate::adapters::ArtifactInput {
+            name: "junit.xml".to_owned(),
+            bytes: xml.to_vec(),
+        });
+        let mut so = std::io::Cursor::new(Vec::new());
+        let mut se = std::io::Cursor::new(Vec::new());
+        let r2 = p.parse(&mut so, &mut se, &c2);
+        assert_eq!(r2.totals.passed, 1, "{r2:?}");
+        assert_eq!(r2.outcomes.len(), 1);
+        assert!(!crate::adapters::plugin_loaded_from_artifacts(
+            &c2.artifacts
+        ));
     }
 
     #[test]

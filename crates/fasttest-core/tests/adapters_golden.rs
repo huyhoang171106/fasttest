@@ -226,7 +226,13 @@ fn projection(fw: &str, fx: &Fixture) -> Value {
         tests_run: res.tests_run(),
         error_diagnostics: res.error_diagnostics(),
         doctests_complete: res.doctests_complete,
-        plugin_loaded: false,
+        // P5 plugin fixtures carry a hello record: V1's plugin
+        // conjunct (ADR-017) then defeats verification exactly as
+        // the binary derives it (VAL-PLUGIN-001).
+        plugin_loaded: fx.artifacts.iter().any(|a| {
+            a.name.ends_with("fasttest-plugin.jsonl")
+                && fasttest_core::adapters::plugin_jsonl_has_hello(&a.bytes)
+        }),
         allow_unverified: false,
         flaky_pass: false,
         allow_empty: false,
@@ -604,6 +610,54 @@ fn pytest_goldens() {
         1,
         "parse_error",
     );
+    // P5 reporter plugin (ADR-017): JSONL hello present, so the
+    // plugin path is structured but never verified (exit 7 pass).
+    check("pytest", "plugin-pass", 3, 0, 1, "passed", false, 7, "");
+    check("pytest", "plugin-fail", 4, 2, 1, "failed", false, 1, "");
+    check(
+        "pytest",
+        "plugin-collection",
+        0,
+        0,
+        0,
+        "failed",
+        false,
+        1,
+        "",
+    );
+    check("pytest", "plugin-fallback", 4, 2, 1, "failed", false, 1, "");
+    check("pytest", "plugin-xdist", 4, 2, 1, "failed", false, 1, "");
+}
+
+/// VAL-PLUGIN-001/002: missing hello falls back to JUnit with
+/// verdict/counts identical to the plugin run; the xdist run
+/// accounts every test exactly once with the same totals.
+#[test]
+fn plugin_fallback_and_xdist_match_plugin_totals() {
+    let outcome_ids = |case: &str| -> (Value, Vec<Value>) {
+        let (fx, _) = read_fixture("pytest", case);
+        let actual = projection("pytest", &fx);
+        let mut ids: Vec<Value> = actual["outcomes"]
+            .as_array()
+            .unwrap_or_else(|| panic!("outcomes array"))
+            .iter()
+            .map(|o| {
+                json!({
+                    "id": o["test"],
+                    "outcome": o["outcome"],
+                })
+            })
+            .collect();
+        ids.sort_by_key(|v| v.to_string());
+        (actual["totals"].clone(), ids)
+    };
+    let (plugin_totals, plugin_ids) = outcome_ids("plugin-fail");
+    let (fallback_totals, fallback_ids) = outcome_ids("plugin-fallback");
+    assert_eq!(fallback_totals, plugin_totals, "fallback totals");
+    assert_eq!(fallback_ids, plugin_ids, "fallback outcome ids");
+    let (xdist_totals, xdist_ids) = outcome_ids("plugin-xdist");
+    assert_eq!(xdist_totals, plugin_totals, "xdist totals");
+    assert_eq!(xdist_ids, plugin_ids, "xdist outcome ids (exactly once)");
 }
 
 /// VAL-ADAPT1-004: rerun ids come from `-rfE` lines, so a class
@@ -738,6 +792,10 @@ fn vitest_goldens() {
         1,
         "parse_error",
     );
+    // P5 vitest reporter (ADR-017): JSONL events + exact ids;
+    // a pass is unverified because a plugin was loaded.
+    check("vitest", "plugin-pass", 2, 0, 0, "passed", false, 7, "");
+    check("vitest", "plugin-fail", 1, 1, 1, "failed", false, 1, "");
 }
 
 #[test]
@@ -1004,6 +1062,10 @@ fn jest_goldens() {
     check("jest", "huge", 1200, 2, 0, "failed", false, 1, "");
     check("jest", "parametrized", 3, 1, 0, "failed", false, 1, "");
     check("jest", "unicode", 1, 1, 0, "failed", false, 1, "");
+    // P5 jest reporter (ADR-017): JSONL events alongside the
+    // default reporter; a pass is unverified (plugin loaded).
+    check("jest", "plugin-pass", 1, 0, 0, "passed", false, 7, "");
+    check("jest", "plugin-fail", 1, 1, 0, "failed", false, 1, "");
 }
 
 #[test]

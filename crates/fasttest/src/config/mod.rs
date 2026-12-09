@@ -10,10 +10,12 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
-/// One configuration failure (CLI maps it to exit 2,
-/// `config_invalid` unless a more specific code is chosen there).
+/// One configuration failure (CLI maps it to exit 2 with
+/// `code`, `config_invalid` unless a more specific code applies,
+/// e.g. `config_untrusted` for a repo-file plugin path, T1b).
 #[derive(Debug, Clone)]
 pub struct ConfigError {
+    pub code: &'static str,
     pub message: String,
 }
 
@@ -27,6 +29,14 @@ impl std::error::Error for ConfigError {}
 
 fn err(message: impl Into<String>) -> ConfigError {
     ConfigError {
+        code: "config_invalid",
+        message: message.into(),
+    }
+}
+
+fn err_code(code: &'static str, message: impl Into<String>) -> ConfigError {
+    ConfigError {
+        code,
         message: message.into(),
     }
 }
@@ -78,6 +88,12 @@ pub struct Config {
     pub redact_env_allowlist: Vec<String>,
     /// `[runner.<name>] args` from the file.
     pub runner_args: BTreeMap<String, Vec<String>>,
+    /// `[run] plugin` from the **user-global** config only
+    /// (CONTRACTS §4/T1b): `Some(path)` requests reporter plugins
+    /// (empty path = stock reporters), `None` = not requested.
+    /// A repo `fasttest.toml` carrying the key is rejected with
+    /// `config_untrusted`; there is no env mapping.
+    pub plugin: Option<String>,
 }
 
 impl Default for Config {
@@ -106,6 +122,7 @@ impl Default for Config {
             redact_extra_patterns: Vec::new(),
             redact_env_allowlist: Vec::new(),
             runner_args: BTreeMap::new(),
+            plugin: None,
         }
     }
 }
@@ -341,14 +358,18 @@ pub fn user_global_config_path() -> Option<PathBuf> {
     )
 }
 
-fn apply_file_path(cfg: &mut Config, path: &Path) -> Result<Vec<String>, ConfigError> {
+fn apply_file_path(
+    cfg: &mut Config,
+    path: &Path,
+    trusted: bool,
+) -> Result<Vec<String>, ConfigError> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| err(format!("reading {}: {e}", path.display())))?;
     let doc: toml::Value = text
         .parse::<toml::Table>()
         .map(toml::Value::Table)
         .map_err(|e| err(format!("{}: {e}", path.display())))?;
-    apply_file(cfg, &doc)
+    apply_file(cfg, &doc, trusted)
 }
 
 pub fn load(
@@ -367,19 +388,23 @@ pub fn load(
     if let Some(global) = user_global_config_path()
         && global.is_file()
     {
-        apply_file_path(&mut cfg, &global)?;
+        apply_file_path(&mut cfg, &global, true)?;
     }
     let path = root.join("fasttest.toml");
     if path.is_file() {
         cfg.config_path = Some(path.clone());
-        cfg.repo_suites = apply_file_path(&mut cfg, &path)?;
+        cfg.repo_suites = apply_file_path(&mut cfg, &path, false)?;
     }
     apply_env(&mut cfg, &env_map)?;
     apply_cli(&mut cfg, cli);
     Ok(cfg)
 }
 
-fn apply_file(cfg: &mut Config, doc: &toml::Value) -> Result<Vec<String>, ConfigError> {
+fn apply_file(
+    cfg: &mut Config,
+    doc: &toml::Value,
+    trusted: bool,
+) -> Result<Vec<String>, ConfigError> {
     let mut suite_names: Vec<String> = Vec::new();
     let top = as_table(doc, "")?;
     check_keys(
@@ -432,9 +457,30 @@ fn apply_file(cfg: &mut Config, doc: &toml::Value) -> Result<Vec<String>, Config
                 "flaky",
                 "sweep_orphans",
                 "max_active_runs",
+                "plugin",
             ],
             "run",
         )?;
+        // Plugin paths are accepted only from the trusted
+        // user-global config or CLI flags (CONTRACTS §4, T1b): a
+        // repo fasttest.toml is untrusted for code-loading keys.
+        if let Some(v) = t.get("plugin") {
+            if !trusted {
+                return Err(err_code(
+                    "config_untrusted",
+                    "run.plugin in repo fasttest.toml rejected (untrusted): \
+                     move it to ~/.config/fasttest/config.toml or pass --plugin",
+                ));
+            }
+            match v {
+                toml::Value::Boolean(true) => cfg.plugin = Some(String::new()),
+                toml::Value::Boolean(false) => cfg.plugin = None,
+                toml::Value::String(s) => cfg.plugin = Some(s.clone()),
+                _ => {
+                    return Err(err("config run.plugin must be a boolean or a path string"));
+                }
+            }
+        }
         if let Some(d) = get_duration(t, "timeout", "run")? {
             cfg.timeout = d;
         }
@@ -849,6 +895,36 @@ mod tests {
         );
         let cfg = load(&dir, &CliOverrides::default(), &[]).unwrap_or_else(|e| panic!("load: {e}"));
         assert_eq!(cfg.timeout, Duration::from_secs(90));
+    }
+
+    #[test]
+    fn plugin_key_trusted_global_only_repo_rejected() {
+        // Repo fasttest.toml: plugin paths are code-loading keys,
+        // rejected as config_untrusted (T1b, VAL-PLUGIN-004).
+        let dir = tmpdir("pluginrepo");
+        write(&dir, "fasttest.toml", "[run]\nplugin = \"/tmp/x.py\"\n");
+        let e = load(&dir, &CliOverrides::default(), &[])
+            .err()
+            .unwrap_or_else(|| panic!("repo plugin key must be rejected"));
+        assert_eq!(e.code, "config_untrusted");
+
+        // Trusted (user-global) layer: bool and string forms apply.
+        let doc: toml::Value = "[run]\nplugin = true\n"
+            .parse::<toml::Table>()
+            .map(toml::Value::Table)
+            .unwrap_or_else(|e| panic!("parse: {e}"));
+        let mut cfg = Config::default();
+        apply_file(&mut cfg, &doc, true).unwrap_or_else(|e| panic!("apply: {e}"));
+        assert_eq!(cfg.plugin, Some(String::new()));
+        let doc: toml::Value = "[run]\nplugin = \"/tmp/p.py\"\n"
+            .parse::<toml::Table>()
+            .map(toml::Value::Table)
+            .unwrap_or_else(|e| panic!("parse: {e}"));
+        apply_file(&mut cfg, &doc, true).unwrap_or_else(|e| panic!("apply: {e}"));
+        assert_eq!(cfg.plugin, Some("/tmp/p.py".to_owned()));
+        // Untrusted application of the same document errors.
+        let mut cfg2 = Config::default();
+        assert!(apply_file(&mut cfg2, &doc, false).is_err());
     }
 
     #[test]

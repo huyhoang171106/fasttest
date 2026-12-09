@@ -32,7 +32,7 @@ fn usage_err(msg: String, hint: &str) -> ServiceError {
 fn load_cfg(shared: &Shared) -> Result<(Config, Vec<String>), ServiceError> {
     let env: Vec<(String, String)> = std::env::vars().collect();
     let cfg = crate::config::load(&shared.root, &CliOverrides::default(), &env)
-        .map_err(|e| ServiceError::usage("config_invalid", e.message.clone(), ""))?;
+        .map_err(|e| ServiceError::usage(e.code, e.message.clone(), ""))?;
     let secrets = crate::service::collect_secrets(&cfg);
     Ok((cfg, secrets))
 }

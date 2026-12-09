@@ -52,12 +52,27 @@ impl crate::adapters::Parser for JestParser {
         let mut source = Evidence::Structured;
         let mut zero_tests = false;
 
+        // P5 reporter plugin (ADR-017): JSONL with a `hello` record
+        // supplies streaming per-test events + exact ids; without
+        // hello we fall back to the JSON/default-reporter path.
+        let plugin_records = crate::adapters::plugin_artifact(&ctx.artifacts)
+            .and_then(|a| crate::adapters::plugin_jsonl_records(&a.bytes));
         let json_art = ctx
             .artifacts
             .iter()
             .find(|a| a.name.ends_with(".json") && !a.bytes.is_empty());
         let mut parsed_json = false;
-        if let Some(art) = json_art {
+        if let Some(records) = &plugin_records {
+            parsed_json = true;
+            crate::adapters::vitest::parse_plugin_events(
+                records,
+                &ctx.root,
+                &mut outcomes,
+                &mut diagnostics,
+            );
+            zero_tests =
+                outcomes.is_empty() && !diagnostics.iter().any(|d| d.origin == Origin::Collection);
+        } else if let Some(art) = json_art {
             match serde_json::from_slice::<serde_json::Value>(&art.bytes) {
                 Ok(v) => {
                     parsed_json = true;

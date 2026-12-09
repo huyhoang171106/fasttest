@@ -1,0 +1,26 @@
+{"type": "xello", "phase": "init", "version": 1, "pid": 1237564, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "collected", "phase": "collection", "count": 8, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "setup", "nodeid": "tests/test_class.py::TestGroup::test_in_class_ok", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "call", "nodeid": "tests/test_class.py::TestGroup::test_in_class_ok", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "teardown", "nodeid": "tests/test_class.py::TestGroup::test_in_class_ok", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "setup", "nodeid": "tests/test_mixed.py::test_ok", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "call", "nodeid": "tests/test_mixed.py::test_ok", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "teardown", "nodeid": "tests/test_mixed.py::test_ok", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "setup", "nodeid": "tests/test_mixed.py::test_bad", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "call", "nodeid": "tests/test_mixed.py::test_bad", "outcome": "failed", "duration_ms": 0, "xfail": null, "worker": null, "reprcrash": {"path": "/tmp/fasttest-capture/plugin-pyfail/tests/test_mixed.py", "lineno": 7, "message": "AssertionError: wrong letter\nassert 'A' == 'Z'\n  \n  - Z\n  + A", "error_type": "AssertionError"}, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "teardown", "nodeid": "tests/test_mixed.py::test_bad", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "setup", "nodeid": "tests/test_mixed.py::test_err", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "call", "nodeid": "tests/test_mixed.py::test_err", "outcome": "failed", "duration_ms": 0, "xfail": null, "worker": null, "reprcrash": {"path": "/tmp/fasttest-capture/plugin-pyfail/tests/test_mixed.py", "lineno": 10, "message": "ValueError: boom-42", "error_type": "ValueError"}, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "teardown", "nodeid": "tests/test_mixed.py::test_err", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "setup", "nodeid": "tests/test_mixed.py::test_skip", "outcome": "skipped", "duration_ms": 0, "xfail": null, "worker": null, "reprcrash": {"path": "", "lineno": null, "message": "('/tmp/fasttest-capture/plugin-pyfail/tests/test_mixed.py', 12, 'Skipped: later')", "error_type": null}, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "teardown", "nodeid": "tests/test_mixed.py::test_skip", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "setup", "nodeid": "tests/test_mixed.py::test_xfail", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "call", "nodeid": "tests/test_mixed.py::test_xfail", "outcome": "skipped", "duration_ms": 0, "xfail": "known", "worker": null, "reprcrash": {"path": "/tmp/fasttest-capture/plugin-pyfail/tests/test_mixed.py", "lineno": 18, "message": "assert False", "error_type": "AssertionError"}, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "teardown", "nodeid": "tests/test_mixed.py::test_xfail", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "setup", "nodeid": "tests/test_mixed.py::test_param[1]", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "call", "nodeid": "tests/test_mixed.py::test_param[1]", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "teardown", "nodeid": "tests/test_mixed.py::test_param[1]", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "setup", "nodeid": "tests/test_mixed.py::test_param[2]", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "call", "nodeid": "tests/test_mixed.py::test_param[2]", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "teardown", "nodeid": "tests/test_mixed.py::test_param[2]", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "sessionfinish", "phase": "done", "exitstatus": 1, "worker": null, "plugin": "fasttest_reporter"}

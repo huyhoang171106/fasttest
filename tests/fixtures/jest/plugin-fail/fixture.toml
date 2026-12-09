@@ -1,0 +1,10 @@
+framework = "jest"
+case = "plugin-fail"
+runner = "jest"
+runner_version = "jest 29.7.0"
+command = "fasttest run --plugin --runner jest -- fail.test.js"
+captured_at = "2026-12-09"
+exit_kind = "code:1"
+invocation = "test"
+doctests_present = false
+notes = "P5 jest reporter JSONL alongside default (--reporters=default --reporters=<plugin>)"

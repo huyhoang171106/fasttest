@@ -1,0 +1,10 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.1.1, pluggy-1.6.0
+rootdir: /tmp/fasttest-capture/plugin-pypass
+plugins: anyio-4.15.1
+collected 4 items
+
+tests/test_ok.py .s..                                                    [100%]
+
+- generated xml file: /tmp/fasttest-capture/plugin-state-pass/runs/01M9E00M6WMBVCZG45X3JQWAKR/junit.xml -
+========================= 3 passed, 1 skipped in 0.01s =========================

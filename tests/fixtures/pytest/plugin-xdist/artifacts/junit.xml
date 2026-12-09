@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="2" tests="8" time="0.226" timestamp="2026-12-10T01:10:56.639513+07:00" hostname="hoang-LOQ-15IAX9"><testcase classname="tests.test_mixed" name="test_bad" file="tests/test_mixed.py" line="5" time="0.000"><failure message="AssertionError: wrong letter&#10;assert 'A' == 'Z'&#10;  &#10;  - Z&#10;  + A">def test_bad():
+&gt;       assert "a".upper() == "Z", "wrong letter"
+E       AssertionError: wrong letter
+E       assert 'A' == 'Z'
+E         
+E         - Z
+E         + A
+
+tests/test_mixed.py:7: AssertionError</failure></testcase><testcase classname="tests.test_class.TestGroup" name="test_in_class_ok" file="tests/test_class.py" line="1" time="0.000" /><testcase classname="tests.test_mixed" name="test_ok" file="tests/test_mixed.py" line="2" time="0.000" /><testcase classname="tests.test_mixed" name="test_skip" file="tests/test_mixed.py" line="11" time="0.000"><skipped type="pytest.skip" message="later">/tmp/fasttest-capture/plugin-pyfail/tests/test_mixed.py:12: later</skipped></testcase><testcase classname="tests.test_mixed" name="test_xfail" file="tests/test_mixed.py" line="15" time="0.000"><skipped type="pytest.xfail" message="known" /></testcase><testcase classname="tests.test_mixed" name="test_err" file="tests/test_mixed.py" line="8" time="0.000"><failure message="ValueError: boom-42">def test_err():
+&gt;       raise ValueError("boom-42")
+E       ValueError: boom-42
+
+tests/test_mixed.py:10: ValueError</failure></testcase><testcase classname="tests.test_mixed" name="test_param[2]" file="tests/test_mixed.py" line="19" time="0.000" /><testcase classname="tests.test_mixed" name="test_param[1]" file="tests/test_mixed.py" line="19" time="0.000" /></testsuite></testsuites>

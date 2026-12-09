@@ -1,0 +1,2 @@
+{"type":"hello","phase":"init","version":1,"plugin":"fasttest-jest-reporter"}
+{"type":"test","phase":"call","file":"/tmp/fasttest-capture/plugin-jest/pass.test.js","suite":["math"],"name":"adds","status":"passed","duration_ms":1,"failure_messages":[],"plugin":"fasttest-jest-reporter"}

@@ -105,6 +105,55 @@ pub struct ParseCtx {
     pub doctest_capable: Option<bool>,
 }
 
+/// Artifact name the P5 reporter plugins write (ADR-017): JSONL
+/// records appended O_APPEND-style by pytest/vitest/jest reporters.
+pub const PLUGIN_JSONL_NAME: &str = "fasttest-plugin.jsonl";
+
+/// Parse plugin JSONL records (one JSON object per line). Returns
+/// `None` when no `hello` record is present — the caller then
+/// falls back to the structured artifact (JUnit/JSON) path
+/// (VAL-PLUGIN-001). Malformed lines are skipped, never fatal.
+pub fn plugin_jsonl_records(bytes: &[u8]) -> Option<Vec<serde_json::Value>> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut records = Vec::new();
+    let mut hello = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        if v.get("type").and_then(serde_json::Value::as_str) == Some("hello") {
+            hello = true;
+        }
+        records.push(v);
+    }
+    if hello { Some(records) } else { None }
+}
+
+/// Whether `bytes` (any artifact) contain a plugin `hello` record.
+pub fn plugin_jsonl_has_hello(bytes: &[u8]) -> bool {
+    plugin_jsonl_records(bytes).is_some()
+}
+
+/// The reporter-plugin artifact in a parse context, if present.
+pub fn plugin_artifact(artifacts: &[ArtifactInput]) -> Option<&ArtifactInput> {
+    artifacts
+        .iter()
+        .find(|a| a.name.ends_with(PLUGIN_JSONL_NAME) && !a.bytes.is_empty())
+}
+
+/// Whether any artifact in `artifacts` carries a plugin `hello`
+/// (the service uses this for `DeriveInput.plugin_loaded`, V1).
+pub fn plugin_loaded_from_artifacts(artifacts: &[ArtifactInput]) -> bool {
+    match plugin_artifact(artifacts) {
+        Some(art) => plugin_jsonl_has_hello(&art.bytes),
+        None => false,
+    }
+}
+
 impl ParseCtx {
     /// Minimal context: no root, no artifacts, unknown doctest truth.
     pub fn new(exit: ExitInfo, invocation: InvocationKind) -> Self {

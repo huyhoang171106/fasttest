@@ -1,0 +1,10 @@
+framework = "pytest"
+case = "plugin-pass"
+runner = "pytest"
+runner_version = "pytest 9.1.1"
+command = "fasttest run --plugin --runner pytest"
+captured_at = "2026-12-09"
+exit_kind = "code:0"
+invocation = "test"
+doctests_present = false
+notes = "P5 plugin pass: binary exits 7 (plugin_loaded defeats V1)"

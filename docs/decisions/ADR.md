@@ -366,7 +366,7 @@ Reviewer A ran these probes on this host. The lead re-verifies each one in P1 fi
   - On SIGINT pytest exits 2, the same as a usage error, and writes a nameless `<testcase/>`. The supervisor's own signal state decides between `Interrupted` and a usage error; nameless test cases are ignored.
   - `faulthandler_timeout` only dumps stacks. It never ends the run; the wall timeout does.
   - A second `--junitxml` suppresses the user's file, so the ADR-005 collision rule applies.
-  - JUnit `classname` is not a node id. Rerun ids come instead from the `-rfE` short summary (`FAILED path::id`), which is always injected. From P5 they come from the reporter plugin.
+  - JUnit `classname` is not a node id. Rerun ids come instead from the `-rfE` short summary (`FAILED path::id`), which is always injected. From P5 they come from the reporter plugin. (P5 amendment: the injected summary flag is `-rfExX`; the added XFAIL/XPASS lines let the parser remap JUnit `<skipped>` xfail cases onto XFailed outcomes, keeping JUnit-fallback counts identical to the plugin path per VAL-PLUGIN-001.)
   - JUnit is absent after a timeout or kill. The text parser then supplies partial results, marked `evidence: parsed`, and the verdict stays `Timeout`.
   - Exit 5 means `NoTests`.
   - Usage errors exit **4** on pytest 9.1.1 (live-verified 2026-12, P1 adapter pass), not 2 as the earlier probe wording implied. The parser maps exit 4 with no parsed results to `InfraError`; exit 2 remains ambiguous with SIGINT and is disambiguated by the supervisor's own signal state (see the SIGINT bullet above).

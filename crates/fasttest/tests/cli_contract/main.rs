@@ -5,6 +5,7 @@
 
 mod common;
 mod history;
+mod plugin;
 mod rerun;
 mod selection;
 mod tier2;
@@ -246,23 +247,25 @@ fn wrap_always_unverified_and_plugin_guards() {
     assert_eq!(get_str(get(get(&env, "status"), "scope"), "kind"), "wrap");
     assert!(!get_bool(get(&env, "status"), "verified"));
 
-    // verify rejects --plugin; run --plugin warns plugin_failed (P1
-    // loads no plugins) and keeps the verdict honest.
+    // verify rejects --plugin; run --plugin loads the P5 reporter
+    // plugin, so a pass is unverified (V1 plugin conjunct) and
+    // exits 7 with no plugin_failed warning (ADR-017).
     let out = fx.ft(&["verify", "--json", "--plugin"]);
     assert_eq!(out.exit, 2, "verify --plugin: {}", out.stdout);
     fx.write("pyproject.toml", "[project]\nname = \"x\"\n");
     fx.write("test_ok.py", "def test_ok():\n    assert True\n");
     let out = fx.ft(&["run", "--json", "--plugin"]);
-    assert_eq!(out.exit, 0, "run --plugin pass: {}", out.stdout);
+    assert_eq!(out.exit, 7, "run --plugin pass: {}", out.stdout);
     let env = out.json();
+    assert!(!get_bool(get(&env, "status"), "verified"));
     let warnings = get(&env, "warnings")
         .as_array()
         .unwrap_or_else(|| panic!("warnings not array"));
     assert!(
-        warnings
+        !warnings
             .iter()
             .any(|w| w["code"].as_str() == Some("plugin_failed")),
-        "plugin_failed warning missing: {warnings:?}"
+        "plugin loaded cleanly, no plugin_failed expected: {warnings:?}"
     );
     fx.cleanup();
 }
@@ -946,14 +949,17 @@ fn equals_forms_and_plugin_value() {
     let out = fx.ft(&["run", "--explain", "--runner=pytest", "--timeout=45s"]);
     assert_eq!(out.exit, 0, "equals forms: {} {}", out.stdout, out.stderr);
     assert!(out.stdout.contains("timeout: 45s"), "{}", out.stdout);
+    // `--plugin=-` means the stock reporters (P5): the pass is
+    // unverified (plugin loaded) → exit 7, no plugin_failed.
     let out = fx.ft(&["run", "--json", "--plugin=-"]);
-    assert_eq!(out.exit, 0, "plugin= form: {}", out.stdout);
+    assert_eq!(out.exit, 7, "plugin= form: {}", out.stdout);
     let env = out.json();
+    assert!(!get_bool(get(&env, "status"), "verified"));
     let warnings = get(&env, "warnings")
         .as_array()
         .unwrap_or_else(|| panic!("warnings"));
     assert!(
-        warnings
+        !warnings
             .iter()
             .any(|w| w["code"].as_str() == Some("plugin_failed"))
     );

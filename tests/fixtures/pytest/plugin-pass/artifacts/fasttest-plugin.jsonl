@@ -1,0 +1,14 @@
+{"type": "hello", "phase": "init", "version": 1, "pid": 1237475, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "collected", "phase": "collection", "count": 4, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "setup", "nodeid": "tests/test_ok.py::test_one", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "call", "nodeid": "tests/test_ok.py::test_one", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "teardown", "nodeid": "tests/test_ok.py::test_one", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "setup", "nodeid": "tests/test_ok.py::test_skip", "outcome": "skipped", "duration_ms": 0, "xfail": null, "worker": null, "reprcrash": {"path": "", "lineno": null, "message": "('/tmp/fasttest-capture/plugin-pypass/tests/test_ok.py', 6, 'Skipped: later')", "error_type": null}, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "teardown", "nodeid": "tests/test_ok.py::test_skip", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "setup", "nodeid": "tests/test_ok.py::test_param[1]", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "call", "nodeid": "tests/test_ok.py::test_param[1]", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "teardown", "nodeid": "tests/test_ok.py::test_param[1]", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "setup", "nodeid": "tests/test_ok.py::test_param[2]", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "call", "nodeid": "tests/test_ok.py::test_param[2]", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "test", "phase": "teardown", "nodeid": "tests/test_ok.py::test_param[2]", "outcome": "passed", "duration_ms": 0, "xfail": null, "worker": null, "plugin": "fasttest_reporter"}
+{"type": "sessionfinish", "phase": "done", "exitstatus": 0, "worker": null, "plugin": "fasttest_reporter"}

@@ -1,0 +1,35 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: /tmp/fasttest-capture/plugin-pyfail
+plugins: xdist-3.8.0
+created: 2/2 workers
+2 workers [8 items]
+
+..FsF.x.                                                                 [100%]
+=================================== FAILURES ===================================
+___________________________________ test_bad ___________________________________
+[gw1] linux -- Python 3.12.3 /tmp/fasttest-plugin-venv/bin/python3
+
+    def test_bad():
+>       assert "a".upper() == "Z", "wrong letter"
+E       AssertionError: wrong letter
+E       assert 'A' == 'Z'
+E         
+E         - Z
+E         + A
+
+tests/test_mixed.py:7: AssertionError
+___________________________________ test_err ___________________________________
+[gw1] linux -- Python 3.12.3 /tmp/fasttest-plugin-venv/bin/python3
+
+    def test_err():
+>       raise ValueError("boom-42")
+E       ValueError: boom-42
+
+tests/test_mixed.py:10: ValueError
+- generated xml file: /tmp/fasttest-capture/plugin-state-xdist/runs/01M9E00P9TYYMPTDRY9G9TF6EQ/junit.xml -
+=========================== short test summary info ============================
+FAILED tests/test_mixed.py::test_bad - AssertionError: wrong letter
+FAILED tests/test_mixed.py::test_err - ValueError: boom-42
+XFAIL tests/test_mixed.py::test_xfail - known
+============== 2 failed, 4 passed, 1 skipped, 1 xfailed in 0.22s ===============

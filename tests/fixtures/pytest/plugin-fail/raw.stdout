@@ -1,0 +1,34 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.1.1, pluggy-1.6.0
+rootdir: /tmp/fasttest-capture/plugin-pyfail
+plugins: anyio-4.15.1
+collected 8 items
+
+tests/test_class.py .                                                    [ 12%]
+tests/test_mixed.py .FFsx..                                              [100%]
+
+=================================== FAILURES ===================================
+___________________________________ test_bad ___________________________________
+
+    def test_bad():
+>       assert "a".upper() == "Z", "wrong letter"
+E       AssertionError: wrong letter
+E       assert 'A' == 'Z'
+E         
+E         - Z
+E         + A
+
+tests/test_mixed.py:7: AssertionError
+___________________________________ test_err ___________________________________
+
+    def test_err():
+>       raise ValueError("boom-42")
+E       ValueError: boom-42
+
+tests/test_mixed.py:10: ValueError
+- generated xml file: /tmp/fasttest-capture/plugin-state-fail/runs/01M9E00KKVSGJ5VFQACR3C1E8P/junit.xml -
+=========================== short test summary info ============================
+FAILED tests/test_mixed.py::test_bad - AssertionError: wrong letter
+FAILED tests/test_mixed.py::test_err - ValueError: boom-42
+XFAIL tests/test_mixed.py::test_xfail - known
+============== 2 failed, 4 passed, 1 skipped, 1 xfailed in 0.02s ===============

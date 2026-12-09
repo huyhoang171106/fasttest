@@ -1,0 +1,10 @@
+framework = "jest"
+case = "plugin-pass"
+runner = "jest"
+runner_version = "jest 29.7.0"
+command = "fasttest run --plugin --runner jest -- pass.test.js"
+captured_at = "2026-12-09"
+exit_kind = "code:0"
+invocation = "test"
+doctests_present = false
+notes = "P5 jest reporter pass: binary exits 7 (plugin_loaded defeats V1)"

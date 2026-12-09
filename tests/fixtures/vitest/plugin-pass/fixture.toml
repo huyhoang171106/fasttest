@@ -1,0 +1,10 @@
+framework = "vitest"
+case = "plugin-pass"
+runner = "vitest"
+runner_version = "vitest/5.1.2 linux-x64 node-v24.21.0"
+command = "fasttest run --plugin --runner vitest -- tests/pass.test.js"
+captured_at = "2026-12-09"
+exit_kind = "code:0"
+invocation = "test"
+doctests_present = false
+notes = "P5 vitest reporter pass: binary exits 7 (plugin_loaded defeats V1)"

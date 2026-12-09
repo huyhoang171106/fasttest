@@ -1,0 +1,79 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 500\nReceived: 401\n    at Object.toBe ($PROJ/fail.test.js:3:37)\n    at Promise.then.completed ($PROJ/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn ($PROJ/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest ($PROJ/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest ($PROJ/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock ($PROJ/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock ($PROJ/node_modules/jest-circus/build/run.js:121:9)\n    at run ($PROJ/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat ($PROJ/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter ($PROJ/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal ($PROJ/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest ($PROJ/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/fail.test.js",
+        "name": "fails",
+        "params": "",
+        "suite": [
+          "math"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "jest",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "parsed",
+  "outcomes": [
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/fail.test.js",
+        "name": "adds",
+        "params": "",
+        "suite": [
+          "math"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/fail.test.js",
+        "name": "fails",
+        "params": "",
+        "suite": [
+          "math"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 2,
+  "totals": {
+    "errored": 0,
+    "failed": 1,
+    "not_run": 0,
+    "passed": 1,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

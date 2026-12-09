@@ -1,0 +1,104 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": 37,
+          "file": "$PROJ/tests/math.test.js",
+          "func": null,
+          "line": 4,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "AssertionError: expected 401 to be 500 // Object.is equality\n    at $PROJ/tests/math.test.js:4:37\n    at file://$PROJ/node_modules/vitest/dist/chunks/run.HASH.js:1695:35\n    at file://$PROJ/node_modules/vitest/dist/chunks/run.HASH.js:2864:26\n    at file://$PROJ/node_modules/vitest/dist/chunks/run.HASH.js:3402:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file://$PROJ/node_modules/vitest/dist/chunks/run.HASH.js:3397:10)\n    at file://$PROJ/node_modules/vitest/dist/chunks/run.HASH.js:3381:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file://$PROJ/node_modules/vitest/dist/chunks/run.HASH.js:3339:10)\n    at file://$PROJ/node_modules/vitest/dist/chunks/run.HASH.js:3989:64",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": 37,
+        "file": "$PROJ/tests/math.test.js",
+        "line": 4,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "tests/math.test.js",
+        "name": "fails",
+        "params": "",
+        "suite": [
+          "math"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "vitest",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "tests/math.test.js",
+        "name": "adds",
+        "params": "",
+        "suite": [
+          "math"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "tests/math.test.js",
+        "name": "fails",
+        "params": "",
+        "suite": [
+          "math"
+        ]
+      }
+    },
+    {
+      "outcome": "skipped",
+      "test": {
+        "ecosystem": "js",
+        "file": "tests/math.test.js",
+        "name": "skipped one",
+        "params": "",
+        "suite": [
+          "math"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 2,
+  "totals": {
+    "errored": 0,
+    "failed": 1,
+    "not_run": 0,
+    "passed": 1,
+    "skipped": 1,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

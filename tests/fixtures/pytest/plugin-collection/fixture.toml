@@ -1,0 +1,10 @@
+framework = "pytest"
+case = "plugin-collection"
+runner = "pytest"
+runner_version = "pytest 9.1.1"
+command = "fasttest run --plugin --runner pytest"
+captured_at = "2026-12-09"
+exit_kind = "code:2"
+invocation = "test"
+doctests_present = false
+notes = "P5 plugin collection_error record (ImportError while importing test module)"

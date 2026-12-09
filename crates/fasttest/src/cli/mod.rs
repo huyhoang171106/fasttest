@@ -268,7 +268,13 @@ fn build_run_request(
     req.idle_timeout = parsed.idle_timeout;
     req.sweep_orphans = cfg.sweep_orphans;
     req.isolate_cgroup = parsed.isolate_cgroup;
-    req.plugin_requested = parsed.plugin;
+    req.plugin_requested = parsed.plugin || cfg.plugin.is_some();
+    req.plugin_path = parsed
+        .plugin_path
+        .clone()
+        .or_else(|| cfg.plugin.clone())
+        .filter(|p| !p.is_empty() && p != "-")
+        .map(PathBuf::from);
     req.grace = cfg.grace;
     req.base_ref = parsed.base.clone();
     req.affected = parsed.affected && command == "run";
@@ -543,7 +549,7 @@ pub fn main_entry(args: Vec<OsString>) -> i32 {
         Ok(cfg) => cfg,
         Err(e) => {
             let err = ServiceError::usage(
-                "config_invalid",
+                e.code,
                 e.message.clone(),
                 "fix fasttest.toml or the FASTTEST_* env",
             );

@@ -459,11 +459,44 @@ Dependencies: P1.
 
 ## P5: Reporter plugins
 
-**Phase report:** not yet.
+**Phase report:** shipped. Stock reporters are embedded in the
+binary and materialized into the run dir (`service/plugin.rs` +
+`service/plugins/`): pytest `fasttest_reporter` (JSONL via
+O_APPEND `os.write`, records: `hello`, `collected`,
+`collection_error` with `reprcrash`, per-phase `test` records,
+`sessionfinish`) loaded through `PYTEST_ADDOPTS=-p
+fasttest_reporter` with the plugin dir **appended** to
+`PYTHONPATH`; vitest reporter (`.mjs`, collects via
+`onTestCaseResult`, flushes final `task.result` states at
+module/run end — vitest 5.1.2 fires the case hook before results
+settle, verified live) and jest reporter (`.cjs`, streams per-file
+`onTestResult` events) added alongside the default reporter with
+`--outputFile`/JSONL only inside the run dir. Loading is opt-in
+only (`--plugin[=<path>]` or the user-global `[run] plugin` key;
+a repo `fasttest.toml` plugin key is rejected `config_untrusted`,
+T1b; no env mapping). `verify` (and MCP `verify:true`) never
+loads a plugin. pytest plugins are skipped under
+`PYTHONSAFEPATH`, `-I`, or `-E` (incl. `python -I -m pytest`
+detection). A missing `hello` falls back to JUnit/JSON with
+identical verdict/counts (the `-rfE` injection grew `-rfExX` so
+JUnit xfail cases remap to XFailed like the plugin path). A
+plugin import/load failure (no hello, no outcomes, raw streams
+name the plugin) retries exactly once without it and warns
+`plugin_failed`. Loaded plugins set `plugin_loaded`, so V1 never
+verifies on plugin evidence (a plugin pass exits 7). Fixtures
+captured from real runners through the built binary by
+`tests/fixtures/capture-plugin.sh` (pytest 9.1.1, pytest-xdist
+3.8.0 venv, vitest 5.1.2, jest 29.7.0): `pytest/plugin-{pass,
+fail,collection,fallback,xdist}`, `vitest/plugin-{pass,fail}`,
+`jest/plugin-{pass,fail}` goldens in `adapters_golden.rs` plus
+binary e2e in `tests/cli_contract/plugin.rs` (attempt-counted
+import failure, repo-module shadowing, guards, config trust,
+broken JS reporters). No bench.md entry: P5 is acceptance-gated
+(ROADMAP), not bench-gated; no perf numbers are claimed.
 
-- [ ] With the plugin missing, fasttest falls back to JUnit.
-- [ ] The plugin works under xdist.
-- [ ] It does not shadow repo modules.
+- [x] With the plugin missing, fasttest falls back to JUnit.
+- [x] The plugin works under xdist.
+- [x] It does not shadow repo modules.
 
 Scope: the pytest plugin, plus vitest/jest reporters for streaming
 per-test events and exact ids (ADR-017). Dependencies: P4.

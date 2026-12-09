@@ -8,6 +8,7 @@
 
 pub mod detached;
 pub mod history;
+pub mod plugin;
 pub mod read;
 pub mod render;
 
@@ -230,8 +231,13 @@ pub struct RunRequest {
     pub sweep_orphans: bool,
     /// `--isolate cgroup`: rejected until P8 (never silently ignored).
     pub isolate_cgroup: bool,
-    /// `--plugin` requested on `run` (P5 loads plugins; P1 warns).
+    /// `--plugin` requested on `run` (P5 loads plugins; `verify`
+    /// never does — the service gates on `!verify`).
     pub plugin_requested: bool,
+    /// Optional custom plugin path (`--plugin=<path>` or the
+    /// user-global config key); `None` uses the embedded stock
+    /// reporters. Never sourced from repo `fasttest.toml` (T1b).
+    pub plugin_path: Option<PathBuf>,
     /// Escalation grace per stage (`[run] grace` in config).
     pub grace: Duration,
     /// `--base <run>` reference, validated when given (P3 selection
@@ -291,6 +297,7 @@ impl RunRequest {
             sweep_orphans: false,
             isolate_cgroup: false,
             plugin_requested: false,
+            plugin_path: None,
             grace: Duration::from_secs(2),
             base_ref: None,
             affected: false,
@@ -678,6 +685,28 @@ fn execute_core(
     } else {
         Some(snapshot.tree_hash.clone())
     };
+    // Reporter plugins (ADR-017): opt-in only; `verify` never
+    // loads one, so the suite runs unmodified there. A requested
+    // plugin on an unsupported framework, or one blocked by the
+    // PYTHONSAFEPATH/-I/-E guards, degrades to the plain plan
+    // with a `plugin_failed` warning.
+    let framework = req.adapter.framework();
+    let mut plugin_failed_warn = false;
+    let mut plugin_files: Option<plugin::PluginFiles> = None;
+    let mut effective_spec = spec.clone();
+    if req.plugin_requested && !req.verify {
+        let blocked = !plugin::supported(framework)
+            || (framework == Framework::Pytest
+                && plugin::pytest_guards_block(&req.detection.prefix, &req.user_args));
+        if blocked {
+            plugin_failed_warn = true;
+        } else {
+            let files =
+                plugin::prepare(run_dir, req.plugin_path.as_deref()).map_err(ServiceError::Io)?;
+            plugin::apply(&mut effective_spec, framework, &files);
+            plugin_files = Some(files);
+        }
+    }
     store.begin_run_with_id(
         run_id,
         NewRun {
@@ -687,7 +716,7 @@ fn execute_core(
             scope: req.scope.clone(),
             framework: req.adapter.framework(),
             invocation: req.detection.invocation,
-            argv: argv_strings(&spec.argv),
+            argv: argv_strings(&effective_spec.argv),
             cwd: root.to_path_buf(),
             // ADR-011: `env_fp` is the pure environment
             // fingerprint (tool + env allowlist), NOT the scope
@@ -707,14 +736,44 @@ fn execute_core(
         store.record_manifest(run_id, &entries)?;
     }
 
-    let mut result = execute_and_parse(
+    let (mut result, mut plugin_loaded) = execute_and_parse(
         req.adapter.parser(),
-        spec,
+        &effective_spec,
         run_dir,
         root,
         req.detection.invocation,
         req.idle_timeout,
     )?;
+
+    // Plugin import/load failure (no hello, no outcomes, raw
+    // streams name the plugin): retry exactly once without the
+    // plugin and warn `plugin_failed` (VAL-PLUGIN-005). A missing
+    // hello with parsed outcomes never reaches here — the parser
+    // already fell back to JUnit/JSON (VAL-PLUGIN-001).
+    if let Some(files) = &plugin_files
+        && !plugin_loaded
+        && result.outcomes.is_empty()
+    {
+        let raw = format!(
+            "{}\n{}",
+            plugin::raw_head_tail(&run_dir.join("stdout"), 262_144),
+            plugin::raw_head_tail(&run_dir.join("stderr"), 262_144)
+        );
+        if plugin::failure_signature(framework, files, &raw) {
+            plugin::clean_run_outputs(run_dir);
+            let (r2, loaded2) = execute_and_parse(
+                req.adapter.parser(),
+                spec,
+                run_dir,
+                root,
+                req.detection.invocation,
+                req.idle_timeout,
+            )?;
+            result = r2;
+            plugin_loaded = loaded2;
+            plugin_failed_warn = true;
+        }
+    }
 
     // verify: nextest doctest phase (VAL-ADAPT1-002), unless waived.
     if req.verify && !req.no_doctests && req.adapter.framework() == Framework::Nextest {
@@ -724,7 +783,7 @@ fn execute_core(
         let dspec = na.doctest_command(root, req.timeout, req.max_raw_bytes);
         static CARGO_PARSER: fasttest_core::adapters::cargo::CargoParser =
             fasttest_core::adapters::cargo::CargoParser;
-        let dresult = execute_and_parse_inner(
+        let (dresult, _) = execute_and_parse_inner(
             &CARGO_PARSER,
             &dspec,
             &phase_dir,
@@ -783,7 +842,7 @@ fn execute_core(
         tests_run: result.tests_run(),
         error_diagnostics: result.error_diagnostics(),
         doctests_complete,
-        plugin_loaded: false,
+        plugin_loaded,
         allow_unverified: req.allow_unverified && !req.verify && allow_eligible,
         flaky_pass: req.flaky_pass,
         allow_empty: req.allow_empty,
@@ -863,9 +922,10 @@ fn execute_core(
         .unwrap_or(0);
     let mut warnings: Vec<String> = req.extra_warnings.clone();
     warnings.extend(result.warnings.iter().cloned());
-    if req.plugin_requested && !req.verify {
-        // P1 loads no plugins (P5); the run is honest about it and
-        // never verifies on the plugin's behalf (nothing was loaded).
+    if plugin_failed_warn {
+        // Requested plugin was unsupported, guard-blocked, or
+        // failed to import (retried once without it): the verdict
+        // above comes from the plugin-free plan.
         warnings.push("plugin_failed".to_owned());
     }
     if prepared.state_in_repo_warning {
@@ -878,7 +938,7 @@ fn execute_core(
         groups,
         framework: req.adapter.framework(),
         invocation: req.detection.invocation,
-        argv: argv_strings(&spec.argv),
+        argv: argv_strings(&effective_spec.argv),
         duration_ms,
         stdout_bytes,
         stderr_bytes,
@@ -947,8 +1007,22 @@ pub fn explain_plan(req: &RunRequest) -> Result<Explained, ServiceError> {
         .adapter
         .plan(&req.detection, &plan_req, &run_dir)
         .map_err(|e| ServiceError::Plan(e.to_string()));
+    let mut planned = planned?;
+    // `--explain` shows the exact plugin wiring (appended
+    // PYTHONPATH, PYTEST_ADDOPTS, reporter argv) without
+    // spawning anything (VAL-PLUGIN-004).
+    let fw = req.adapter.framework();
+    if req.plugin_requested
+        && !req.verify
+        && plugin::supported(fw)
+        && !(fw == Framework::Pytest
+            && plugin::pytest_guards_block(&req.detection.prefix, &req.user_args))
+    {
+        let files =
+            plugin::prepare(&run_dir, req.plugin_path.as_deref()).map_err(ServiceError::Io)?;
+        plugin::apply(&mut planned, fw, &files);
+    }
     let _ = std::fs::remove_dir_all(&run_dir);
-    let planned = planned?;
     Ok(Explained {
         framework: req.adapter.framework(),
         detection_kind: req.detection.kind,
@@ -1034,6 +1108,8 @@ pub fn collect_secrets(cfg: &Config) -> Vec<String> {
 }
 
 /// Execute one spec into `run_dir` and parse with `parser`.
+/// Returns the parse result plus whether a reporter plugin's
+/// `hello` record was seen (V1 `plugin_loaded`, ADR-017).
 fn execute_and_parse(
     parser: &'static dyn fasttest_core::Parser,
     spec: &CommandSpec,
@@ -1041,7 +1117,7 @@ fn execute_and_parse(
     root: &Path,
     invocation: InvocationKind,
     idle_timeout: Option<Duration>,
-) -> Result<ParseResult, ServiceError> {
+) -> Result<(ParseResult, bool), ServiceError> {
     execute_and_parse_inner(parser, spec, run_dir, root, invocation, idle_timeout)
 }
 
@@ -1070,7 +1146,7 @@ fn execute_and_parse_inner(
     root: &Path,
     invocation: InvocationKind,
     idle_timeout: Option<Duration>,
-) -> Result<ParseResult, ServiceError> {
+) -> Result<(ParseResult, bool), ServiceError> {
     let token = CancelToken::new();
     // Idle timeout (ADR-021): the supervisor reports byte growth on
     // its poll cadence; when neither stream grows for the idle
@@ -1113,9 +1189,10 @@ fn execute_and_parse_inner(
     if parser.framework() == Framework::Nextest {
         ctx.doctest_capable = Some(crate::adapters::nextest::target_has_doctests(root));
     }
+    let plugin_loaded = fasttest_core::adapters::plugin_loaded_from_artifacts(&ctx.artifacts);
     let mut so = std::io::Cursor::new(read_file(&outcome.stdout.path));
     let mut se = std::io::Cursor::new(read_file(&outcome.stderr.path));
-    Ok(parser.parse(&mut so, &mut se, &ctx))
+    Ok((parser.parse(&mut so, &mut se, &ctx), plugin_loaded))
 }
 
 // ---------------------------------------------------------------------------
@@ -1174,11 +1251,9 @@ pub fn build_detection(framework: Framework, user_args: &[OsString]) -> (Detecti
         Framework::Pytest => {
             if head == "pytest" || head == "py.test" {
                 prefix.push(rest.remove(0));
-            } else if ((head == "python" || head == "python3")
-                && second == "-m"
-                && third == "pytest")
-                || (head == "uv" && second == "run" && third == "pytest")
-            {
+            } else if let Some(n) = crate::adapters::pytest::python_pytest_prefix_len(&rest) {
+                prefix.extend(rest.drain(..n));
+            } else if head == "uv" && second == "run" && third == "pytest" {
                 prefix.extend(rest.drain(..3));
             }
             if prefix.is_empty() {

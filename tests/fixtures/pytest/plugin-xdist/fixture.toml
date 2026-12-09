@@ -1,0 +1,10 @@
+framework = "pytest"
+case = "plugin-xdist"
+runner = "pytest"
+runner_version = "pytest 9.1.1 + pytest-xdist 3.8.0 (venv)"
+command = "fasttest run --plugin --runner pytest -- -n 2"
+captured_at = "2026-12-09"
+exit_kind = "code:1"
+invocation = "test"
+doctests_present = false
+notes = "VAL-PLUGIN-002: O_APPEND JSONL under xdist; totals must equal plugin-fail"

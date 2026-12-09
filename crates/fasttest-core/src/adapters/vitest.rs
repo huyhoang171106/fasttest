@@ -129,12 +129,22 @@ impl crate::adapters::Parser for VitestParser {
         let mut source = Evidence::Structured;
         let mut zero_tests = false;
 
+        // P5 reporter plugin (ADR-017): JSONL with a `hello` record
+        // supplies streaming per-test events + exact ids; without
+        // hello we fall back to the JSON/default-reporter path.
+        let plugin_records = crate::adapters::plugin_artifact(&ctx.artifacts)
+            .and_then(|a| crate::adapters::plugin_jsonl_records(&a.bytes));
         let json_art = ctx
             .artifacts
             .iter()
             .find(|a| a.name.ends_with(".json") && !a.bytes.is_empty());
         let mut parsed_json = false;
-        if let Some(art) = json_art {
+        if let Some(records) = &plugin_records {
+            parsed_json = true;
+            parse_plugin_events(records, &ctx.root, &mut outcomes, &mut diagnostics);
+            zero_tests =
+                outcomes.is_empty() && !diagnostics.iter().any(|d| d.origin == Origin::Collection);
+        } else if let Some(art) = json_art {
             match serde_json::from_slice::<serde_json::Value>(&art.bytes) {
                 Ok(v) => {
                     parsed_json = true;
@@ -334,6 +344,131 @@ pub(crate) fn parse_json_report(
     }
 }
 
+/// Reporter-plugin JSONL events (ADR-017, shared by the vitest
+/// and jest parsers): `test` records carry exact ids
+/// (file/suite/name) and `collection_error` records mirror the
+/// JSON readers' suite-failure diagnostics.
+pub(crate) fn parse_plugin_events(
+    records: &[serde_json::Value],
+    root: &str,
+    outcomes: &mut Vec<TestOutcomeRecord>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    for rec in records {
+        let rec_type = rec.get("type").and_then(serde_json::Value::as_str);
+        match rec_type {
+            Some("collection_error") => {
+                let file = rel_file(
+                    rec.get("file")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or(""),
+                    root,
+                );
+                let message = rec
+                    .get("message")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("suite failed before any test ran");
+                diagnostics.push(Diagnostic {
+                    origin: Origin::Collection,
+                    kind: DiagKind::CollectionError,
+                    test: None,
+                    error_type: if file.is_empty() { None } else { Some(file) },
+                    message: cap_message(message.to_owned()),
+                    site: None,
+                    frames: Vec::new(),
+                    raw_span: None,
+                    evidence: structured_evidence(),
+                });
+            }
+            Some("test") => {
+                let file = rel_file(
+                    rec.get("file")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or(""),
+                    root,
+                );
+                let suite: Vec<String> = rec
+                    .get("suite")
+                    .and_then(serde_json::Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|x| x.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let name = rec
+                    .get("name")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                let status = rec
+                    .get("status")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("");
+                let outcome = outcome_of(status);
+                let duration_ms = rec
+                    .get("duration_ms")
+                    .and_then(serde_json::Value::as_f64)
+                    .filter(|d| d.is_finite() && *d >= 0.0)
+                    .map(|d| d.round() as u64);
+                let test = TestId {
+                    ecosystem: Ecosystem::Js,
+                    file,
+                    suite,
+                    name,
+                    params: String::new(),
+                };
+                outcomes.push(TestOutcomeRecord {
+                    test: test.clone(),
+                    outcome,
+                    duration_ms,
+                });
+                if outcome == Outcome::Failed {
+                    let messages: Vec<String> = rec
+                        .get("failure_messages")
+                        .and_then(serde_json::Value::as_array)
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|x| x.as_str().map(str::to_owned))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let message = messages.join("\n");
+                    let frames = parse_stack_frames(&message, root);
+                    let site = frames.first().map(|f| Site {
+                        file: f.file.clone(),
+                        line: f.line,
+                        col: f.col,
+                        symbol: None,
+                    });
+                    let evidence = if site.is_some() {
+                        structured_evidence()
+                    } else {
+                        FieldEvidence {
+                            outcome: Evidence::Structured,
+                            message: Evidence::Structured,
+                            frames: Evidence::Parsed,
+                            location: Evidence::Parsed,
+                        }
+                    };
+                    diagnostics.push(Diagnostic {
+                        origin: Origin::Test,
+                        kind: DiagKind::TestFailure,
+                        test: Some(test),
+                        error_type: None,
+                        message: cap_message(message),
+                        site,
+                        frames,
+                        raw_span: None,
+                        evidence,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Text fallback (timeout/kill, or user-collision tier 3):
 /// stderr `FAIL <file> > <suite> > <title>` lines give failed ids;
 /// the stdout `Tests …` summary reconciles passed/skipped totals
@@ -439,6 +574,40 @@ mod tests {
         let mut se = std::io::Cursor::new(Vec::new());
         let r2 = p.parse(&mut so, &mut se, &c2);
         assert_eq!(r2.candidate_verdict, Verdict::NoTests);
+    }
+
+    #[test]
+    fn plugin_jsonl_events_exact_ids() {
+        let p = VitestParser;
+        let jsonl = concat!(
+            "{\"type\":\"hello\",\"phase\":\"init\",\"version\":1,\"plugin\":\"fasttest-vitest-reporter\"}\n",
+            "{\"type\":\"test\",\"phase\":\"call\",\"file\":\"tests/math.test.js\",\"suite\":[\"math\"],\"name\":\"adds\",\"status\":\"passed\",\"duration_ms\":1.5,\"failure_messages\":[]}\n",
+            "{\"type\":\"test\",\"phase\":\"call\",\"file\":\"tests/math.test.js\",\"suite\":[\"math\"],\"name\":\"fails\",\"status\":\"failed\",\"duration_ms\":4,\"failure_messages\":[\"AssertionError: expected 401 to be 500\\n    at /r/tests/math.test.js:4:37\"]}\n",
+            "{\"type\":\"collection_error\",\"phase\":\"collection\",\"file\":\"tests/broken.test.js\",\"message\":\"Cannot find module './x'\"}\n",
+        );
+        let mut c = ParseCtx::new(ExitInfo::Code(1), InvocationKind::Test);
+        c.root = "/r".to_owned();
+        c.artifacts.push(crate::adapters::ArtifactInput {
+            name: "fasttest-plugin.jsonl".to_owned(),
+            bytes: jsonl.as_bytes().to_vec(),
+        });
+        let mut so = std::io::Cursor::new(Vec::new());
+        let mut se = std::io::Cursor::new(Vec::new());
+        let r = p.parse(&mut so, &mut se, &c);
+        assert_eq!(r.totals.passed, 1, "{r:?}");
+        assert_eq!(r.totals.failed, 1);
+        assert_eq!(r.outcomes[1].test.suite, vec!["math".to_owned()]);
+        assert_eq!(r.diagnostics.len(), 2);
+        assert_eq!(r.diagnostics[0].origin, Origin::Test);
+        assert_eq!(
+            r.diagnostics[0]
+                .site
+                .as_ref()
+                .map(|s| (s.file.as_str(), s.line)),
+            Some(("tests/math.test.js", 4))
+        );
+        assert_eq!(r.diagnostics[1].origin, Origin::Collection);
+        assert!(crate::adapters::plugin_loaded_from_artifacts(&c.artifacts));
     }
 
     #[test]

@@ -1,0 +1,167 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "AssertionError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "AssertionError: wrong letter\nassert 'A' == 'Z'\n  \n  - Z\n  + A",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/tests/test_mixed.py",
+        "line": 7,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "tests/test_mixed.py",
+        "name": "test_bad",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "ValueError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "ValueError: boom-42",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/tests/test_mixed.py",
+        "line": 10,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "tests/test_mixed.py",
+        "name": "test_err",
+        "params": "",
+        "suite": []
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "pytest",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "python",
+        "file": "tests/test_class.py",
+        "name": "test_in_class_ok",
+        "params": "",
+        "suite": [
+          "TestGroup"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "python",
+        "file": "tests/test_mixed.py",
+        "name": "test_ok",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "python",
+        "file": "tests/test_mixed.py",
+        "name": "test_bad",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "python",
+        "file": "tests/test_mixed.py",
+        "name": "test_err",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "skipped",
+      "test": {
+        "ecosystem": "python",
+        "file": "tests/test_mixed.py",
+        "name": "test_skip",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "x_failed",
+      "test": {
+        "ecosystem": "python",
+        "file": "tests/test_mixed.py",
+        "name": "test_xfail",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "python",
+        "file": "tests/test_mixed.py",
+        "name": "test_param",
+        "params": "1",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "python",
+        "file": "tests/test_mixed.py",
+        "name": "test_param",
+        "params": "2",
+        "suite": []
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 7,
+  "totals": {
+    "errored": 0,
+    "failed": 2,
+    "not_run": 0,
+    "passed": 4,
+    "skipped": 1,
+    "timeout": 0,
+    "xfailed": 1,
+    "xpassed": 0
+  },
+  "warnings": []
+}

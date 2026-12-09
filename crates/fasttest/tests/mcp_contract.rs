@@ -1433,3 +1433,66 @@ fn affected_selection_parity_plan_and_run() {
     mcp.shutdown();
     fx.cleanup();
 }
+
+#[test]
+fn mcp_verify_never_loads_plugins() {
+    // VAL-PLUGIN-005: MCP run_tests{verify:true} never loads a
+    // reporter plugin (and the schema exposes no plugin param).
+    let pytest_ok = Command::new("python3")
+        .args(["-c", "import pytest"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !pytest_ok {
+        eprintln!("skipping: python3+pytest unavailable");
+        return;
+    }
+    let fx = Fixture::new("mcppluginverify");
+    fx.write("test_ok.py", "def test_add():\n    assert 1 + 1 == 2\n");
+    let attempts = fx.dir.join("attempts.log");
+    fx.write(
+        "fasttest_reporter.py",
+        &format!(
+            "open({:?}, 'a').write('attempt\\n')\nraise RuntimeError('shadow plugin must never load')\n",
+            attempts.to_string_lossy()
+        ),
+    );
+    let mut mcp = Mcp::start(&fx, &[]);
+    mcp.initialize("2025-06-18");
+    mcp.send(serde_json::json!({
+        "jsonrpc": "2.0", "id": 9877, "method": "tools/list", "params": {}
+    }));
+    let frame = mcp.recv_for(
+        |f| f.get("id") == Some(&serde_json::json!(9877)),
+        Duration::from_secs(30),
+        "tools/list response",
+    );
+    let run_tests = frame["result"]["tools"]
+        .as_array()
+        .and_then(|ts| ts.iter().find(|t| t["name"] == "run_tests"))
+        .unwrap_or_else(|| panic!("run_tests tool: {frame}"));
+    assert!(
+        run_tests["inputSchema"]["properties"]
+            .get("plugin")
+            .is_none(),
+        "MCP schema must not expose a plugin param (CLI-only, ADR-017)"
+    );
+    let res = mcp.call(
+        "run_tests",
+        serde_json::json!({"runner": "pytest", "verify": true}),
+    );
+    let sc = structured(&res);
+    assert_eq!(sc["status"]["phase"], "done", "verify run: {res}");
+    assert_eq!(
+        sc["status"]["exit_code"], 0,
+        "verify pass is verified (exit 0): {sc}"
+    );
+    assert!(
+        !attempts.exists(),
+        "verify must never load the reporter plugin"
+    );
+    mcp.shutdown();
+    fx.cleanup();
+}
