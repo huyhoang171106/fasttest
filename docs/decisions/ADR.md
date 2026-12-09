@@ -67,6 +67,21 @@ Round-2 amendments from Reviewer A (`reviews/r2-agy-neon.md`, ids `L-B*`, `L-H*`
 - **Fallback if any wrapper is missing.** An ADR amendment changes the lint to `deny` and adds one audited module, `fasttest-exec/src/sys.rs`, with SAFETY comments.
 - `CommandExt::pre_exec` is an `unsafe fn` and is never called (A2 B-B2).
 - `RLIMIT_FSIZE` is **not used** (A2 L-B2): it caps every file the child tree writes, not only the logs. See ADR-004 item 10.
+- **P0 gate result (pinned rustix 1.1.6, `crates/fasttest-exec`):** the probe
+  (`src/probe.rs`, run by `igl test -p fasttest-exec`) compiles and runs
+  every wrapper actually used — `kill_process_group`, `pidfd_open`,
+  `pidfd_send_signal` (with pidfd `poll`), `set_child_subreaper`,
+  `set_parent_process_death_signal`, `statvfs` — against real children,
+  under `unsafe_code = "forbid"` with no `pre_exec`. **No fallback needed.**
+  Two notes for future readers: (1) the `event` rustix feature is enabled
+  for `poll`/`PollFd` (ADR-004's pidfd+poll wait needs it; same pre-approved
+  crate, no new dependency). (2) rustix's `set_child_subreaper` forwards its
+  `Option<Pid>` as the prctl arg2, so `Some(own_pid)` sets the attribute on
+  the calling process and `None` clears it; the getter returns the boolean
+  as `Some(Pid(1))` when set. Signal wakeups use `signal-hook`'s pipe
+  registration on a datagram socketpair; registration itself sends a
+  zero-length probe datagram, which the supervisor drains at install so it
+  is not mistaken for a signal.
 
 ## ADR-004: Process model
 - **Decision.**

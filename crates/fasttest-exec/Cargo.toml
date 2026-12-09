@@ -10,3 +10,10 @@ workspace = true
 
 [dependencies]
 fasttest-core = { path = "../fasttest-core" }
+# ADR-003 gate (P0 task 1): pinned rustix; wrappers actually used are
+# kill_process_group, pidfd_open/pidfd_send_signal, set_child_subreaper,
+# set_parent_process_death_signal and statvfs. No file-size rlimit
+# (R4-C4). The `event` feature (poll) is required by ADR-004's pidfd+poll
+# wait; STANDARDS §2.4 pre-approves rustix (`process`, `fs`) + signal-hook.
+rustix = { version = "1.1.6", features = ["process", "fs", "event"] }
+signal-hook = "0.3"

@@ -22,6 +22,9 @@ P1 → P7 needs P3 (+P6); P8 needs P0 only; P9 needs P3+P4.
    parent-death signal and `statvfs` (free-space guard) on the pinned
    rustix version. No `setrlimit` (`RLIMIT_FSIZE` is not used, R4-C4).
    The ADR-003 fallback triggers only if a wrapper actually used fails.
+   **Done:** probe in `crates/fasttest-exec/src/probe.rs` on pinned
+   rustix 1.1.6 passes all wrappers (incl. `pidfd_send_signal`); no
+   fallback needed. Gate result recorded in ADR-003.
 2. **Workspace and lints** — including the `clippy.toml` purity
    deliverable for `fasttest-core` (R4-U1): fully qualified
    `disallowed-methods` paths wired through workspace `[lints]`, plus a
@@ -29,6 +32,14 @@ P1 → P7 needs P3 (+P6); P8 needs P0 only; P9 needs P3+P4.
 3. **`Supervised` exec engine** — file-backed streams, escalation
    (SIGINT→SIGTERM→SIGKILL), pidfd wait, orphan sweep (abnormal ends
    only), combined stdout+stderr output-size cap.
+   **Done:** `crates/fasttest-exec` implements ADR-004 (process group,
+   `/dev/null` stdin, 0600 `O_APPEND` files, pidfd+poll+self-pipe wait
+   with 50 ms `try_wait` fallback, rechecked escalation, drop guard,
+   subreaper sweep abnormal-only/count-only clean, combined cap +
+   `statvfs` guard). Abnormal-for-sweep = escalation reason or death by
+   signal; a plain non-zero exit still counts orphans only (build
+   daemons survive a failing run too). Real-child tests in
+   `crates/fasttest-exec/tests/supervised.rs`.
 4. **`RunStatus::derive` truth table** — against the canonical
    `DeriveInput` field list and exit mapping in ARCHITECTURE §2 (R4-P2);
    proptest asserts that exact table.
@@ -51,7 +62,11 @@ P1 → P7 needs P3 (+P6); P8 needs P0 only; P9 needs P3+P4.
 
 **Phase report:** not yet.
 
-- [ ] The exec tests pass on Linux: timeout, group kill, escapee swept, SIGINT flush, 1 GB flood capped, stdin EOF, non-UTF-8.
+- [x] The exec tests pass on Linux: timeout, group kill, escapee swept, SIGINT flush, 1 GB flood capped, stdin EOF, non-UTF-8.
+  (P0 tasks 1+3: `igl test -p fasttest-exec` green — 5 probe tests +
+  11 unit + 16 real-child integration tests incl. clean-daemon
+  count/sweep, drop-guard panic, supervisor SIGINT, second-Ctrl-C
+  SIGKILL jump, low-disk guard, fallback wait, merge streams.)
 - [x] `derive` is exhaustive. (Canonical `DeriveInput` table: ARCHITECTURE §2.
   Implemented P0 task 4: 144,000-combination sweep + proptest in
   `crates/fasttest-core/tests/derive_prop.rs`, golden rows in

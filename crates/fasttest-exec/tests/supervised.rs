@@ -1,0 +1,640 @@
+//! Real-child integration tests for the supervised exec engine
+//! (ADR-004, VAL-EXEC-002..011). Linux only: the supervisor's guarantees
+//! (process groups, pidfd, subreaper sweep) are Linux guarantees; other
+//! platforms report `OrphanStatus::Unknown` (ADR-019).
+//!
+//! Tests serialize on a global lock: signal handlers and the child
+//! subreaper attribute are process-wide, so concurrent `execute` calls in
+//! one test process would interfere.
+
+#![cfg(target_os = "linux")]
+
+use std::ffi::OsString;
+use std::fmt::Debug;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
+
+use fasttest_exec::{
+    ArtifactSpec, CancelToken, CommandSpec, ExecError, ExitKind, Grace, Isolation, LimitReason,
+    OrphanStatus, SweepPolicy, execute,
+};
+
+fn serial() -> MutexGuard<'static, ()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    let lock = LOCK.get_or_init(|| Mutex::new(()));
+    match lock.lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+}
+
+fn must<T, E: Debug>(r: Result<T, E>, what: &str) -> T {
+    match r {
+        Ok(v) => v,
+        Err(e) => panic!("{what}: {e:?}"),
+    }
+}
+
+static COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+fn tempdir(tag: &str) -> PathBuf {
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("fasttest-exec-{tag}-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    must(std::fs::create_dir_all(&dir), "create tempdir");
+    dir
+}
+
+fn sh_spec(script: &str, cwd: &Path) -> CommandSpec {
+    let argv = vec![
+        OsString::from("sh"),
+        OsString::from("-c"),
+        OsString::from(script),
+    ];
+    let mut spec = CommandSpec::new(argv, cwd.to_path_buf());
+    spec.grace = Grace::new(Duration::from_millis(300));
+    spec
+}
+
+fn run(spec: &CommandSpec, dir: &Path) -> fasttest_exec::ExecOutcome {
+    let run_dir = dir.join("run");
+    let cancel = CancelToken::new();
+    must(execute(spec, &run_dir, &cancel, &|_| {}), "execute")
+}
+
+fn pid_alive(pid: u32) -> bool {
+    // A zombie is dead for our purposes (it may linger as a child of the
+    // test process until reaped, but it executes nothing).
+    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return false;
+    };
+    let Some(close) = stat.rfind(')') else {
+        return false;
+    };
+    let rest = &stat[close + 2..];
+    let mut it = rest.split_whitespace();
+    matches!(it.next(), Some("R" | "S" | "D" | "T" | "I"))
+}
+
+fn wait_pid_dead(pid: u32, timeout: Duration) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < timeout {
+        if !pid_alive(pid) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    !pid_alive(pid)
+}
+
+fn read_pid_file(path: &Path, timeout: Duration) -> u32 {
+    let start = Instant::now();
+    loop {
+        if let Ok(s) = std::fs::read_to_string(path)
+            && let Ok(pid) = s.trim().parse::<u32>()
+            && pid > 0
+        {
+            return pid;
+        }
+        assert!(
+            start.elapsed() < timeout,
+            "pid file {path:?} never appeared"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+fn kill_hard(pid: u32) {
+    let _ = Command::new("kill")
+        .args(["-9", &pid.to_string()])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+}
+
+/// VAL-EXEC-002: child stdin is /dev/null (EOF immediately, never the
+/// supervisor's stdin), streams land in 0600 files.
+#[test]
+fn stdin_eof_and_files_mode_0600() {
+    let _g = serial();
+    let dir = tempdir("stdin");
+    let mut spec = sh_spec(
+        "if read line; then echo GOT-INPUT; else echo EOF; fi; echo out; echo err >&2",
+        &dir,
+    );
+    spec.wall = Duration::from_secs(10);
+    let start = Instant::now();
+    let out = run(&spec, &dir);
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "child blocked on stdin"
+    );
+    assert_eq!(out.exit, ExitKind::Code(0));
+    let stdout = must(std::fs::read_to_string(&out.stdout.path), "read stdout");
+    assert!(stdout.contains("EOF"), "no EOF marker: {stdout:?}");
+    assert!(stdout.contains("out"), "missing stdout byte: {stdout:?}");
+    let stderr = must(std::fs::read_to_string(&out.stderr.path), "read stderr");
+    assert!(stderr.contains("err"), "missing stderr byte: {stderr:?}");
+    for f in [&out.stdout.path, &out.stderr.path] {
+        let mode = {
+            use std::os::unix::fs::PermissionsExt;
+            match std::fs::metadata(f) {
+                Ok(m) => m.permissions().mode() & 0o777,
+                Err(e) => panic!("stat {f:?}: {e}"),
+            }
+        };
+        assert_eq!(mode, 0o600, "{f:?} mode {mode:o}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// VAL-EXEC-003: on wall deadline the supervisor escalates
+/// SIGINT -> SIGTERM -> SIGKILL to the whole process group, rechecking
+/// liveness before each signal. A SIGINT/SIGTERM-ignoring grandchild in
+/// the same group dies too.
+#[test]
+fn timeout_escalates_int_term_kill_group() {
+    let _g = serial();
+    let dir = tempdir("timeout");
+    let log = dir.join("signals.log");
+    // Inner sh so $$ is the grandchild's own pid (a dash subshell would
+    // report the leader's). Ignored dispositions survive its exec, and
+    // as a non-job-control background child it stays in the leader's
+    // process group.
+    let script = format!(
+        "sh -c 'trap \"\" INT TERM; echo $$ > gc.pid; exec sleep 60' & \
+         trap 'echo INT >> {log}' INT; \
+         trap 'echo TERM >> {log}' TERM; \
+         while :; do sleep 0.05; done",
+        log = log.display()
+    );
+    let mut spec = sh_spec(&script, &dir);
+    spec.wall = Duration::from_millis(700);
+    spec.grace = Grace::new(Duration::from_millis(400));
+    let start = Instant::now();
+    let out = run(&spec, &dir);
+    let elapsed = start.elapsed();
+    assert_eq!(out.exit, ExitKind::TimedOut);
+    // The child ignored INT and TERM, so the full ladder ran: wall +
+    // both graces (plus slack), and did not hang past SIGKILL.
+    assert!(
+        elapsed >= Duration::from_millis(700),
+        "elapsed {elapsed:?} < deadline"
+    );
+    assert!(
+        elapsed < Duration::from_millis(700 + 400 + 400 + 2000),
+        "elapsed {elapsed:?} past SIGKILL stage"
+    );
+    let signals = must(std::fs::read_to_string(&log), "read signal log");
+    assert_eq!(signals, "INT\nTERM\n", "wrong signal order: {signals:?}");
+    let gc = read_pid_file(&dir.join("gc.pid"), Duration::from_secs(2));
+    assert!(
+        wait_pid_dead(gc, Duration::from_secs(3)),
+        "group grandchild {gc} survived"
+    );
+    kill_hard(gc);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// VAL-EXEC-004: escalation starts with SIGINT so the child flushes
+/// partial output before SIGTERM; the flush marker reaches the raw file.
+#[test]
+fn sigint_flush_preserves_partial_output() {
+    let _g = serial();
+    let dir = tempdir("flush");
+    let script = "trap 'echo flush-marker; exit 0' INT; echo ready; \
+                  while :; do sleep 0.05; done";
+    let mut spec = sh_spec(script, &dir);
+    spec.wall = Duration::from_millis(800);
+    let out = run(&spec, &dir);
+    assert_eq!(out.exit, ExitKind::TimedOut);
+    let stdout = must(std::fs::read_to_string(&out.stdout.path), "read stdout");
+    assert!(stdout.contains("ready"), "pre-interrupt lost: {stdout:?}");
+    assert!(
+        stdout.contains("flush-marker"),
+        "flush marker missing: {stdout:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// VAL-EXEC-005 (T7): a `setsid` escapee leaves the process group; after
+/// an abnormal end the subreaper sweep finds and kills it.
+#[test]
+fn setsid_escapee_swept_after_timeout() {
+    let _g = serial();
+    let dir = tempdir("escapee");
+    let script = "setsid sh -c 'echo $$ > esc.pid; exec sleep 60' & sleep 60";
+    let mut spec = sh_spec(script, &dir);
+    spec.wall = Duration::from_millis(900);
+    let out = run(&spec, &dir);
+    assert_eq!(out.exit, ExitKind::TimedOut);
+    let esc = read_pid_file(&dir.join("esc.pid"), Duration::from_secs(2));
+    assert!(
+        wait_pid_dead(esc, Duration::from_secs(3)),
+        "escapee {esc} alive after supervisor exit"
+    );
+    assert_eq!(out.orphans, OrphanStatus::Swept);
+    assert!(
+        out.orphans_killed >= 1,
+        "orphans_killed = {}",
+        out.orphans_killed
+    );
+    kill_hard(esc);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// VAL-EXEC-006: after a clean exit, leftover daemons are counted, not
+/// killed; with sweep=Always they are killed.
+#[test]
+fn clean_exit_counts_daemon_sweep_flag_kills() {
+    let _g = serial();
+    let dir = tempdir("daemon");
+    let script = "setsid sh -c 'echo $$ > d.pid; exec sleep 60' & echo started";
+
+    let spec = sh_spec(script, &dir);
+    let out = run(&spec, &dir);
+    assert_eq!(out.exit, ExitKind::Code(0));
+    assert_eq!(out.orphans, OrphanStatus::Counted);
+    assert_eq!(out.orphans_killed, 0);
+    assert!(out.orphans_remaining >= 1, "daemon uncounted");
+    let daemon = read_pid_file(&dir.join("d.pid"), Duration::from_secs(2));
+    assert!(
+        pid_alive(daemon),
+        "daemon killed on clean exit without flag"
+    );
+    kill_hard(daemon);
+    assert!(wait_pid_dead(daemon, Duration::from_secs(3)));
+
+    let mut spec = sh_spec(script, &dir);
+    spec.sweep = SweepPolicy::Always;
+    let out = run(&spec, &dir);
+    assert_eq!(out.exit, ExitKind::Code(0));
+    assert_eq!(out.orphans, OrphanStatus::Swept);
+    assert!(out.orphans_killed >= 1, "sweep flag did not kill");
+    let daemon = read_pid_file(&dir.join("d.pid"), Duration::from_secs(2));
+    assert!(
+        wait_pid_dead(daemon, Duration::from_secs(3)),
+        "daemon survived sweep"
+    );
+    kill_hard(daemon);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// VAL-EXEC-008 (T6): a 1 GB-class flood is stopped near the combined
+/// cap; artifacts the child writes are not capped.
+#[test]
+fn flood_capped_combined_artifact_intact() {
+    let _g = serial();
+    let dir = tempdir("flood");
+    // 1 MiB artifact first, then flood stdout at a bounded rate
+    // (~1 MiB per 25 ms) so overshoot past the cap stays within about
+    // one poll interval of output; 3000 iterations would be 3 GiB and
+    // over a minute if the cap failed.
+    let script = "head -c 1048576 /dev/zero > artifact.bin; \
+                  i=0; while [ $i -lt 3000 ]; do head -c 1048576 /dev/zero; \
+                  sleep 0.02; i=$((i + 1)); done";
+    let mut spec = sh_spec(script, &dir);
+    spec.wall = Duration::from_secs(120);
+    spec.max_raw_bytes = 4 * 1024 * 1024;
+    spec.artifacts = vec![ArtifactSpec {
+        source: PathBuf::from("artifact.bin"),
+        name: "artifact.bin".to_string(),
+    }];
+    let start = Instant::now();
+    let out = run(&spec, &dir);
+    let elapsed = start.elapsed();
+    assert_eq!(out.exit, ExitKind::OutputLimit);
+    assert_eq!(out.limit_reason, Some(LimitReason::MaxRawBytes));
+    let combined = out.stdout.bytes + out.stderr.bytes;
+    // Overshoot is at most ~one 250 ms poll interval of output; the
+    // generating loop is fork-bound, so this bound is generous but
+    // proves the flood did not run to completion.
+    assert!(
+        combined <= spec.max_raw_bytes + 64 * 1024 * 1024,
+        "combined {combined} far past cap {}",
+        spec.max_raw_bytes
+    );
+    assert!(combined < 300 * 1024 * 1024, "flood ran to completion");
+    assert_eq!(
+        out.overshoot_bytes,
+        combined.saturating_sub(spec.max_raw_bytes)
+    );
+    assert!(elapsed < Duration::from_secs(60), "flood ran {elapsed:?}");
+    assert_eq!(out.artifacts.len(), 1);
+    let art = &out.artifacts[0];
+    assert!(art.present);
+    assert_eq!(art.bytes, 1024 * 1024, "artifact was capped or truncated");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// VAL-EXEC-009: non-UTF-8 bytes are preserved byte-exact in raw files.
+#[test]
+fn non_utf8_preserved_byte_exact() {
+    let _g = serial();
+    let dir = tempdir("nonutf8");
+    let spec = sh_spec(
+        "printf '\\377\\376\\200abc\\n'; printf '\\001\\002x' >&2",
+        &dir,
+    );
+    let out = run(&spec, &dir);
+    assert_eq!(out.exit, ExitKind::Code(0));
+    let stdout = must(std::fs::read(&out.stdout.path), "read stdout");
+    assert_eq!(stdout, b"\xff\xfe\x80abc\n".to_vec());
+    let stderr = must(std::fs::read(&out.stderr.path), "read stderr");
+    assert_eq!(stderr, b"\x01\x02x".to_vec());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// VAL-EXEC-010: the try_wait fallback wait (forced) still detects exit
+/// and cancellation promptly.
+#[test]
+fn fallback_wait_detects_exit_and_cancel() {
+    let _g = serial();
+    let dir = tempdir("fallback");
+
+    let mut spec = sh_spec("exit 3", &dir);
+    spec.force_fallback_wait = true;
+    let start = Instant::now();
+    let out = run(&spec, &dir);
+    assert_eq!(out.exit, ExitKind::Code(3));
+    assert!(start.elapsed() < Duration::from_secs(3));
+
+    let mut spec = sh_spec("sleep 60", &dir);
+    spec.force_fallback_wait = true;
+    spec.wall = Duration::from_secs(60);
+    spec.grace = Grace::new(Duration::from_millis(200));
+    let cancel = CancelToken::new();
+    let canceller = cancel.clone();
+    let th = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(350));
+        canceller.cancel();
+    });
+    let start = Instant::now();
+    let out = must(
+        execute(&spec, &dir.join("run2"), &cancel, &|_| {}),
+        "execute fallback cancel",
+    );
+    let joined = th.join();
+    assert!(joined.is_ok());
+    assert_eq!(out.exit, ExitKind::Cancelled);
+    assert!(start.elapsed() < Duration::from_secs(5), "cancel missed");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// VAL-EXEC-003 (drop guard): a panic unwinding through `execute` runs
+/// the same escalation and kills the child group.
+#[test]
+fn drop_guard_kills_child_on_panic() {
+    let _g = serial();
+    let dir = tempdir("dropguard");
+    let script = "echo $$ > child.pid; exec sleep 60";
+    let mut spec = sh_spec(script, &dir);
+    spec.wall = Duration::from_secs(60);
+    spec.grace = Grace::new(Duration::from_millis(200));
+    let calls = AtomicUsize::new(0);
+    let run_dir = dir.join("run");
+    let cancel = CancelToken::new();
+    let pid_path = dir.join("child.pid");
+    let th = std::thread::spawn(move || {
+        let progress = move |_p: fasttest_exec::Progress| {
+            // Panic only once the child has announced its pid, so the
+            // assertion below can check exactly that process.
+            if calls.fetch_add(1, Ordering::SeqCst) >= 1 && pid_path.exists() {
+                panic!("simulated supervisor panic");
+            }
+        };
+        let _ = execute(&spec, &run_dir, &cancel, &progress);
+    });
+    let joined = th.join();
+    assert!(joined.is_err(), "panic did not propagate");
+    let child = read_pid_file(&dir.join("child.pid"), Duration::from_secs(3));
+    assert!(
+        wait_pid_dead(child, Duration::from_secs(5)),
+        "drop guard left child {child} alive"
+    );
+    kill_hard(child);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// VAL-EXEC-003/010: SIGINT delivered to the supervisor process itself
+/// (self-pipe wakeup, not an AtomicBool) cancels the run.
+#[test]
+fn supervisor_receives_sigint_and_cancels() {
+    let _g = serial();
+    let dir = tempdir("sigint");
+    // Pid file proves the supervisor installed its handlers and spawned
+    // the child before we signal the test process.
+    let mut spec = sh_spec("echo $$ > s.pid; exec sleep 60", &dir);
+    spec.wall = Duration::from_secs(60);
+    spec.grace = Grace::new(Duration::from_millis(200));
+    let cancel = CancelToken::new();
+    let run_dir = dir.join("run");
+    let th = std::thread::spawn(move || execute(&spec, &run_dir, &cancel, &|_| {}));
+    let _child = read_pid_file(&dir.join("s.pid"), Duration::from_secs(3));
+    std::thread::sleep(Duration::from_millis(150));
+    let me = std::process::id().to_string();
+    let status = Command::new("kill")
+        .args(["-INT", &me])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    assert!(matches!(status, Ok(s) if s.success()));
+    let joined = th.join();
+    let out = match joined {
+        Ok(r) => must(r, "execute on SIGINT"),
+        Err(_) => panic!("supervisor thread panicked"),
+    };
+    assert_eq!(out.exit, ExitKind::Cancelled);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// VAL-EXEC-001/008 (statvfs guard): free space below the floor triggers
+/// the same OutputLimit escalation (reason LowDisk).
+#[test]
+fn low_disk_guard_triggers_output_limit() {
+    let _g = serial();
+    let dir = tempdir("lowdisk");
+    let mut spec = sh_spec("sleep 60", &dir);
+    spec.wall = Duration::from_secs(60);
+    spec.min_free_bytes = u64::MAX; // no real disk satisfies this floor
+    spec.grace = Grace::new(Duration::from_millis(200));
+    let start = Instant::now();
+    let out = run(&spec, &dir);
+    assert_eq!(out.exit, ExitKind::OutputLimit);
+    assert_eq!(out.limit_reason, Some(LimitReason::LowDisk));
+    assert!(start.elapsed() < Duration::from_secs(5));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Exit passthrough: plain exit codes and death by an unsent signal are
+/// reported faithfully (core maps Signal(_) to the crash contradiction).
+#[test]
+fn exit_code_and_signal_passthrough() {
+    let _g = serial();
+    let dir = tempdir("exitcodes");
+    let out = run(&sh_spec("exit 7", &dir), &dir);
+    assert_eq!(out.exit, ExitKind::Code(7));
+
+    let out = run(&sh_spec("kill -9 $$", &dir), &dir);
+    assert_eq!(out.exit, ExitKind::Signal(9));
+
+    // Spawn failure is an error, never a fabricated outcome.
+    let mut spec = CommandSpec::new(
+        vec![OsString::from("fasttest-no-such-binary-xyz")],
+        dir.clone(),
+    );
+    spec.wall = Duration::from_secs(5);
+    let cancel = CancelToken::new();
+    let r = execute(&spec, &dir.join("run3"), &cancel, &|_| {});
+    assert!(
+        matches!(r, Err(ExecError::SpawnFailed(_))),
+        "spawn failure misreported: {r:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ADR-021 merge_streams (cargo test needs one ordered stream): both fds
+/// land in the stdout file; the stderr file stays empty.
+#[test]
+fn merge_streams_single_file() {
+    let _g = serial();
+    let dir = tempdir("merge");
+    let mut spec = sh_spec("echo to-out; echo to-err >&2", &dir);
+    spec.merge_streams = true;
+    let out = run(&spec, &dir);
+    assert_eq!(out.exit, ExitKind::Code(0));
+    let stdout = must(std::fs::read_to_string(&out.stdout.path), "read stdout");
+    assert!(
+        stdout.contains("to-out") && stdout.contains("to-err"),
+        "{stdout:?}"
+    );
+    assert_eq!(out.stderr.bytes, 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// VAL-EXEC-011: progress events during the run are approximate-only;
+/// final byte totals come from the finished files after exit.
+#[test]
+fn progress_is_approximate_only() {
+    let _g = serial();
+    let dir = tempdir("progress");
+    let mut spec = sh_spec("for i in 1 2 3 4 5 6; do echo line; sleep 0.15; done", &dir);
+    spec.wall = Duration::from_secs(20);
+    let events = std::sync::Mutex::new(Vec::new());
+    let progress = |p: fasttest_exec::Progress| {
+        if let Ok(mut v) = events.lock() {
+            v.push(p);
+        }
+    };
+    let out = must(
+        execute(&spec, &dir.join("run"), &CancelToken::new(), &progress),
+        "execute progress",
+    );
+    assert_eq!(out.exit, ExitKind::Code(0));
+    let events = match events.lock() {
+        Ok(v) => v,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    assert!(events.len() >= 2, "only {} progress events", events.len());
+    assert!(
+        events.iter().all(|p| p.approximate),
+        "a progress event was not marked approximate"
+    );
+    assert!(
+        events.iter().all(|p| p.stdout_bytes <= out.stdout.bytes),
+        "progress overshot final totals"
+    );
+    assert!(
+        events[events.len() - 1].elapsed <= out.duration,
+        "progress elapsed past outcome duration"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ADR-021: a second Ctrl-C during escalation jumps straight to
+/// SIGKILL instead of waiting out the remaining graces.
+#[test]
+fn second_ctrl_c_jumps_to_sigkill() {
+    let _g = serial();
+    let dir = tempdir("ctrlc2");
+    let log = dir.join("signals.log");
+    let script = format!(
+        "trap 'echo INT >> {log}' INT; trap 'echo TERM >> {log}' TERM; \
+         while :; do sleep 0.05; done",
+        log = log.display()
+    );
+    let mut spec = sh_spec(&script, &dir);
+    spec.wall = Duration::from_millis(600);
+    spec.grace = Grace {
+        after_interrupt: Duration::from_secs(5),
+        after_term: Duration::from_secs(5),
+    };
+    let run_dir = dir.join("run");
+    let cancel = CancelToken::new();
+    let th = std::thread::spawn(move || execute(&spec, &run_dir, &cancel, &|_| {}));
+    // Wait until the supervisor's escalation SIGINT has been recorded
+    // by the child (we are inside the long INT grace now), then deliver
+    // the second Ctrl-C to the supervisor process.
+    let start = Instant::now();
+    loop {
+        let seen = std::fs::read_to_string(&log).unwrap_or_default();
+        if seen.contains("INT") {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "escalation INT never recorded"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let me = std::process::id().to_string();
+    let status = Command::new("kill")
+        .args(["-INT", &me])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    assert!(matches!(status, Ok(s) if s.success()));
+    let joined = th.join();
+    let out = match joined {
+        Ok(r) => must(r, "execute second ctrl-c"),
+        Err(_) => panic!("supervisor thread panicked"),
+    };
+    assert_eq!(out.exit, ExitKind::TimedOut);
+    assert!(
+        start.elapsed() < Duration::from_secs(4),
+        "second Ctrl-C did not jump to SIGKILL (elapsed {:?})",
+        start.elapsed()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Missing artifacts are recorded, not errors; isolate=cgroup is
+/// rejected honestly in P0 (P8 owns the feature) instead of silently
+/// running unisolated.
+#[test]
+fn missing_artifact_recorded_and_cgroup_rejected() {
+    let _g = serial();
+    let dir = tempdir("artifact");
+    let mut spec = sh_spec("true", &dir);
+    spec.artifacts = vec![ArtifactSpec {
+        source: PathBuf::from("nope.xml"),
+        name: "nope.xml".to_string(),
+    }];
+    let out = run(&spec, &dir);
+    assert_eq!(out.artifacts.len(), 1);
+    assert!(!out.artifacts[0].present);
+    assert_eq!(out.artifacts[0].bytes, 0);
+
+    let mut spec = sh_spec("true", &dir);
+    spec.isolate = Isolation::Cgroup;
+    let cancel = CancelToken::new();
+    let r = execute(&spec, &dir.join("run2"), &cancel, &|_| {});
+    assert!(
+        matches!(r, Err(ExecError::IsolationUnsupported)),
+        "cgroup silently dropped: {r:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

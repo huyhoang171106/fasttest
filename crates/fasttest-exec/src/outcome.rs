@@ -1,0 +1,130 @@
+//! Result types of a supervised run (ARCHITECTURE §3).
+
+use std::fmt;
+use std::io;
+use std::path::PathBuf;
+use std::time::Duration;
+
+/// How the child ended. Escalation reasons (`TimedOut`, `Cancelled`,
+/// `OutputLimit`) take precedence over the raw wait status: a child
+/// that exits 0 from its SIGINT handler after the deadline still timers
+/// out (VAL-EXEC-004). `Signal(_)` means the child died by a signal the
+/// supervisor did not send (crash/OOM surface for core, ADR-008).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExitKind {
+    Code(i32),
+    Signal(i32),
+    TimedOut,
+    Cancelled,
+    OutputLimit,
+    /// Spawn failed; `execute` reports this as `ExecError::SpawnFailed`
+    /// today, the variant is kept for ARCHITECTURE §3 parity.
+    SpawnFailed,
+}
+
+/// Why an `OutputLimit` escalation fired.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LimitReason {
+    /// Combined raw bytes passed `max_raw_bytes` (T6).
+    MaxRawBytes,
+    /// `statvfs` free space fell below the floor (ADR-004 item 10).
+    LowDisk,
+}
+
+/// Orphan outcome (ADR-004 item 6).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OrphanStatus {
+    /// Leftovers were killed (abnormal end, or `SweepPolicy::Always`).
+    Swept,
+    /// Clean end: leftovers counted in `orphans_remaining`, left alive.
+    #[default]
+    Counted,
+    /// No safe sweep possible (no pidfd / no /proc): nothing was killed
+    /// and counts are best-effort. Never signal numeric pids blind.
+    Unknown,
+}
+
+#[derive(Clone, Debug)]
+pub struct RawFile {
+    pub path: PathBuf,
+    pub bytes: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct FoundArtifact {
+    pub name: String,
+    pub source: PathBuf,
+    pub stored: Option<PathBuf>,
+    pub bytes: u64,
+    pub present: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct ExecOutcome {
+    pub exit: ExitKind,
+    pub duration: Duration,
+    pub stdout: RawFile,
+    pub stderr: RawFile,
+    pub artifacts: Vec<FoundArtifact>,
+    pub orphans_killed: u32,
+    pub orphans_remaining: u32,
+    pub orphans: OrphanStatus,
+    /// Bytes past the cap at the moment the run ended (at most one
+    /// 250 ms poll interval of output, ADR-004 item 10).
+    pub overshoot_bytes: u64,
+    pub limit_reason: Option<LimitReason>,
+    pub child_pid: u32,
+}
+
+/// Approximate mid-run progress (ADR-004 item 8). Counts only ever
+/// describe the raw files so far; the authoritative parse runs once,
+/// after exit. `approximate` is therefore always `true`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Progress {
+    pub stdout_bytes: u64,
+    pub stderr_bytes: u64,
+    pub elapsed: Duration,
+    pub approximate: bool,
+}
+
+#[derive(Debug)]
+pub enum ExecError {
+    SpawnFailed(io::Error),
+    Io(io::Error),
+    /// `--isolate=cgroup` requested before P8 implements it.
+    IsolationUnsupported,
+    /// Empty argv.
+    InvalidSpec(&'static str),
+    /// The parent changed while arming the parent-death signal
+    /// (detached-supervisor setup race, ADR-004 item 1).
+    ParentChanged,
+}
+
+impl fmt::Display for ExecError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::SpawnFailed(e) => write!(f, "spawn failed: {e}"),
+            Self::Io(e) => write!(f, "io error: {e}"),
+            Self::IsolationUnsupported => {
+                write!(f, "cgroup isolation is not available yet (P8)")
+            }
+            Self::InvalidSpec(what) => write!(f, "invalid command spec: {what}"),
+            Self::ParentChanged => write!(f, "parent changed during supervisor setup"),
+        }
+    }
+}
+
+impl std::error::Error for ExecError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::SpawnFailed(e) | Self::Io(e) => Some(e),
+            Self::IsolationUnsupported | Self::InvalidSpec(_) | Self::ParentChanged => None,
+        }
+    }
+}
+
+impl From<io::Error> for ExecError {
+    fn from(e: io::Error) -> Self {
+        Self::Io(e)
+    }
+}
