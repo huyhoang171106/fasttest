@@ -1,0 +1,5 @@
+.igel/
+target/
+.fasttest/
+.env
+openkodo.txt

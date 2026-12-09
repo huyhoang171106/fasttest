@@ -1,0 +1,254 @@
+# fasttest Public Contracts (schema_version 1)
+
+This file is the single source of truth for every externally observable interface. Golden tests in `tests/contract/` assert every example here.
+
+A breaking change requires all three of these, in the same change (AGENTS.md rule 5):
+- a `schema_version` bump
+- updated goldens
+- an ADR
+
+Adding an optional field is not a breaking change.
+
+## 1. CLI
+
+```
+fasttest run     [--runner <fw>] [--suite <name>] [--affected [--base <ref>]] [--strategy failed-first]
+                 [RUNTIME] [--allow-unverified] [--plugin] [--explain] [--json] [-- <runner args>]
+fasttest verify  [--runner <fw>] [--suite <name>] [RUNTIME] [--no-doctests] [--json] [-- <runner args>]
+                 # full scope; exits 0 only if verified; never loads plugins
+  RUNTIME = [--timeout <dur>] [--idle-timeout <dur>] [--summary-max-bytes N] [--max-raw-bytes <size>]
+            [--flaky fail|pass] [--isolate none|cgroup] [--sweep-orphans] [--allow-empty]
+fasttest wrap    [--timeout <dur>] [--json] -- <argv...>         # CLI only, never MCP; always unverified
+fasttest plan    [--runner <fw>] [--base <ref>] [--json]         # Selection, spawns nothing
+fasttest status  [--runner <fw>] [--suite <name>] [--json]      # is the current tree verified green?
+fasttest trust   [--revoke]                                      # trust this repo's fasttest.toml for MCP suites
+fasttest cancel  <run>
+fasttest failures [<run>|last] [--page N] [--json]
+fasttest detail  <group_ref> [--offset N] [--limit N] [--json]   # group_ref = <run_prefix≥6>:<fp_strict 12hex>
+fasttest raw     <run> --stream stdout|stderr [--offset N] [--len N≤65536] [--unredacted]
+fasttest rerun   [<run>|last] [--json]
+fasttest history [--test <id>|--group <fp>] [--limit N] [--json]
+fasttest flaky   [--json]
+fasttest gc | reindex | doctor [--json]
+fasttest mcp
+```
+
+- **Global flags:**
+  - `--root <dir>`. Default: the nearest ancestor holding `fasttest.toml`, `.git`, or a known manifest.
+  - `--state-dir <dir>` (env `FASTTEST_STATE_DIR`). Default: see ARCHITECTURE §7.
+  - `--quiet`
+  - `--color never|auto|always`
+- **Durations** use `90s`, `5m` or `1h` form.
+- **`--timeout`** defaults to `30m`.
+
+### Exit codes (ADR-008)
+| Code | Meaning |
+|---|---|
+| 0 | Verified pass (V1). |
+| 1 | Failures: tests, build or lint errors, a crash, `PassedWithFlaky` (when `--flaky fail`), or exit/parse contradiction. |
+| 2 | Usage or config error. |
+| 3 | Infra error: spawn failed, runner aborted, collection error with no results. |
+| 4 | Timeout, interrupt, or output limit. |
+| 5 | Unverifiable: unparsed, zero tests, or missing artifact. |
+| 6 | fasttest internal error. Raw output is preserved. |
+| 7 | Unverified pass: a passing `affected`, `rerun`, `filtered` or `wrap` run, or heuristic evidence. |
+
+- **Precedence:** `2 > 6 > 3 > 4 > 1 > 5 > 7 > 0`.
+- **Read-only commands** (`failures`, `detail`, `raw`, `history`, `status`, `plan`) exit with one of 0, 2, 3 or 6; see the error table in §2.
+- **`status`** exits 0 when the tree is verified and 7 otherwise.
+- **`--allow-unverified`** turns 7 into 0 for `run` and `rerun` only.
+
+## 2. JSON
+
+### Envelope
+```json
+{ "schema_version": 1, "command": "run", "run_id": "01JF8Z…",
+  "status": { "verdict": "failed", "scope": {"kind":"affected","reasons":["…"]}, "verified": false, "exit_code": 1 },
+  "data": { … }, "warnings": [ {"code":"orphans_killed","count":2} ], "next": ["…"] }
+```
+
+### Errors
+Error envelope:
+```json
+{ "schema_version": 1, "command": "detail", "error": { "code": "group_not_found", "message": "…", "hint": "fasttest failures last" } }
+```
+
+Error codes:
+| `error.code` | exit |
+|---|---|
+| `usage`, `config_invalid`, `root_not_found`, `runner_not_detected`, `runner_ambiguous`, `output_flag_conflict`, `suite_not_found`, `command_not_allowed`, `config_untrusted`, `run_not_found`, `group_not_found` | 2 |
+| `spawn_failed`, `run_still_running`, `run_limit`, `raw_pruned`, `store_unavailable`, `io` | 3 |
+| `internal` | 6 |
+
+Warning codes:
+- `store_recovered`, `orphans_killed`, `orphans_remaining`, `orphans_unknown`
+- `output_truncated`, `tree_hash_timeout`, `baseline_missing`, `retention_pinned_exceeds_budget`
+- `fingerprint_collision`, `snippet_changed`, `selection_full_fallback`
+- `doctests_not_run`, `plugin_failed`, `sidecar_failed`, `low_disk`, `state_in_repo`
+
+### `run` / `verify` / `rerun` (default budget 4096 bytes, measured exactly)
+```json
+{
+  "schema_version": 1, "command": "run", "run_id": "01JF8Z3K…",
+  "status": { "verdict": "failed", "scope": {"kind":"affected","tier":"native",
+              "reasons":["2 changed files mapped by vitest related"]}, "verified": false, "exit_code": 1 },
+  "data": {
+    "framework": "vitest", "invocation": "test", "duration_ms": 4120, "tree_hash": "9c1e…",
+    "totals": { "passed": 212, "failed": 50, "errored": 0, "skipped": 3, "flaky": 0,
+                "xfailed": 0, "xpassed": 0, "timeout": 0, "not_run": 0 },
+    "diagnostics_total": 0,
+    "evidence": "structured",
+    "groups_total": 2, "groups_shown": 2,
+    "groups": [
+      { "ref": "01JF8Z:a81f3c2e9b04", "origin": "test", "kind": "test_failure", "count": 49,
+        "new": true, "flaky": false, "error_type": "TypeError",
+        "message": "Cannot read properties of undefined (reading 'id')",
+        "site": "src/auth/auth.service.ts:42:17",
+        "tests": ["auth.service > login", "auth.service > refresh", "+47"],
+        "snippet": { "start": 40, "lines": ["…","…","…"], "highlight": 42 },
+        "cluster_id": "c3e1a0", "cluster_size": 1 }
+    ],
+    "truncated": { "groups": 0, "tests": 47 },
+    "raw": { "stdout_bytes": 183211, "stderr_bytes": 912, "retained": true }
+  },
+  "next": [{"command":"detail","args":{"ref":"01JF8Z:a81f3c2e9b04"}}, {"command":"verify","args":{}}]
+}
+```
+
+Invariants (golden + property tests):
+- `groups` is ordered by rank.
+- The sum of `count` over shown plus hidden groups equals failing test occurrences (`origin = test`) plus `diagnostics_total` (build, lint, collection, crash, harness).
+- A `ref` stays stable for as long as the run is retained.
+- The serialized size is at most `summary_max_bytes` (minimum 1024).
+- `status.verdict` is terminal. A run still in progress has `status.phase = "running"` and no verdict; `phase ∈ running|done|abandoned`.
+
+### `detail`
+- `occurrences[]` is paginated:
+  - Paging fields: `offset`, `limit` (default 50), `total`, and `next_offset`.
+  - Each occurrence has `test`, `params`, `raw_span{stream,start,end}`, and `frames[{file,line,col,func,origin}]`.
+- `cluster_siblings[]`
+- `history{first_seen_run, last_seen_run, seen_runs, aggregated}`
+- `snippet{…, changed_since_run}`
+- `fingerprint_inputs`
+- A page is at most 64 KiB.
+
+### MCP `run_tests` while still running
+Response: `{ "status": {"phase":"running", …}, "data": {"done": 120|null, "failed": 3|null, "stdout_bytes": 81234, "stderr_bytes": 0, "elapsed_ms": 50021, "approximate": true} }`. `done` and `failed` are null when the runner gives no line progress.
+
+## 3. MCP (stdio, hand-written JSON-RPC 2.0, ADR-002/012)
+
+Each tool result carries:
+- `structuredContent`: the CLI `--json` envelope, byte-identical.
+- `content[0].text`: the text rendering.
+
+The whole `tools/list` response is at most 5 KB (golden-measured).
+
+| Tool | Input | Notes |
+|---|---|---|
+| `run_tests` | `{suite?: string, runner?: enum, affected?: bool, verify?: bool, base?: string, args?: string[]≤64, timeout_s?: 1..86400, max_bytes?: 1024..65536, detach?: bool}` | `args` checked against the adapter allowlist; see below |
+| `get_run_status` | `{run_id: string, wait_s?: 0..50}` | long-poll |
+| `get_failures` | `{run_id?: string, page?: int}` | |
+| `get_failure_detail` | `{ref: string, offset?: int, limit?: 1..200}` | |
+| `read_raw` | `{run_id, stream: "stdout"\|"stderr", offset?: int, len?: ≤65536}` | always redacted |
+| `rerun_failed` | `{run_id?: string, detach?: bool}` | |
+| `plan_tests` | `{runner?: enum, base?: string}` | spawns nothing |
+| `test_history` | `{test?: string, group?: string, limit?: ≤200}` | |
+| `cancel_run` | `{run_id: string}` | cancels a detached or running run |
+
+Constraints on `run_tests`:
+- Exactly one of `suite` or `runner` is allowed; auto-detect is used when both are omitted.
+- `verify` excludes `affected` and `args`.
+- Every flag in `args` (`--f v` and `--f=v`) must be on the adapter's **allowlist** of selection, filter and verbosity flags (ADR-012). Positional paths must resolve inside the root. Otherwise: `error.code = command_not_allowed`.
+- `suite` from a repo `fasttest.toml` needs `fasttest trust` first. Otherwise: `config_untrusted`.
+- At most `max_active_runs` (default 1) active runs per workspace. Otherwise: `run_limit`.
+
+Timing and cancellation:
+- **Soft deadline.** Default 50 s, configurable; returns the running envelope. The supervisor continues. A `fasttest mcp` shutdown does **not** kill detached runs.
+- **Progress.** `notifications/progress` every 2 s when a `progressToken` is supplied.
+- **Cancellation.** `notifications/cancelled` cancels a non-detached run, and no response is sent for that request id. `cancel_run` cancels any run.
+- **`isError`** is true only for exit codes 2, 3 and 6 and for protocol errors. Test and build failures are `isError: false` (ADR-022).
+
+Annotations:
+
+| Tool | Hints |
+|---|---|
+| `read_raw`, `get_*`, `plan_tests`, `test_history` | `readOnlyHint=true` |
+| `run_tests`, `rerun_failed`, `cancel_run` | `openWorldHint=true`; `destructiveHint` not set (project code runs unsandboxed) |
+
+Protocol versions are a const list. The server negotiates the newest version the client also supports.
+
+## 4. Configuration `fasttest.toml` (optional, ADR-020)
+```toml
+[project]
+default_runner = "vitest"
+vendored = ["third_party/**"]
+[suites.unit]                      # named suites, the MCP-safe way to run custom commands
+argv = ["cargo", "nextest", "run", "--workspace"]
+[run]
+timeout = "30m"
+max_raw_bytes = "64MiB"            # stdout + stderr combined
+summary_max_bytes = 4096
+grace = "2s"
+mcp_soft_deadline = "50s"
+flaky = "fail"
+sweep_orphans = false              # sweep after timeout/cancel is always on
+max_active_runs = 1
+[select]
+always_full_globs = ["fixtures/**", "**/*.snap"]
+max_changed_ratio = 0.30
+[retention]
+max_runs = 100
+max_raw = "1GiB"
+results_runs = 1000
+[redact]
+extra_patterns = []
+env_allowlist = []
+[runner.pytest]
+args = []
+```
+
+- **Unknown keys** are an error, except keys prefixed `x_`.
+- **Trust.** A repo file is untrusted for MCP suite execution until `fasttest trust`. Sidecar and plugin paths are accepted only from user-global config `~/.config/fasttest/config.toml` or CLI flags.
+- **Env mapping** is `FASTTEST_<SECTION>_<KEY>`, for example `FASTTEST_RUN_TIMEOUT` and `FASTTEST_RETENTION_MAX_RUNS`.
+- **Precedence:** CLI > env > file > default.
+
+## 5. On-disk layout
+See ARCHITECTURE §7.
+- **Modes:** directories 0700, files 0600.
+- **`meta.json`** is self-contained: argv, env fingerprint, tree hash, status, totals, groups with fingerprint inputs, and `schema_version`. It is enough for `reindex`.
+
+## 6. SQLite DDL (migration 0001; every table STRICT)
+```sql
+CREATE TABLE runs(id TEXT PRIMARY KEY, scope_key TEXT NOT NULL, parent_run_id TEXT, kind TEXT NOT NULL,
+  scope_json TEXT NOT NULL, framework TEXT NOT NULL, invocation TEXT NOT NULL, argv_json TEXT NOT NULL,
+  cwd TEXT NOT NULL, env_fp TEXT NOT NULL, tool_versions_json TEXT, tree_hash TEXT, git_head TEXT,
+  status TEXT NOT NULL /* running|done|abandoned */, verdict TEXT, verified INTEGER NOT NULL DEFAULT 0,
+  exit_code INTEGER, supervisor_pid INTEGER, started_at INTEGER NOT NULL, ended_at INTEGER,
+  raw_bytes INTEGER, raw_pruned INTEGER NOT NULL DEFAULT 0, schema_version INTEGER NOT NULL) STRICT;
+-- ecosystem (rust|python|js|go|ts|jvm), not framework: cargo, nextest and igl share one TestId.
+-- '' instead of NULL: SQLite treats NULLs as distinct in UNIQUE.
+CREATE TABLE tests(id INTEGER PRIMARY KEY, ecosystem TEXT NOT NULL, file TEXT NOT NULL DEFAULT '',
+  suite TEXT NOT NULL, name TEXT NOT NULL, params TEXT NOT NULL DEFAULT '',
+  UNIQUE(ecosystem, file, suite, name, params)) STRICT;
+CREATE TABLE results(run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, test_id INTEGER NOT NULL
+  REFERENCES tests(id), attempt INTEGER NOT NULL DEFAULT 0, outcome TEXT NOT NULL, duration_ms INTEGER,
+  PRIMARY KEY(run_id, test_id, attempt)) STRICT;
+CREATE TABLE manifests(run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, path TEXT NOT NULL,
+  mode INTEGER NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(run_id, path)) STRICT;
+CREATE TABLE groups(run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, fp_strict TEXT NOT NULL,
+  fp_stable TEXT NOT NULL, cluster TEXT NOT NULL, origin TEXT NOT NULL, kind TEXT NOT NULL, error_type TEXT,
+  message TEXT NOT NULL, file TEXT, line INTEGER, symbol TEXT, count INTEGER NOT NULL, evidence_json TEXT NOT NULL,
+  rank INTEGER NOT NULL, fp_inputs_json TEXT NOT NULL, snippet_json TEXT, cluster_size INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY(run_id, fp_strict)) STRICT;
+CREATE TABLE occurrences(run_id TEXT NOT NULL, fp_strict TEXT NOT NULL, seq INTEGER NOT NULL, test_id INTEGER,
+  raw_stream TEXT, raw_start INTEGER, raw_end INTEGER, frames_json TEXT,
+  PRIMARY KEY(run_id, fp_strict, seq), FOREIGN KEY(run_id, fp_strict) REFERENCES groups ON DELETE CASCADE) STRICT;
+CREATE TABLE test_stats(test_id INTEGER PRIMARY KEY REFERENCES tests(id), runs INTEGER, fails INTEGER,
+  flips INTEGER, last_outcome TEXT, last_run_id TEXT, ewma_duration_ms REAL, flaky_score REAL) STRICT;
+CREATE TABLE leases(run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, holder_pid INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL, PRIMARY KEY(run_id, holder_pid)) STRICT;
+CREATE INDEX leases_exp ON leases(expires_at);
+CREATE INDEX runs_scope ON runs(scope_key, started_at DESC);
+CREATE INDEX groups_stable ON groups(fp_stable);
+CREATE INDEX results_test ON results(test_id, run_id);
+```

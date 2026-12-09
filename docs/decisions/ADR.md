@@ -1,0 +1,381 @@
+# Architecture Decision Records
+
+Each ADR has:
+- **Problem**
+- **Options**
+- **Decision**
+- **Why**
+- **Failure modes / cost**
+- **Reconsider when**
+
+Reviewer references:
+- `A` = agy-Neon (`reviews/r*-agy-neon.md`)
+- `B` = opencode (`reviews/r*-neon.md`)
+- `O` = the supplementary Opus R1 (`reviews/r1-agy-opus.md`)
+
+ADRs supersede `docs/engineering/DECISIONS.md` (now removed); the old ids D1–D9 are mapped in the index at the end.
+
+Round-2 amendments from Reviewer A (`reviews/r2-agy-neon.md`, ids `L-B*`, `L-H*`, `L-M*`, `L-L*`) are applied in place and tagged `(A2 <id>)`. The resolution of each finding is in `docs/research/REVIEW_SUMMARY.md`.
+
+---
+
+## ADR-001: Four-crate workspace, one binary
+- **Problem.** Module boundaries enforced only by review decay over time.
+- **Options:**
+  - single crate, with `[review]` rules (old D1)
+  - 9 crates (lead draft)
+  - 4 crates (O §4, B L8)
+- **Decision.** Workspace with one binary:
+  - `fasttest-core` is pure: model, distill, fingerprint, adapter parsers, budget, redaction. It does no I/O except reading from `Read` arguments it is handed. It never calls `std::env` or `std::fs`: secret values (`&[SecretValue]`) and snippet bytes are collected and root-jailed by `service` and passed in. `clippy.toml` `disallowed-methods` enforces this (A2 L-H9).
+  - **Adapter split (A2 L-B5).** `fasttest_core::Parser` holds the pure half (`parse`, `exit_policy`). The bin's `Adapter` holds `detect(&ManifestSnapshot)`, `plan`, `rerun`, `allowed_flags`, `output_flags` and `parser()`. Neither core nor exec imports the other.
+  - `fasttest-exec` covers process supervision and OS calls.
+  - `fasttest-store` covers SQLite.
+  - `fasttest` (bin) holds the `service`, `select`, `config`, `cli` and `mcp` modules.
+- **Why.** Cargo turns illegal imports into compile errors. Four crates give the purity and OS-isolation boundaries that matter. Nine crates added build and boilerplate cost without new guarantees, since `select`, `config` and `mcp` have one consumer each.
+- **Cost.** Slightly more `Cargo.toml` upkeep.
+- **Reconsider when.** A second consumer appears, such as a library API for IDEs. Then split `service` out.
+
+## ADR-002: Synchronous core; hand-written MCP server on threads
+- **Options:**
+  - `rmcp` 3.12.1 (verified on crates.io 2026-12-02; requires tokio and futures)
+  - a hand-written JSON-RPC 2.0 server over stdio
+- **Decision.** Hand-written. The server has:
+  - one stdin reader thread
+  - one stdout writer thread that takes frames from an mpsc channel, so frames never interleave
+  - a worker pool of `min(4, ncpu)`
+  - a cancel map from request id to `CancelToken`
+  - a 4 MiB frame cap
+- **Why.**
+  - Process supervision blocks by nature.
+  - The tools-only stdio surface is about 700 lines.
+  - Pulling in tokio and a fast-moving 3.x major for that surface adds churn exactly where the public contract must be stable.
+- **Failure modes.** Spec drift. Mitigation:
+  - protocol versions come from a const list
+  - conformance goldens are recorded from at least 2 real clients, re-recorded each quarter
+  - a schema test covers every tool
+- **Reconsider when.** HTTP or SSE transport, auth, or resources/subscriptions come into scope (the P9 team server). `rmcp` would then live in a separate crate and the core stays sync.
+
+## ADR-003: No `unsafe`; OS calls through `rustix`, signals through `signal-hook`
+- **Problem.** `unsafe_code = "forbid"` conflicts with `libc::killpg`/`prctl` and with `pre_exec` (O, B L2).
+- **Decision.** Keep `forbid`. Use these safe wrappers:
+  - `rustix::process` for `kill_process_group`, `pidfd_open`, `set_child_subreaper` and `set_parent_process_death_signal` (on the supervisor itself)
+  - `signal-hook` with its **self-pipe** registration, so a signal wakes the same `poll()` that waits on the pidfd and the cancel eventfd. A plain `AtomicBool` flag would not wake `poll` (A2 L-M1).
+  - `std::process::CommandExt::process_group(0)`, which needs no `pre_exec`
+
+  `libc` is removed from the pre-approved list.
+- **Gate (P0 task 1).** A probe crate compiles and runs each wrapper on the pinned rustix version (B A4).
+- **Fallback if any wrapper is missing.** An ADR amendment changes the lint to `deny` and adds one audited module, `fasttest-exec/src/sys.rs`, with SAFETY comments.
+- `CommandExt::pre_exec` is an `unsafe fn` and is never called (A2 B-B2).
+- `RLIMIT_FSIZE` is **not used** (A2 L-B2): it caps every file the child tree writes, not only the logs. See ADR-004 item 10.
+
+## ADR-004: Process model
+- **Decision.**
+  1. Every run executes under a **supervisor**:
+     - **CLI.** The CLI process becomes the supervisor.
+     - **MCP and detached runs.** fasttest re-execs `fasttest __supervise <run_dir>`. The supervisor:
+       - sets the parent-death signal to SIGTERM on itself and re-checks `getppid()` to close the race
+       - marks itself subreaper (Linux)
+  2. The child gets `process_group(0)` and `stdin = /dev/null`. A child that inherits the MCP stdin would eat JSON-RPC frames, and a background group reading the TTY hangs on SIGTTIN.
+  3. **stdout and stderr go straight to files** (`runs/<id>/stdout|stderr`), opened O_APPEND with mode 0600. There are no pipes. Raw output therefore survives if fasttest is SIGKILLed, a grandchild holding the write end cannot hang a reader, and no backpressure deadlock is possible.
+  4. **Wait.**
+     - `pidfd_open` + `poll`, which is free of PID reuse.
+     - Fallback (macOS, old kernels): `try_wait` every 50 ms, and `try_wait()` again immediately before every signal (B L7).
+  5. **Escalation.** SIGINT, then a 2 s grace, then SIGTERM, then 2 s, then SIGKILL, all sent to the process group. SIGINT first lets pytest and nextest flush their partial reports. The grace periods are configurable.
+  6. **Orphan sweep** (Linux subreaper; A2 L-H5).
+     - **Automatic** only after timeout, cancel, output limit or abnormal termination.
+     - **After a clean exit** fasttest only counts leftovers and warns `orphans_remaining`. Build daemons (sccache, Gradle, Bazel) survive. `--sweep-orphans` kills them too.
+     - **PID-reuse check.** For each PID: `pidfd_open`, **then** read `/proc/<pid>/stat` and require `ppid == getpid()` and the recorded starttime, then `pidfd_send_signal`. The pidfd pins the process, so the check cannot race. Without pidfd there is no sweep, only the warning.
+     - Killed PIDs are reported as `orphans_killed`.
+  7. **Opt-in `--isolate=cgroup`.** Runs under `systemd-run --user --scope` and kills via `cgroup.kill`. This is the only kill-everything guarantee.
+  8. **Progress.** A tail reader polls file sizes every 250 ms and keeps a partial-line carry buffer (B A8). Its counts are **approximate and progress-only**. The authoritative parse runs once over the finished files (B L17).
+  9. **Inner timeouts.** Runner timeouts are injected at `wall - 15s`:
+     - go `-timeout`
+     - pytest `-o faulthandler_timeout`
+     - nextest `slow-timeout`
+
+     A hang then reports where it hung.
+  10. **Output cap (A2 L-B2).** The supervisor loop checks `stdout_bytes + stderr_bytes` every 250 ms. Past `max_raw_bytes` (default 64 MiB combined) it runs the normal escalation with verdict `OutputLimit`. A `statvfs` guard does the same when free space on the state volume falls below 1 GiB. The overshoot is at most one poll interval of output and is recorded. The same code runs in CLI and supervisor modes. Artifacts the tests write are never capped.
+- **Trade-off.** stdout and stderr lose their exact interleaving. Structured adapters do not need it, and text parsers parse each stream on its own.
+- **Reconsider when.** Windows support arrives (Job Objects; ADR-019).
+
+## ADR-005: Flag injection tiers (resolves old Q1)
+1. **Argv rewrite** only when argv *is* the runner (`Detection::Exact`): `pytest`, `python -m pytest`, `uv run pytest`, `cargo test`, `cargo nextest run`, `igl test|check|build|clippy` (A2 L-H1), `go test`, `vitest` / `vitest run` (bare `vitest` gets `--run`, never watch mode), `jest`, `tsc`, `mvn test`.
+2. **Env or tool-config injection** for wrappers such as `npm test`, `make` or a script:
+   - pytest: `PYTEST_ADDOPTS` (O E12)
+   - go: `GOFLAGS=-json` (O E15)
+   - nextest: `--tool-config-file fasttest:<file>` with `[store] dir` and a `fasttest` profile (O E4)
+   - Maven and Gradle: report discovery by mtime ≥ run start
+3. **Text fallback** at `confidence: low`.
+
+Collision rule: if the user already passes an output flag (`--junitxml`, `--reporter`, `--outputFile`, `--message-format`), fasttest never overrides it. The check also reads `addopts` in `pyproject.toml`, `pytest.ini`, `tox.ini` and `setup.cfg` (A2 L-H3). It reads the user's artifact if that resolves inside the root. Otherwise it drops to tier 3.
+
+User-supplied args are checked against a per-adapter **output-flag list**, so artifacts cannot be written outside the run dir (B L5).
+
+`fasttest run --explain` prints the plan and spawns nothing.
+
+## ADR-006: Fingerprints `fp1`: strict, stable and cluster (supersedes old D4)
+- **Problem.** Masking numbers and strings merges distinct failures, which violates a hard constraint (B L1, A2; O §8.2).
+- **Definitions:**
+  ```
+  VOLATILE = ANSI | UUID | ISO-8601/epoch timestamps | durations | thread ids "thread '…' (N)" | goroutine N | pid=N
+           | host:port ephemeral | temp dirs (/tmp/…, pytest-of-*/pytest-N, /var/folders/…) | repo-absolute prefix
+           | hex ≥6 ONLY in address context ("at 0x…", "0x… in", backtrace frame addresses)
+  LITERALS = VOLATILE + all numbers + quoted strings + all hex
+  site     = innermost user frame (crash site); else the test's own location; else (file of test, test name)
+  fp_strict = sha256("fp1\0" origin \0 kind \0 error_type \0 site.file:site.line \0 mask(message[..8 KiB], VOLATILE))
+  fp_stable = sha256("fp1\0" origin \0 kind \0 error_type \0 site.file \0 site.symbol_or_test_id \0 mask(first_line, LITERALS))
+  cluster   = (origin, kind, site.file:site.line, mask(first_line, LITERALS))
+  discriminant = mask(first_line, LITERALS); if first_line is boilerplate (Rust "assertion `left == right` failed",
+                 pytest "assert …" rewrites) the first non-boilerplate line is appended, capped at 200 B (A2 L-H4)
+  ```
+  `fp_stable` uses `discriminant` in place of `mask(first_line, LITERALS)`.
+- **Site fallback (A2 L-H4).** When there is neither a user frame nor a test, `site` is the non-empty scope (crate, package or target) plus the origin. It is never empty, so two frameless crashes in different packages never share a group.
+- **Group = `fp_strict`.** It covers the *full* message up to 8 KiB, so `assert_eq!` left/right values on later lines keep failures apart.
+- **Cluster** is a presentation hint and **never merges**. JSON keeps a flat `groups[]`; each group carries `cluster_id` and `cluster_size`. Every `fp_strict` group stays addressable and counted. Text output may indent siblings under the first (A2 L-H4).
+- **`fp_stable`** carries no line number, so it is suitable for history. History lookups key on `(fp_stable, test_id)` (B L22).
+- **Compiler diagnostics:** `fp_strict = sha256(fp1, origin=build, code, file:line:col, mask(message, VOLATILE))`.
+- Fingerprint inputs are stored, so a collision can be shown. There is no rehash rule: SHA-256 collisions are not a design case, and rehashing would make ids depend on insertion order (A2 L-H4).
+- Over-splitting is the safe failure direction.
+- **Proof obligations** (proptest):
+  - `fp_strict` is invariant under VOLATILE rewrites and changes under LITERAL rewrites
+  - `cluster` is invariant under LITERAL rewrites
+- Version bump rule: any change to the masks writes `fp2` and never rewrites `fp1` rows.
+
+## ADR-007: Scope, verification and `verified`
+- **Scopes:**
+  - `full`: the user's suite, unchanged
+  - `affected`: a selection (ADR-009)
+  - `rerun`: the exact failed TestIds
+  - `filtered`: the user passed their own filters
+  - `wrap`: an arbitrary command, parsed heuristically
+- **Invariant V1.** `verified = true` iff **all** of these hold:
+  - `scope == full`
+  - `verdict == passed`
+  - every outcome-bearing field has evidence ≥ `parsed` (evidence is tracked **per field**: outcome, message, frames, location; the run value is the minimum; B L13)
+  - `exit_agreement == agrees` (computed by the adapter from a per-framework exit policy, e.g. cargo 101 and nextest 100, and passed into the pure `RunStatus::derive`; B L14)
+  - for `InvocationKind::Test`, `tests_run > 0`
+  - for Build and Lint, zero error-severity diagnostics
+  - **coverage complete (A2 L-B4):** no known-skipped test class. nextest does not run doctests; when `cargo metadata` shows a target with `doctest: true`, `verify` runs a second phase `cargo test --doc` (or `igl test --doc`) and merges it. A plain `run` with nextest instead warns `doctests_not_run` and sets `verified = false`. `--no-doctests` waives this explicitly.
+  - no reporter plugin was loaded (ADR-017)
+- `fasttest verify` is shorthand for "full scope, fail unless verified". A plain full `run` **can** also be verified. This removes the contradiction in the draft (B L3).
+- `fasttest status` answers "is the current tree verified green?". The answer is yes only when a verified run exists at the current `tree_hash` (ADR-009). With `--suite`/`--runner` it checks that scope. Without them, in a repo with several configured suites, **every** suite must be verified (A2 L-M2).
+
+## ADR-008: Exit codes, with precedence
+| Code | Meaning |
+|---|---|
+| 0 | verified pass (V1) |
+| 1 | failures: tests, build/lint errors, crash or contradiction (see below) |
+| 2 | usage or config error |
+| 3 | infra or tool error: spawn failed, runner aborted with no results (e.g. pytest collection abort, Go work-dir error; O E11, E16) |
+| 4 | timeout, interrupt, or output limit |
+| 5 | unverifiable: exit 0 but unparsed, zero tests, or missing artifact |
+| 6 | fasttest internal error (panic, store or invariant failure); raw output is preserved |
+| 7 | **unverified pass**: a passing `affected`, `rerun`, `filtered` or `wrap` scope, or heuristic evidence |
+
+- Precedence: `2 > 6 > 3 > 4 > 1 > 5 > 7 > 0`.
+- Contradiction rules:
+  - The child exits non-zero but no failures were parsed: exit 1, plus a synthetic group `nonzero_exit_without_parsed_failures` holding the stderr tail.
+  - The child exits 0 but failures were parsed: exit 1.
+  - The child was killed by a signal we did not send: exit 1, with a `crash` group and an "possible OOM" hint.
+- `PassedWithFlaky` (runner retries hid a failure) gives **exit 1 by default**. `--flaky pass` makes it exit 0 (B A12).
+- **Why code 7.** Agents that read only exit codes must not mistake a subset pass for green (hard constraint 3). CI scripts run full scope and never see 7.
+- **`--allow-unverified` (A2 L-M6).** For human shell use, `run` and `rerun` may return 0 instead of 7. The JSON still says `verified: false`. `verify` and `status` do not accept the flag.
+
+## ADR-009: Test selection (supersedes old D5)
+- There are three features: `rerun`, `affected` and `full` (O §10.1). `pytest --lf` is *rerun*, not *affected*.
+- **Rerun.** Built from fasttest's own DB: the exact TestIds through `Adapter::rerun`. If the argv would exceed 128 KiB, fasttest uses the runner's arg-file or filter-file. If neither exists, it runs the full suite and prints the reason.
+- **Change set.** Diff against the **baseline tree**: the tree hash of the last verified run for this `scope_key`.
+- **Tree hash (A2 L-B1, B-H3).** fasttest never runs `git add`, `git write-tree`, or anything that applies repo filters, and never writes inside `.git/`:
+  1. List files with `git ls-files --cached --others --exclude-standard -z`. This runs no `clean`/`smudge` filters and handles worktrees and submodules.
+  2. For each path, hash `(rel_path, mode, symlink target or sha256(content))` in Rust. Per-file digests are cached by that file's own `(mtime_ns, ctime_ns, size, inode)`, never by `.git/index` stat.
+  3. `tree_hash` = sha256 over the sorted entries.
+  4. The run's **manifest** (`path → digest`) is stored in `fasttest-store`. The baseline is the manifest of the last verified run for the `scope_key`; the change set is a manifest diff, so it works in read-only repos and needs no git refs.
+  5. The work is time-boxed to 2 s. Past that, run full with reason `tree_hash_timeout`.
+- **`scope_key`** = sha256 of:
+  - the root-relative cwd
+  - the normalized argv, with verbosity flags and user test filters removed (A2 L-M2)
+  - the adapter
+  - the env fingerprint: an explicit allowlist (`PATH` toolchain dirs, `PYTHONPATH`, `NODE_OPTIONS`, `RUSTFLAGS`, `GOFLAGS`, `CARGO_*`, `VIRTUAL_ENV`, plus a configurable list)
+  - tool versions
+
+  (B A10, L22)
+- **Selectors:**
+  - Rust: graph tier. Crates that own the changed files, plus their **workspace reverse-dependency closure**, passed as `-p` or as nextest `rdeps()`.
+  - Go: graph tier. `go list -deps -test -json` reverse closure.
+  - vitest and jest: native tier, via `related` / `--findRelatedTests`.
+  - pytest: **no selector until P7**. Coverage tier, opt-in `--select=coverage` only, never the default (B L9).
+- **Full-suite triggers:**
+  - lockfiles, toolchain files, CI and env files
+  - build scripts (`build.rs`), proc-macro crates, `include_*!` / `//go:embed` targets
+  - config (`vitest.config.*`, `tsconfig*`, `conftest.py`, `pytest.ini` / `pyproject` `[tool.pytest]`)
+  - deletes and renames
+  - more than 30 % of tracked source files changed
+  - unmapped files, and `always_full_globs`
+  - no baseline, not a git repo, or the baseline tree is missing
+  - previous full-run evidence below `parsed`
+- Every `Full` result carries machine-readable `reasons[]`. **Never** run a subset when uncertain.
+- **Composite strategy** (P6, `--strategy failed-first`): rerun, then affected, then full, in one run whose final scope is `full`.
+
+## ADR-010: Storage location, IDs, concurrency (resolves old Q7)
+- **State dir (A2 L-H6; supersedes the in-repo default).** Default `${XDG_STATE_HOME:-~/.local/state}/fasttest/workspaces/<sha256(realpath root)[..16]>/`. `workspace.json` records `root_path` and `git_common_dir`.
+  - Override: `--state-dir` or `FASTTEST_STATE_DIR`.
+  - In-repo opt-in: if the user created `<root>/.fasttest/`, it is used, and fasttest writes `.fasttest/.gitignore` containing `*`.
+  - Why not in-repo by default: raw logs are unredacted, and an in-repo dir leaks into `docker build .` contexts and tarballs, is wiped by `git clean -fdx`, and triggers file watchers.
+  - Never `$XDG_CACHE_HOME`: history and baselines are state, not cache.
+  - Sandbox fallback: if the XDG dir is not writable (agent sandboxes that allow writes only inside the repo), fasttest uses `<root>/.fasttest/` and warns `state_in_repo`.
+  - Directory mode 0700, file mode 0600. Symlinked state dirs are refused.
+- Each worktree has its own workspace (its realpath differs). Sharing `test_stats` across worktrees through `git_common_dir` is a P8 option.
+- `run_id` is a ULID string: collision-resistant, sortable, and safe to rebuild with no counter (B A5, L25). There is still a `UNIQUE` constraint, with retry.
+- CLI references:
+  - runs: a unique prefix of at least 6 characters, or `last`
+  - groups: `<run_prefix>:<fp_strict 12 hex>`. Index refs from `failures` are ephemeral and never persisted (B L15).
+- SQLite runs with WAL, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON` and STRICT tables. A run row with status `running` is inserted **before spawn**. A later start finds stale `running` rows whose supervisor pid is dead and marks them `abandoned`.
+
+## ADR-011: Retention and GC (resolves old Q4; qualifies old D7)
+- Defaults: 100 runs **or** 1 GiB raw, whichever comes first. The disk on this machine is tight. With `max_raw_bytes = 64MiB` combined, at least 16 maximal runs fit (A2 L-M3).
+- If pinned runs alone exceed the budget, GC deletes nothing pinned and warns `retention_pinned_exceeds_budget`.
+- Pinned runs: baselines, the latest failing run per `scope_key`, and runs that hold an active **reader lease**.
+- GC:
+  - Takes `std::fs::File::lock` on `.fasttest/gc.lock` (exclusive).
+  - Renames each run dir to `.trash/<id>` and only then deletes it, so GC can resume after an interruption.
+  - Marks rows `raw_pruned=1` (B L11, L12).
+- A pruned run returns `error.code = "raw_pruned"`, never empty bytes.
+- `results` older than the newest 1000 runs fold into `test_stats`. `history` responses include `history_depth` and `aggregated` (B A11).
+- "Raw output always recoverable" is restated as **recoverable within retention**.
+
+## ADR-012: MCP surface and trust boundary
+- Tools:
+  - `run_tests`
+  - `get_run_status`
+  - `get_failures`
+  - `get_failure_detail` (occurrences paginated; B L10, A3)
+  - `read_raw` (redacted)
+  - `rerun_failed`
+  - `plan_tests`
+  - `test_history`
+  - `cancel_run` (A2 L-H8)
+- **`run_tests.verify: bool`** runs full scope with V1 gating, like CLI `verify`.
+- **Concurrency.** At most `max_active_runs` (default 1) active runs per workspace; another request gets `error.code = "run_limit"` with the active `run_id`.
+- **Deadline-then-detach.** `run_tests` and `rerun_failed` take `detach?`. A server-side soft deadline (default 50 s) returns `{run_id, status:"running"}` while the supervisor keeps going. `get_run_status{run_id, wait_s≤50}` long-polls.
+- **No arbitrary commands over MCP.** `run_tests` accepts:
+  - a `suite` name defined in `fasttest.toml`, **or**
+  - a detected runner intent plus `args[]`, checked against a **per-adapter allowlist** of selection, filter and verbosity flags (A2 L-B3). Every other flag, in `--f v` and `--f=v` form, is `command_not_allowed`. Positional paths must resolve inside the root. Examples that are rejected: go `-exec`/`-toolexec`, cargo `--config`, pytest `-p`/`-o`/`-c`/`--rootdir`, vitest `--globalSetup`/`--setupFiles`/`--config`, nextest `--config-file`/`--tool-config-file`, maven `-D…`.
+
+  Ad-hoc argv (`wrap`) is CLI-only. Package-runner primitives (`npx`, `uv run`, `go run`, `npm exec`) are never auto-allowed (B A1).
+- **Repo config is untrusted (A2 L-B3).** `[suites.*]` from a committed `fasttest.toml` run over MCP only after a human runs `fasttest trust`, which stores sha256 of the file in the user's state dir. A changed file needs trust again. `argv[0]` must be a registered runner, never a shell or package runner. User-global config (`~/.config/fasttest/config.toml`) is trusted.
+- **Annotations.** `run_tests`, `rerun_failed` and `cancel_run`: `openWorldHint=true`, `destructiveHint` unset. Tests are project code and fasttest does not sandbox them.
+- **Redaction (A2 L-H8)** applies to every derived surface: summary, `failures`, `detail` (message, snippet, `fingerprint_inputs`), `history` and MCP `read_raw`. `read_raw` redacts a window widened to line boundaries plus 512 B each side, then slices, so a secret split across two requests is still caught. The raw bytes on disk are verbatim. Only the CLI can use `--unredacted` (B L5).
+- `next[]` holds structured hints `{tool|command, args}`, rendered per surface.
+- `structuredContent` is byte-identical to the CLI `--json` output. `tools/list` must stay within 5 KB, measured by a golden (A2 L-L1).
+- **Cancel race.** When `notifications/cancelled` arrives, the server sends no response for that request id, even one already queued.
+
+## ADR-013: Unified diagnostics model (resolves old Q2)
+- One `Group` model with `origin ∈ {build, lint, test, collection, crash, harness}`. A single ranking and budget pass ranks build errors before test failures.
+- `InvocationKind ∈ {Test, Build, Lint}` defines the success rule (ADR-007).
+
+## ADR-014: Snippets are stored with a content hash
+- At finalization, fasttest stores snippets for the top 50 ranked groups only; others are read on demand (A2 L-M5). A stored snippet is the text (±5 lines, at most 2 KiB) plus the sha256 of that region. A deleted or shortened file renders the stored text with `changed_since_run: true`. At render time it re-hashes the current region. On mismatch it shows the stored text with `changed_since_run: true` (B L19).
+- Snippet reads:
+  - require canonicalize, an inside-root check, a regular file of at most 2 MiB, and lossy UTF-8
+  - convert pytest xunit1 0-based lines to 1-based (O E9)
+
+## ADR-015: Budgeted summary
+- Every summary always carries:
+  - envelope, status, scope, verified, counts
+  - raw paths, `truncated`, `next`
+- Each group then renders at one of three levels:
+  - **L0:** `ref`, kind, count
+  - **L1:** adds a message of at most 100 B and the site
+  - **L2:** message up to 240 B, a 3-line snippet, and at most 3 tests plus "+N"
+- Filling:
+  1. Reserve the envelope first (`summary_max_bytes ≥ 1024` is enforced). Pass 1 adds groups at L0 in rank order **only while** the measured size stays within budget; the rest count in `truncated` (A2 L-M4).
+  2. Pass 2 upgrades groups, sizing each with an **exact** `serde_json::to_vec` measurement (B L23).
+- Invariant: `sum(counts rendered) + truncated == totals`.
+- Golden tests use 1, 10 and 10 000 groups.
+
+## ADR-016: Optional intelligence stays off the critical path
+- `LineSelector` trait with `Deterministic` and `TrimSidecar` implementations, so there are two from day one.
+- `RankHint` (external process, JSON over stdio).
+- Both are opt-in by CLI flag or user-global config, **never** by repo `fasttest.toml` (A2 L-M7). They receive **redacted** input and can only reorder or select. They can never drop, merge or relabel groups or change the verdict.
+- Sidecar contract: JSON over stdio, 2 s timeout, 1 MiB output cap. The result is post-validated as a permutation or subset of the input ids. Any failure falls back to `Deterministic` with a warning.
+- `trim-2` is a GBDT, which counts as ML. It is reached only through a separately built `fasttest-trim` Go sidecar that imports `trim-2/` through a `replace` directive. `trim-2/` stays untouched and its checksum guard holds. It is **not ported**: about 6k lines plus a parity file would make a permanently drifting port for an optional feature.
+- No OpenAI-compatible or OpenCode provider is used by the product. They were used only for design review. Keys are never read by fasttest.
+
+## ADR-017: Reporter plugins (P5)
+- pytest plugin: `fasttest_reporter`, loaded through `PYTEST_ADDOPTS=-p fasttest_reporter`, with the plugin dir **appended** to `PYTHONPATH` so it cannot shadow repo modules (B A14). It writes JSONL with O_APPEND, which is xdist-safe. Its records include a `hello` record, `reprcrash`, the collected count and the phase.
+- vitest/jest reporter module: added alongside the default reporter.
+- If the `hello` record is missing, fall back to JUnit.
+- **Opt-in only (A2 L-H7).** Plugins load only with `--plugin`. `verify` never loads them, so the suite runs unmodified. They are skipped when `PYTHONSAFEPATH`, `-I` or `-E` is in effect. A plugin import failure retries once without the plugin.
+
+## ADR-018: Caching and distribution
+- No cross-run result caching in core (old D6 kept).
+- A hermetic content-addressed cache is a P9 research item, only for adapters that can prove their inputs (nextest archives, Bazel). Cache hits render `cached` and never satisfy V1 without `--trust-cache`.
+- **No own distributed execution or remote cache service.** Delegate to nextest `--partition`, pytest-xdist and Bazel RBE.
+- Why: our verification guarantee depends on observing execution, and building a remote executor duplicates mature tools.
+
+## ADR-019: Platforms
+- Linux is fully supported.
+- macOS: best-effort. Process groups work. There is no subreaper and no cgroup, so `orphans` is reported as `unknown`. `doctor` states this.
+- Windows: not before P9. Job Objects slot into `fasttest-exec`.
+
+## ADR-020: Config (resolves part of old Q3)
+- An optional committed `fasttest.toml`.
+- Unknown keys are an error, except keys prefixed `x_`.
+- Env mapping is `FASTTEST_<SECTION>_<KEY>`, with every key documented in CONTRACTS.
+- Precedence: CLI > env > file > default.
+
+## ADR-021: Runner-specific capture rules (from the Reviewer A R1 probes)
+
+Reviewer A ran these probes on this host. The lead re-verifies each one in P1 fixture capture.
+
+- **cargo test ordering.** Plain `cargo test` prints `Running unittests <target>` on stderr and the libtest blocks on stdout. Separate files lose which crate a test belongs to. Fix: the adapter sets `CommandSpec.merge_streams = true`, so one file receives both fds and order is kept. Raw stays byte-exact; it is just one stream. Other adapters keep the streams separate.
+- **igl test.** `igl test --message-format=json` emits `test-suite-finished` events with a status for each test. This makes it the preferred structured source for Rust when `igl` is the runner. The fallback order is:
+  1. igl JSON
+  2. nextest JUnit
+  3. libtest text
+- **pytest:**
+  - Always inject `-o junit_family=xunit1`; the default xunit2 has no `file`/`line` (A2 L-H3).
+  - On SIGINT pytest exits 2, the same as a usage error, and writes a nameless `<testcase/>`. The supervisor's own signal state decides between `Interrupted` and a usage error; nameless test cases are ignored.
+  - `faulthandler_timeout` only dumps stacks. It never ends the run; the wall timeout does.
+  - A second `--junitxml` suppresses the user's file, so the ADR-005 collision rule applies.
+  - JUnit `classname` is not a node id. Rerun ids come instead from the `-rfE` short summary (`FAILED path::id`), which is always injected. From P5 they come from the reporter plugin.
+  - JUnit is absent after a timeout or kill. The text parser then supplies partial results, marked `evidence: parsed`, and the verdict stays `Timeout`.
+  - Exit 5 means `NoTests`.
+- **vitest 5.** `--reporter=json` without `--outputFile` writes `.vitest/json/output.json` into the repo, so `--outputFile=<run_dir>/…` is always given. A suite-level error appears as an empty `assertionResults` together with `status: failed`, which is parsed as origin `Collection`.
+- **nextest.** Full exit policy: 0 pass, 4 `NoTests`, 100 test failure, 101 build failure, 102 setup error, 105 interrupted. Doctests are not run; see V1 (ADR-007). fasttest never forces `--profile`: the generated tool-config adds `junit` to the active profile (A2 L-H3).
+- **vitest stdout.** Inject `--reporter=default --reporter=json --outputFile=…`, so the text stream exists for progress and for the fallback after a timeout (A2 L-H3).
+- **cargo test duplicates.** When two crates hold the same test name and the merged stream is ambiguous, location evidence drops to `heuristic` and V1 fails; nextest or igl is suggested (A2 L-H2).
+- **go.** A subtest's panic stack is printed under its parent. The parser attaches it to the failing child and suppresses the duplicate failure on the parent.
+- **tsc.** Indented continuation lines are joined onto the preceding diagnostic. The binary is searched upward from cwd to the root in `node_modules/.bin`, then `PATH`. `npx` is never used.
+- **doctest paths.** In edition 2024, `/tmp/rustdoctest*/doctest_bundle_2024.rs` paths are mapped back to the source file using the `src/x.rs - item (line N)` header.
+- **Idle timeout.** `--idle-timeout <dur>` is off by default. The tail reader watches file growth and kills the run on no output, with verdict `Timeout{kind: idle}`.
+- **`--allow-empty`.** Makes `NoTests` an acceptable pass for test invocations, with exit 7, never 0.
+- **Signals.** SIGPIPE is ignored, so a broken pipe surfaces as EPIPE. A second Ctrl-C escalates straight to SIGKILL.
+
+## ADR-022: Output sanitization against prompt injection
+- Untrusted strings in summaries are always JSON string values. They are never interpolated into instruction prose.
+- **Removed:**
+  - ANSI
+  - `\r`
+  - NUL
+  - BiDi controls `U+202A–202E` and `U+2066–2069`
+  - zero-width characters
+- **Escaped:** other C0 controls.
+- MCP tool descriptions state that `message`, `snippet` and `raw` fields are untrusted program output.
+- MCP `isError` is true only for exit codes 2, 3 and 6, and for tool-level errors. Test failures are normal results.
+
+## Index of superseded drafts
+| Old | Status |
+|---|---|
+| D1 | changed by ADR-001 |
+| D2 | kept, in ADR-016 |
+| D3 | refined by ADR-005 |
+| D4 | replaced by ADR-006 |
+| D5 | replaced by ADR-009 |
+| D6 | kept, in ADR-018 |
+| D7 | qualified by ADR-011 |
+| D8 | kept, in ADR-002 |
+| D9 | refined by ADR-016 |
+
+## Unresolved (need a human decision)
+See `docs/decisions/OPEN.md`.
