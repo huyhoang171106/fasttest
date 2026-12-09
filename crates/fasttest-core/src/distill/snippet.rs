@@ -143,6 +143,25 @@ pub fn extract_snippet(bytes: &[u8], highlight_line: u32) -> Result<Snippet, Sni
             lines.pop();
         }
     }
+    // A single remaining line can still exceed the cap (oversized
+    // highlight line): truncate it on a char boundary so the stored
+    // region stays ≤ MAX_STORED_SNIPPET_BYTES.
+    while region_bytes(&lines) > MAX_STORED_SNIPPET_BYTES {
+        let last_len = lines.last().map_or(0, |l| l.len() + 1);
+        let other_bytes = region_bytes(&lines).saturating_sub(last_len);
+        let Some(line) = lines.last_mut() else { break };
+        let budget = MAX_STORED_SNIPPET_BYTES.saturating_sub(other_bytes);
+        let allowance = budget.saturating_sub(1);
+        let mut end = allowance.min(line.len());
+        while end > 0 && !line.is_char_boundary(end) {
+            end -= 1;
+        }
+        line.truncate(end);
+        if end > 0 {
+            break;
+        }
+        lines.pop();
+    }
     let joined = lines.join("\n");
     Ok(Snippet {
         start_line: (start + 1) as u32,

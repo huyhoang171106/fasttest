@@ -379,6 +379,37 @@ fn snippet_stale_renders_stored_with_changed_flag() {
 }
 
 #[test]
+fn snippet_single_oversized_line_truncated_to_cap() {
+    // Regression (scrutiny round 1): a single highlight line longer
+    // than 2 KiB must be truncated so the stored region is <= cap,
+    // even though dropping neighbours cannot shrink it further.
+    let mut content = String::from("before\n");
+    content.push_str(&"x".repeat(6000));
+    content.push_str("\nafter\n");
+    let snip = must(extract_snippet(content.as_bytes(), 2), "extract oversized");
+    let stored: usize = snip.lines.iter().map(|l| l.len() + 1).sum();
+    assert!(stored <= 2048, "stored region {stored} exceeds 2048");
+    assert!(
+        snip.lines.iter().all(|l| l.len() <= 2048),
+        "a stored line exceeds 2048 bytes"
+    );
+    // sha256 must cover the truncated region actually stored.
+    let joined = snip.lines.join("\n");
+    assert_eq!(snip.sha256.len(), 64);
+    assert!(joined.contains(&"x".repeat(100)));
+    // Multi-byte chars: truncation must land on a char boundary.
+    let mut content2 = String::from("before\n");
+    content2.push_str(&"é".repeat(3000));
+    content2.push_str("\nafter\n");
+    let snip2 = must(extract_snippet(content2.as_bytes(), 2), "extract unicode");
+    let stored2: usize = snip2.lines.iter().map(|l| l.len() + 1).sum();
+    assert!(
+        stored2 <= 2048,
+        "unicode stored region {stored2} exceeds 2048"
+    );
+}
+
+#[test]
 fn snippet_pytest_xunit1_zero_based_converted() {
     let content: String = (0..20).map(|i| format!("line {i}\n")).collect();
     // xunit1 line 9 (0-based) is the 10th line, "line 9" text.

@@ -187,6 +187,17 @@ P6), `gc` prunes leases only (retention in P6), `--affected`/`--strategy` run
 full with `selection_full_fallback` (P3), `cancel` signals the recorded
 supervisor pid (detached runs arrive with MCP in P2).
 
+Scrutiny round-1 fixes (distillation): stored snippets are ≤2 KiB even for a
+single oversized highlight line (`extract_snippet` truncates the final line on
+a char boundary); `snippet_for_site` canonicalizes root+candidate (missing
+file -> no snippet) before `confine_path`, so symlink-to-outside is refused
+end-to-end; ADR-022 `sanitize()` is now applied alongside redaction to every
+derived string on summary/failures/detail surfaces (message, site, tests,
+error_type, snippet lines, fingerprint inputs). Regression tests:
+`snippet_single_oversized_line_truncated_to_cap`,
+`symlink_site_outside_root_snippet_refused`,
+`sanitize_crafted_output_binary_level` (all fail-before-fix).
+
 - [x] All goldens pass. (Adapter goldens plus CLI contract goldens in
   `tests/contract/`; see the CLI slice note above.)
 - [x] 50 identical failures produce 1 group with count 50.

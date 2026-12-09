@@ -370,6 +370,157 @@ fn redaction_covers_summary_and_raw() {
     fx.cleanup();
 }
 
+fn assert_no_forbidden_chars(value: &serde_json::Value, ctx: &str) {
+    match value {
+        serde_json::Value::String(s) => {
+            for bad in [
+                '\u{1b}', '\u{0}', '\u{202e}', '\u{200b}', '\u{2066}', '\u{feff}',
+            ] {
+                assert!(
+                    !s.contains(bad),
+                    "{ctx}: forbidden char U+{:04X} survived in parsed string {s:?}",
+                    bad as u32
+                );
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                assert_no_forbidden_chars(item, ctx);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            for (k, v) in map {
+                assert_no_forbidden_chars(&serde_json::Value::String(k.clone()), ctx);
+                assert_no_forbidden_chars(v, ctx);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn sanitize_crafted_output_binary_level() {
+    // Regression (scrutiny round 1, ADR-022): ANSI/BiDi/zero-width/
+    // NUL in a wrapped command's diagnostic must not survive into
+    // any parsed JSON string of the run summary, failures, or detail
+    // (message, snippet lines, fingerprint_inputs all checked by the
+    // recursive walk). The site file's first line carries the same
+    // crafted bytes so snippet lines are exercised too.
+    let fx = Fixture::new("sanitize");
+    fx.write(
+        "real.py",
+        "# SNIPMARK \u{1b}[31m\u{202e}evil\u{200b}tail\nx = 1\ny = 2\n",
+    );
+    let out = fx.ft(&[
+        "wrap",
+        "--json",
+        "--",
+        "sh",
+        "-c",
+        "printf 'real.py:2: error: bad \\033[31mRED\\342\\200\\256evil\\342\\200\\213\\0tail\\n'; exit 1",
+    ]);
+    assert_eq!(out.exit, 1, "wrap run: {}", out.stdout);
+    let env = out.json();
+    assert_no_forbidden_chars(&env, "run summary");
+    // Crafted payload demonstrably reached the pipeline (not dropped).
+    let groups = get(get(&env, "data"), "groups")
+        .as_array()
+        .unwrap_or_else(|| panic!("groups array in {env}"));
+    assert_eq!(groups.len(), 1, "one group expected in {env}");
+    let message = get_str(&groups[0], "message");
+    assert!(message.contains("RED"), "crafted marker lost: {message}");
+    let snippet = get(&groups[0], "snippet");
+    assert!(
+        snippet
+            .get("lines")
+            .and_then(|l| l.as_array())
+            .map(|lines| lines
+                .iter()
+                .filter_map(|l| l.as_str())
+                .any(|l| l.contains("SNIPMARK")))
+            .unwrap_or(false),
+        "summary snippet lines missing SNIPMARK marker: {snippet}"
+    );
+
+    let out = fx.ft(&["failures", "last", "--json"]);
+    assert_eq!(out.exit, 0, "failures: {}", out.stdout);
+    let env = out.json();
+    assert_no_forbidden_chars(&env, "failures");
+    let groups = get(get(&env, "data"), "groups")
+        .as_array()
+        .unwrap_or_else(|| panic!("failures groups in {env}"));
+    let reference = get_str(&groups[0], "ref").to_owned();
+
+    let out = fx.ft(&["detail", &reference, "--json"]);
+    assert_eq!(out.exit, 0, "detail: {}", out.stdout);
+    let env = out.json();
+    assert_no_forbidden_chars(&env, "detail");
+    fx.cleanup();
+}
+
+#[cfg(unix)]
+#[test]
+fn symlink_site_outside_root_snippet_refused() {
+    // Regression (scrutiny round 1, VAL-DISTILL-011/T4): a site file
+    // that is a root-internal symlink to outside the root must not
+    // be read for a snippet, end-to-end through the binary.
+    let fx = Fixture::new("symlink");
+    let base = fx
+        .dir
+        .parent()
+        .unwrap_or_else(|| panic!("fixture parent"))
+        .to_path_buf();
+    let outside = base.join("outside");
+    std::fs::create_dir_all(&outside).unwrap_or_else(|e| panic!("mkdir outside: {e}"));
+    std::fs::write(
+        outside.join("secret.py"),
+        "# OUTSIDE_SECRET_LINE\nboom = 1\n",
+    )
+    .unwrap_or_else(|e| panic!("write outside: {e}"));
+    std::os::unix::fs::symlink(outside.join("secret.py"), fx.dir.join("link.py"))
+        .unwrap_or_else(|e| panic!("symlink: {e}"));
+    let out = fx.ft(&[
+        "wrap",
+        "--json",
+        "--",
+        "sh",
+        "-c",
+        "printf 'link.py:2: error: boom\\n'; exit 1",
+    ]);
+    assert_eq!(out.exit, 1, "wrap run: {}", out.stdout);
+    let env = out.json();
+    let groups = get(get(&env, "data"), "groups")
+        .as_array()
+        .unwrap_or_else(|| panic!("groups array in {env}"));
+    assert_eq!(groups.len(), 1, "one group expected in {env}");
+    assert!(
+        groups[0]["snippet"].is_null(),
+        "symlink-to-outside snippet leaked into summary: {}",
+        groups[0]["snippet"]
+    );
+    assert!(
+        !out.stdout.contains("OUTSIDE_SECRET_LINE"),
+        "outside content in summary stdout"
+    );
+    let out = fx.ft(&["failures", "last", "--json"]);
+    assert_eq!(out.exit, 0, "failures: {}", out.stdout);
+    assert!(
+        !out.stdout.contains("OUTSIDE_SECRET_LINE"),
+        "outside content leaked into failures: {}",
+        out.stdout
+    );
+    let env = out.json();
+    let groups = get(get(&env, "data"), "groups")
+        .as_array()
+        .unwrap_or_else(|| panic!("failures groups in {env}"));
+    assert!(
+        groups[0]["snippet"].is_null(),
+        "symlink-to-outside snippet leaked into failures: {}",
+        groups[0]["snippet"]
+    );
+    fx.cleanup();
+}
+
 #[test]
 fn lifecycle_trust_reindex_doctor_history_cancel() {
     let fx = run_pytest_fixture("lifecycle");

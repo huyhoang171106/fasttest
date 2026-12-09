@@ -235,7 +235,7 @@ fn print_run_text(command: &str, outcome: &RunOutcome, parsed: &Parsed) {
         let site = rep
             .site
             .as_ref()
-            .map(|s| format!("{}:{}", s.file, s.line))
+            .map(|s| fasttest_core::sanitize(&format!("{}:{}", s.file, s.line)))
             .unwrap_or_default();
         print_stdout(&format!(
             "  {:?} {:?} x{} {} {}",
@@ -247,7 +247,7 @@ fn print_run_text(command: &str, outcome: &RunOutcome, parsed: &Parsed) {
         ));
         print_stdout(&format!(
             "    {}",
-            rep.message.lines().next().unwrap_or_default()
+            fasttest_core::sanitize(rep.message.lines().next().unwrap_or_default())
         ));
     }
     for w in &outcome.warnings {
@@ -722,7 +722,9 @@ fn dispatch_run_family(
             let argv_redacted: Vec<String> = explained
                 .argv
                 .iter()
-                .map(|a| fasttest_core::redact_text(a, secrets, &patterns))
+                .map(|a| {
+                    fasttest_core::sanitize(&fasttest_core::redact_text(a, secrets, &patterns))
+                })
                 .collect();
             let env = serde_json::json!({
                 "schema_version": fasttest_core::SCHEMA_VERSION,

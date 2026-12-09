@@ -11,8 +11,18 @@ use fasttest_store::format_group_ref;
 
 use crate::service::RunOutcome;
 
+/// Redact then sanitize one derived string (ADR-012 T3 + ADR-022
+/// T5): every string reaching a summary/detail surface goes
+/// through both, in this order, before budgeting.
+fn derived_text(text: &str, secrets: &[String], patterns: &[&str]) -> String {
+    fasttest_core::sanitize(&fasttest_core::redact_text(text, secrets, patterns))
+}
+
 /// Snippet for a site, confined to `root` (T4). Used by the run
-/// path (stored into the group record) and `detail`.
+/// path (stored into the group record) and `detail`. Both root and
+/// candidate are canonicalized first (missing file -> no snippet),
+/// so a root-internal symlink to outside the root resolves outside
+/// and is refused by `confine_path`.
 pub(crate) fn snippet_for_site(root: &Path, file: &str, line: u32) -> Option<Snippet> {
     if file.is_empty() || line == 0 {
         return None;
@@ -22,7 +32,9 @@ pub(crate) fn snippet_for_site(root: &Path, file: &str, line: u32) -> Option<Sni
     } else {
         root.join(file)
     };
-    let confined = confine_path(root, &joined).ok()?;
+    let canon_root = std::fs::canonicalize(root).ok()?;
+    let canon_candidate = std::fs::canonicalize(&joined).ok()?;
+    let confined = confine_path(&canon_root, &canon_candidate).ok()?;
     let bytes = std::fs::read(confined).ok()?;
     extract_snippet(&bytes, line).ok()
 }
@@ -59,16 +71,12 @@ fn group_inputs(
             let mut tests = Vec::new();
             for occ in &g.occurrences {
                 if let Some(t) = &occ.test {
-                    tests.push(fasttest_core::redact_text(
-                        &test_label(t),
-                        secrets,
-                        patterns,
-                    ));
+                    tests.push(derived_text(&test_label(t), secrets, patterns));
                 }
             }
             let snippet = snippet_for(root, g).map(|mut s| {
                 for line in &mut s.lines {
-                    *line = fasttest_core::redact_text(line, secrets, patterns);
+                    *line = derived_text(line, secrets, patterns);
                 }
                 s
             });
@@ -79,12 +87,15 @@ fn group_inputs(
                 error_type: rep
                     .error_type
                     .as_ref()
-                    .map(|e| fasttest_core::redact_text(e, secrets, patterns)),
+                    .map(|e| derived_text(e, secrets, patterns)),
                 count: g.group.count,
                 is_new: g.is_new,
                 is_flaky: g.is_flaky,
-                message: fasttest_core::redact_text(&rep.message, secrets, patterns),
-                site: rep.site.as_ref().map(|s| format!("{}:{}", s.file, s.line)),
+                message: derived_text(&rep.message, secrets, patterns),
+                site: rep
+                    .site
+                    .as_ref()
+                    .map(|s| derived_text(&format!("{}:{}", s.file, s.line), secrets, patterns)),
                 tests,
                 snippet,
                 cluster_id: g.group.fp_stable.as_str().chars().take(12).collect(),
@@ -108,7 +119,8 @@ fn value<T: serde::Serialize>(v: &T) -> serde_json::Value {
 
 /// Render the CONTRACTS §2 run envelope as JSON text (≤ budget).
 /// Derived strings are redacted with `secrets`/`patterns` (T3)
-/// before budgeting, so the byte cap measures what is printed.
+/// and sanitized (ADR-022) before budgeting, so the byte cap
+/// measures what is printed.
 pub fn render_json(
     outcome: &RunOutcome,
     root: &Path,

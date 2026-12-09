@@ -72,11 +72,16 @@ fn patterns(cfg: &Config) -> Vec<&str> {
         .collect()
 }
 
+/// Redact (T3) then sanitize (ADR-022) one derived string. Every
+/// derived string reaching a read surface (message, site, tests,
+/// error_type, frame file/func, params, fingerprint inputs) goes
+/// through here or [`redact_value`].
 fn redact_text(text: &str, cfg: &Config, secrets: &[String]) -> String {
-    fasttest_core::redact_text(text, secrets, &patterns(cfg))
+    fasttest_core::sanitize(&fasttest_core::redact_text(text, secrets, &patterns(cfg)))
 }
 
-/// Recursively redact every string in a JSON value (fp inputs, T3).
+/// Recursively redact+sanitize every string in a JSON value
+/// (fp inputs, T3/ADR-022), keys included.
 fn redact_value(value: &serde_json::Value, cfg: &Config, secrets: &[String]) -> serde_json::Value {
     match value {
         serde_json::Value::String(s) => serde_json::Value::String(redact_text(s, cfg, secrets)),
@@ -88,7 +93,7 @@ fn redact_value(value: &serde_json::Value, cfg: &Config, secrets: &[String]) -> 
         ),
         serde_json::Value::Object(map) => serde_json::Value::Object(
             map.iter()
-                .map(|(k, v)| (k.clone(), redact_value(v, cfg, secrets)))
+                .map(|(k, v)| (redact_text(k, cfg, secrets), redact_value(v, cfg, secrets)))
                 .collect(),
         ),
         other => other.clone(),
@@ -229,7 +234,7 @@ fn group_view(
     if hidden > 0 {
         tests.push(format!("+{hidden}"));
     }
-    let snippet = snippet_value(meta, group, None);
+    let snippet = snippet_value(meta, group, cfg, secrets);
     serde_json::json!({
         "ref": format_group_ref(&meta.run_id, group.group.fp_strict.as_str()),
         "origin": value(&rep.origin),
@@ -239,7 +244,10 @@ fn group_view(
         "flaky": false,
         "error_type": rep.error_type.as_ref().map(|e| redact_text(e, cfg, secrets)),
         "message": redact_text(truncate_bytes(&rep.message, 1024), cfg, secrets),
-        "site": rep.site.as_ref().map(|s| format!("{}:{}", s.file, s.line)),
+        "site": rep
+            .site
+            .as_ref()
+            .map(|s| redact_text(&format!("{}:{}", s.file, s.line), cfg, secrets)),
         "tests": tests,
         "snippet": snippet,
         "cluster_id": group.group.fp_stable.as_str().chars().take(12).collect::<String>(),
@@ -249,11 +257,14 @@ fn group_view(
 
 /// Snippet object for `detail`/group views: the stored snippet plus
 /// `changed_since_run` (current file content differs), falling back
-/// to a freshly extracted snippet when none was stored.
+/// to a freshly extracted snippet when none was stored. Snippet
+/// lines are stored unredacted, so they are redacted+sanitized here
+/// on both the stored and freshly extracted branches (T3/ADR-022).
 fn snippet_value(
     meta: &RunMeta,
     group: &fasttest_store::MetaGroup,
-    _unused: Option<()>,
+    cfg: &Config,
+    secrets: &[String],
 ) -> serde_json::Value {
     let rep = &group.group.representative;
     let current = rep.site.as_ref().and_then(|site| {
@@ -281,6 +292,13 @@ fn snippet_value(
         snippet.insert("highlight".to_owned(), highlight);
     }
     snippet.remove("sha256");
+    if let Some(lines) = snippet.get_mut("lines").and_then(|v| v.as_array_mut()) {
+        for line in lines.iter_mut() {
+            if let Some(s) = line.as_str().map(ToOwned::to_owned) {
+                *line = serde_json::Value::String(redact_text(&s, cfg, secrets));
+            }
+        }
+    }
     serde_json::Value::Object(snippet)
 }
 
@@ -343,9 +361,15 @@ pub fn failures(
                         "flaky": false,
                         "error_type": r.error_type.as_ref().map(|e| redact_text(e, cfg, secrets)),
                         "message": redact_text(truncate_bytes(&r.message, 1024), cfg, secrets),
-                        "site": r.file.as_ref().map(|f| match r.line {
-                            Some(line) => format!("{f}:{line}"),
-                            None => f.clone(),
+                        "site": r.file.as_ref().map(|f| {
+                            redact_text(
+                                &match r.line {
+                                    Some(line) => format!("{f}:{line}"),
+                                    None => f.clone(),
+                                },
+                                cfg,
+                                secrets,
+                            )
                         }),
                         "tests": [],
                         "snippet": serde_json::Value::Null,
@@ -506,7 +530,7 @@ pub fn detail(
         "occurrences": slice,
         "cluster_siblings": siblings,
         "history": history,
-        "snippet": snippet_value(&meta, group, None),
+        "snippet": snippet_value(&meta, group, cfg, secrets),
         "fingerprint_inputs": redact_value(&group.fp_inputs, cfg, secrets),
     }));
     result.run_id = Some(run_id);
