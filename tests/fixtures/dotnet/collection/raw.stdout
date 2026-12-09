@@ -1,0 +1,3 @@
+  Determining projects to restore...
+  Restored /tmp/fasttest-capture/t2/dotnet/Probe.csproj (in 226 ms).
+/tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(4,35): error CS0103: The name 'ThisSymbolDoesNotExist' does not exist in the current context [/tmp/fasttest-capture/t2/dotnet/Probe.csproj]

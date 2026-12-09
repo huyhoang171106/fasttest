@@ -1,0 +1,66 @@
+{
+  "candidate_verdict": "passed",
+  "diagnostics": [],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "playwright",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "",
+        "name": "passes one",
+        "params": "",
+        "suite": [
+          "probe.spec.js"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "",
+        "name": "passes two",
+        "params": "",
+        "suite": [
+          "probe.spec.js"
+        ]
+      }
+    },
+    {
+      "outcome": "skipped",
+      "test": {
+        "ecosystem": "js",
+        "file": "",
+        "name": "skipped one",
+        "params": "",
+        "suite": [
+          "probe.spec.js"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 0,
+    "verdict": "passed",
+    "verified": true
+  },
+  "tests_run": 2,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 2,
+    "skipped": 1,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

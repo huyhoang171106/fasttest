@@ -1,8 +1,11 @@
-//! Jest adapter (native tier for ADR-009 selection; full Tier-2
-//! goldens land in P4): `--json --outputFile=<run_dir>/jest.json`
+//! Jest adapter (Tier-2, VAL-ADAPT2-001; native tier for
+//! ADR-009 selection): `--json --outputFile=<run_dir>/jest.json`
 //! structured capture (same report shape the vitest parser reads —
 //! `testResults[].assertionResults[]`, verified live against jest
-//! 29), and `--findRelatedTests <files>` for affected runs.
+//! 29.7.0), and `--findRelatedTests <files>` for affected runs.
+//! User `--json`/`--outputFile`/`--reporter` flags win
+//! (collision rule); an outside-root user output file is not
+//! read (tier 3 text fallback).
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -178,11 +181,8 @@ impl Adapter for JestAdapter {
     }
 
     fn parser(&self) -> &'static dyn Parser {
-        // Jest's JSON report shares the vitest report shape
-        // (testResults/assertionResults/numTotalTests — verified
-        // live); the vitest parser reads both. P4 splits this.
-        static PARSER: fasttest_core::adapters::vitest::VitestParser =
-            fasttest_core::adapters::vitest::VitestParser;
+        static PARSER: fasttest_core::adapters::jest::JestParser =
+            fasttest_core::adapters::jest::JestParser;
         &PARSER
     }
 }

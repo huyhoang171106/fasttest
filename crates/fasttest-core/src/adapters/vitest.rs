@@ -220,7 +220,9 @@ impl crate::adapters::Parser for VitestParser {
     }
 }
 
-fn parse_json_report(
+/// Shared Jest/vitest JSON report reader (jest's `--json` report
+/// has the same shape; the jest parser reuses this).
+pub(crate) fn parse_json_report(
     v: &serde_json::Value,
     root: &str,
     outcomes: &mut Vec<TestOutcomeRecord>,

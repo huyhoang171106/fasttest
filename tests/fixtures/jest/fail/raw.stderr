@@ -1,0 +1,27 @@
+FAIL ./probe.test.js
+  math
+    ✓ adds (2 ms)
+    ✕ fails 401 (1 ms)
+
+  ● math › fails 401
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 401
+
+      1 | describe('math', () => {
+      2 |   test('adds', () => { expect(1 + 1).toBe(2); });
+    > 3 |   test('fails 401', () => { expect(401).toBe(200); });
+        |                                         ^
+      4 | });
+      5 |
+
+      at Object.toBe (probe.test.js:3:41)
+
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 1 passed, 2 total
+Snapshots:   0 total
+Time:        0.181 s, estimated 1 s
+Ran all test suites.
+Test results written to: jest-out.json

@@ -1,0 +1,12 @@
+> Task :compileJava NO-SOURCE
+> Task :processResources NO-SOURCE
+> Task :classes UP-TO-DATE
+> Task :compileTestJava
+> Task :processTestResources NO-SOURCE
+> Task :testClasses
+
+> Task :test FAILED
+
+CalcTest > fails401() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:6
+2 actionable tasks: 2 executed

@@ -1,0 +1,62 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "example.com/t2",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "compile_error",
+      "message": "FAIL\texample.com/t2 [build failed]",
+      "origin": "build",
+      "raw_span": null,
+      "site": null,
+      "test": null
+    },
+    {
+      "error_type": "example.com/t2 [example.com/t2.test]",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "compile_error",
+      "message": "# example.com/t2 [example.com/t2.test]\n./a_test.go:5:33: undefined: thisSymbolDoesNotExist",
+      "origin": "build",
+      "raw_span": null,
+      "site": null,
+      "test": null
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "go",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 0,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

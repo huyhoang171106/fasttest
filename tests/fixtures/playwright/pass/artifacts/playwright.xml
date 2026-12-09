@@ -1,0 +1,16 @@
+<testsuites id="" name="" tests="3" failures="0" skipped="1" errors="0" time="0.48823599999999995">
+<testsuite name="probe.spec.js" timestamp="2026-12-09T17:40:20.925Z" hostname="" tests="3" failures="0" skipped="1" time="0.005" errors="0">
+<testcase name="passes one" classname="probe.spec.js" time="0.004">
+</testcase>
+<testcase name="passes two" classname="probe.spec.js" time="0.001">
+</testcase>
+<testcase name="skipped one" classname="probe.spec.js" time="0">
+<properties>
+<property name="skip" value="">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+</testsuite>
+</testsuites>

@@ -1,0 +1,1685 @@
+[
+  {
+    "cell": null,
+    "code": "F401",
+    "end_location": {
+      "column": 10,
+      "row": 1
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 2
+          },
+          "location": {
+            "column": 1,
+            "row": 1
+          }
+        }
+      ],
+      "message": "Remove unused import: `os`"
+    },
+    "location": {
+      "column": 8,
+      "row": 1
+    },
+    "message": "`os` imported but unused",
+    "noqa_row": 1,
+    "url": "https://docs.astral.sh/ruff/rules/unused-import"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 3
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 4
+          },
+          "location": {
+            "column": 1,
+            "row": 3
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 3
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 3,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 6
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 7
+          },
+          "location": {
+            "column": 1,
+            "row": 6
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 6
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 6,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 9
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 10
+          },
+          "location": {
+            "column": 1,
+            "row": 9
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 9
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 9,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 12
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 13
+          },
+          "location": {
+            "column": 1,
+            "row": 12
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 12
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 12,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 15
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 16
+          },
+          "location": {
+            "column": 1,
+            "row": 15
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 15
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 15,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 18
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 19
+          },
+          "location": {
+            "column": 1,
+            "row": 18
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 18
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 18,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 21
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 22
+          },
+          "location": {
+            "column": 1,
+            "row": 21
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 21
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 21,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 24
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 25
+          },
+          "location": {
+            "column": 1,
+            "row": 24
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 24
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 24,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 27
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 28
+          },
+          "location": {
+            "column": 1,
+            "row": 27
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 27
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 27,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 30
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 31
+          },
+          "location": {
+            "column": 1,
+            "row": 30
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 30
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 30,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 33
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 34
+          },
+          "location": {
+            "column": 1,
+            "row": 33
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 33
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 33,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 36
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 37
+          },
+          "location": {
+            "column": 1,
+            "row": 36
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 36
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 36,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 39
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 40
+          },
+          "location": {
+            "column": 1,
+            "row": 39
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 39
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 39,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 42
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 43
+          },
+          "location": {
+            "column": 1,
+            "row": 42
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 42
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 42,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 45
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 46
+          },
+          "location": {
+            "column": 1,
+            "row": 45
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 45
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 45,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 48
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 49
+          },
+          "location": {
+            "column": 1,
+            "row": 48
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 48
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 48,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 51
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 52
+          },
+          "location": {
+            "column": 1,
+            "row": 51
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 51
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 51,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 54
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 55
+          },
+          "location": {
+            "column": 1,
+            "row": 54
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 54
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 54,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 57
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 58
+          },
+          "location": {
+            "column": 1,
+            "row": 57
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 57
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 57,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 60
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 61
+          },
+          "location": {
+            "column": 1,
+            "row": 60
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 60
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 60,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 63
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 64
+          },
+          "location": {
+            "column": 1,
+            "row": 63
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 63
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 63,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 66
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 67
+          },
+          "location": {
+            "column": 1,
+            "row": 66
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 66
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 66,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 69
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 70
+          },
+          "location": {
+            "column": 1,
+            "row": 69
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 69
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 69,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 72
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 73
+          },
+          "location": {
+            "column": 1,
+            "row": 72
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 72
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 72,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 75
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 76
+          },
+          "location": {
+            "column": 1,
+            "row": 75
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 75
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 75,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 78
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 79
+          },
+          "location": {
+            "column": 1,
+            "row": 78
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 78
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 78,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 81
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 82
+          },
+          "location": {
+            "column": 1,
+            "row": 81
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 81
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 81,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 84
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 85
+          },
+          "location": {
+            "column": 1,
+            "row": 84
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 84
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 84,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 87
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 88
+          },
+          "location": {
+            "column": 1,
+            "row": 87
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 87
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 87,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 90
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 91
+          },
+          "location": {
+            "column": 1,
+            "row": 90
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 90
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 90,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 93
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 94
+          },
+          "location": {
+            "column": 1,
+            "row": 93
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 93
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 93,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 96
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 97
+          },
+          "location": {
+            "column": 1,
+            "row": 96
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 96
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 96,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 99
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 100
+          },
+          "location": {
+            "column": 1,
+            "row": 99
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 99
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 99,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 102
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 103
+          },
+          "location": {
+            "column": 1,
+            "row": 102
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 102
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 102,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 105
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 106
+          },
+          "location": {
+            "column": 1,
+            "row": 105
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 105
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 105,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 108
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 109
+          },
+          "location": {
+            "column": 1,
+            "row": 108
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 108
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 108,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 111
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 112
+          },
+          "location": {
+            "column": 1,
+            "row": 111
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 111
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 111,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 114
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 115
+          },
+          "location": {
+            "column": 1,
+            "row": 114
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 114
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 114,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 117
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 118
+          },
+          "location": {
+            "column": 1,
+            "row": 117
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 117
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 117,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 120
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 121
+          },
+          "location": {
+            "column": 1,
+            "row": 120
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 120
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 120,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 123
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 124
+          },
+          "location": {
+            "column": 1,
+            "row": 123
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 123
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 123,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 126
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 127
+          },
+          "location": {
+            "column": 1,
+            "row": 126
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 126
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 126,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 129
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 130
+          },
+          "location": {
+            "column": 1,
+            "row": 129
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 129
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 129,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 132
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 133
+          },
+          "location": {
+            "column": 1,
+            "row": 132
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 132
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 132,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 135
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 136
+          },
+          "location": {
+            "column": 1,
+            "row": 135
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 135
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 135,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 138
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 139
+          },
+          "location": {
+            "column": 1,
+            "row": 138
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 138
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 138,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 141
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 142
+          },
+          "location": {
+            "column": 1,
+            "row": 141
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 141
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 141,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 144
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 145
+          },
+          "location": {
+            "column": 1,
+            "row": 144
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 144
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 144,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 147
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 148
+          },
+          "location": {
+            "column": 1,
+            "row": 147
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 147
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 147,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  },
+  {
+    "cell": null,
+    "code": "F841",
+    "end_location": {
+      "column": 17,
+      "row": 150
+    },
+    "filename": "/tmp/fasttest-capture/t2/ruff/multi.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 151
+          },
+          "location": {
+            "column": 1,
+            "row": 150
+          }
+        }
+      ],
+      "message": "Remove assignment to unused variable `unused_value`"
+    },
+    "location": {
+      "column": 5,
+      "row": 150
+    },
+    "message": "Local variable `unused_value` is assigned to but never used",
+    "noqa_row": 150,
+    "url": "https://docs.astral.sh/ruff/rules/unused-variable"
+  }
+]

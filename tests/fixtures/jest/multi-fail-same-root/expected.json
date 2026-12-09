@@ -1,0 +1,1867 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:2:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same00",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:3:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same01",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:4:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same02",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:5:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same03",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:6:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same04",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:7:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same05",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:8:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same06",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:9:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same07",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:10:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same08",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:11:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same09",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:12:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same10",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:13:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same11",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:14:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same12",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:15:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same13",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:16:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same14",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:17:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same15",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:18:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same16",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:19:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same17",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:20:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same18",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:21:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same19",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:22:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same20",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:23:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same21",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:24:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same22",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:25:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same23",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:26:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same24",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:27:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same25",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:28:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same26",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:29:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same27",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:30:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same28",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:31:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same29",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:32:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same30",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:33:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same31",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:34:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same32",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:35:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same33",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:36:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same34",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:37:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same35",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:38:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same36",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:39:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same37",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:40:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same38",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:41:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same39",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:42:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same40",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:43:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same41",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:44:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same42",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:45:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same43",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:46:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same44",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:47:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same45",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:48:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same46",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:49:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same47",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:50:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same48",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at Object.toBe ($PROJ/js/probe.test.js:51:36)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same49",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"b\"\nReceived: \"a\"\n    at Object.toBe ($PROJ/js/probe.test.js:52:40)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:121:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "distinct",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "jest",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "parsed",
+  "outcomes": [
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same00",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same01",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same02",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same03",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same04",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same05",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same06",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same07",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same08",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same09",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same10",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same11",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same12",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same13",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same14",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same15",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same16",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same17",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same18",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same19",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same20",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same21",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same22",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same23",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same24",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same25",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same26",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same27",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same28",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same29",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same30",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same31",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same32",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same33",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same34",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same35",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same36",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same37",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same38",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same39",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same40",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same41",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same42",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same43",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same44",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same45",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same46",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same47",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same48",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "same49",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/js/probe.test.js",
+        "name": "distinct",
+        "params": "",
+        "suite": [
+          "bulk"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 51,
+  "totals": {
+    "errored": 0,
+    "failed": 51,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

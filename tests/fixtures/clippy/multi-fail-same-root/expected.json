@@ -1,0 +1,1101 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n --> src/lib.rs:1:38\n  |\n1 | pub fn multi00() -> i32 { let y = 0; y }\n  |                           ---------- ^\n  |                           |\n  |                           unnecessary `let` binding\n  |\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\n  = note: `-D clippy::let-and-return` implied by `-D warnings`\n  = help: to override `-D warnings` add `#[allow(clippy::let_and_return)]`\nhelp: return the expression directly\n  |\n1 - pub fn multi00() -> i32 { let y = 0; y }\n1 + pub fn multi00() -> i32 {  0 }\n  |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 38,
+        "file": "src/lib.rs",
+        "line": 1,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n --> src/lib.rs:2:38\n  |\n2 | pub fn multi01() -> i32 { let y = 1; y }\n  |                           ---------- ^\n  |                           |\n  |                           unnecessary `let` binding\n  |\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n  |\n2 - pub fn multi01() -> i32 { let y = 1; y }\n2 + pub fn multi01() -> i32 {  1 }\n  |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 38,
+        "file": "src/lib.rs",
+        "line": 2,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n --> src/lib.rs:3:38\n  |\n3 | pub fn multi02() -> i32 { let y = 2; y }\n  |                           ---------- ^\n  |                           |\n  |                           unnecessary `let` binding\n  |\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n  |\n3 - pub fn multi02() -> i32 { let y = 2; y }\n3 + pub fn multi02() -> i32 {  2 }\n  |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 38,
+        "file": "src/lib.rs",
+        "line": 3,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n --> src/lib.rs:4:38\n  |\n4 | pub fn multi03() -> i32 { let y = 3; y }\n  |                           ---------- ^\n  |                           |\n  |                           unnecessary `let` binding\n  |\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n  |\n4 - pub fn multi03() -> i32 { let y = 3; y }\n4 + pub fn multi03() -> i32 {  3 }\n  |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 38,
+        "file": "src/lib.rs",
+        "line": 4,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n --> src/lib.rs:5:38\n  |\n5 | pub fn multi04() -> i32 { let y = 4; y }\n  |                           ---------- ^\n  |                           |\n  |                           unnecessary `let` binding\n  |\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n  |\n5 - pub fn multi04() -> i32 { let y = 4; y }\n5 + pub fn multi04() -> i32 {  4 }\n  |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 38,
+        "file": "src/lib.rs",
+        "line": 5,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n --> src/lib.rs:6:38\n  |\n6 | pub fn multi05() -> i32 { let y = 5; y }\n  |                           ---------- ^\n  |                           |\n  |                           unnecessary `let` binding\n  |\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n  |\n6 - pub fn multi05() -> i32 { let y = 5; y }\n6 + pub fn multi05() -> i32 {  5 }\n  |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 38,
+        "file": "src/lib.rs",
+        "line": 6,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n --> src/lib.rs:7:38\n  |\n7 | pub fn multi06() -> i32 { let y = 6; y }\n  |                           ---------- ^\n  |                           |\n  |                           unnecessary `let` binding\n  |\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n  |\n7 - pub fn multi06() -> i32 { let y = 6; y }\n7 + pub fn multi06() -> i32 {  6 }\n  |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 38,
+        "file": "src/lib.rs",
+        "line": 7,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n --> src/lib.rs:8:38\n  |\n8 | pub fn multi07() -> i32 { let y = 7; y }\n  |                           ---------- ^\n  |                           |\n  |                           unnecessary `let` binding\n  |\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n  |\n8 - pub fn multi07() -> i32 { let y = 7; y }\n8 + pub fn multi07() -> i32 {  7 }\n  |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 38,
+        "file": "src/lib.rs",
+        "line": 8,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n --> src/lib.rs:9:38\n  |\n9 | pub fn multi08() -> i32 { let y = 8; y }\n  |                           ---------- ^\n  |                           |\n  |                           unnecessary `let` binding\n  |\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n  |\n9 - pub fn multi08() -> i32 { let y = 8; y }\n9 + pub fn multi08() -> i32 {  8 }\n  |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 38,
+        "file": "src/lib.rs",
+        "line": 9,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:10:38\n   |\n10 | pub fn multi09() -> i32 { let y = 9; y }\n   |                           ---------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n10 - pub fn multi09() -> i32 { let y = 9; y }\n10 + pub fn multi09() -> i32 {  9 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 38,
+        "file": "src/lib.rs",
+        "line": 10,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:11:39\n   |\n11 | pub fn multi10() -> i32 { let y = 10; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n11 - pub fn multi10() -> i32 { let y = 10; y }\n11 + pub fn multi10() -> i32 {  10 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 11,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:12:39\n   |\n12 | pub fn multi11() -> i32 { let y = 11; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n12 - pub fn multi11() -> i32 { let y = 11; y }\n12 + pub fn multi11() -> i32 {  11 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 12,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:13:39\n   |\n13 | pub fn multi12() -> i32 { let y = 12; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n13 - pub fn multi12() -> i32 { let y = 12; y }\n13 + pub fn multi12() -> i32 {  12 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 13,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:14:39\n   |\n14 | pub fn multi13() -> i32 { let y = 13; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n14 - pub fn multi13() -> i32 { let y = 13; y }\n14 + pub fn multi13() -> i32 {  13 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 14,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:15:39\n   |\n15 | pub fn multi14() -> i32 { let y = 14; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n15 - pub fn multi14() -> i32 { let y = 14; y }\n15 + pub fn multi14() -> i32 {  14 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 15,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:16:39\n   |\n16 | pub fn multi15() -> i32 { let y = 15; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n16 - pub fn multi15() -> i32 { let y = 15; y }\n16 + pub fn multi15() -> i32 {  15 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 16,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:17:39\n   |\n17 | pub fn multi16() -> i32 { let y = 16; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n17 - pub fn multi16() -> i32 { let y = 16; y }\n17 + pub fn multi16() -> i32 {  16 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 17,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:18:39\n   |\n18 | pub fn multi17() -> i32 { let y = 17; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n18 - pub fn multi17() -> i32 { let y = 17; y }\n18 + pub fn multi17() -> i32 {  17 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 18,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:19:39\n   |\n19 | pub fn multi18() -> i32 { let y = 18; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n19 - pub fn multi18() -> i32 { let y = 18; y }\n19 + pub fn multi18() -> i32 {  18 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 19,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:20:39\n   |\n20 | pub fn multi19() -> i32 { let y = 19; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n20 - pub fn multi19() -> i32 { let y = 19; y }\n20 + pub fn multi19() -> i32 {  19 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 20,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:21:39\n   |\n21 | pub fn multi20() -> i32 { let y = 20; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n21 - pub fn multi20() -> i32 { let y = 20; y }\n21 + pub fn multi20() -> i32 {  20 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 21,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:22:39\n   |\n22 | pub fn multi21() -> i32 { let y = 21; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n22 - pub fn multi21() -> i32 { let y = 21; y }\n22 + pub fn multi21() -> i32 {  21 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 22,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:23:39\n   |\n23 | pub fn multi22() -> i32 { let y = 22; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n23 - pub fn multi22() -> i32 { let y = 22; y }\n23 + pub fn multi22() -> i32 {  22 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 23,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:24:39\n   |\n24 | pub fn multi23() -> i32 { let y = 23; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n24 - pub fn multi23() -> i32 { let y = 23; y }\n24 + pub fn multi23() -> i32 {  23 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 24,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:25:39\n   |\n25 | pub fn multi24() -> i32 { let y = 24; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n25 - pub fn multi24() -> i32 { let y = 24; y }\n25 + pub fn multi24() -> i32 {  24 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 25,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:26:39\n   |\n26 | pub fn multi25() -> i32 { let y = 25; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n26 - pub fn multi25() -> i32 { let y = 25; y }\n26 + pub fn multi25() -> i32 {  25 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 26,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:27:39\n   |\n27 | pub fn multi26() -> i32 { let y = 26; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n27 - pub fn multi26() -> i32 { let y = 26; y }\n27 + pub fn multi26() -> i32 {  26 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 27,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:28:39\n   |\n28 | pub fn multi27() -> i32 { let y = 27; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n28 - pub fn multi27() -> i32 { let y = 27; y }\n28 + pub fn multi27() -> i32 {  27 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 28,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:29:39\n   |\n29 | pub fn multi28() -> i32 { let y = 28; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n29 - pub fn multi28() -> i32 { let y = 28; y }\n29 + pub fn multi28() -> i32 {  28 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 29,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:30:39\n   |\n30 | pub fn multi29() -> i32 { let y = 29; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n30 - pub fn multi29() -> i32 { let y = 29; y }\n30 + pub fn multi29() -> i32 {  29 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 30,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:31:39\n   |\n31 | pub fn multi30() -> i32 { let y = 30; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n31 - pub fn multi30() -> i32 { let y = 30; y }\n31 + pub fn multi30() -> i32 {  30 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 31,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:32:39\n   |\n32 | pub fn multi31() -> i32 { let y = 31; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n32 - pub fn multi31() -> i32 { let y = 31; y }\n32 + pub fn multi31() -> i32 {  31 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 32,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:33:39\n   |\n33 | pub fn multi32() -> i32 { let y = 32; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n33 - pub fn multi32() -> i32 { let y = 32; y }\n33 + pub fn multi32() -> i32 {  32 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 33,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:34:39\n   |\n34 | pub fn multi33() -> i32 { let y = 33; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n34 - pub fn multi33() -> i32 { let y = 33; y }\n34 + pub fn multi33() -> i32 {  33 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 34,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:35:39\n   |\n35 | pub fn multi34() -> i32 { let y = 34; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n35 - pub fn multi34() -> i32 { let y = 34; y }\n35 + pub fn multi34() -> i32 {  34 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 35,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:36:39\n   |\n36 | pub fn multi35() -> i32 { let y = 35; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n36 - pub fn multi35() -> i32 { let y = 35; y }\n36 + pub fn multi35() -> i32 {  35 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 36,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:37:39\n   |\n37 | pub fn multi36() -> i32 { let y = 36; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n37 - pub fn multi36() -> i32 { let y = 36; y }\n37 + pub fn multi36() -> i32 {  36 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 37,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:38:39\n   |\n38 | pub fn multi37() -> i32 { let y = 37; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n38 - pub fn multi37() -> i32 { let y = 37; y }\n38 + pub fn multi37() -> i32 {  37 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 38,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:39:39\n   |\n39 | pub fn multi38() -> i32 { let y = 38; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n39 - pub fn multi38() -> i32 { let y = 38; y }\n39 + pub fn multi38() -> i32 {  38 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 39,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:40:39\n   |\n40 | pub fn multi39() -> i32 { let y = 39; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n40 - pub fn multi39() -> i32 { let y = 39; y }\n40 + pub fn multi39() -> i32 {  39 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 40,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:41:39\n   |\n41 | pub fn multi40() -> i32 { let y = 40; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n41 - pub fn multi40() -> i32 { let y = 40; y }\n41 + pub fn multi40() -> i32 {  40 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 41,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:42:39\n   |\n42 | pub fn multi41() -> i32 { let y = 41; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n42 - pub fn multi41() -> i32 { let y = 41; y }\n42 + pub fn multi41() -> i32 {  41 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 42,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:43:39\n   |\n43 | pub fn multi42() -> i32 { let y = 42; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n43 - pub fn multi42() -> i32 { let y = 42; y }\n43 + pub fn multi42() -> i32 {  42 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 43,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:44:39\n   |\n44 | pub fn multi43() -> i32 { let y = 43; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n44 - pub fn multi43() -> i32 { let y = 43; y }\n44 + pub fn multi43() -> i32 {  43 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 44,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:45:39\n   |\n45 | pub fn multi44() -> i32 { let y = 44; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n45 - pub fn multi44() -> i32 { let y = 44; y }\n45 + pub fn multi44() -> i32 {  44 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 45,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:46:39\n   |\n46 | pub fn multi45() -> i32 { let y = 45; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n46 - pub fn multi45() -> i32 { let y = 45; y }\n46 + pub fn multi45() -> i32 {  45 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 46,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:47:39\n   |\n47 | pub fn multi46() -> i32 { let y = 46; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n47 - pub fn multi46() -> i32 { let y = 46; y }\n47 + pub fn multi46() -> i32 {  46 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 47,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:48:39\n   |\n48 | pub fn multi47() -> i32 { let y = 47; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n48 - pub fn multi47() -> i32 { let y = 47; y }\n48 + pub fn multi47() -> i32 {  47 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 48,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:49:39\n   |\n49 | pub fn multi48() -> i32 { let y = 48; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n49 - pub fn multi48() -> i32 { let y = 48; y }\n49 + pub fn multi48() -> i32 {  48 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 49,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:50:39\n   |\n50 | pub fn multi49() -> i32 { let y = 49; y }\n   |                           ----------- ^\n   |                           |\n   |                           unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n50 - pub fn multi49() -> i32 { let y = 49; y }\n50 + pub fn multi49() -> i32 {  49 }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 39,
+        "file": "src/lib.rs",
+        "line": 50,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "clippy::let_and_return",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "error: returning the result of a `let` binding from a block\n  --> src/lib.rs:51:43\n   |\n51 | pub fn distinct() -> bool { let b = true; b }\n   |                             ------------- ^\n   |                             |\n   |                             unnecessary `let` binding\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return\nhelp: return the expression directly\n   |\n51 - pub fn distinct() -> bool { let b = true; b }\n51 + pub fn distinct() -> bool {  true }\n   |",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 43,
+        "file": "src/lib.rs",
+        "line": 51,
+        "symbol": null
+      },
+      "test": null
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "clippy",
+  "incomplete": false,
+  "invocation": "lint",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 0,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

@@ -1,0 +1,8 @@
+  Determining projects to restore...
+  Restored /tmp/fasttest-capture/t2/dotnet/Probe.csproj (in 222 ms).
+  Probe -> /tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll
+Test run for /tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll (.NETCoreApp,Version=v8.0)
+VSTest version 17.11.2 (x64)
+
+Starting test execution, please wait...
+A total of 1 test files matched the specified pattern.

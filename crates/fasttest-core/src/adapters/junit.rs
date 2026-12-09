@@ -545,6 +545,55 @@ pub fn parse_junit(bytes: &[u8], ctx: &JunitCtx<'_>) -> JunitOutcome {
     out
 }
 
+/// First user frame of a JVM stack trace:
+/// `at com.example.CalcTest.fails401(CalcTest.java:8)`. JDK and
+/// module-prefixed frames (`at java.base@21/...`,
+/// `at app//org.junit...`) are skipped; the file stays the bare
+/// source name the JVM prints (no package path is invented).
+fn java_stack_site(body: &str) -> Option<Site> {
+    for line in body.lines() {
+        let t = line.trim();
+        let Some(rest) = t.strip_prefix("at ") else {
+            continue;
+        };
+        // Strip any module prefix (`java.base/`, Gradle's `app//`)
+        // then skip JDK/JUnit infrastructure frames.
+        let effective = rest.rsplit('/').next().unwrap_or(rest);
+        const SKIP_PREFIXES: &[&str] = &[
+            "java.",
+            "jdk.",
+            "sun.",
+            "com.sun.",
+            "org.junit.",
+            "org.opentest4j.",
+            "org.gradle.",
+            "org.apache.",
+            "org.codehaus.",
+        ];
+        if SKIP_PREFIXES.iter().any(|p| effective.starts_with(p)) {
+            continue;
+        }
+        // `(CalcTest.java:8)` tail.
+        let open = rest.rfind('(')?;
+        let tail = rest[open + 1..].strip_suffix(')')?;
+        let (file, line_s) = tail.rsplit_once(':')?;
+        if !file.ends_with(".java") && !file.ends_with(".kt") && !file.ends_with(".scala") {
+            continue;
+        }
+        let line_no: u32 = line_s.trim().parse().ok()?;
+        if line_no == 0 {
+            continue;
+        }
+        return Some(Site {
+            file: file.to_owned(),
+            line: line_no,
+            col: None,
+            symbol: None,
+        });
+    }
+    None
+}
+
 fn emit_case(out: &mut JunitOutcome, c: &mut CaseBuilder, suite_name: &str, ctx: &JunitCtx<'_>) {
     let Some(raw_name) = c.name.take() else {
         return;
@@ -608,21 +657,59 @@ fn emit_case(out: &mut JunitOutcome, c: &mut CaseBuilder, suite_name: &str, ctx:
         // Rust panic site (nextest bodies) + doctest bundle mapping.
         let (message, panic_site, frames) =
             common::panic_diagnostic(&message_src, &raw_name, ctx.root);
-        let site = if !c.file.is_empty() {
-            let line = c.line.unwrap_or(0);
-            let line = if ctx.line_zero_based {
-                line.saturating_add(1)
-            } else {
-                line
-            };
+        let case_line = c.line.unwrap_or(0);
+        let case_line = if ctx.line_zero_based && !c.file.is_empty() {
+            case_line.saturating_add(1)
+        } else {
+            case_line
+        };
+        let site = if !c.file.is_empty() && case_line > 0 {
             Some(Site {
                 file: c.file.clone(),
-                line,
+                line: case_line,
                 col: None,
                 symbol: None,
             })
-        } else {
+        } else if panic_site.is_some() {
             panic_site
+        } else {
+            // JVM/JS stack site (Maven/Gradle/Playwright bodies,
+            // VAL-ADAPT2): first user frame in a Java stack
+            // (`at com.example.CalcTest.fails401(CalcTest.java:8)`,
+            // skipping JDK/module frames) or the first parsed
+            // `at path:L:C` JS frame outside node_modules.
+            java_stack_site(&message_src)
+                .or_else(|| {
+                    frames
+                        .iter()
+                        .find(|f| {
+                            !f.file.contains("node_modules")
+                                && (f.file.ends_with(".js")
+                                    || f.file.ends_with(".ts")
+                                    || f.file.ends_with(".mjs")
+                                    || f.file.ends_with(".cjs"))
+                        })
+                        .map(|f| Site {
+                            file: f.file.clone(),
+                            line: f.line,
+                            col: f.col,
+                            symbol: None,
+                        })
+                })
+                .or_else(|| {
+                    // Declared file without a line (Gradle): keep the
+                    // file rather than dropping the site entirely.
+                    if c.file.is_empty() {
+                        None
+                    } else {
+                        Some(Site {
+                            file: c.file.clone(),
+                            line: case_line,
+                            col: None,
+                            symbol: None,
+                        })
+                    }
+                })
         };
         out.diagnostics.push(Diagnostic {
             origin: Origin::Test,

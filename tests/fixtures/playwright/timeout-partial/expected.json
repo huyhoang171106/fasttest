@@ -1,0 +1,97 @@
+{
+  "candidate_verdict": "timeout",
+  "diagnostics": [
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "parsed",
+        "outcome": "parsed"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "\u001b[1A\u001b[2K[1/2] probe.spec.js › quick",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "\u001b[1A\u001b[2K[1/2] probe.spec.js",
+        "name": "quick",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "parsed",
+        "outcome": "parsed"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "\u001b[1A\u001b[2K[2/2] probe.spec.js › hangs",
+      "origin": "test",
+      "raw_span": null,
+      "site": null,
+      "test": {
+        "ecosystem": "js",
+        "file": "\u001b[1A\u001b[2K[2/2] probe.spec.js",
+        "name": "hangs",
+        "params": "",
+        "suite": []
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "playwright",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "parsed",
+  "outcomes": [
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "\u001b[1A\u001b[2K[1/2] probe.spec.js",
+        "name": "quick",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "\u001b[1A\u001b[2K[2/2] probe.spec.js",
+        "name": "hangs",
+        "params": "",
+        "suite": []
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 4,
+    "verdict": "timeout",
+    "verified": false
+  },
+  "tests_run": 2,
+  "totals": {
+    "errored": 0,
+    "failed": 2,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": [
+    "junit_missing_text_fallback"
+  ]
+}

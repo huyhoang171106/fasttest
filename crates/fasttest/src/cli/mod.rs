@@ -169,7 +169,7 @@ fn build_run_request(
             return Err(ServiceError::usage(
                 "runner_not_detected",
                 format!("suite {suite_name:?} uses an unregistered runner"),
-                "suites must invoke a Tier-1 runner",
+                "suites must invoke a registered runner",
             ));
         };
         let args: Vec<OsString> = argv_os
@@ -203,8 +203,8 @@ fn build_run_request(
                 framework_of_runner(name).ok_or_else(|| {
                     ServiceError::usage(
                         "runner_not_detected",
-                        format!("runner {name:?} is not a Tier-1 runner (cargo|nextest|igl|pytest|vitest|tsc)"),
-                        "Tier-2 runners land in P4; pass a Tier-1 --runner",
+                        format!("runner {name:?} is not a registered runner (cargo|nextest|igl|pytest|vitest|jest|go|tsc|eslint|ruff|clippy|maven|gradle|dotnet|playwright)"),
+                        "pass a registered --runner name",
                     )
                 })?
             }
@@ -214,7 +214,7 @@ fn build_run_request(
             return Err(ServiceError::usage(
                 "runner_not_detected",
                 format!("runner {framework:?} is not registered"),
-                "pass --runner cargo|nextest|igl|pytest|vitest|tsc",
+                "pass --runner cargo|nextest|igl|pytest|vitest|jest|go|tsc|eslint|ruff|clippy|maven|gradle|dotnet|playwright",
             ));
         };
         let (detection, args) = build_detection(framework, &parsed.runner_args);

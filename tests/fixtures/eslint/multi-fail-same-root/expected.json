@@ -1,0 +1,1407 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused0' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused1' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 2,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused2' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 3,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused3' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 4,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused4' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 5,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused5' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 6,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused6' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 7,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused7' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 8,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused8' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 9,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused9' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 10,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused10' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 11,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused11' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 12,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused12' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 13,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused13' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 14,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused14' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 15,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused15' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 16,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused16' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 17,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused17' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 18,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused18' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 19,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused19' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 20,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused20' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 21,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused21' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 22,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused22' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 23,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused23' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 24,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused24' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 25,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused25' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 26,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused26' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 27,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused27' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 28,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused28' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 29,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused29' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 30,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused30' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 31,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused31' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 32,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused32' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 33,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused33' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 34,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused34' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 35,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused35' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 36,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused36' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 37,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused37' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 38,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused38' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 39,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused39' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 40,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused40' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 41,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused41' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 42,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused42' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 43,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused43' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 44,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused44' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 45,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused45' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 46,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused46' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 47,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused47' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 48,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused48' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 49,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'sameUnused49' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 50,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "eqeqeq",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Expected '===' and instead saw '=='.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 9,
+        "file": "$PROJ/eslint/multi.js",
+        "line": 51,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/multi.js",
+        "name": "eqeqeq",
+        "params": "",
+        "suite": []
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "eslint",
+  "incomplete": false,
+  "invocation": "lint",
+  "lint_warnings": 1,
+  "min_evidence": "structured",
+  "outcomes": [],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 0,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

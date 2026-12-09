@@ -1,0 +1,9 @@
+framework = "dotnet"
+case = "unicode"
+runner = "dotnet"
+runner_version = "8.0.428"
+command = "dotnet test --logger trx;LogFileName=<case>/artifacts/results.trx"
+captured_at = "2026-12-09"
+exit_kind = "code:1"
+invocation = "test"
+doctests_present = false

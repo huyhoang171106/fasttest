@@ -1,0 +1,1407 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 3,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 6,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 9,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 12,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 15,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 18,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 21,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 24,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 27,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 30,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 33,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 36,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 39,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 42,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 45,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 48,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 51,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 54,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 57,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 60,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 63,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 66,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 69,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 72,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 75,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 78,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 81,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 84,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 87,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 90,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 93,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 96,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 99,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 102,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 105,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 108,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 111,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 114,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 117,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 120,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 123,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 126,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 129,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 132,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 135,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 138,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 141,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 144,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 147,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F841",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Local variable `unused_value` is assigned to but never used",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 5,
+        "file": "$PROJ/ruff/multi.py",
+        "line": 150,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/multi.py",
+        "name": "F841",
+        "params": "",
+        "suite": []
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "ruff",
+  "incomplete": false,
+  "invocation": "lint",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 0,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

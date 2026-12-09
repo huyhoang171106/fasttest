@@ -18,8 +18,8 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use fasttest_exec::{
-    ArtifactSpec, CancelToken, CommandSpec, ExecError, ExitKind, Grace, Isolation, LimitReason,
-    OrphanStatus, SweepPolicy, execute,
+    ArtifactGlob, ArtifactSpec, CancelToken, CommandSpec, ExecError, ExitKind, Grace, Isolation,
+    LimitReason, OrphanStatus, SweepPolicy, execute,
 };
 
 fn serial() -> MutexGuard<'static, ()> {
@@ -184,6 +184,56 @@ fn stale_artifact_not_collected() {
     }];
     let out = run(&spec, &dir);
     assert!(out.artifacts[0].present, "fresh artifact must be collected");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// VAL-ADAPT2-002 (T10 for glob discovery): a stale surefire-style
+/// report pre-seeded before the run is never collected for a run
+/// that does not rewrite it; a report the child writes during the
+/// run is collected under its glob-derived name.
+#[test]
+fn stale_glob_artifact_not_collected() {
+    let _g = serial();
+    let dir = tempdir("stale-glob");
+    let reports = dir.join("target/surefire-reports");
+    must(std::fs::create_dir_all(&reports), "mkdir reports");
+    let stale = reports.join("TEST-com.example.CalcTest.xml");
+    must(
+        std::fs::write(
+            &stale,
+            "<testsuite tests=\"3\" failures=\"0\"/>STALE PASSING\n",
+        ),
+        "seed stale glob artifact",
+    );
+    let glob = ArtifactGlob {
+        pattern: "**/target/surefire-reports/TEST-*.xml".to_owned(),
+    };
+    // Run 1: child exits without touching the report.
+    let mut spec = sh_spec("true", &dir);
+    spec.artifact_globs = vec![glob.clone()];
+    let out = run(&spec, &dir);
+    assert!(
+        out.artifacts.iter().all(|a| !a.present),
+        "stale glob artifact must not be collected as current: {:?}",
+        out.artifacts
+            .iter()
+            .map(|a| (a.name.clone(), a.present))
+            .collect::<Vec<_>>()
+    );
+    // Run 2: child rewrites the report during the run.
+    let mut spec = sh_spec(
+        "printf '<testsuite tests=\"1\" failures=\"1\"/>FRESH FAILING' > target/surefire-reports/TEST-com.example.CalcTest.xml",
+        &dir,
+    );
+    spec.artifact_globs = vec![glob];
+    let out = run(&spec, &dir);
+    let fresh: Vec<_> = out.artifacts.iter().filter(|a| a.present).collect();
+    assert_eq!(fresh.len(), 1, "fresh glob artifact must be collected");
+    assert!(
+        fresh[0].name.contains("TEST-com.example.CalcTest.xml"),
+        "glob artifact keeps its path-derived name: {}",
+        fresh[0].name
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

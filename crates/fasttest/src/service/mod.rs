@@ -1123,7 +1123,7 @@ fn execute_and_parse_inner(
 // (moved verbatim from `cli` in P2 so both surfaces build identical
 // detections; the front ends stay thin).
 
-/// Tier-1 runner name → framework (`generic` is CLI-wrap only).
+/// Runner name → framework (`generic` is CLI-wrap only).
 pub fn framework_of_runner(name: &str) -> Option<Framework> {
     match name {
         "cargo" => Some(Framework::Cargo),
@@ -1134,6 +1134,13 @@ pub fn framework_of_runner(name: &str) -> Option<Framework> {
         "jest" => Some(Framework::Jest),
         "go" => Some(Framework::GoTest),
         "tsc" => Some(Framework::Tsc),
+        "eslint" => Some(Framework::Eslint),
+        "ruff" => Some(Framework::Ruff),
+        "clippy" => Some(Framework::Clippy),
+        "maven" => Some(Framework::Maven),
+        "gradle" => Some(Framework::Gradle),
+        "dotnet" => Some(Framework::Dotnet),
+        "playwright" => Some(Framework::Playwright),
         _ => None,
     }
 }
@@ -1214,6 +1221,80 @@ pub fn build_detection(framework: Framework, user_args: &[OsString]) -> (Detecti
                 prefix.push(OsString::from("tsc"));
             }
         }
+        Framework::Eslint => {
+            if head == "eslint" {
+                prefix.push(rest.remove(0));
+            } else if head == "npx" && second == "eslint" {
+                prefix.extend(rest.drain(..2));
+            } else {
+                prefix.push(OsString::from("eslint"));
+            }
+        }
+        Framework::Ruff => {
+            if head == "ruff" {
+                prefix.push(rest.remove(0));
+                if rest.first().is_some_and(|a| a.to_string_lossy() == "check") {
+                    rest.remove(0);
+                }
+            } else {
+                prefix.push(OsString::from("ruff"));
+            }
+        }
+        Framework::Clippy => {
+            if head == "cargo" {
+                prefix.push(rest.remove(0));
+                if rest
+                    .first()
+                    .is_some_and(|a| a.to_string_lossy() == "clippy")
+                {
+                    prefix.push(rest.remove(0));
+                }
+            } else {
+                prefix.push(OsString::from("cargo"));
+                // subcommand token consumed below via plan argv;
+                // keep detection shape (cargo, clippy).
+                prefix.push(OsString::from("clippy"));
+            }
+        }
+        Framework::Maven => {
+            if head == "mvn" || head == "mvnw" || head == "mvn.cmd" {
+                prefix.push(rest.remove(0));
+            } else {
+                prefix.push(OsString::from("mvn"));
+            }
+        }
+        Framework::Gradle => {
+            if head == "gradle" || head == "gradlew" {
+                prefix.push(rest.remove(0));
+            } else {
+                prefix.push(OsString::from("gradle"));
+            }
+        }
+        Framework::Dotnet => {
+            if head == "dotnet" {
+                prefix.push(rest.remove(0));
+                if rest.first().is_some_and(|a| a.to_string_lossy() == "test") {
+                    rest.remove(0);
+                }
+            } else {
+                prefix.push(OsString::from("dotnet"));
+            }
+        }
+        Framework::Playwright => {
+            if head == "playwright" || head == "playwright.cmd" {
+                prefix.push(rest.remove(0));
+                if rest.first().is_some_and(|a| a.to_string_lossy() == "test") {
+                    rest.remove(0);
+                }
+            } else if head == "npx" && second == "playwright" {
+                prefix.extend(rest.drain(..2));
+                if rest.first().is_some_and(|a| a.to_string_lossy() == "test") {
+                    rest.remove(0);
+                }
+            } else {
+                prefix.push(OsString::from("playwright"));
+            }
+        }
         Framework::Nextest => {
             if head == "cargo" {
                 prefix.push(rest.remove(0));
@@ -1265,6 +1346,10 @@ pub fn build_detection(framework: Framework, user_args: &[OsString]) -> (Detecti
             (sub.to_owned(), inv)
         }
         Framework::Tsc => (String::new(), InvocationKind::Build),
+        Framework::Eslint => ("lint".to_owned(), InvocationKind::Lint),
+        Framework::Ruff => ("check".to_owned(), InvocationKind::Lint),
+        Framework::Clippy => ("clippy".to_owned(), InvocationKind::Lint),
+        Framework::Playwright => ("test".to_owned(), InvocationKind::Test),
         _ => (String::new(), InvocationKind::Test),
     };
     (
@@ -1353,6 +1438,10 @@ pub fn user_filtered(framework: Framework, args: &[OsString]) -> bool {
                 | Framework::Jest
                 | Framework::GoTest
                 | Framework::Igl
+                | Framework::Eslint
+                | Framework::Ruff
+                | Framework::Playwright
+                | Framework::Dotnet
         );
     }
     false
@@ -1377,6 +1466,31 @@ pub fn detect_framework_from_root(root: &Path, cfg: &Config) -> Result<Framework
     }
     if root.join("pyproject.toml").exists() || root.join("setup.py").exists() {
         return Ok(Framework::Pytest);
+    }
+    if root.join("pom.xml").exists() {
+        return Ok(Framework::Maven);
+    }
+    if root.join("build.gradle").exists()
+        || root.join("build.gradle.kts").exists()
+        || root.join("settings.gradle").exists()
+        || root.join("settings.gradle.kts").exists()
+    {
+        return Ok(Framework::Gradle);
+    }
+    if root.join("playwright.config.ts").exists()
+        || root.join("playwright.config.js").exists()
+        || root.join("playwright.config.mjs").exists()
+    {
+        return Ok(Framework::Playwright);
+    }
+    if let Ok(entries) = std::fs::read_dir(root) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.ends_with(".csproj") || name.ends_with(".sln") {
+                return Ok(Framework::Dotnet);
+            }
+        }
     }
     let pkg = root.join("package.json");
     if pkg.is_file() {

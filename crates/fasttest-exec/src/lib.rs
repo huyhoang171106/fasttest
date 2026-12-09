@@ -29,7 +29,7 @@ pub use cancel::CancelToken;
 pub use outcome::{
     ExecError, ExecOutcome, ExitKind, FoundArtifact, LimitReason, OrphanStatus, Progress, RawFile,
 };
-pub use spec::{ArtifactSpec, CommandSpec, EnvDelta, Grace, Isolation, SweepPolicy};
+pub use spec::{ArtifactGlob, ArtifactSpec, CommandSpec, EnvDelta, Grace, Isolation, SweepPolicy};
 pub use supervisor::{execute, prepare_detached_supervisor, prepare_supervisor_session};
 
 use std::time::Duration;

@@ -1,0 +1,17 @@
+{"Time":"2026-12-10T00:38:05.861914724+07:00","Action":"start","Package":"example.com/t2"}
+{"Time":"2026-12-10T00:38:05.864164757+07:00","Action":"run","Package":"example.com/t2","Test":"TestPassesOne"}
+{"Time":"2026-12-10T00:38:05.864230865+07:00","Action":"output","Package":"example.com/t2","Test":"TestPassesOne","Output":"=== RUN   TestPassesOne\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:05.864256525+07:00","Action":"output","Package":"example.com/t2","Test":"TestPassesOne","Output":"--- PASS: TestPassesOne (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:05.864264419+07:00","Action":"pass","Package":"example.com/t2","Test":"TestPassesOne","Elapsed":0}
+{"Time":"2026-12-10T00:38:05.864272363+07:00","Action":"run","Package":"example.com/t2","Test":"TestPassesTwo"}
+{"Time":"2026-12-10T00:38:05.864276411+07:00","Action":"output","Package":"example.com/t2","Test":"TestPassesTwo","Output":"=== RUN   TestPassesTwo\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:05.86428187+07:00","Action":"output","Package":"example.com/t2","Test":"TestPassesTwo","Output":"--- PASS: TestPassesTwo (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:05.86428697+07:00","Action":"pass","Package":"example.com/t2","Test":"TestPassesTwo","Elapsed":0}
+{"Time":"2026-12-10T00:38:05.86429111+07:00","Action":"run","Package":"example.com/t2","Test":"TestSkipped"}
+{"Time":"2026-12-10T00:38:05.864294935+07:00","Action":"output","Package":"example.com/t2","Test":"TestSkipped","Output":"=== RUN   TestSkipped\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:05.864299064+07:00","Action":"output","Package":"example.com/t2","Test":"TestSkipped","Output":"    a_test.go:7: not today\n"}
+{"Time":"2026-12-10T00:38:05.864305436+07:00","Action":"output","Package":"example.com/t2","Test":"TestSkipped","Output":"--- SKIP: TestSkipped (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:05.864310293+07:00","Action":"skip","Package":"example.com/t2","Test":"TestSkipped","Elapsed":0}
+{"Time":"2026-12-10T00:38:05.864314717+07:00","Action":"output","Package":"example.com/t2","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:05.864407804+07:00","Action":"output","Package":"example.com/t2","Output":"ok  \texample.com/t2\t0.002s\n"}
+{"Time":"2026-12-10T00:38:05.865055374+07:00","Action":"pass","Package":"example.com/t2","Elapsed":0.003}

@@ -1,0 +1,19 @@
+FAIL ./probe.test.js
+  ● Test suite failed to run
+
+    Cannot find module './does-not-exist-module' from 'probe.test.js'
+
+    > 1 | require('./does-not-exist-module');
+        |                                   ^
+      2 | test('never runs', () => { expect(1).toBe(1); });
+      3 |
+
+      at Resolver._throwModNotFoundError (../../../fasttest-t2/js1/node_modules/jest-resolve/build/resolver.js:427:11)
+      at Object.<anonymous> (probe.test.js:1:35)
+
+Test Suites: 1 failed, 1 total
+Tests:       0 total
+Snapshots:   0 total
+Time:        0.172 s, estimated 1 s
+Ran all test suites.
+Test results written to: jest-out.json

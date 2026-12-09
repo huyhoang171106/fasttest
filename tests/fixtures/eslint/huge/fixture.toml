@@ -1,0 +1,9 @@
+framework = "eslint"
+case = "huge"
+runner = "eslint"
+runner_version = "eslint v9.39.5"
+command = "eslint -f json <files>"
+captured_at = "2026-12-09"
+exit_kind = "code:1"
+invocation = "lint"
+doctests_present = false

@@ -1,0 +1,9 @@
+framework = "ruff"
+case = "multi-fail-same-root"
+runner = "ruff"
+runner_version = "ruff 0.14.0"
+command = "ruff check --output-format=json <files>"
+captured_at = "2026-12-09"
+exit_kind = "code:1"
+invocation = "lint"
+doctests_present = false

@@ -1,0 +1,84 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "TestFails",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:6: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 6,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestFails",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "go",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestFails",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestPasses",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 2,
+  "totals": {
+    "errored": 0,
+    "failed": 1,
+    "not_run": 0,
+    "passed": 1,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

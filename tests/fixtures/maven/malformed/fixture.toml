@@ -1,0 +1,10 @@
+framework = "maven"
+case = "malformed"
+runner = "maven"
+runner_version = "[1mApache 3.8.7[m"
+command = "mvn --batch-mode test"
+captured_at = "2026-12-09"
+exit_kind = "code:1"
+invocation = "test"
+doctests_present = false
+notes = "hand-written: truncated surefire XML"

@@ -1,0 +1,2163 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "TestDistinct401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:55: status 401",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 55,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestDistinct401",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestDistinct500",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:56: status 500",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 56,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestDistinct500",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame00",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:5: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 5,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame00",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame01",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:6: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 6,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame01",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame02",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:7: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 7,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame02",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame03",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:8: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 8,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame03",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame04",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:9: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 9,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame04",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame05",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:10: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 10,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame05",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame06",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:11: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 11,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame06",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame07",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:12: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 12,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame07",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame08",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:13: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 13,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame08",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame09",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:14: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 14,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame09",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame10",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:15: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 15,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame10",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame11",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:16: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 16,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame11",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame12",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:17: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 17,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame12",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame13",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:18: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 18,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame13",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame14",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:19: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 19,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame14",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame15",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:20: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 20,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame15",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame16",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:21: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 21,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame16",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame17",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:22: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 22,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame17",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame18",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:23: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 23,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame18",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame19",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:24: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 24,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame19",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame20",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:25: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 25,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame20",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame21",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:26: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 26,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame21",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame22",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:27: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 27,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame22",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame23",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:28: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 28,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame23",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame24",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:29: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 29,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame24",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame25",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:30: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 30,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame25",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame26",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:31: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 31,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame26",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame27",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:32: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 32,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame27",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame28",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:33: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 33,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame28",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame29",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:34: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 34,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame29",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame30",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:35: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 35,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame30",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame31",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:36: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 36,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame31",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame32",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:37: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 37,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame32",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame33",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:38: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 38,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame33",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame34",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:39: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 39,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame34",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame35",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:40: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 40,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame35",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame36",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:41: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 41,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame36",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame37",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:42: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 42,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame37",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame38",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:43: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 43,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame38",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame39",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:44: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 44,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame39",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame40",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:45: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 45,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame40",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame41",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:46: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 46,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame41",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame42",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:47: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 47,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame42",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame43",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:48: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 48,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame43",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame44",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:49: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 49,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame44",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame45",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:50: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 50,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame45",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame46",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:51: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 51,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame46",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame47",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:52: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 52,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame47",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame48",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:53: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 53,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame48",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "error_type": "TestMultiSame49",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:54: expected 2 got 3",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 54,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame49",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "go",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestDistinct401",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestDistinct500",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame00",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame01",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame02",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame03",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame04",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame05",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame06",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame07",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame08",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame09",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame10",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame11",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame12",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame13",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame14",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame15",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame16",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame17",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame18",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame19",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame20",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame21",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame22",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame23",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame24",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame25",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame26",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame27",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame28",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame29",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame30",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame31",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame32",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame33",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame34",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame35",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame36",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame37",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame38",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame39",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame40",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame41",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame42",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame43",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame44",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame45",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame46",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame47",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame48",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestMultiSame49",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 52,
+  "totals": {
+    "errored": 0,
+    "failed": 52,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

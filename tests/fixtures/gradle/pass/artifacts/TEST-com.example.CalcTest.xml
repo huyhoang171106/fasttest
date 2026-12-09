@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.CalcTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-09T17:39:03.937Z" hostname="hoang-LOQ-15IAX9" time="0.01">
+  <properties/>
+  <testcase name="passesOne()" classname="com.example.CalcTest" time="0.009"/>
+  <testcase name="passesTwo()" classname="com.example.CalcTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

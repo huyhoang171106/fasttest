@@ -1,0 +1,1020 @@
+<testsuites id="" name="" tests="51" failures="51" skipped="0" errors="0" time="20.692126000000002">
+<testsuite name="probe.spec.js" timestamp="2026-12-09T17:40:22.907Z" hostname="" tests="51" failures="51" skipped="0" time="0.21" errors="0">
+<testcase name="same00" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:2:1 same00" type="FAILURE">
+<![CDATA[  probe.spec.js:2:1 › same00 ───────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      1 | const { test, expect } = require('@playwright/test');
+    > 2 | test('same00', async () => { expect(2).toBe(3); });
+        |                                        ^
+      3 | test('same01', async () => { expect(2).toBe(3); });
+      4 | test('same02', async () => { expect(2).toBe(3); });
+      5 | test('same03', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:2:40
+]]>
+</failure>
+</testcase>
+<testcase name="same01" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:3:1 same01" type="FAILURE">
+<![CDATA[  probe.spec.js:3:1 › same01 ───────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      1 | const { test, expect } = require('@playwright/test');
+      2 | test('same00', async () => { expect(2).toBe(3); });
+    > 3 | test('same01', async () => { expect(2).toBe(3); });
+        |                                        ^
+      4 | test('same02', async () => { expect(2).toBe(3); });
+      5 | test('same03', async () => { expect(2).toBe(3); });
+      6 | test('same04', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:3:40
+]]>
+</failure>
+</testcase>
+<testcase name="same02" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:4:1 same02" type="FAILURE">
+<![CDATA[  probe.spec.js:4:1 › same02 ───────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      2 | test('same00', async () => { expect(2).toBe(3); });
+      3 | test('same01', async () => { expect(2).toBe(3); });
+    > 4 | test('same02', async () => { expect(2).toBe(3); });
+        |                                        ^
+      5 | test('same03', async () => { expect(2).toBe(3); });
+      6 | test('same04', async () => { expect(2).toBe(3); });
+      7 | test('same05', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:4:40
+]]>
+</failure>
+</testcase>
+<testcase name="same03" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:5:1 same03" type="FAILURE">
+<![CDATA[  probe.spec.js:5:1 › same03 ───────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      3 | test('same01', async () => { expect(2).toBe(3); });
+      4 | test('same02', async () => { expect(2).toBe(3); });
+    > 5 | test('same03', async () => { expect(2).toBe(3); });
+        |                                        ^
+      6 | test('same04', async () => { expect(2).toBe(3); });
+      7 | test('same05', async () => { expect(2).toBe(3); });
+      8 | test('same06', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:5:40
+]]>
+</failure>
+</testcase>
+<testcase name="same04" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:6:1 same04" type="FAILURE">
+<![CDATA[  probe.spec.js:6:1 › same04 ───────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      4 | test('same02', async () => { expect(2).toBe(3); });
+      5 | test('same03', async () => { expect(2).toBe(3); });
+    > 6 | test('same04', async () => { expect(2).toBe(3); });
+        |                                        ^
+      7 | test('same05', async () => { expect(2).toBe(3); });
+      8 | test('same06', async () => { expect(2).toBe(3); });
+      9 | test('same07', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:6:40
+]]>
+</failure>
+</testcase>
+<testcase name="same05" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:7:1 same05" type="FAILURE">
+<![CDATA[  probe.spec.js:7:1 › same05 ───────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+       5 | test('same03', async () => { expect(2).toBe(3); });
+       6 | test('same04', async () => { expect(2).toBe(3); });
+    >  7 | test('same05', async () => { expect(2).toBe(3); });
+         |                                        ^
+       8 | test('same06', async () => { expect(2).toBe(3); });
+       9 | test('same07', async () => { expect(2).toBe(3); });
+      10 | test('same08', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:7:40
+]]>
+</failure>
+</testcase>
+<testcase name="same06" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:8:1 same06" type="FAILURE">
+<![CDATA[  probe.spec.js:8:1 › same06 ───────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+       6 | test('same04', async () => { expect(2).toBe(3); });
+       7 | test('same05', async () => { expect(2).toBe(3); });
+    >  8 | test('same06', async () => { expect(2).toBe(3); });
+         |                                        ^
+       9 | test('same07', async () => { expect(2).toBe(3); });
+      10 | test('same08', async () => { expect(2).toBe(3); });
+      11 | test('same09', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:8:40
+]]>
+</failure>
+</testcase>
+<testcase name="same07" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:9:1 same07" type="FAILURE">
+<![CDATA[  probe.spec.js:9:1 › same07 ───────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+       7 | test('same05', async () => { expect(2).toBe(3); });
+       8 | test('same06', async () => { expect(2).toBe(3); });
+    >  9 | test('same07', async () => { expect(2).toBe(3); });
+         |                                        ^
+      10 | test('same08', async () => { expect(2).toBe(3); });
+      11 | test('same09', async () => { expect(2).toBe(3); });
+      12 | test('same10', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:9:40
+]]>
+</failure>
+</testcase>
+<testcase name="same08" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:10:1 same08" type="FAILURE">
+<![CDATA[  probe.spec.js:10:1 › same08 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+       8 | test('same06', async () => { expect(2).toBe(3); });
+       9 | test('same07', async () => { expect(2).toBe(3); });
+    > 10 | test('same08', async () => { expect(2).toBe(3); });
+         |                                        ^
+      11 | test('same09', async () => { expect(2).toBe(3); });
+      12 | test('same10', async () => { expect(2).toBe(3); });
+      13 | test('same11', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:10:40
+]]>
+</failure>
+</testcase>
+<testcase name="same09" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:11:1 same09" type="FAILURE">
+<![CDATA[  probe.spec.js:11:1 › same09 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+       9 | test('same07', async () => { expect(2).toBe(3); });
+      10 | test('same08', async () => { expect(2).toBe(3); });
+    > 11 | test('same09', async () => { expect(2).toBe(3); });
+         |                                        ^
+      12 | test('same10', async () => { expect(2).toBe(3); });
+      13 | test('same11', async () => { expect(2).toBe(3); });
+      14 | test('same12', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:11:40
+]]>
+</failure>
+</testcase>
+<testcase name="same10" classname="probe.spec.js" time="0.005">
+<failure message="probe.spec.js:12:1 same10" type="FAILURE">
+<![CDATA[  probe.spec.js:12:1 › same10 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      10 | test('same08', async () => { expect(2).toBe(3); });
+      11 | test('same09', async () => { expect(2).toBe(3); });
+    > 12 | test('same10', async () => { expect(2).toBe(3); });
+         |                                        ^
+      13 | test('same11', async () => { expect(2).toBe(3); });
+      14 | test('same12', async () => { expect(2).toBe(3); });
+      15 | test('same13', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:12:40
+]]>
+</failure>
+</testcase>
+<testcase name="same11" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:13:1 same11" type="FAILURE">
+<![CDATA[  probe.spec.js:13:1 › same11 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      11 | test('same09', async () => { expect(2).toBe(3); });
+      12 | test('same10', async () => { expect(2).toBe(3); });
+    > 13 | test('same11', async () => { expect(2).toBe(3); });
+         |                                        ^
+      14 | test('same12', async () => { expect(2).toBe(3); });
+      15 | test('same13', async () => { expect(2).toBe(3); });
+      16 | test('same14', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:13:40
+]]>
+</failure>
+</testcase>
+<testcase name="same12" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:14:1 same12" type="FAILURE">
+<![CDATA[  probe.spec.js:14:1 › same12 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      12 | test('same10', async () => { expect(2).toBe(3); });
+      13 | test('same11', async () => { expect(2).toBe(3); });
+    > 14 | test('same12', async () => { expect(2).toBe(3); });
+         |                                        ^
+      15 | test('same13', async () => { expect(2).toBe(3); });
+      16 | test('same14', async () => { expect(2).toBe(3); });
+      17 | test('same15', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:14:40
+]]>
+</failure>
+</testcase>
+<testcase name="same13" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:15:1 same13" type="FAILURE">
+<![CDATA[  probe.spec.js:15:1 › same13 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      13 | test('same11', async () => { expect(2).toBe(3); });
+      14 | test('same12', async () => { expect(2).toBe(3); });
+    > 15 | test('same13', async () => { expect(2).toBe(3); });
+         |                                        ^
+      16 | test('same14', async () => { expect(2).toBe(3); });
+      17 | test('same15', async () => { expect(2).toBe(3); });
+      18 | test('same16', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:15:40
+]]>
+</failure>
+</testcase>
+<testcase name="same14" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:16:1 same14" type="FAILURE">
+<![CDATA[  probe.spec.js:16:1 › same14 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      14 | test('same12', async () => { expect(2).toBe(3); });
+      15 | test('same13', async () => { expect(2).toBe(3); });
+    > 16 | test('same14', async () => { expect(2).toBe(3); });
+         |                                        ^
+      17 | test('same15', async () => { expect(2).toBe(3); });
+      18 | test('same16', async () => { expect(2).toBe(3); });
+      19 | test('same17', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:16:40
+]]>
+</failure>
+</testcase>
+<testcase name="same15" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:17:1 same15" type="FAILURE">
+<![CDATA[  probe.spec.js:17:1 › same15 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      15 | test('same13', async () => { expect(2).toBe(3); });
+      16 | test('same14', async () => { expect(2).toBe(3); });
+    > 17 | test('same15', async () => { expect(2).toBe(3); });
+         |                                        ^
+      18 | test('same16', async () => { expect(2).toBe(3); });
+      19 | test('same17', async () => { expect(2).toBe(3); });
+      20 | test('same18', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:17:40
+]]>
+</failure>
+</testcase>
+<testcase name="same16" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:18:1 same16" type="FAILURE">
+<![CDATA[  probe.spec.js:18:1 › same16 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      16 | test('same14', async () => { expect(2).toBe(3); });
+      17 | test('same15', async () => { expect(2).toBe(3); });
+    > 18 | test('same16', async () => { expect(2).toBe(3); });
+         |                                        ^
+      19 | test('same17', async () => { expect(2).toBe(3); });
+      20 | test('same18', async () => { expect(2).toBe(3); });
+      21 | test('same19', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:18:40
+]]>
+</failure>
+</testcase>
+<testcase name="same17" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:19:1 same17" type="FAILURE">
+<![CDATA[  probe.spec.js:19:1 › same17 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      17 | test('same15', async () => { expect(2).toBe(3); });
+      18 | test('same16', async () => { expect(2).toBe(3); });
+    > 19 | test('same17', async () => { expect(2).toBe(3); });
+         |                                        ^
+      20 | test('same18', async () => { expect(2).toBe(3); });
+      21 | test('same19', async () => { expect(2).toBe(3); });
+      22 | test('same20', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:19:40
+]]>
+</failure>
+</testcase>
+<testcase name="same18" classname="probe.spec.js" time="0.005">
+<failure message="probe.spec.js:20:1 same18" type="FAILURE">
+<![CDATA[  probe.spec.js:20:1 › same18 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      18 | test('same16', async () => { expect(2).toBe(3); });
+      19 | test('same17', async () => { expect(2).toBe(3); });
+    > 20 | test('same18', async () => { expect(2).toBe(3); });
+         |                                        ^
+      21 | test('same19', async () => { expect(2).toBe(3); });
+      22 | test('same20', async () => { expect(2).toBe(3); });
+      23 | test('same21', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:20:40
+]]>
+</failure>
+</testcase>
+<testcase name="same19" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:21:1 same19" type="FAILURE">
+<![CDATA[  probe.spec.js:21:1 › same19 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      19 | test('same17', async () => { expect(2).toBe(3); });
+      20 | test('same18', async () => { expect(2).toBe(3); });
+    > 21 | test('same19', async () => { expect(2).toBe(3); });
+         |                                        ^
+      22 | test('same20', async () => { expect(2).toBe(3); });
+      23 | test('same21', async () => { expect(2).toBe(3); });
+      24 | test('same22', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:21:40
+]]>
+</failure>
+</testcase>
+<testcase name="same20" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:22:1 same20" type="FAILURE">
+<![CDATA[  probe.spec.js:22:1 › same20 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      20 | test('same18', async () => { expect(2).toBe(3); });
+      21 | test('same19', async () => { expect(2).toBe(3); });
+    > 22 | test('same20', async () => { expect(2).toBe(3); });
+         |                                        ^
+      23 | test('same21', async () => { expect(2).toBe(3); });
+      24 | test('same22', async () => { expect(2).toBe(3); });
+      25 | test('same23', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:22:40
+]]>
+</failure>
+</testcase>
+<testcase name="same21" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:23:1 same21" type="FAILURE">
+<![CDATA[  probe.spec.js:23:1 › same21 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      21 | test('same19', async () => { expect(2).toBe(3); });
+      22 | test('same20', async () => { expect(2).toBe(3); });
+    > 23 | test('same21', async () => { expect(2).toBe(3); });
+         |                                        ^
+      24 | test('same22', async () => { expect(2).toBe(3); });
+      25 | test('same23', async () => { expect(2).toBe(3); });
+      26 | test('same24', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:23:40
+]]>
+</failure>
+</testcase>
+<testcase name="same22" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:24:1 same22" type="FAILURE">
+<![CDATA[  probe.spec.js:24:1 › same22 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      22 | test('same20', async () => { expect(2).toBe(3); });
+      23 | test('same21', async () => { expect(2).toBe(3); });
+    > 24 | test('same22', async () => { expect(2).toBe(3); });
+         |                                        ^
+      25 | test('same23', async () => { expect(2).toBe(3); });
+      26 | test('same24', async () => { expect(2).toBe(3); });
+      27 | test('same25', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:24:40
+]]>
+</failure>
+</testcase>
+<testcase name="same23" classname="probe.spec.js" time="0.005">
+<failure message="probe.spec.js:25:1 same23" type="FAILURE">
+<![CDATA[  probe.spec.js:25:1 › same23 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      23 | test('same21', async () => { expect(2).toBe(3); });
+      24 | test('same22', async () => { expect(2).toBe(3); });
+    > 25 | test('same23', async () => { expect(2).toBe(3); });
+         |                                        ^
+      26 | test('same24', async () => { expect(2).toBe(3); });
+      27 | test('same25', async () => { expect(2).toBe(3); });
+      28 | test('same26', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:25:40
+]]>
+</failure>
+</testcase>
+<testcase name="same24" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:26:1 same24" type="FAILURE">
+<![CDATA[  probe.spec.js:26:1 › same24 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      24 | test('same22', async () => { expect(2).toBe(3); });
+      25 | test('same23', async () => { expect(2).toBe(3); });
+    > 26 | test('same24', async () => { expect(2).toBe(3); });
+         |                                        ^
+      27 | test('same25', async () => { expect(2).toBe(3); });
+      28 | test('same26', async () => { expect(2).toBe(3); });
+      29 | test('same27', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:26:40
+]]>
+</failure>
+</testcase>
+<testcase name="same25" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:27:1 same25" type="FAILURE">
+<![CDATA[  probe.spec.js:27:1 › same25 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      25 | test('same23', async () => { expect(2).toBe(3); });
+      26 | test('same24', async () => { expect(2).toBe(3); });
+    > 27 | test('same25', async () => { expect(2).toBe(3); });
+         |                                        ^
+      28 | test('same26', async () => { expect(2).toBe(3); });
+      29 | test('same27', async () => { expect(2).toBe(3); });
+      30 | test('same28', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:27:40
+]]>
+</failure>
+</testcase>
+<testcase name="same26" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:28:1 same26" type="FAILURE">
+<![CDATA[  probe.spec.js:28:1 › same26 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      26 | test('same24', async () => { expect(2).toBe(3); });
+      27 | test('same25', async () => { expect(2).toBe(3); });
+    > 28 | test('same26', async () => { expect(2).toBe(3); });
+         |                                        ^
+      29 | test('same27', async () => { expect(2).toBe(3); });
+      30 | test('same28', async () => { expect(2).toBe(3); });
+      31 | test('same29', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:28:40
+]]>
+</failure>
+</testcase>
+<testcase name="same27" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:29:1 same27" type="FAILURE">
+<![CDATA[  probe.spec.js:29:1 › same27 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      27 | test('same25', async () => { expect(2).toBe(3); });
+      28 | test('same26', async () => { expect(2).toBe(3); });
+    > 29 | test('same27', async () => { expect(2).toBe(3); });
+         |                                        ^
+      30 | test('same28', async () => { expect(2).toBe(3); });
+      31 | test('same29', async () => { expect(2).toBe(3); });
+      32 | test('same30', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:29:40
+]]>
+</failure>
+</testcase>
+<testcase name="same28" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:30:1 same28" type="FAILURE">
+<![CDATA[  probe.spec.js:30:1 › same28 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      28 | test('same26', async () => { expect(2).toBe(3); });
+      29 | test('same27', async () => { expect(2).toBe(3); });
+    > 30 | test('same28', async () => { expect(2).toBe(3); });
+         |                                        ^
+      31 | test('same29', async () => { expect(2).toBe(3); });
+      32 | test('same30', async () => { expect(2).toBe(3); });
+      33 | test('same31', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:30:40
+]]>
+</failure>
+</testcase>
+<testcase name="same29" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:31:1 same29" type="FAILURE">
+<![CDATA[  probe.spec.js:31:1 › same29 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      29 | test('same27', async () => { expect(2).toBe(3); });
+      30 | test('same28', async () => { expect(2).toBe(3); });
+    > 31 | test('same29', async () => { expect(2).toBe(3); });
+         |                                        ^
+      32 | test('same30', async () => { expect(2).toBe(3); });
+      33 | test('same31', async () => { expect(2).toBe(3); });
+      34 | test('same32', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:31:40
+]]>
+</failure>
+</testcase>
+<testcase name="same30" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:32:1 same30" type="FAILURE">
+<![CDATA[  probe.spec.js:32:1 › same30 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      30 | test('same28', async () => { expect(2).toBe(3); });
+      31 | test('same29', async () => { expect(2).toBe(3); });
+    > 32 | test('same30', async () => { expect(2).toBe(3); });
+         |                                        ^
+      33 | test('same31', async () => { expect(2).toBe(3); });
+      34 | test('same32', async () => { expect(2).toBe(3); });
+      35 | test('same33', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:32:40
+]]>
+</failure>
+</testcase>
+<testcase name="same31" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:33:1 same31" type="FAILURE">
+<![CDATA[  probe.spec.js:33:1 › same31 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      31 | test('same29', async () => { expect(2).toBe(3); });
+      32 | test('same30', async () => { expect(2).toBe(3); });
+    > 33 | test('same31', async () => { expect(2).toBe(3); });
+         |                                        ^
+      34 | test('same32', async () => { expect(2).toBe(3); });
+      35 | test('same33', async () => { expect(2).toBe(3); });
+      36 | test('same34', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:33:40
+]]>
+</failure>
+</testcase>
+<testcase name="same32" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:34:1 same32" type="FAILURE">
+<![CDATA[  probe.spec.js:34:1 › same32 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      32 | test('same30', async () => { expect(2).toBe(3); });
+      33 | test('same31', async () => { expect(2).toBe(3); });
+    > 34 | test('same32', async () => { expect(2).toBe(3); });
+         |                                        ^
+      35 | test('same33', async () => { expect(2).toBe(3); });
+      36 | test('same34', async () => { expect(2).toBe(3); });
+      37 | test('same35', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:34:40
+]]>
+</failure>
+</testcase>
+<testcase name="same33" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:35:1 same33" type="FAILURE">
+<![CDATA[  probe.spec.js:35:1 › same33 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      33 | test('same31', async () => { expect(2).toBe(3); });
+      34 | test('same32', async () => { expect(2).toBe(3); });
+    > 35 | test('same33', async () => { expect(2).toBe(3); });
+         |                                        ^
+      36 | test('same34', async () => { expect(2).toBe(3); });
+      37 | test('same35', async () => { expect(2).toBe(3); });
+      38 | test('same36', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:35:40
+]]>
+</failure>
+</testcase>
+<testcase name="same34" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:36:1 same34" type="FAILURE">
+<![CDATA[  probe.spec.js:36:1 › same34 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      34 | test('same32', async () => { expect(2).toBe(3); });
+      35 | test('same33', async () => { expect(2).toBe(3); });
+    > 36 | test('same34', async () => { expect(2).toBe(3); });
+         |                                        ^
+      37 | test('same35', async () => { expect(2).toBe(3); });
+      38 | test('same36', async () => { expect(2).toBe(3); });
+      39 | test('same37', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:36:40
+]]>
+</failure>
+</testcase>
+<testcase name="same35" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:37:1 same35" type="FAILURE">
+<![CDATA[  probe.spec.js:37:1 › same35 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      35 | test('same33', async () => { expect(2).toBe(3); });
+      36 | test('same34', async () => { expect(2).toBe(3); });
+    > 37 | test('same35', async () => { expect(2).toBe(3); });
+         |                                        ^
+      38 | test('same36', async () => { expect(2).toBe(3); });
+      39 | test('same37', async () => { expect(2).toBe(3); });
+      40 | test('same38', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:37:40
+]]>
+</failure>
+</testcase>
+<testcase name="same36" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:38:1 same36" type="FAILURE">
+<![CDATA[  probe.spec.js:38:1 › same36 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      36 | test('same34', async () => { expect(2).toBe(3); });
+      37 | test('same35', async () => { expect(2).toBe(3); });
+    > 38 | test('same36', async () => { expect(2).toBe(3); });
+         |                                        ^
+      39 | test('same37', async () => { expect(2).toBe(3); });
+      40 | test('same38', async () => { expect(2).toBe(3); });
+      41 | test('same39', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:38:40
+]]>
+</failure>
+</testcase>
+<testcase name="same37" classname="probe.spec.js" time="0.005">
+<failure message="probe.spec.js:39:1 same37" type="FAILURE">
+<![CDATA[  probe.spec.js:39:1 › same37 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      37 | test('same35', async () => { expect(2).toBe(3); });
+      38 | test('same36', async () => { expect(2).toBe(3); });
+    > 39 | test('same37', async () => { expect(2).toBe(3); });
+         |                                        ^
+      40 | test('same38', async () => { expect(2).toBe(3); });
+      41 | test('same39', async () => { expect(2).toBe(3); });
+      42 | test('same40', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:39:40
+]]>
+</failure>
+</testcase>
+<testcase name="same38" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:40:1 same38" type="FAILURE">
+<![CDATA[  probe.spec.js:40:1 › same38 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      38 | test('same36', async () => { expect(2).toBe(3); });
+      39 | test('same37', async () => { expect(2).toBe(3); });
+    > 40 | test('same38', async () => { expect(2).toBe(3); });
+         |                                        ^
+      41 | test('same39', async () => { expect(2).toBe(3); });
+      42 | test('same40', async () => { expect(2).toBe(3); });
+      43 | test('same41', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:40:40
+]]>
+</failure>
+</testcase>
+<testcase name="same39" classname="probe.spec.js" time="0.005">
+<failure message="probe.spec.js:41:1 same39" type="FAILURE">
+<![CDATA[  probe.spec.js:41:1 › same39 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      39 | test('same37', async () => { expect(2).toBe(3); });
+      40 | test('same38', async () => { expect(2).toBe(3); });
+    > 41 | test('same39', async () => { expect(2).toBe(3); });
+         |                                        ^
+      42 | test('same40', async () => { expect(2).toBe(3); });
+      43 | test('same41', async () => { expect(2).toBe(3); });
+      44 | test('same42', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:41:40
+]]>
+</failure>
+</testcase>
+<testcase name="same40" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:42:1 same40" type="FAILURE">
+<![CDATA[  probe.spec.js:42:1 › same40 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      40 | test('same38', async () => { expect(2).toBe(3); });
+      41 | test('same39', async () => { expect(2).toBe(3); });
+    > 42 | test('same40', async () => { expect(2).toBe(3); });
+         |                                        ^
+      43 | test('same41', async () => { expect(2).toBe(3); });
+      44 | test('same42', async () => { expect(2).toBe(3); });
+      45 | test('same43', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:42:40
+]]>
+</failure>
+</testcase>
+<testcase name="same41" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:43:1 same41" type="FAILURE">
+<![CDATA[  probe.spec.js:43:1 › same41 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      41 | test('same39', async () => { expect(2).toBe(3); });
+      42 | test('same40', async () => { expect(2).toBe(3); });
+    > 43 | test('same41', async () => { expect(2).toBe(3); });
+         |                                        ^
+      44 | test('same42', async () => { expect(2).toBe(3); });
+      45 | test('same43', async () => { expect(2).toBe(3); });
+      46 | test('same44', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:43:40
+]]>
+</failure>
+</testcase>
+<testcase name="same42" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:44:1 same42" type="FAILURE">
+<![CDATA[  probe.spec.js:44:1 › same42 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      42 | test('same40', async () => { expect(2).toBe(3); });
+      43 | test('same41', async () => { expect(2).toBe(3); });
+    > 44 | test('same42', async () => { expect(2).toBe(3); });
+         |                                        ^
+      45 | test('same43', async () => { expect(2).toBe(3); });
+      46 | test('same44', async () => { expect(2).toBe(3); });
+      47 | test('same45', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:44:40
+]]>
+</failure>
+</testcase>
+<testcase name="same43" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:45:1 same43" type="FAILURE">
+<![CDATA[  probe.spec.js:45:1 › same43 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      43 | test('same41', async () => { expect(2).toBe(3); });
+      44 | test('same42', async () => { expect(2).toBe(3); });
+    > 45 | test('same43', async () => { expect(2).toBe(3); });
+         |                                        ^
+      46 | test('same44', async () => { expect(2).toBe(3); });
+      47 | test('same45', async () => { expect(2).toBe(3); });
+      48 | test('same46', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:45:40
+]]>
+</failure>
+</testcase>
+<testcase name="same44" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:46:1 same44" type="FAILURE">
+<![CDATA[  probe.spec.js:46:1 › same44 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      44 | test('same42', async () => { expect(2).toBe(3); });
+      45 | test('same43', async () => { expect(2).toBe(3); });
+    > 46 | test('same44', async () => { expect(2).toBe(3); });
+         |                                        ^
+      47 | test('same45', async () => { expect(2).toBe(3); });
+      48 | test('same46', async () => { expect(2).toBe(3); });
+      49 | test('same47', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:46:40
+]]>
+</failure>
+</testcase>
+<testcase name="same45" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:47:1 same45" type="FAILURE">
+<![CDATA[  probe.spec.js:47:1 › same45 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      45 | test('same43', async () => { expect(2).toBe(3); });
+      46 | test('same44', async () => { expect(2).toBe(3); });
+    > 47 | test('same45', async () => { expect(2).toBe(3); });
+         |                                        ^
+      48 | test('same46', async () => { expect(2).toBe(3); });
+      49 | test('same47', async () => { expect(2).toBe(3); });
+      50 | test('same48', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:47:40
+]]>
+</failure>
+</testcase>
+<testcase name="same46" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:48:1 same46" type="FAILURE">
+<![CDATA[  probe.spec.js:48:1 › same46 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      46 | test('same44', async () => { expect(2).toBe(3); });
+      47 | test('same45', async () => { expect(2).toBe(3); });
+    > 48 | test('same46', async () => { expect(2).toBe(3); });
+         |                                        ^
+      49 | test('same47', async () => { expect(2).toBe(3); });
+      50 | test('same48', async () => { expect(2).toBe(3); });
+      51 | test('same49', async () => { expect(2).toBe(3); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:48:40
+]]>
+</failure>
+</testcase>
+<testcase name="same47" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:49:1 same47" type="FAILURE">
+<![CDATA[  probe.spec.js:49:1 › same47 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      47 | test('same45', async () => { expect(2).toBe(3); });
+      48 | test('same46', async () => { expect(2).toBe(3); });
+    > 49 | test('same47', async () => { expect(2).toBe(3); });
+         |                                        ^
+      50 | test('same48', async () => { expect(2).toBe(3); });
+      51 | test('same49', async () => { expect(2).toBe(3); });
+      52 | test('distinct401', async () => { expect(401).toBe(500); });
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:49:40
+]]>
+</failure>
+</testcase>
+<testcase name="same48" classname="probe.spec.js" time="0.005">
+<failure message="probe.spec.js:50:1 same48" type="FAILURE">
+<![CDATA[  probe.spec.js:50:1 › same48 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      48 | test('same46', async () => { expect(2).toBe(3); });
+      49 | test('same47', async () => { expect(2).toBe(3); });
+    > 50 | test('same48', async () => { expect(2).toBe(3); });
+         |                                        ^
+      51 | test('same49', async () => { expect(2).toBe(3); });
+      52 | test('distinct401', async () => { expect(401).toBe(500); });
+      53 |
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:50:40
+]]>
+</failure>
+</testcase>
+<testcase name="same49" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:51:1 same49" type="FAILURE">
+<![CDATA[  probe.spec.js:51:1 › same49 ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      49 | test('same47', async () => { expect(2).toBe(3); });
+      50 | test('same48', async () => { expect(2).toBe(3); });
+    > 51 | test('same49', async () => { expect(2).toBe(3); });
+         |                                        ^
+      52 | test('distinct401', async () => { expect(401).toBe(500); });
+      53 |
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:51:40
+]]>
+</failure>
+</testcase>
+<testcase name="distinct401" classname="probe.spec.js" time="0.004">
+<failure message="probe.spec.js:52:1 distinct401" type="FAILURE">
+<![CDATA[  probe.spec.js:52:1 › distinct401 ─────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 500
+    Received: 401
+
+      50 | test('same48', async () => { expect(2).toBe(3); });
+      51 | test('same49', async () => { expect(2).toBe(3); });
+    > 52 | test('distinct401', async () => { expect(401).toBe(500); });
+         |                                               ^
+      53 |
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:52:47
+]]>
+</failure>
+</testcase>
+</testsuite>
+</testsuites>

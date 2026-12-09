@@ -1,0 +1,22 @@
+  Determining projects to restore...
+  Restored /tmp/fasttest-capture/t2/dotnet/Probe.csproj (in 239 ms).
+  Probe -> /tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll
+Test run for /tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll (.NETCoreApp,Version=v8.0)
+VSTest version 17.11.2 (x64)
+
+Starting test execution, please wait...
+A total of 1 test files matched the specified pattern.
+  Failed CalcTests.ÜnïcodéFäïls [< 1 ms]
+  Error Message:
+   Assert.Equal() Failure: Strings differ
+           ↓ (pos 0)
+Expected: "thé 💥"
+Actual:   "café"
+           ↑ (pos 0)
+  Stack Trace:
+     at CalcTests.ÜnïcodéFäïls() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 5
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+Results File: /home/hoang/orca/workspaces/fasttest/mission-trial-derive/tests/fixtures/dotnet/unicode/artifacts/results.trx
+
+Failed!  - Failed:     1, Passed:     1, Skipped:     0, Total:     2, Duration: 7 ms - Probe.dll (net8.0)

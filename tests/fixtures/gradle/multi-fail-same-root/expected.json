@@ -1,0 +1,2122 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same00(CalcTest.java:5)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 5,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same00()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same01(CalcTest.java:6)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 6,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same01()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same02(CalcTest.java:7)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 7,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same02()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same03(CalcTest.java:8)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 8,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same03()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same04(CalcTest.java:9)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 9,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same04()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same05(CalcTest.java:10)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 10,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same05()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same06(CalcTest.java:11)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 11,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same06()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same07(CalcTest.java:12)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 12,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same07()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same08(CalcTest.java:13)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 13,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same08()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same09(CalcTest.java:14)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 14,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same09()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same10(CalcTest.java:15)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 15,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same10()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same11(CalcTest.java:16)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 16,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same11()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same12(CalcTest.java:17)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 17,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same12()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same13(CalcTest.java:18)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 18,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same13()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same14(CalcTest.java:19)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 19,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same14()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same15(CalcTest.java:20)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 20,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same15()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same16(CalcTest.java:21)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 21,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same16()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same17(CalcTest.java:22)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 22,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same17()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same18(CalcTest.java:23)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 23,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same18()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same19(CalcTest.java:24)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 24,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same19()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same20(CalcTest.java:25)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 25,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same20()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same21(CalcTest.java:26)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 26,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same21()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same22(CalcTest.java:27)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 27,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same22()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same23(CalcTest.java:28)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 28,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same23()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same24(CalcTest.java:29)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 29,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same24()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same25(CalcTest.java:30)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 30,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same25()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same26(CalcTest.java:31)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 31,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same26()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same27(CalcTest.java:32)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 32,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same27()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same28(CalcTest.java:33)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 33,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same28()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same29(CalcTest.java:34)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 34,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same29()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same30(CalcTest.java:35)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 35,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same30()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same31(CalcTest.java:36)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 36,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same31()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same32(CalcTest.java:37)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 37,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same32()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same33(CalcTest.java:38)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 38,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same33()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same34(CalcTest.java:39)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 39,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same34()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same35(CalcTest.java:40)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 40,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same35()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same36(CalcTest.java:41)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 41,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same36()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same37(CalcTest.java:42)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 42,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same37()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same38(CalcTest.java:43)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 43,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same38()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same39(CalcTest.java:44)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 44,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same39()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same40(CalcTest.java:45)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 45,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same40()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same41(CalcTest.java:46)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 46,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same41()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same42(CalcTest.java:47)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 47,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same42()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same43(CalcTest.java:48)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 48,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same43()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same44(CalcTest.java:49)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 49,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same44()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same45(CalcTest.java:50)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 50,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same45()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same46(CalcTest.java:51)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 51,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same46()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same47(CalcTest.java:52)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 52,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same47()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same48(CalcTest.java:53)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 53,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same48()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 2 but was: 3\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.same49(CalcTest.java:54)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 54,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same49()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: expected: 401 but was: 500\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)\n\tat app//com.example.CalcTest.distinct401(CalcTest.java:55)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 55,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "distinct401()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "gradle",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same00()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same01()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same02()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same03()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same04()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same05()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same06()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same07()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same08()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same09()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same10()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same11()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same12()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same13()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same14()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same15()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same16()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same17()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same18()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same19()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same20()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same21()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same22()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same23()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same24()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same25()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same26()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same27()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same28()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same29()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same30()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same31()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same32()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same33()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same34()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same35()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same36()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same37()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same38()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same39()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same40()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same41()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same42()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same43()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same44()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same45()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same46()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same47()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same48()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "same49()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "distinct401()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 51,
+  "totals": {
+    "errored": 0,
+    "failed": 51,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

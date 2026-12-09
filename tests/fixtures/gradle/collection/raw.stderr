@@ -1,0 +1,24 @@
+/tmp/fasttest-capture/t2/gradle/src/test/java/com/example/CalcTest.java:4: error: cannot find symbol
+    @Test void broken() { thisSymbolDoesNotExist(); }
+                          ^
+  symbol:   method thisSymbolDoesNotExist()
+  location: class CalcTest
+1 error
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':compileTestJava'.
+> Compilation failed; see the compiler output below.
+  /tmp/fasttest-capture/t2/gradle/src/test/java/com/example/CalcTest.java:4: error: cannot find symbol
+      @Test void broken() { thisSymbolDoesNotExist(); }
+                            ^
+    symbol:   method thisSymbolDoesNotExist()
+    location: class CalcTest
+  1 error
+
+* Try:
+> Check your code and dependencies to fix the compilation error(s)
+> Run with --scan to generate a Build Scan (Powered by Develocity).
+
+BUILD FAILED in 492ms

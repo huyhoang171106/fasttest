@@ -1,0 +1,9 @@
+framework = "go"
+case = "multi-fail-same-root"
+runner = "go"
+runner_version = "go go1.27.1 linux/amd64"
+command = "go test -json ./..."
+captured_at = "2026-12-09"
+exit_kind = "code:1"
+invocation = "test"
+doctests_present = false

@@ -1,0 +1,50 @@
+<testsuites id="" name="" tests="6" failures="2" skipped="0" errors="0" time="0.894449">
+<testsuite name="probe.spec.js" timestamp="2026-12-09T17:41:07.918Z" hostname="" tests="6" failures="2" skipped="0" time="0.014" errors="0">
+<testcase name="add 1+1=2" classname="probe.spec.js" time="0.005">
+</testcase>
+<testcase name="add 2+2=4" classname="probe.spec.js" time="0.001">
+</testcase>
+<testcase name="add 3+3=7" classname="probe.spec.js" time="0.002">
+<failure message="probe.spec.js:3:3 add 3+3=7" type="FAILURE">
+<![CDATA[  probe.spec.js:3:3 › add 3+3=7 ────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 7
+    Received: 6
+
+      1 | const { test, expect } = require('@playwright/test');
+      2 | for (const [a, b, want] of [[1, 1, 2], [2, 2, 4], [3, 3, 7], [4, 4, 8], [5, 5, 10], [6, 6, 13]]) {
+    > 3 |   test(`add ${a}+${b}=${want}`, async () => { expect(a + b).toBe(want); });
+        |                                                             ^
+      4 | }
+      5 |
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:3:61
+]]>
+</failure>
+</testcase>
+<testcase name="add 4+4=8" classname="probe.spec.js" time="0.003">
+</testcase>
+<testcase name="add 5+5=10" classname="probe.spec.js" time="0.001">
+</testcase>
+<testcase name="add 6+6=13" classname="probe.spec.js" time="0.002">
+<failure message="probe.spec.js:3:3 add 6+6=13" type="FAILURE">
+<![CDATA[  probe.spec.js:3:3 › add 6+6=13 ───────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 13
+    Received: 12
+
+      1 | const { test, expect } = require('@playwright/test');
+      2 | for (const [a, b, want] of [[1, 1, 2], [2, 2, 4], [3, 3, 7], [4, 4, 8], [5, 5, 10], [6, 6, 13]]) {
+    > 3 |   test(`add ${a}+${b}=${want}`, async () => { expect(a + b).toBe(want); });
+        |                                                             ^
+      4 | }
+      5 |
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:3:61
+]]>
+</failure>
+</testcase>
+</testsuite>
+</testsuites>

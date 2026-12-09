@@ -11,10 +11,19 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use fasttest_core::adapters::cargo::CargoParser;
+use fasttest_core::adapters::clippy::ClippyParser;
+use fasttest_core::adapters::dotnet::DotnetParser;
+use fasttest_core::adapters::eslint::EslintParser;
 use fasttest_core::adapters::generic::GenericParser;
+use fasttest_core::adapters::go::GoParser;
+use fasttest_core::adapters::gradle::GradleParser;
 use fasttest_core::adapters::igl::IglParser;
+use fasttest_core::adapters::jest::JestParser;
+use fasttest_core::adapters::maven::MavenParser;
 use fasttest_core::adapters::nextest::NextestParser;
+use fasttest_core::adapters::playwright::PlaywrightParser;
 use fasttest_core::adapters::pytest::PytestParser;
+use fasttest_core::adapters::ruff::RuffParser;
 use fasttest_core::adapters::tsc::TscParser;
 use fasttest_core::adapters::vitest::VitestParser;
 use fasttest_core::{
@@ -112,6 +121,15 @@ fn parser_for(fw: &str) -> &'static dyn Parser {
     static VITEST: VitestParser = VitestParser;
     static TSC: TscParser = TscParser;
     static GENERIC: GenericParser = GenericParser;
+    static GO: GoParser = GoParser;
+    static JEST: JestParser = JestParser;
+    static ESLINT: EslintParser = EslintParser;
+    static RUFF: RuffParser = RuffParser;
+    static CLIPPY: ClippyParser = ClippyParser;
+    static MAVEN: MavenParser = MavenParser;
+    static GRADLE: GradleParser = GradleParser;
+    static DOTNET: DotnetParser = DotnetParser;
+    static PLAYWRIGHT: PlaywrightParser = PlaywrightParser;
     match fw {
         "nextest" | "junit" => &NEXTTEST,
         "igl" => &IGL,
@@ -119,6 +137,15 @@ fn parser_for(fw: &str) -> &'static dyn Parser {
         "vitest" => &VITEST,
         "tsc" => &TSC,
         "generic" => &GENERIC,
+        "go" => &GO,
+        "jest" => &JEST,
+        "eslint" => &ESLINT,
+        "ruff" => &RUFF,
+        "clippy" => &CLIPPY,
+        "maven" => &MAVEN,
+        "gradle" => &GRADLE,
+        "dotnet" => &DOTNET,
+        "playwright" => &PLAYWRIGHT,
         _ => &CARGO,
     }
 }
@@ -147,9 +174,17 @@ fn normalize_str(s: &str) -> String {
             "vitest hash regex",
         )
     });
+    static GOROOT: OnceLock<Regex> = OnceLock::new();
+    let goroot = GOROOT.get_or_init(|| {
+        must(
+            Regex::new(r"/(?:[A-Za-z0-9_.-]+/)*?src/(testing|runtime)/"),
+            "goroot regex",
+        )
+    });
     let s = pid.replace_all(s, "thread '$1' (PID)").into_owned();
     let s = hash.replace_all(&s, "$1-HASH").into_owned();
     let s = vhash.replace_all(&s, "run.HASH.js").into_owned();
+    let s = goroot.replace_all(&s, "/$$GOROOT/src/$1/").into_owned();
     root.replace_all(&s, "$$PROJ").into_owned()
 }
 
@@ -897,6 +932,531 @@ fn tier1_fixture_matrix_present() {
                 .unwrap_or_else(|e| panic!("{fw}/{case} fixture.toml: {e}"));
             for key in ["runner_version", "command", "captured_at", "exit_kind"] {
                 assert!(toml.contains(key), "{fw}/{case} fixture.toml lacks {key}");
+            }
+        }
+    }
+}
+
+#[test]
+fn go_goldens() {
+    check("go", "pass", 2, 0, 1, "passed", true, 0, "");
+    check("go", "fail", 1, 1, 0, "failed", false, 1, "");
+    check(
+        "go",
+        "multi-fail-same-root",
+        0,
+        52,
+        0,
+        "failed",
+        false,
+        1,
+        "",
+    );
+    check("go", "collection", 0, 0, 0, "failed", false, 1, "");
+    check("go", "crash", 0, 1, 0, "failed", false, 1, "");
+    check("go", "timeout-partial", 2, 0, 0, "timeout", false, 4, "");
+    check("go", "empty", 0, 0, 0, "no_tests", false, 5, "");
+    check("go", "malformed", 1, 0, 0, "failed", false, 1, "");
+    check("go", "huge", 1200, 2, 0, "failed", false, 1, "");
+    check("go", "parametrized", 9, 1, 0, "failed", false, 1, "");
+    check("go", "unicode", 1, 1, 0, "failed", false, 1, "");
+}
+
+#[test]
+fn jest_goldens() {
+    check("jest", "pass", 1, 0, 1, "passed", true, 0, "");
+    check("jest", "fail", 1, 1, 0, "failed", false, 1, "");
+    check(
+        "jest",
+        "multi-fail-same-root",
+        0,
+        51,
+        0,
+        "failed",
+        false,
+        1,
+        "",
+    );
+    check("jest", "collection", 0, 0, 0, "failed", false, 1, "");
+    check(
+        "jest",
+        "timeout-partial",
+        0,
+        0,
+        0,
+        "timeout",
+        false,
+        4,
+        "artifact_missing_text_fallback",
+    );
+    check("jest", "empty", 0, 0, 0, "no_tests", false, 5, "");
+    check(
+        "jest",
+        "malformed",
+        0,
+        0,
+        0,
+        "failed",
+        false,
+        1,
+        "parse_error",
+    );
+    check("jest", "huge", 1200, 2, 0, "failed", false, 1, "");
+    check("jest", "parametrized", 3, 1, 0, "failed", false, 1, "");
+    check("jest", "unicode", 1, 1, 0, "failed", false, 1, "");
+}
+
+#[test]
+fn eslint_goldens() {
+    check("eslint", "pass", 0, 0, 0, "passed", true, 0, "");
+    check("eslint", "fail", 0, 0, 0, "failed", false, 1, "");
+    check(
+        "eslint",
+        "multi-fail-same-root",
+        0,
+        0,
+        0,
+        "failed",
+        false,
+        1,
+        "",
+    );
+    check("eslint", "collection", 0, 0, 0, "failed", false, 1, "");
+    check(
+        "eslint",
+        "timeout-partial",
+        0,
+        0,
+        0,
+        "timeout",
+        false,
+        4,
+        "",
+    );
+    check("eslint", "empty", 0, 0, 0, "passed", true, 0, "");
+    check(
+        "eslint",
+        "malformed",
+        0,
+        0,
+        0,
+        "failed",
+        false,
+        1,
+        "parse_error",
+    );
+    check("eslint", "huge", 0, 0, 0, "failed", false, 1, "");
+    check("eslint", "parametrized", 0, 0, 0, "failed", false, 1, "");
+    check("eslint", "unicode", 0, 0, 0, "failed", false, 1, "");
+}
+
+#[test]
+fn ruff_goldens() {
+    check("ruff", "pass", 0, 0, 0, "passed", true, 0, "");
+    check("ruff", "fail", 0, 0, 0, "failed", false, 1, "");
+    check(
+        "ruff",
+        "multi-fail-same-root",
+        0,
+        0,
+        0,
+        "failed",
+        false,
+        1,
+        "",
+    );
+    check("ruff", "collection", 0, 0, 0, "failed", false, 1, "");
+    check("ruff", "timeout-partial", 0, 0, 0, "timeout", false, 4, "");
+    check("ruff", "empty", 0, 0, 0, "passed", true, 0, "");
+    check(
+        "ruff",
+        "malformed",
+        0,
+        0,
+        0,
+        "failed",
+        false,
+        1,
+        "parse_error",
+    );
+    check("ruff", "huge", 0, 0, 0, "failed", false, 1, "");
+    check("ruff", "parametrized", 0, 0, 0, "failed", false, 1, "");
+    check("ruff", "unicode", 0, 0, 0, "failed", false, 1, "");
+}
+
+#[test]
+fn clippy_goldens() {
+    check("clippy", "pass", 0, 0, 0, "passed", true, 0, "");
+    check("clippy", "fail", 0, 0, 0, "failed", false, 1, "");
+    check(
+        "clippy",
+        "multi-fail-same-root",
+        0,
+        0,
+        0,
+        "failed",
+        false,
+        1,
+        "",
+    );
+    check("clippy", "collection", 0, 0, 0, "failed", false, 1, "");
+    check(
+        "clippy",
+        "timeout-partial",
+        0,
+        0,
+        0,
+        "timeout",
+        false,
+        4,
+        "",
+    );
+    check("clippy", "empty", 0, 0, 0, "passed", true, 0, "");
+    check("clippy", "malformed", 0, 0, 0, "failed", false, 1, "");
+    check("clippy", "huge", 0, 0, 0, "failed", false, 1, "");
+    check("clippy", "parametrized", 0, 0, 0, "failed", false, 1, "");
+    check("clippy", "unicode", 0, 0, 0, "failed", false, 1, "");
+}
+
+#[test]
+fn maven_goldens() {
+    check("maven", "pass", 2, 0, 0, "passed", true, 0, "");
+    check("maven", "fail", 1, 1, 0, "failed", false, 1, "");
+    check(
+        "maven",
+        "multi-fail-same-root",
+        0,
+        51,
+        0,
+        "failed",
+        false,
+        1,
+        "",
+    );
+    check(
+        "maven",
+        "collection",
+        0,
+        0,
+        0,
+        "failed",
+        false,
+        1,
+        "junit_missing_text_fallback",
+    );
+    check(
+        "maven",
+        "timeout-partial",
+        0,
+        0,
+        0,
+        "timeout",
+        false,
+        4,
+        "junit_missing_text_fallback",
+    );
+    check(
+        "maven",
+        "empty",
+        0,
+        0,
+        0,
+        "no_tests",
+        false,
+        5,
+        "junit_missing_text_fallback",
+    );
+    check(
+        "maven",
+        "malformed",
+        1,
+        0,
+        0,
+        "failed",
+        false,
+        1,
+        "parse_error",
+    );
+    check("maven", "huge", 1200, 2, 0, "failed", false, 1, "");
+    check("maven", "parametrized", 4, 2, 0, "failed", false, 1, "");
+    check("maven", "unicode", 1, 1, 0, "failed", false, 1, "");
+}
+
+#[test]
+fn gradle_goldens() {
+    check("gradle", "pass", 2, 0, 0, "passed", true, 0, "");
+    check("gradle", "fail", 1, 1, 0, "failed", false, 1, "");
+    check(
+        "gradle",
+        "multi-fail-same-root",
+        0,
+        51,
+        0,
+        "failed",
+        false,
+        1,
+        "",
+    );
+    check(
+        "gradle",
+        "collection",
+        0,
+        0,
+        0,
+        "failed",
+        false,
+        1,
+        "junit_missing_text_fallback",
+    );
+    check(
+        "gradle",
+        "timeout-partial",
+        0,
+        0,
+        0,
+        "timeout",
+        false,
+        4,
+        "junit_missing_text_fallback",
+    );
+    check(
+        "gradle",
+        "empty",
+        0,
+        0,
+        0,
+        "no_tests",
+        false,
+        5,
+        "junit_missing_text_fallback",
+    );
+    check(
+        "gradle",
+        "malformed",
+        1,
+        0,
+        0,
+        "failed",
+        false,
+        1,
+        "parse_error",
+    );
+    check("gradle", "huge", 1200, 2, 0, "failed", false, 1, "");
+    check("gradle", "parametrized", 4, 2, 0, "failed", false, 1, "");
+    check("gradle", "unicode", 1, 1, 0, "failed", false, 1, "");
+}
+
+#[test]
+fn dotnet_goldens() {
+    check("dotnet", "pass", 2, 0, 1, "passed", true, 0, "");
+    check("dotnet", "fail", 1, 1, 0, "failed", false, 1, "");
+    check(
+        "dotnet",
+        "multi-fail-same-root",
+        0,
+        51,
+        0,
+        "failed",
+        false,
+        1,
+        "",
+    );
+    check(
+        "dotnet",
+        "collection",
+        0,
+        0,
+        0,
+        "failed",
+        false,
+        1,
+        "artifact_missing_text_fallback",
+    );
+    check(
+        "dotnet",
+        "timeout-partial",
+        0,
+        0,
+        0,
+        "timeout",
+        false,
+        4,
+        "artifact_missing_text_fallback",
+    );
+    check("dotnet", "empty", 0, 0, 0, "no_tests", false, 5, "");
+    check(
+        "dotnet",
+        "malformed",
+        1,
+        0,
+        0,
+        "failed",
+        false,
+        1,
+        "parse_error",
+    );
+    check("dotnet", "huge", 1200, 2, 0, "failed", false, 1, "");
+    check("dotnet", "parametrized", 4, 2, 0, "failed", false, 1, "");
+    check("dotnet", "unicode", 1, 1, 0, "failed", false, 1, "");
+}
+
+#[test]
+fn playwright_goldens() {
+    check("playwright", "pass", 2, 0, 1, "passed", true, 0, "");
+    check("playwright", "fail", 1, 1, 0, "failed", false, 1, "");
+    check(
+        "playwright",
+        "multi-fail-same-root",
+        0,
+        51,
+        0,
+        "failed",
+        false,
+        1,
+        "",
+    );
+    check("playwright", "collection", 0, 0, 0, "failed", false, 1, "");
+    check(
+        "playwright",
+        "timeout-partial",
+        0,
+        2,
+        0,
+        "timeout",
+        false,
+        4,
+        "junit_missing_text_fallback",
+    );
+    check("playwright", "empty", 0, 0, 0, "no_tests", false, 5, "");
+    check(
+        "playwright",
+        "malformed",
+        1,
+        0,
+        0,
+        "failed",
+        false,
+        1,
+        "parse_error",
+    );
+    check("playwright", "huge", 400, 2, 0, "failed", false, 1, "");
+    check(
+        "playwright",
+        "parametrized",
+        4,
+        2,
+        0,
+        "failed",
+        false,
+        1,
+        "",
+    );
+    check("playwright", "unicode", 1, 1, 0, "failed", false, 1, "");
+}
+
+/// VAL-ADAPT2-001 matrix presence (mirrors the Tier-1 matrix):
+/// every Tier-2 framework ships the full case set captured from
+/// real runners (malformed hand-written excepted).
+#[test]
+fn tier2_fixture_matrix_present() {
+    let base: &[&str] = &[
+        "pass",
+        "fail",
+        "multi-fail-same-root",
+        "collection",
+        "timeout-partial",
+        "empty",
+        "malformed",
+        "huge",
+        "parametrized",
+        "unicode",
+    ];
+    for fw in [
+        "go",
+        "jest",
+        "eslint",
+        "ruff",
+        "clippy",
+        "maven",
+        "gradle",
+        "dotnet",
+        "playwright",
+    ] {
+        let mut cases: Vec<&str> = base.to_vec();
+        if fw == "go" {
+            cases.push("crash");
+        }
+        for case in cases {
+            let dir = fixtures_root().join(fw).join(case);
+            assert!(dir.is_dir(), "{fw}/{case} missing");
+            for f in ["raw.stdout", "raw.stderr", "fixture.toml"] {
+                assert!(dir.join(f).exists(), "{fw}/{case}/{f} missing");
+            }
+            let toml = std::fs::read_to_string(dir.join("fixture.toml"))
+                .unwrap_or_else(|e| panic!("{fw}/{case} fixture.toml: {e}"));
+            for key in ["runner_version", "command", "captured_at", "exit_kind"] {
+                assert!(toml.contains(key), "{fw}/{case} fixture.toml lacks {key}");
+            }
+        }
+    }
+}
+
+/// VAL-ADAPT2-003 robustness: Tier-2 parsers never panic on
+/// truncated/mutated streams or artifacts (byte-boundary and
+/// slice arithmetic regressions included).
+#[test]
+fn tier2_parsers_never_panic_on_truncation() {
+    let cases = [
+        "pass",
+        "fail",
+        "multi-fail-same-root",
+        "collection",
+        "timeout-partial",
+        "empty",
+        "malformed",
+        "huge",
+        "parametrized",
+        "unicode",
+    ];
+    for fw in [
+        "go",
+        "jest",
+        "eslint",
+        "ruff",
+        "clippy",
+        "maven",
+        "gradle",
+        "dotnet",
+        "playwright",
+    ] {
+        for case in cases {
+            let dir = fixtures_root().join(fw).join(case);
+            if !dir.join("fixture.toml").exists() {
+                continue;
+            }
+            let (fx, _) = read_fixture(fw, case);
+            let parser = parser_for(fw);
+            let cuts = [
+                0usize,
+                1,
+                7,
+                64,
+                fx.stdout.len() / 2,
+                fx.stdout.len().saturating_sub(1),
+            ];
+            for cut in cuts {
+                let mut ctx = ParseCtx::new(fx.exit, fx.invocation);
+                ctx.artifacts = fx
+                    .artifacts
+                    .iter()
+                    .map(|a| ArtifactInput {
+                        name: a.name.clone(),
+                        bytes: a.bytes[..a.bytes.len() / 2].to_vec(),
+                    })
+                    .collect();
+                let mut so = Cursor::new(fx.stdout[..cut.min(fx.stdout.len())].to_vec());
+                let mut se = Cursor::new(fx.stderr.clone());
+                let _ = parser.parse(&mut so, &mut se, &ctx);
             }
         }
     }

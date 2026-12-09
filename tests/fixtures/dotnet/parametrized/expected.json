@@ -1,0 +1,177 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Adds(Int32 a, Int32 b, Int32 want)",
+          "line": 11,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 7\nActual:   6\nat CalcTests.Adds(Int32 a, Int32 b, Int32 want) in $PROJ/dotnet/UnitTest1.cs:line 11\n   at InvokeStub_CalcTests.Adds(Object, Span`1)\n   at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 11,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Adds",
+        "params": "a: 3, b: 3, want: 7",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Adds(Int32 a, Int32 b, Int32 want)",
+          "line": 11,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 13\nActual:   12\nat CalcTests.Adds(Int32 a, Int32 b, Int32 want) in $PROJ/dotnet/UnitTest1.cs:line 11\n   at InvokeStub_CalcTests.Adds(Object, Span`1)\n   at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 11,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Adds",
+        "params": "a: 6, b: 6, want: 13",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "dotnet",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Adds",
+        "params": "a: 2, b: 2, want: 4",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Adds",
+        "params": "a: 1, b: 1, want: 2",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Adds",
+        "params": "a: 5, b: 5, want: 10",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Adds",
+        "params": "a: 4, b: 4, want: 8",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Adds",
+        "params": "a: 3, b: 3, want: 7",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Adds",
+        "params": "a: 6, b: 6, want: 13",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 6,
+  "totals": {
+    "errored": 0,
+    "failed": 2,
+    "not_run": 0,
+    "passed": 4,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

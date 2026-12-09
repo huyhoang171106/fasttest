@@ -1,0 +1,3 @@
+{"Time":"2026-12-10T00:00:00Z","Action":"run","Package":"example.com/t2","Test":"TestTruncated"}
+{"Time":"2026-12-10T00:00:01Z","Action":"pass","Package":"example.com/t2","Test":"TestTruncated","Elapsed":0.01}
+{"Action":"output","Package":"example.com/t2","Test":"TestTruncated","Output":"trailing garbage {not json

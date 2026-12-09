@@ -1,0 +1,13 @@
+{"Time":"2026-12-10T00:38:12.871909842+07:00","Action":"start","Package":"example.com/t2"}
+{"Time":"2026-12-10T00:38:12.874243717+07:00","Action":"run","Package":"example.com/t2","Test":"TestÜnïcodéPässes"}
+{"Time":"2026-12-10T00:38:12.874287048+07:00","Action":"output","Package":"example.com/t2","Test":"TestÜnïcodéPässes","Output":"=== RUN   TestÜnïcodéPässes\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:12.874306707+07:00","Action":"output","Package":"example.com/t2","Test":"TestÜnïcodéPässes","Output":"--- PASS: TestÜnïcodéPässes (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:12.874310896+07:00","Action":"pass","Package":"example.com/t2","Test":"TestÜnïcodéPässes","Elapsed":0}
+{"Time":"2026-12-10T00:38:12.874315071+07:00","Action":"run","Package":"example.com/t2","Test":"TestÜnïcodéFäïls"}
+{"Time":"2026-12-10T00:38:12.874317018+07:00","Action":"output","Package":"example.com/t2","Test":"TestÜnïcodéFäïls","Output":"=== RUN   TestÜnïcodéFäïls\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:12.874320502+07:00","Action":"output","Package":"example.com/t2","Test":"TestÜnïcodéFäïls","Output":"    a_test.go:6: échec 💥 unexpected ünïcodé\n","OutputType":"error"}
+{"Time":"2026-12-10T00:38:12.874323154+07:00","Action":"output","Package":"example.com/t2","Test":"TestÜnïcodéFäïls","Output":"--- FAIL: TestÜnïcodéFäïls (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:12.874325073+07:00","Action":"fail","Package":"example.com/t2","Test":"TestÜnïcodéFäïls","Elapsed":0}
+{"Time":"2026-12-10T00:38:12.874326781+07:00","Action":"output","Package":"example.com/t2","Output":"FAIL\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:12.874561195+07:00","Action":"output","Package":"example.com/t2","Output":"FAIL\texample.com/t2\t0.002s\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:12.87457857+07:00","Action":"fail","Package":"example.com/t2","Elapsed":0.003}

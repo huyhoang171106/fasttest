@@ -1,0 +1,92 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "FAILURE",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": 45,
+          "file": "$PROJ/pw/probe.spec.js",
+          "func": null,
+          "line": 3,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "probe.spec.js:3:1 › fails 401 ────────────────────────────────────────────────────────────────────\n\n    Error: expect(received).toBe(expected) // Object.is equality\n\n    Expected: 200\n    Received: 401\n\n      1 | const { test, expect } = require('@playwright/test');\n      2 | test('passes', async () => { expect(1 + 1).toBe(2); });\n    > 3 | test('fails 401', async () => { expect(401).toBe(200); });\n        |                                             ^\n      4 |\n        at $PROJ/pw/probe.spec.js:3:45",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": 45,
+        "file": "$PROJ/pw/probe.spec.js",
+        "line": 3,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "",
+        "name": "fails 401",
+        "params": "",
+        "suite": [
+          "probe.spec.js"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "playwright",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "",
+        "name": "passes",
+        "params": "",
+        "suite": [
+          "probe.spec.js"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "",
+        "name": "fails 401",
+        "params": "",
+        "suite": [
+          "probe.spec.js"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 2,
+  "totals": {
+    "errored": 0,
+    "failed": 1,
+    "not_run": 0,
+    "passed": 1,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

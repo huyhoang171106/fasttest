@@ -1,0 +1,64 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "ruff_json_parse_error",
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "parsed",
+        "outcome": "parsed"
+      },
+      "frames": [],
+      "kind": "parse_error",
+      "message": "ruff json parse_error: EOF while parsing a string at line 1 column 131",
+      "origin": "harness",
+      "raw_span": null,
+      "site": null,
+      "test": null
+    },
+    {
+      "error_type": "nonzero_exit_without_parsed_failures",
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "parsed",
+        "outcome": "parsed"
+      },
+      "frames": [],
+      "kind": "parse_error",
+      "message": "nonzero exit without parsed failures",
+      "origin": "harness",
+      "raw_span": null,
+      "site": null,
+      "test": null
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "contradicts:nonzero_exit_without_parsed_failures",
+  "framework": "ruff",
+  "incomplete": true,
+  "invocation": "lint",
+  "lint_warnings": 0,
+  "min_evidence": "parsed",
+  "outcomes": [],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 0,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": [
+    "parse_error"
+  ]
+}

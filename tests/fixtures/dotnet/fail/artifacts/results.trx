@@ -1,0 +1,63 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="227fb0da-e96b-42c2-bc17-a2bfdb4973a3" name="@hoang-LOQ-15IAX9 2026-12-10 00:39:45" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-10T00:39:45.1597461+07:00" queuing="2026-12-10T00:39:45.1597462+07:00" start="2026-12-10T00:39:44.7399402+07:00" finish="2026-12-10T00:39:45.1647602+07:00" />
+  <TestSettings name="default" id="bd67f010-6667-4613-b282-c8a18f1c60ce">
+    <Deployment runDeploymentRoot="_hoang-LOQ-15IAX9_2026-12-10_00_39_45" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="d0003edc-ef9a-434b-b62a-a541e0103250" testId="4724722a-0428-6677-ecb7-33a990936be3" testName="CalcTests.Fails401" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0036661" startTime="2026-12-10T00:39:45.0799530+07:00" endTime="2026-12-10T00:39:45.0799647+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="d0003edc-ef9a-434b-b62a-a541e0103250">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 200
+Actual:   401</Message>
+          <StackTrace>   at CalcTests.Fails401() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 5
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="3359665e-8028-4cab-b1ed-996ec6cd8bda" testId="99c8eef2-4602-169e-ad68-2ca710b47519" testName="CalcTests.Passes" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0006272" startTime="2026-12-10T00:39:45.0820425+07:00" endTime="2026-12-10T00:39:45.0820425+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="3359665e-8028-4cab-b1ed-996ec6cd8bda" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="CalcTests.Fails401" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="4724722a-0428-6677-ecb7-33a990936be3">
+      <Execution id="d0003edc-ef9a-434b-b62a-a541e0103250" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Fails401" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Passes" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="99c8eef2-4602-169e-ad68-2ca710b47519">
+      <Execution id="3359665e-8028-4cab-b1ed-996ec6cd8bda" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Passes" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="4724722a-0428-6677-ecb7-33a990936be3" executionId="d0003edc-ef9a-434b-b62a-a541e0103250" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="99c8eef2-4602-169e-ad68-2ca710b47519" executionId="3359665e-8028-4cab-b1ed-996ec6cd8bda" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Failed">
+    <Counters total="2" executed="2" passed="1" failed="1" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.5.3.1+6b60a9e56a (64-bit .NET 8.0.34)
+[xUnit.net 00:00:00.04]   Discovering: Probe
+[xUnit.net 00:00:00.06]   Discovered:  Probe
+[xUnit.net 00:00:00.06]   Starting:    Probe
+[xUnit.net 00:00:00.10]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.10]       Expected: 200
+[xUnit.net 00:00:00.10]       Actual:   401
+[xUnit.net 00:00:00.10]       Stack Trace:
+[xUnit.net 00:00:00.10]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(5,0): at CalcTests.Fails401()
+[xUnit.net 00:00:00.10]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.10]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.10]   Finished:    Probe
+</StdOut>
+    </Output>
+    <RunInfos>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:45.0788656+07:00">
+        <Text>[xUnit.net 00:00:00.09]     CalcTests.Fails401 [FAIL]</Text>
+      </RunInfo>
+    </RunInfos>
+  </ResultSummary>
+</TestRun>

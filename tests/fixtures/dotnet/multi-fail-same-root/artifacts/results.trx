@@ -1,0 +1,1407 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="ee7a9f18-9450-441e-bf8f-bf2505dd2aff" name="@hoang-LOQ-15IAX9 2026-12-10 00:39:46" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-10T00:39:46.9371965+07:00" queuing="2026-12-10T00:39:46.9371966+07:00" start="2026-12-10T00:39:46.5391310+07:00" finish="2026-12-10T00:39:46.9538964+07:00" />
+  <TestSettings name="default" id="cf42ecd0-84d6-4147-82bd-7392320a2572">
+    <Deployment runDeploymentRoot="_hoang-LOQ-15IAX9_2026-12-10_00_39_46" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="ce0280ea-9895-4259-a7ca-a044a770e2b6" testId="a53f75e9-61e4-536b-1f1b-9d7d6295254a" testName="CalcTests.Same27" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000608" startTime="2026-12-10T00:39:46.9116084+07:00" endTime="2026-12-10T00:39:46.9116084+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="ce0280ea-9895-4259-a7ca-a044a770e2b6">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same27() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 31
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="2ca56e34-7254-4f58-9c62-d4995a64447c" testId="02e2cec9-42c2-09df-4289-8e7f5f53f638" testName="CalcTests.Same33" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000613" startTime="2026-12-10T00:39:46.9117492+07:00" endTime="2026-12-10T00:39:46.9117493+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="2ca56e34-7254-4f58-9c62-d4995a64447c">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same33() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 37
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="4458f4e5-4a6e-4774-b34c-0e644ffdc305" testId="f8b040f5-0432-2313-a32b-9ef6974e947e" testName="CalcTests.Same24" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000760" startTime="2026-12-10T00:39:46.9104084+07:00" endTime="2026-12-10T00:39:46.9104084+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="4458f4e5-4a6e-4774-b34c-0e644ffdc305">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same24() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 28
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="98d15fe1-6732-4709-9037-74d0a133fc47" testId="7310f05b-a398-14bd-0877-06051cf65bb6" testName="CalcTests.Same12" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000656" startTime="2026-12-10T00:39:46.9075510+07:00" endTime="2026-12-10T00:39:46.9075511+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="98d15fe1-6732-4709-9037-74d0a133fc47">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same12() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 16
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="b1d3d16b-5761-467f-8a2e-f57b1bd98e19" testId="bc5b92f8-4b6b-0779-0ece-4aa1f485309f" testName="CalcTests.Same40" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000599" startTime="2026-12-10T00:39:46.9116793+07:00" endTime="2026-12-10T00:39:46.9116794+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="b1d3d16b-5761-467f-8a2e-f57b1bd98e19">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same40() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 44
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="023c2580-24e4-4190-a052-e42fc94f9eee" testId="5edca758-991a-12ad-4e61-4f410e41e415" testName="CalcTests.Same38" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000621" startTime="2026-12-10T00:39:46.9118202+07:00" endTime="2026-12-10T00:39:46.9118203+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="023c2580-24e4-4190-a052-e42fc94f9eee">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same38() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 42
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="c621d92d-9a0e-47d4-93a9-61c8e1ee36bb" testId="74164622-3386-b0e1-2609-fe8e36be9c29" testName="CalcTests.Same43" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000621" startTime="2026-12-10T00:39:46.9112276+07:00" endTime="2026-12-10T00:39:46.9112276+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="c621d92d-9a0e-47d4-93a9-61c8e1ee36bb">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same43() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 47
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="38bed7cb-6d9f-4aba-883e-30bcdeeec9c5" testId="fbb17d07-0b01-cb1a-ce1f-31f3ed6e42ba" testName="CalcTests.Same18" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000838" startTime="2026-12-10T00:39:46.8846108+07:00" endTime="2026-12-10T00:39:46.8846109+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="38bed7cb-6d9f-4aba-883e-30bcdeeec9c5">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same18() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 22
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="7caef4de-93ee-463f-8abf-2d8737a0d91e" testId="4fc25339-943e-826a-3cf8-26839ba9e114" testName="CalcTests.Same23" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000636" startTime="2026-12-10T00:39:46.9074648+07:00" endTime="2026-12-10T00:39:46.9074649+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="7caef4de-93ee-463f-8abf-2d8737a0d91e">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same23() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 27
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="14d3063f-f87c-4102-ba74-adfd71c51c6e" testId="76ec40c1-3e46-d9c9-8129-7aad395b8e0a" testName="CalcTests.Same05" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000712" startTime="2026-12-10T00:39:46.9098220+07:00" endTime="2026-12-10T00:39:46.9098222+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="14d3063f-f87c-4102-ba74-adfd71c51c6e">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same05() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 9
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="908fe161-de82-46a3-b7fd-86e38f9334d6" testId="9a7ea023-b536-7508-fca9-f8e56ec9764d" testName="CalcTests.Same03" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000609" startTime="2026-12-10T00:39:46.9115376+07:00" endTime="2026-12-10T00:39:46.9115376+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="908fe161-de82-46a3-b7fd-86e38f9334d6">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same03() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 7
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="5b46b0f8-2e14-42f7-b136-0b283b17ffef" testId="1cc7cd31-54d2-d106-3556-02f8ab1a9f8e" testName="CalcTests.Same49" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0002206" startTime="2026-12-10T00:39:46.9103373+07:00" endTime="2026-12-10T00:39:46.9103373+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="5b46b0f8-2e14-42f7-b136-0b283b17ffef">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same49() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 53
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="07085cc0-b894-4a17-a854-8441af30a173" testId="3ddff78f-1eb7-0d04-1ee7-f1249efd74ae" testName="CalcTests.Same17" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000696" startTime="2026-12-10T00:39:46.9072370+07:00" endTime="2026-12-10T00:39:46.9072371+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="07085cc0-b894-4a17-a854-8441af30a173">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same17() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 21
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="b6cd5e67-19dc-4bbf-ab6f-2a36f913b7e3" testId="cd218a2e-af94-8bdc-3156-853edaab3b97" testName="CalcTests.Same30" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000621" startTime="2026-12-10T00:39:46.9077058+07:00" endTime="2026-12-10T00:39:46.9077059+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="b6cd5e67-19dc-4bbf-ab6f-2a36f913b7e3">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same30() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 34
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="f082261c-c84a-4a35-9525-4774768c0021" testId="aff130e1-f9ef-e9e1-1f4f-c78014a2e649" testName="CalcTests.Same21" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000636" startTime="2026-12-10T00:39:46.9077804+07:00" endTime="2026-12-10T00:39:46.9077805+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="f082261c-c84a-4a35-9525-4774768c0021">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same21() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 25
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="7c7ba9c0-d4ef-4811-b34a-17215761172a" testId="55e37bdf-8b8b-3244-3c2e-4c77a587a183" testName="CalcTests.Same10" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000679" startTime="2026-12-10T00:39:46.9094089+07:00" endTime="2026-12-10T00:39:46.9094089+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="7c7ba9c0-d4ef-4811-b34a-17215761172a">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same10() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 14
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="89944a1a-5166-4f2a-9975-54aced999f98" testId="5cddbd67-160b-2f08-7978-350db905a3b8" testName="CalcTests.Same26" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0001895" startTime="2026-12-10T00:39:46.8839881+07:00" endTime="2026-12-10T00:39:46.8839882+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="89944a1a-5166-4f2a-9975-54aced999f98">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same26() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 30
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="8dd8a48a-0016-42fc-96af-ac2ae827167b" testId="aa400990-8db5-0586-9f68-5db6dae332f4" testName="CalcTests.Same37" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000854" startTime="2026-12-10T00:39:46.9092638+07:00" endTime="2026-12-10T00:39:46.9092639+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="8dd8a48a-0016-42fc-96af-ac2ae827167b">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same37() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 41
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="66cfb626-1ef1-4f78-9f6a-ea596624a181" testId="625ec8ea-cf08-4e23-5521-2bba2ff284b8" testName="CalcTests.Same44" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000741" startTime="2026-12-10T00:39:46.9110764+07:00" endTime="2026-12-10T00:39:46.9110764+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="66cfb626-1ef1-4f78-9f6a-ea596624a181">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same44() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 48
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="c9d3c77a-39f9-4ca0-b4b5-779a9d91ed5d" testId="5e4f96df-223d-0f63-92d8-28864601a497" testName="CalcTests.Same20" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000630" startTime="2026-12-10T00:39:46.9109358+07:00" endTime="2026-12-10T00:39:46.9109358+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="c9d3c77a-39f9-4ca0-b4b5-779a9d91ed5d">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same20() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 24
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="df10ae3f-49d2-443b-824f-46676e9569d2" testId="50c6219b-2faf-69e6-2c2c-cb5a2d97a27f" testName="CalcTests.Same45" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000724" startTime="2026-12-10T00:39:46.9091165+07:00" endTime="2026-12-10T00:39:46.9091165+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="df10ae3f-49d2-443b-824f-46676e9569d2">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same45() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 49
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="f28c94ec-ff84-4edb-925a-7b6473aadad9" testId="dd7ec2dc-fb69-18e5-700e-cf3c0b285485" testName="CalcTests.Same09" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000648" startTime="2026-12-10T00:39:46.9099723+07:00" endTime="2026-12-10T00:39:46.9099723+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="f28c94ec-ff84-4edb-925a-7b6473aadad9">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same09() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 13
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="bdcda534-9b0b-4b39-a7b6-9b181273ac78" testId="a68608d4-3a47-5af6-e227-cdd4ff30ff0f" testName="CalcTests.Same31" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000618" startTime="2026-12-10T00:39:46.9078558+07:00" endTime="2026-12-10T00:39:46.9078558+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="bdcda534-9b0b-4b39-a7b6-9b181273ac78">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same31() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 35
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="e4107e27-6125-4cb1-bc02-d8c5534f0eb9" testId="405eb72a-34cc-3cbc-1715-3a08f5029fd2" testName="CalcTests.Same01" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000612" startTime="2026-12-10T00:39:46.9108651+07:00" endTime="2026-12-10T00:39:46.9108651+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="e4107e27-6125-4cb1-bc02-d8c5534f0eb9">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same01() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 5
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="2595835b-7c77-41a1-9983-6d5ab1470bff" testId="4a090fa6-cc39-6b57-2a2d-50d081ceaa92" testName="CalcTests.Same32" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000725" startTime="2026-12-10T00:39:46.9093358+07:00" endTime="2026-12-10T00:39:46.9093359+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="2595835b-7c77-41a1-9983-6d5ab1470bff">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same32() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 36
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="4db9dcac-79a2-4659-9514-2ab0186b7176" testId="b427df15-002e-7683-e44b-aa82ea0ce4fd" testName="CalcTests.Same22" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000860" startTime="2026-12-10T00:39:46.8848276+07:00" endTime="2026-12-10T00:39:46.8848277+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="4db9dcac-79a2-4659-9514-2ab0186b7176">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same22() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 26
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="34d54629-7e1f-4652-909c-0382c8313498" testId="9d8d2df3-6c0c-7345-d046-b5a7c52ecd30" testName="CalcTests.Same07" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0036247" startTime="2026-12-10T00:39:46.8818553+07:00" endTime="2026-12-10T00:39:46.8818697+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="34d54629-7e1f-4652-909c-0382c8313498">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same07() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 11
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="e665aa10-b425-4f8b-81f8-3e2104cc31a0" testId="4758cc9e-907a-e82c-f330-834558fe4d24" testName="CalcTests.Same06" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000699" startTime="2026-12-10T00:39:46.8849344+07:00" endTime="2026-12-10T00:39:46.8849344+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="e665aa10-b425-4f8b-81f8-3e2104cc31a0">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same06() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 10
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="74b535c7-3770-434c-9cae-14f377f6feb3" testId="41ee5755-3bc6-5ab4-5bde-3b35d5dfe398" testName="CalcTests.Same02" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000648" startTime="2026-12-10T00:39:46.9089420+07:00" endTime="2026-12-10T00:39:46.9089421+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="74b535c7-3770-434c-9cae-14f377f6feb3">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same02() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 6
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="68ff49cc-ffe6-4ca9-b323-eaa606722126" testId="f94648b9-adf2-a14f-7168-47c8f918188b" testName="CalcTests.Same46" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000612" startTime="2026-12-10T00:39:46.9079318+07:00" endTime="2026-12-10T00:39:46.9079318+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="68ff49cc-ffe6-4ca9-b323-eaa606722126">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same46() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 50
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="04ac1474-0663-4597-9970-ac5538bd6b9f" testId="0629b161-352d-26b0-9c31-4d071d4fae56" testName="CalcTests.Same11" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000632" startTime="2026-12-10T00:39:46.9101951+07:00" endTime="2026-12-10T00:39:46.9101951+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="04ac1474-0663-4597-9970-ac5538bd6b9f">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same11() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 15
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="9314d9d7-8add-4197-a894-a69debe60fe0" testId="111baa89-3a77-744f-1177-17d862a1ba62" testName="CalcTests.Same35" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000742" startTime="2026-12-10T00:39:46.9094826+07:00" endTime="2026-12-10T00:39:46.9094827+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="9314d9d7-8add-4197-a894-a69debe60fe0">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same35() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 39
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="49d769d0-7cb1-466d-9a39-abff2feda05d" testId="55dff4f1-39d5-831c-3703-a42b4674626a" testName="CalcTests.Same36" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000692" startTime="2026-12-10T00:39:46.9080089+07:00" endTime="2026-12-10T00:39:46.9080089+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="49d769d0-7cb1-466d-9a39-abff2feda05d">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same36() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 40
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="ae251003-1a7e-4ff9-b571-375322906191" testId="4fed8143-b867-2c44-1531-30c7843065c8" testName="CalcTests.Same14" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0001123" startTime="2026-12-10T00:39:46.8843598+07:00" endTime="2026-12-10T00:39:46.8843598+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="ae251003-1a7e-4ff9-b571-375322906191">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same14() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 18
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="c72515b6-89ba-48d7-90ec-664b9e3c62b8" testId="7c2c879b-13ec-0c28-64ba-f3a691d7c835" testName="CalcTests.Distinct401" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000773" startTime="2026-12-10T00:39:46.8850475+07:00" endTime="2026-12-10T00:39:46.8850475+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="c72515b6-89ba-48d7-90ec-664b9e3c62b8">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 401
+Actual:   500</Message>
+          <StackTrace>   at CalcTests.Distinct401() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 54
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="9a4dc585-f6b3-4bc4-bb67-8fb403e2ad3d" testId="42b39866-0072-0f56-9c16-f37be889b232" testName="CalcTests.Same04" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000668" startTime="2026-12-10T00:39:46.9110059+07:00" endTime="2026-12-10T00:39:46.9110060+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="9a4dc585-f6b3-4bc4-bb67-8fb403e2ad3d">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same04() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 8
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="3a017eb0-985f-49f1-8267-08d824690d52" testId="6bea9689-efe2-09fe-1b0e-97888a345b7f" testName="CalcTests.Same15" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000615" startTime="2026-12-10T00:39:46.9102659+07:00" endTime="2026-12-10T00:39:46.9102660+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="3a017eb0-985f-49f1-8267-08d824690d52">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same15() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 19
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="5aadc6b1-5309-4baf-9272-673e703444cc" testId="69c57055-1fcf-1733-8a08-07e0deb6b23f" testName="CalcTests.Same48" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000602" startTime="2026-12-10T00:39:46.9090340+07:00" endTime="2026-12-10T00:39:46.9090340+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="5aadc6b1-5309-4baf-9272-673e703444cc">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same48() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 52
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="d03dfcf4-af91-4e8d-ad31-432f48ac8dbe" testId="67293a9e-f1ad-6d06-c95f-70f0a4fde524" testName="CalcTests.Same39" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000699" startTime="2026-12-10T00:39:46.9095560+07:00" endTime="2026-12-10T00:39:46.9095560+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="d03dfcf4-af91-4e8d-ad31-432f48ac8dbe">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same39() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 43
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="c7940ada-43eb-4b01-bcf1-0ccf1b05f6b7" testId="698d350c-4f2e-10db-d042-e96891fbd3c8" testName="CalcTests.Same13" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000637" startTime="2026-12-10T00:39:46.9100458+07:00" endTime="2026-12-10T00:39:46.9100459+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="c7940ada-43eb-4b01-bcf1-0ccf1b05f6b7">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same13() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 17
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="91c2e0a3-f409-4f69-9ab8-eda7af3ca980" testId="afed4432-7783-9e07-3500-23897174712c" testName="CalcTests.Same47" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000709" startTime="2026-12-10T00:39:46.8847197+07:00" endTime="2026-12-10T00:39:46.8847197+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="91c2e0a3-f409-4f69-9ab8-eda7af3ca980">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same47() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 51
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="42da1c5c-3e7c-4b51-9465-a5cfb63994fd" testId="368a97ff-eaea-7b45-a577-1f305205e4a2" testName="CalcTests.Same42" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000632" startTime="2026-12-10T00:39:46.9114662+07:00" endTime="2026-12-10T00:39:46.9114662+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="42da1c5c-3e7c-4b51-9465-a5cfb63994fd">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same42() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 46
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="aa554e3b-e499-4314-834c-5b861b58ab15" testId="ac879e88-260e-f032-8690-acba87635db2" testName="CalcTests.Same16" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000670" startTime="2026-12-10T00:39:46.9111554+07:00" endTime="2026-12-10T00:39:46.9111555+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="aa554e3b-e499-4314-834c-5b861b58ab15">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same16() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 20
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="b44abef2-df93-4388-84c5-94612602d718" testId="1be929b2-1c15-fb48-e817-8495db34e52e" testName="CalcTests.Same41" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000641" startTime="2026-12-10T00:39:46.9106414+07:00" endTime="2026-12-10T00:39:46.9106415+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="b44abef2-df93-4388-84c5-94612602d718">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same41() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 45
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="36d4423a-4d4f-47c0-aabe-e045f0100397" testId="dbfe97e1-8319-bb92-596b-39ff59263562" testName="CalcTests.Same19" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000675" startTime="2026-12-10T00:39:46.9101223+07:00" endTime="2026-12-10T00:39:46.9101223+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="36d4423a-4d4f-47c0-aabe-e045f0100397">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same19() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 23
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="e933b657-c25b-4f06-8fdf-7ed3982b2336" testId="28f34bc5-6e3a-b62b-8a99-ad6d7b451cd6" testName="CalcTests.Same34" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000787" startTime="2026-12-10T00:39:46.8844901+07:00" endTime="2026-12-10T00:39:46.8844901+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="e933b657-c25b-4f06-8fdf-7ed3982b2336">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same34() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 38
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="0ca479f0-a1ad-4600-887f-aad1c5d3c859" testId="4ceadc90-a917-9738-77c6-622ca2599c55" testName="CalcTests.Same25" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000605" startTime="2026-12-10T00:39:46.9107929+07:00" endTime="2026-12-10T00:39:46.9107930+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="0ca479f0-a1ad-4600-887f-aad1c5d3c859">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same25() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 29
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="076b7e0d-c76d-4e57-89f1-307ac87ba5c9" testId="62fea6e5-f716-b3f8-b8f0-fc59507e56d7" testName="CalcTests.Same28" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000664" startTime="2026-12-10T00:39:46.9099003+07:00" endTime="2026-12-10T00:39:46.9099003+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="076b7e0d-c76d-4e57-89f1-307ac87ba5c9">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same28() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 32
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="8dee3f94-1e98-4918-8055-3a56701b5474" testId="0d966559-54a3-01dc-6548-f7ac6d11ff1f" testName="CalcTests.Same29" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000864" startTime="2026-12-10T00:39:46.9091914+07:00" endTime="2026-12-10T00:39:46.9091915+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="8dee3f94-1e98-4918-8055-3a56701b5474">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same29() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 33
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="92c5f054-ac4f-491e-9d98-f09d66b7ace3" testId="3a6f84db-78fa-43a7-3913-3f3201d27932" testName="CalcTests.Same00" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000647" startTime="2026-12-10T00:39:46.9107184+07:00" endTime="2026-12-10T00:39:46.9107184+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="92c5f054-ac4f-491e-9d98-f09d66b7ace3">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same00() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 4
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="ea933888-aa06-4156-a6a9-fd7c9574b936" testId="702661c6-7ce7-e159-14ba-96446dac82ca" testName="CalcTests.Same08" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000684" startTime="2026-12-10T00:39:46.9076269+07:00" endTime="2026-12-10T00:39:46.9076269+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="ea933888-aa06-4156-a6a9-fd7c9574b936">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3</Message>
+          <StackTrace>   at CalcTests.Same08() in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 12
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="CalcTests.Same00" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="3a6f84db-78fa-43a7-3913-3f3201d27932">
+      <Execution id="92c5f054-ac4f-491e-9d98-f09d66b7ace3" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same00" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same23" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="4fc25339-943e-826a-3cf8-26839ba9e114">
+      <Execution id="7caef4de-93ee-463f-8abf-2d8737a0d91e" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same23" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same19" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="dbfe97e1-8319-bb92-596b-39ff59263562">
+      <Execution id="36d4423a-4d4f-47c0-aabe-e045f0100397" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same19" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same14" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="4fed8143-b867-2c44-1531-30c7843065c8">
+      <Execution id="ae251003-1a7e-4ff9-b571-375322906191" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same14" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same40" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="bc5b92f8-4b6b-0779-0ece-4aa1f485309f">
+      <Execution id="b1d3d16b-5761-467f-8a2e-f57b1bd98e19" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same40" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same05" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="76ec40c1-3e46-d9c9-8129-7aad395b8e0a">
+      <Execution id="14d3063f-f87c-4102-ba74-adfd71c51c6e" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same05" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same20" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="5e4f96df-223d-0f63-92d8-28864601a497">
+      <Execution id="c9d3c77a-39f9-4ca0-b4b5-779a9d91ed5d" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same20" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same45" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="50c6219b-2faf-69e6-2c2c-cb5a2d97a27f">
+      <Execution id="df10ae3f-49d2-443b-824f-46676e9569d2" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same45" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same22" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="b427df15-002e-7683-e44b-aa82ea0ce4fd">
+      <Execution id="4db9dcac-79a2-4659-9514-2ab0186b7176" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same22" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same25" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="4ceadc90-a917-9738-77c6-622ca2599c55">
+      <Execution id="0ca479f0-a1ad-4600-887f-aad1c5d3c859" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same25" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same42" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="368a97ff-eaea-7b45-a577-1f305205e4a2">
+      <Execution id="42da1c5c-3e7c-4b51-9465-a5cfb63994fd" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same42" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same48" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="69c57055-1fcf-1733-8a08-07e0deb6b23f">
+      <Execution id="5aadc6b1-5309-4baf-9272-673e703444cc" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same48" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same35" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="111baa89-3a77-744f-1177-17d862a1ba62">
+      <Execution id="9314d9d7-8add-4197-a894-a69debe60fe0" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same35" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same30" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="cd218a2e-af94-8bdc-3156-853edaab3b97">
+      <Execution id="b6cd5e67-19dc-4bbf-ab6f-2a36f913b7e3" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same30" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same26" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="5cddbd67-160b-2f08-7978-350db905a3b8">
+      <Execution id="89944a1a-5166-4f2a-9975-54aced999f98" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same26" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same01" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="405eb72a-34cc-3cbc-1715-3a08f5029fd2">
+      <Execution id="e4107e27-6125-4cb1-bc02-d8c5534f0eb9" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same01" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same29" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="0d966559-54a3-01dc-6548-f7ac6d11ff1f">
+      <Execution id="8dee3f94-1e98-4918-8055-3a56701b5474" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same29" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same09" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="dd7ec2dc-fb69-18e5-700e-cf3c0b285485">
+      <Execution id="f28c94ec-ff84-4edb-925a-7b6473aadad9" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same09" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Distinct401" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="7c2c879b-13ec-0c28-64ba-f3a691d7c835">
+      <Execution id="c72515b6-89ba-48d7-90ec-664b9e3c62b8" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Distinct401" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same15" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="6bea9689-efe2-09fe-1b0e-97888a345b7f">
+      <Execution id="3a017eb0-985f-49f1-8267-08d824690d52" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same15" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same16" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="ac879e88-260e-f032-8690-acba87635db2">
+      <Execution id="aa554e3b-e499-4314-834c-5b861b58ab15" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same16" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same44" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="625ec8ea-cf08-4e23-5521-2bba2ff284b8">
+      <Execution id="66cfb626-1ef1-4f78-9f6a-ea596624a181" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same44" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same41" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="1be929b2-1c15-fb48-e817-8495db34e52e">
+      <Execution id="b44abef2-df93-4388-84c5-94612602d718" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same41" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same32" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="4a090fa6-cc39-6b57-2a2d-50d081ceaa92">
+      <Execution id="2595835b-7c77-41a1-9983-6d5ab1470bff" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same32" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same18" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="fbb17d07-0b01-cb1a-ce1f-31f3ed6e42ba">
+      <Execution id="38bed7cb-6d9f-4aba-883e-30bcdeeec9c5" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same18" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same37" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="aa400990-8db5-0586-9f68-5db6dae332f4">
+      <Execution id="8dd8a48a-0016-42fc-96af-ac2ae827167b" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same37" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same06" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="4758cc9e-907a-e82c-f330-834558fe4d24">
+      <Execution id="e665aa10-b425-4f8b-81f8-3e2104cc31a0" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same06" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same24" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="f8b040f5-0432-2313-a32b-9ef6974e947e">
+      <Execution id="4458f4e5-4a6e-4774-b34c-0e644ffdc305" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same24" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same04" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="42b39866-0072-0f56-9c16-f37be889b232">
+      <Execution id="9a4dc585-f6b3-4bc4-bb67-8fb403e2ad3d" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same04" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same33" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="02e2cec9-42c2-09df-4289-8e7f5f53f638">
+      <Execution id="2ca56e34-7254-4f58-9c62-d4995a64447c" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same33" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same43" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="74164622-3386-b0e1-2609-fe8e36be9c29">
+      <Execution id="c621d92d-9a0e-47d4-93a9-61c8e1ee36bb" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same43" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same46" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="f94648b9-adf2-a14f-7168-47c8f918188b">
+      <Execution id="68ff49cc-ffe6-4ca9-b323-eaa606722126" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same46" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same10" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="55e37bdf-8b8b-3244-3c2e-4c77a587a183">
+      <Execution id="7c7ba9c0-d4ef-4811-b34a-17215761172a" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same10" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same47" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="afed4432-7783-9e07-3500-23897174712c">
+      <Execution id="91c2e0a3-f409-4f69-9ab8-eda7af3ca980" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same47" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same27" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="a53f75e9-61e4-536b-1f1b-9d7d6295254a">
+      <Execution id="ce0280ea-9895-4259-a7ca-a044a770e2b6" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same27" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same34" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="28f34bc5-6e3a-b62b-8a99-ad6d7b451cd6">
+      <Execution id="e933b657-c25b-4f06-8fdf-7ed3982b2336" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same34" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same49" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="1cc7cd31-54d2-d106-3556-02f8ab1a9f8e">
+      <Execution id="5b46b0f8-2e14-42f7-b136-0b283b17ffef" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same49" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same03" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="9a7ea023-b536-7508-fca9-f8e56ec9764d">
+      <Execution id="908fe161-de82-46a3-b7fd-86e38f9334d6" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same03" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same12" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="7310f05b-a398-14bd-0877-06051cf65bb6">
+      <Execution id="98d15fe1-6732-4709-9037-74d0a133fc47" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same12" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same28" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="62fea6e5-f716-b3f8-b8f0-fc59507e56d7">
+      <Execution id="076b7e0d-c76d-4e57-89f1-307ac87ba5c9" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same28" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same31" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="a68608d4-3a47-5af6-e227-cdd4ff30ff0f">
+      <Execution id="bdcda534-9b0b-4b39-a7b6-9b181273ac78" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same31" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same17" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="3ddff78f-1eb7-0d04-1ee7-f1249efd74ae">
+      <Execution id="07085cc0-b894-4a17-a854-8441af30a173" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same17" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same38" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="5edca758-991a-12ad-4e61-4f410e41e415">
+      <Execution id="023c2580-24e4-4190-a052-e42fc94f9eee" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same38" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same21" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="aff130e1-f9ef-e9e1-1f4f-c78014a2e649">
+      <Execution id="f082261c-c84a-4a35-9525-4774768c0021" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same21" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same39" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="67293a9e-f1ad-6d06-c95f-70f0a4fde524">
+      <Execution id="d03dfcf4-af91-4e8d-ad31-432f48ac8dbe" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same39" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same11" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="0629b161-352d-26b0-9c31-4d071d4fae56">
+      <Execution id="04ac1474-0663-4597-9970-ac5538bd6b9f" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same11" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same07" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="9d8d2df3-6c0c-7345-d046-b5a7c52ecd30">
+      <Execution id="34d54629-7e1f-4652-909c-0382c8313498" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same07" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same02" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="41ee5755-3bc6-5ab4-5bde-3b35d5dfe398">
+      <Execution id="74b535c7-3770-434c-9cae-14f377f6feb3" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same02" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same13" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="698d350c-4f2e-10db-d042-e96891fbd3c8">
+      <Execution id="c7940ada-43eb-4b01-bcf1-0ccf1b05f6b7" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same13" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same08" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="702661c6-7ce7-e159-14ba-96446dac82ca">
+      <Execution id="ea933888-aa06-4156-a6a9-fd7c9574b936" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same08" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Same36" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="55dff4f1-39d5-831c-3703-a42b4674626a">
+      <Execution id="49d769d0-7cb1-466d-9a39-abff2feda05d" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Same36" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="a53f75e9-61e4-536b-1f1b-9d7d6295254a" executionId="ce0280ea-9895-4259-a7ca-a044a770e2b6" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="02e2cec9-42c2-09df-4289-8e7f5f53f638" executionId="2ca56e34-7254-4f58-9c62-d4995a64447c" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="f8b040f5-0432-2313-a32b-9ef6974e947e" executionId="4458f4e5-4a6e-4774-b34c-0e644ffdc305" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="7310f05b-a398-14bd-0877-06051cf65bb6" executionId="98d15fe1-6732-4709-9037-74d0a133fc47" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="bc5b92f8-4b6b-0779-0ece-4aa1f485309f" executionId="b1d3d16b-5761-467f-8a2e-f57b1bd98e19" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="5edca758-991a-12ad-4e61-4f410e41e415" executionId="023c2580-24e4-4190-a052-e42fc94f9eee" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="74164622-3386-b0e1-2609-fe8e36be9c29" executionId="c621d92d-9a0e-47d4-93a9-61c8e1ee36bb" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="fbb17d07-0b01-cb1a-ce1f-31f3ed6e42ba" executionId="38bed7cb-6d9f-4aba-883e-30bcdeeec9c5" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="4fc25339-943e-826a-3cf8-26839ba9e114" executionId="7caef4de-93ee-463f-8abf-2d8737a0d91e" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="76ec40c1-3e46-d9c9-8129-7aad395b8e0a" executionId="14d3063f-f87c-4102-ba74-adfd71c51c6e" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="9a7ea023-b536-7508-fca9-f8e56ec9764d" executionId="908fe161-de82-46a3-b7fd-86e38f9334d6" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1cc7cd31-54d2-d106-3556-02f8ab1a9f8e" executionId="5b46b0f8-2e14-42f7-b136-0b283b17ffef" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="3ddff78f-1eb7-0d04-1ee7-f1249efd74ae" executionId="07085cc0-b894-4a17-a854-8441af30a173" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="cd218a2e-af94-8bdc-3156-853edaab3b97" executionId="b6cd5e67-19dc-4bbf-ab6f-2a36f913b7e3" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="aff130e1-f9ef-e9e1-1f4f-c78014a2e649" executionId="f082261c-c84a-4a35-9525-4774768c0021" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="55e37bdf-8b8b-3244-3c2e-4c77a587a183" executionId="7c7ba9c0-d4ef-4811-b34a-17215761172a" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="5cddbd67-160b-2f08-7978-350db905a3b8" executionId="89944a1a-5166-4f2a-9975-54aced999f98" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="aa400990-8db5-0586-9f68-5db6dae332f4" executionId="8dd8a48a-0016-42fc-96af-ac2ae827167b" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="625ec8ea-cf08-4e23-5521-2bba2ff284b8" executionId="66cfb626-1ef1-4f78-9f6a-ea596624a181" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="5e4f96df-223d-0f63-92d8-28864601a497" executionId="c9d3c77a-39f9-4ca0-b4b5-779a9d91ed5d" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="50c6219b-2faf-69e6-2c2c-cb5a2d97a27f" executionId="df10ae3f-49d2-443b-824f-46676e9569d2" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="dd7ec2dc-fb69-18e5-700e-cf3c0b285485" executionId="f28c94ec-ff84-4edb-925a-7b6473aadad9" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="a68608d4-3a47-5af6-e227-cdd4ff30ff0f" executionId="bdcda534-9b0b-4b39-a7b6-9b181273ac78" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="405eb72a-34cc-3cbc-1715-3a08f5029fd2" executionId="e4107e27-6125-4cb1-bc02-d8c5534f0eb9" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="4a090fa6-cc39-6b57-2a2d-50d081ceaa92" executionId="2595835b-7c77-41a1-9983-6d5ab1470bff" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="b427df15-002e-7683-e44b-aa82ea0ce4fd" executionId="4db9dcac-79a2-4659-9514-2ab0186b7176" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="9d8d2df3-6c0c-7345-d046-b5a7c52ecd30" executionId="34d54629-7e1f-4652-909c-0382c8313498" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="4758cc9e-907a-e82c-f330-834558fe4d24" executionId="e665aa10-b425-4f8b-81f8-3e2104cc31a0" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="41ee5755-3bc6-5ab4-5bde-3b35d5dfe398" executionId="74b535c7-3770-434c-9cae-14f377f6feb3" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="f94648b9-adf2-a14f-7168-47c8f918188b" executionId="68ff49cc-ffe6-4ca9-b323-eaa606722126" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="0629b161-352d-26b0-9c31-4d071d4fae56" executionId="04ac1474-0663-4597-9970-ac5538bd6b9f" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="111baa89-3a77-744f-1177-17d862a1ba62" executionId="9314d9d7-8add-4197-a894-a69debe60fe0" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="55dff4f1-39d5-831c-3703-a42b4674626a" executionId="49d769d0-7cb1-466d-9a39-abff2feda05d" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="4fed8143-b867-2c44-1531-30c7843065c8" executionId="ae251003-1a7e-4ff9-b571-375322906191" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="7c2c879b-13ec-0c28-64ba-f3a691d7c835" executionId="c72515b6-89ba-48d7-90ec-664b9e3c62b8" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="42b39866-0072-0f56-9c16-f37be889b232" executionId="9a4dc585-f6b3-4bc4-bb67-8fb403e2ad3d" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="6bea9689-efe2-09fe-1b0e-97888a345b7f" executionId="3a017eb0-985f-49f1-8267-08d824690d52" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="69c57055-1fcf-1733-8a08-07e0deb6b23f" executionId="5aadc6b1-5309-4baf-9272-673e703444cc" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="67293a9e-f1ad-6d06-c95f-70f0a4fde524" executionId="d03dfcf4-af91-4e8d-ad31-432f48ac8dbe" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="698d350c-4f2e-10db-d042-e96891fbd3c8" executionId="c7940ada-43eb-4b01-bcf1-0ccf1b05f6b7" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="afed4432-7783-9e07-3500-23897174712c" executionId="91c2e0a3-f409-4f69-9ab8-eda7af3ca980" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="368a97ff-eaea-7b45-a577-1f305205e4a2" executionId="42da1c5c-3e7c-4b51-9465-a5cfb63994fd" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="ac879e88-260e-f032-8690-acba87635db2" executionId="aa554e3b-e499-4314-834c-5b861b58ab15" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1be929b2-1c15-fb48-e817-8495db34e52e" executionId="b44abef2-df93-4388-84c5-94612602d718" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="dbfe97e1-8319-bb92-596b-39ff59263562" executionId="36d4423a-4d4f-47c0-aabe-e045f0100397" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="28f34bc5-6e3a-b62b-8a99-ad6d7b451cd6" executionId="e933b657-c25b-4f06-8fdf-7ed3982b2336" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="4ceadc90-a917-9738-77c6-622ca2599c55" executionId="0ca479f0-a1ad-4600-887f-aad1c5d3c859" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="62fea6e5-f716-b3f8-b8f0-fc59507e56d7" executionId="076b7e0d-c76d-4e57-89f1-307ac87ba5c9" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="0d966559-54a3-01dc-6548-f7ac6d11ff1f" executionId="8dee3f94-1e98-4918-8055-3a56701b5474" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="3a6f84db-78fa-43a7-3913-3f3201d27932" executionId="92c5f054-ac4f-491e-9d98-f09d66b7ace3" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="702661c6-7ce7-e159-14ba-96446dac82ca" executionId="ea933888-aa06-4156-a6a9-fd7c9574b936" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Failed">
+    <Counters total="51" executed="51" passed="0" failed="51" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.5.3.1+6b60a9e56a (64-bit .NET 8.0.34)
+[xUnit.net 00:00:00.04]   Discovering: Probe
+[xUnit.net 00:00:00.06]   Discovered:  Probe
+[xUnit.net 00:00:00.06]   Starting:    Probe
+[xUnit.net 00:00:00.09]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.09]       Expected: 2
+[xUnit.net 00:00:00.09]       Actual:   3
+[xUnit.net 00:00:00.09]       Stack Trace:
+[xUnit.net 00:00:00.10]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(11,0): at CalcTests.Same07()
+[xUnit.net 00:00:00.10]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.10]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.10]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.10]       Expected: 2
+[xUnit.net 00:00:00.10]       Actual:   3
+[xUnit.net 00:00:00.10]       Stack Trace:
+[xUnit.net 00:00:00.10]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(30,0): at CalcTests.Same26()
+[xUnit.net 00:00:00.10]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.10]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.10]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.10]       Expected: 2
+[xUnit.net 00:00:00.10]       Actual:   3
+[xUnit.net 00:00:00.10]       Stack Trace:
+[xUnit.net 00:00:00.10]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(18,0): at CalcTests.Same14()
+[xUnit.net 00:00:00.10]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.10]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.10]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.10]       Expected: 2
+[xUnit.net 00:00:00.10]       Actual:   3
+[xUnit.net 00:00:00.10]       Stack Trace:
+[xUnit.net 00:00:00.10]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(38,0): at CalcTests.Same34()
+[xUnit.net 00:00:00.10]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.10]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.10]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.10]       Expected: 2
+[xUnit.net 00:00:00.10]       Actual:   3
+[xUnit.net 00:00:00.10]       Stack Trace:
+[xUnit.net 00:00:00.10]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(22,0): at CalcTests.Same18()
+[xUnit.net 00:00:00.10]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.10]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.10]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.10]       Expected: 2
+[xUnit.net 00:00:00.10]       Actual:   3
+[xUnit.net 00:00:00.10]       Stack Trace:
+[xUnit.net 00:00:00.10]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(51,0): at CalcTests.Same47()
+[xUnit.net 00:00:00.10]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.10]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.10]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.10]       Expected: 2
+[xUnit.net 00:00:00.10]       Actual:   3
+[xUnit.net 00:00:00.10]       Stack Trace:
+[xUnit.net 00:00:00.10]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(26,0): at CalcTests.Same22()
+[xUnit.net 00:00:00.10]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.10]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.10]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.10]       Expected: 2
+[xUnit.net 00:00:00.10]       Actual:   3
+[xUnit.net 00:00:00.10]       Stack Trace:
+[xUnit.net 00:00:00.10]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(10,0): at CalcTests.Same06()
+[xUnit.net 00:00:00.10]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.10]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.10]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.10]       Expected: 401
+[xUnit.net 00:00:00.10]       Actual:   500
+[xUnit.net 00:00:00.10]       Stack Trace:
+[xUnit.net 00:00:00.10]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(54,0): at CalcTests.Distinct401()
+[xUnit.net 00:00:00.10]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.10]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(21,0): at CalcTests.Same17()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(27,0): at CalcTests.Same23()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(16,0): at CalcTests.Same12()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(12,0): at CalcTests.Same08()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(34,0): at CalcTests.Same30()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(25,0): at CalcTests.Same21()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(35,0): at CalcTests.Same31()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(50,0): at CalcTests.Same46()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(40,0): at CalcTests.Same36()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(6,0): at CalcTests.Same02()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(52,0): at CalcTests.Same48()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(49,0): at CalcTests.Same45()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(33,0): at CalcTests.Same29()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(41,0): at CalcTests.Same37()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(36,0): at CalcTests.Same32()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(14,0): at CalcTests.Same10()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(39,0): at CalcTests.Same35()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(43,0): at CalcTests.Same39()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(9,0): at CalcTests.Same05()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(32,0): at CalcTests.Same28()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(13,0): at CalcTests.Same09()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(17,0): at CalcTests.Same13()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(23,0): at CalcTests.Same19()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(15,0): at CalcTests.Same11()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(19,0): at CalcTests.Same15()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(53,0): at CalcTests.Same49()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(28,0): at CalcTests.Same24()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(45,0): at CalcTests.Same41()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(4,0): at CalcTests.Same00()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(29,0): at CalcTests.Same25()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(5,0): at CalcTests.Same01()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.12]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.12]       Expected: 2
+[xUnit.net 00:00:00.12]       Actual:   3
+[xUnit.net 00:00:00.12]       Stack Trace:
+[xUnit.net 00:00:00.12]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(24,0): at CalcTests.Same20()
+[xUnit.net 00:00:00.12]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.12]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.13]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.13]       Expected: 2
+[xUnit.net 00:00:00.13]       Actual:   3
+[xUnit.net 00:00:00.13]       Stack Trace:
+[xUnit.net 00:00:00.13]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(8,0): at CalcTests.Same04()
+[xUnit.net 00:00:00.13]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.13]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.13]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.13]       Expected: 2
+[xUnit.net 00:00:00.13]       Actual:   3
+[xUnit.net 00:00:00.13]       Stack Trace:
+[xUnit.net 00:00:00.13]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(48,0): at CalcTests.Same44()
+[xUnit.net 00:00:00.13]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.13]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.13]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.13]       Expected: 2
+[xUnit.net 00:00:00.13]       Actual:   3
+[xUnit.net 00:00:00.13]       Stack Trace:
+[xUnit.net 00:00:00.13]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(20,0): at CalcTests.Same16()
+[xUnit.net 00:00:00.13]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.13]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.13]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.13]       Expected: 2
+[xUnit.net 00:00:00.13]       Actual:   3
+[xUnit.net 00:00:00.13]       Stack Trace:
+[xUnit.net 00:00:00.13]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(47,0): at CalcTests.Same43()
+[xUnit.net 00:00:00.13]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.13]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.13]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.13]       Expected: 2
+[xUnit.net 00:00:00.13]       Actual:   3
+[xUnit.net 00:00:00.13]       Stack Trace:
+[xUnit.net 00:00:00.13]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(46,0): at CalcTests.Same42()
+[xUnit.net 00:00:00.13]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.13]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.13]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.13]       Expected: 2
+[xUnit.net 00:00:00.13]       Actual:   3
+[xUnit.net 00:00:00.13]       Stack Trace:
+[xUnit.net 00:00:00.13]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(7,0): at CalcTests.Same03()
+[xUnit.net 00:00:00.13]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.13]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.13]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.13]       Expected: 2
+[xUnit.net 00:00:00.13]       Actual:   3
+[xUnit.net 00:00:00.13]       Stack Trace:
+[xUnit.net 00:00:00.13]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(31,0): at CalcTests.Same27()
+[xUnit.net 00:00:00.13]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.13]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.13]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.13]       Expected: 2
+[xUnit.net 00:00:00.13]       Actual:   3
+[xUnit.net 00:00:00.13]       Stack Trace:
+[xUnit.net 00:00:00.13]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(44,0): at CalcTests.Same40()
+[xUnit.net 00:00:00.13]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.13]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.13]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.13]       Expected: 2
+[xUnit.net 00:00:00.13]       Actual:   3
+[xUnit.net 00:00:00.13]       Stack Trace:
+[xUnit.net 00:00:00.13]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(37,0): at CalcTests.Same33()
+[xUnit.net 00:00:00.13]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.13]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.13]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.13]       Expected: 2
+[xUnit.net 00:00:00.13]       Actual:   3
+[xUnit.net 00:00:00.13]       Stack Trace:
+[xUnit.net 00:00:00.13]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(42,0): at CalcTests.Same38()
+[xUnit.net 00:00:00.13]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:00.13]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.13]   Finished:    Probe
+</StdOut>
+    </Output>
+    <RunInfos>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.8807408+07:00">
+        <Text>[xUnit.net 00:00:00.09]     CalcTests.Same07 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.8841500+07:00">
+        <Text>[xUnit.net 00:00:00.10]     CalcTests.Same26 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.8843775+07:00">
+        <Text>[xUnit.net 00:00:00.10]     CalcTests.Same14 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.8844838+07:00">
+        <Text>[xUnit.net 00:00:00.10]     CalcTests.Same34 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.8845518+07:00">
+        <Text>[xUnit.net 00:00:00.10]     CalcTests.Same18 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.8847065+07:00">
+        <Text>[xUnit.net 00:00:00.10]     CalcTests.Same47 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.8847898+07:00">
+        <Text>[xUnit.net 00:00:00.10]     CalcTests.Same22 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.8848834+07:00">
+        <Text>[xUnit.net 00:00:00.10]     CalcTests.Same06 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.8849910+07:00">
+        <Text>[xUnit.net 00:00:00.10]     CalcTests.Distinct401 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9460653+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same17 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9461396+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same23 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9461920+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same12 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9462398+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same08 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9462865+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same30 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9463353+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same21 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9463830+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same31 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9464311+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same46 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9464799+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same36 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9484520+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same02 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9485052+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same48 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9485576+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same45 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9486045+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same29 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9486505+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same37 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9486970+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same32 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9487453+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same10 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9487921+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same35 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9488389+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same39 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9497208+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same05 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9497724+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same28 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9498215+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same09 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9498687+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same13 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9499164+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same19 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9499642+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same11 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9500166+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same15 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9500679+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same49 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9501257+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same24 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9510114+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same41 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9510613+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same00 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9511227+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same25 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9511806+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same01 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9512309+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same20 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9512805+07:00">
+        <Text>[xUnit.net 00:00:00.12]     CalcTests.Same04 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9513315+07:00">
+        <Text>[xUnit.net 00:00:00.13]     CalcTests.Same44 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9513811+07:00">
+        <Text>[xUnit.net 00:00:00.13]     CalcTests.Same16 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9514374+07:00">
+        <Text>[xUnit.net 00:00:00.13]     CalcTests.Same43 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9523604+07:00">
+        <Text>[xUnit.net 00:00:00.13]     CalcTests.Same42 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9524145+07:00">
+        <Text>[xUnit.net 00:00:00.13]     CalcTests.Same03 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9524684+07:00">
+        <Text>[xUnit.net 00:00:00.13]     CalcTests.Same27 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9525173+07:00">
+        <Text>[xUnit.net 00:00:00.13]     CalcTests.Same40 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9525669+07:00">
+        <Text>[xUnit.net 00:00:00.13]     CalcTests.Same33 [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:39:46.9526176+07:00">
+        <Text>[xUnit.net 00:00:00.13]     CalcTests.Same38 [FAIL]</Text>
+      </RunInfo>
+    </RunInfos>
+  </ResultSummary>
+</TestRun>

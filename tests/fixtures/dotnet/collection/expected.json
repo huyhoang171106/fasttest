@@ -1,0 +1,53 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "CS0103",
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "parsed",
+        "outcome": "parsed"
+      },
+      "frames": [],
+      "kind": "compile_error",
+      "message": "The name 'ThisSymbolDoesNotExist' does not exist in the current context [$PROJ/dotnet/Probe.csproj]",
+      "origin": "build",
+      "raw_span": null,
+      "site": {
+        "col": 35,
+        "file": "$PROJ/dotnet/UnitTest1",
+        "line": 4,
+        "symbol": null
+      },
+      "test": null
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "dotnet",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "parsed",
+  "outcomes": [],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 0,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": [
+    "artifact_missing_text_fallback"
+  ]
+}

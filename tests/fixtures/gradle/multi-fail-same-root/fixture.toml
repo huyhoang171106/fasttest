@@ -1,0 +1,9 @@
+framework = "gradle"
+case = "multi-fail-same-root"
+runner = "gradle"
+runner_version = "Gradle 9.1.0"
+command = "gradle --console=plain test"
+captured_at = "2026-12-09"
+exit_kind = "code:1"
+invocation = "test"
+doctests_present = false

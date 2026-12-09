@@ -1,0 +1,2 @@
+[xUnit.net 00:00:00.10]     CalcTests.Adds(a: 6, b: 6, want: 13) [FAIL]
+[xUnit.net 00:00:00.10]     CalcTests.Adds(a: 3, b: 3, want: 7) [FAIL]

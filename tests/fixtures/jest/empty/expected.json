@@ -1,0 +1,29 @@
+{
+  "candidate_verdict": "no_tests",
+  "diagnostics": [],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "jest",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [],
+  "status": {
+    "exit_code": 5,
+    "verdict": "no_tests",
+    "verified": false
+  },
+  "tests_run": 0,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

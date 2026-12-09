@@ -1,0 +1,9 @@
+framework = "maven"
+case = "timeout-partial"
+runner = "maven"
+runner_version = "[1mApache 3.8.7[m"
+command = "mvn --batch-mode test"
+captured_at = "2026-12-09"
+exit_kind = "timed_out"
+invocation = "test"
+doctests_present = false

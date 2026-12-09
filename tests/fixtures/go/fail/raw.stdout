@@ -1,0 +1,13 @@
+{"Time":"2026-12-10T00:38:06.000985651+07:00","Action":"start","Package":"example.com/t2"}
+{"Time":"2026-12-10T00:38:06.002908568+07:00","Action":"run","Package":"example.com/t2","Test":"TestPasses"}
+{"Time":"2026-12-10T00:38:06.002966624+07:00","Action":"output","Package":"example.com/t2","Test":"TestPasses","Output":"=== RUN   TestPasses\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:06.003000348+07:00","Action":"output","Package":"example.com/t2","Test":"TestPasses","Output":"--- PASS: TestPasses (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:06.003007168+07:00","Action":"pass","Package":"example.com/t2","Test":"TestPasses","Elapsed":0}
+{"Time":"2026-12-10T00:38:06.003014317+07:00","Action":"run","Package":"example.com/t2","Test":"TestFails"}
+{"Time":"2026-12-10T00:38:06.003018882+07:00","Action":"output","Package":"example.com/t2","Test":"TestFails","Output":"=== RUN   TestFails\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:06.003023282+07:00","Action":"output","Package":"example.com/t2","Test":"TestFails","Output":"    a_test.go:6: expected 2 got 3\n","OutputType":"error"}
+{"Time":"2026-12-10T00:38:06.003030631+07:00","Action":"output","Package":"example.com/t2","Test":"TestFails","Output":"--- FAIL: TestFails (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:06.003035524+07:00","Action":"fail","Package":"example.com/t2","Test":"TestFails","Elapsed":0}
+{"Time":"2026-12-10T00:38:06.003040044+07:00","Action":"output","Package":"example.com/t2","Output":"FAIL\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:06.003195454+07:00","Action":"output","Package":"example.com/t2","Output":"FAIL\texample.com/t2\t0.002s\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:06.003232246+07:00","Action":"fail","Package":"example.com/t2","Elapsed":0.002}

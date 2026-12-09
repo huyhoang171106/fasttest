@@ -1,0 +1,4 @@
+<?xml version="1.0"?>
+<testsuites><testsuite name="probe.spec.js" tests="2" failures="1">
+<testcase name="passes" classname="probe.spec.js"/>
+<testcase name="fails 401" classname="probe.spec.js"><failure><![CDATA[expect(received).toBe(expected)

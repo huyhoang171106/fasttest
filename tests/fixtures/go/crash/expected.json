@@ -1,0 +1,80 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "TestParent/child_panic",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/go/a_test.go",
+          "func": "example.com/t2.TestParent.func1(0x128326162488?)",
+          "line": 6,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "crash",
+      "message": "panic: kaboom child [recovered, repanicked]\n\ngoroutine 19 [running]:\ntesting.tRunner.func1.2({0x6b6bd8, 0x563560})\n\t/$GOROOT/src/testing/testing.go:2123 +0x232\ntesting.tRunner.func1()\n\t/$GOROOT/src/testing/testing.go:2126 +0x329\npanic({0x6b6bd8?, 0x563560?})\n\t/$GOROOT/src/runtime/panic.go:859 +0x125\nexample.com/t2.TestParent.func1(0x128326162488?)\n\t$PROJ/go/a_test.go:6 +0x25\ntesting.tRunner(0x128326162488, 0x6d7480)\n\t/$GOROOT/src/testing/testing.go:2193 +0xea\ncreated by testing.(*T).Run in goroutine 18\n\t/$GOROOT/src/testing/testing.go:2258 +0x4d4",
+      "origin": "crash",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/go/a_test.go",
+        "line": 6,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestParent/child_panic",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "go",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestParent/child_panic",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 1,
+  "totals": {
+    "errored": 0,
+    "failed": 1,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

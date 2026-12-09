@@ -1,0 +1,925 @@
+FAIL ./probe.test.js
+  bulk
+    ✕ same00 (2 ms)
+    ✕ same01 (1 ms)
+    ✕ same02
+    ✕ same03
+    ✕ same04
+    ✕ same05
+    ✕ same06 (1 ms)
+    ✕ same07
+    ✕ same08
+    ✕ same09
+    ✕ same10
+    ✕ same11 (1 ms)
+    ✕ same12
+    ✕ same13
+    ✕ same14
+    ✕ same15
+    ✕ same16
+    ✕ same17
+    ✕ same18
+    ✕ same19
+    ✕ same20
+    ✕ same21
+    ✕ same22
+    ✕ same23
+    ✕ same24
+    ✕ same25
+    ✕ same26
+    ✕ same27
+    ✕ same28
+    ✕ same29
+    ✕ same30
+    ✕ same31
+    ✕ same32
+    ✕ same33
+    ✕ same34
+    ✕ same35
+    ✕ same36 (1 ms)
+    ✕ same37
+    ✕ same38
+    ✕ same39 (1 ms)
+    ✕ same40
+    ✕ same41
+    ✕ same42
+    ✕ same43
+    ✕ same44
+    ✕ same45
+    ✕ same46
+    ✕ same47
+    ✕ same48
+    ✕ same49
+    ✕ distinct (1 ms)
+
+  ● bulk › same00
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      1 | describe('bulk', () => {
+    > 2 |   test('same00', () => { expect(2).toBe(3); });
+        |                                    ^
+      3 |   test('same01', () => { expect(2).toBe(3); });
+      4 |   test('same02', () => { expect(2).toBe(3); });
+      5 |   test('same03', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:2:36)
+
+  ● bulk › same01
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      1 | describe('bulk', () => {
+      2 |   test('same00', () => { expect(2).toBe(3); });
+    > 3 |   test('same01', () => { expect(2).toBe(3); });
+        |                                    ^
+      4 |   test('same02', () => { expect(2).toBe(3); });
+      5 |   test('same03', () => { expect(2).toBe(3); });
+      6 |   test('same04', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:3:36)
+
+  ● bulk › same02
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      2 |   test('same00', () => { expect(2).toBe(3); });
+      3 |   test('same01', () => { expect(2).toBe(3); });
+    > 4 |   test('same02', () => { expect(2).toBe(3); });
+        |                                    ^
+      5 |   test('same03', () => { expect(2).toBe(3); });
+      6 |   test('same04', () => { expect(2).toBe(3); });
+      7 |   test('same05', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:4:36)
+
+  ● bulk › same03
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      3 |   test('same01', () => { expect(2).toBe(3); });
+      4 |   test('same02', () => { expect(2).toBe(3); });
+    > 5 |   test('same03', () => { expect(2).toBe(3); });
+        |                                    ^
+      6 |   test('same04', () => { expect(2).toBe(3); });
+      7 |   test('same05', () => { expect(2).toBe(3); });
+      8 |   test('same06', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:5:36)
+
+  ● bulk › same04
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      4 |   test('same02', () => { expect(2).toBe(3); });
+      5 |   test('same03', () => { expect(2).toBe(3); });
+    > 6 |   test('same04', () => { expect(2).toBe(3); });
+        |                                    ^
+      7 |   test('same05', () => { expect(2).toBe(3); });
+      8 |   test('same06', () => { expect(2).toBe(3); });
+      9 |   test('same07', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:6:36)
+
+  ● bulk › same05
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+       5 |   test('same03', () => { expect(2).toBe(3); });
+       6 |   test('same04', () => { expect(2).toBe(3); });
+    >  7 |   test('same05', () => { expect(2).toBe(3); });
+         |                                    ^
+       8 |   test('same06', () => { expect(2).toBe(3); });
+       9 |   test('same07', () => { expect(2).toBe(3); });
+      10 |   test('same08', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:7:36)
+
+  ● bulk › same06
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+       6 |   test('same04', () => { expect(2).toBe(3); });
+       7 |   test('same05', () => { expect(2).toBe(3); });
+    >  8 |   test('same06', () => { expect(2).toBe(3); });
+         |                                    ^
+       9 |   test('same07', () => { expect(2).toBe(3); });
+      10 |   test('same08', () => { expect(2).toBe(3); });
+      11 |   test('same09', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:8:36)
+
+  ● bulk › same07
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+       7 |   test('same05', () => { expect(2).toBe(3); });
+       8 |   test('same06', () => { expect(2).toBe(3); });
+    >  9 |   test('same07', () => { expect(2).toBe(3); });
+         |                                    ^
+      10 |   test('same08', () => { expect(2).toBe(3); });
+      11 |   test('same09', () => { expect(2).toBe(3); });
+      12 |   test('same10', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:9:36)
+
+  ● bulk › same08
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+       8 |   test('same06', () => { expect(2).toBe(3); });
+       9 |   test('same07', () => { expect(2).toBe(3); });
+    > 10 |   test('same08', () => { expect(2).toBe(3); });
+         |                                    ^
+      11 |   test('same09', () => { expect(2).toBe(3); });
+      12 |   test('same10', () => { expect(2).toBe(3); });
+      13 |   test('same11', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:10:36)
+
+  ● bulk › same09
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+       9 |   test('same07', () => { expect(2).toBe(3); });
+      10 |   test('same08', () => { expect(2).toBe(3); });
+    > 11 |   test('same09', () => { expect(2).toBe(3); });
+         |                                    ^
+      12 |   test('same10', () => { expect(2).toBe(3); });
+      13 |   test('same11', () => { expect(2).toBe(3); });
+      14 |   test('same12', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:11:36)
+
+  ● bulk › same10
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      10 |   test('same08', () => { expect(2).toBe(3); });
+      11 |   test('same09', () => { expect(2).toBe(3); });
+    > 12 |   test('same10', () => { expect(2).toBe(3); });
+         |                                    ^
+      13 |   test('same11', () => { expect(2).toBe(3); });
+      14 |   test('same12', () => { expect(2).toBe(3); });
+      15 |   test('same13', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:12:36)
+
+  ● bulk › same11
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      11 |   test('same09', () => { expect(2).toBe(3); });
+      12 |   test('same10', () => { expect(2).toBe(3); });
+    > 13 |   test('same11', () => { expect(2).toBe(3); });
+         |                                    ^
+      14 |   test('same12', () => { expect(2).toBe(3); });
+      15 |   test('same13', () => { expect(2).toBe(3); });
+      16 |   test('same14', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:13:36)
+
+  ● bulk › same12
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      12 |   test('same10', () => { expect(2).toBe(3); });
+      13 |   test('same11', () => { expect(2).toBe(3); });
+    > 14 |   test('same12', () => { expect(2).toBe(3); });
+         |                                    ^
+      15 |   test('same13', () => { expect(2).toBe(3); });
+      16 |   test('same14', () => { expect(2).toBe(3); });
+      17 |   test('same15', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:14:36)
+
+  ● bulk › same13
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      13 |   test('same11', () => { expect(2).toBe(3); });
+      14 |   test('same12', () => { expect(2).toBe(3); });
+    > 15 |   test('same13', () => { expect(2).toBe(3); });
+         |                                    ^
+      16 |   test('same14', () => { expect(2).toBe(3); });
+      17 |   test('same15', () => { expect(2).toBe(3); });
+      18 |   test('same16', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:15:36)
+
+  ● bulk › same14
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      14 |   test('same12', () => { expect(2).toBe(3); });
+      15 |   test('same13', () => { expect(2).toBe(3); });
+    > 16 |   test('same14', () => { expect(2).toBe(3); });
+         |                                    ^
+      17 |   test('same15', () => { expect(2).toBe(3); });
+      18 |   test('same16', () => { expect(2).toBe(3); });
+      19 |   test('same17', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:16:36)
+
+  ● bulk › same15
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      15 |   test('same13', () => { expect(2).toBe(3); });
+      16 |   test('same14', () => { expect(2).toBe(3); });
+    > 17 |   test('same15', () => { expect(2).toBe(3); });
+         |                                    ^
+      18 |   test('same16', () => { expect(2).toBe(3); });
+      19 |   test('same17', () => { expect(2).toBe(3); });
+      20 |   test('same18', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:17:36)
+
+  ● bulk › same16
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      16 |   test('same14', () => { expect(2).toBe(3); });
+      17 |   test('same15', () => { expect(2).toBe(3); });
+    > 18 |   test('same16', () => { expect(2).toBe(3); });
+         |                                    ^
+      19 |   test('same17', () => { expect(2).toBe(3); });
+      20 |   test('same18', () => { expect(2).toBe(3); });
+      21 |   test('same19', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:18:36)
+
+  ● bulk › same17
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      17 |   test('same15', () => { expect(2).toBe(3); });
+      18 |   test('same16', () => { expect(2).toBe(3); });
+    > 19 |   test('same17', () => { expect(2).toBe(3); });
+         |                                    ^
+      20 |   test('same18', () => { expect(2).toBe(3); });
+      21 |   test('same19', () => { expect(2).toBe(3); });
+      22 |   test('same20', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:19:36)
+
+  ● bulk › same18
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      18 |   test('same16', () => { expect(2).toBe(3); });
+      19 |   test('same17', () => { expect(2).toBe(3); });
+    > 20 |   test('same18', () => { expect(2).toBe(3); });
+         |                                    ^
+      21 |   test('same19', () => { expect(2).toBe(3); });
+      22 |   test('same20', () => { expect(2).toBe(3); });
+      23 |   test('same21', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:20:36)
+
+  ● bulk › same19
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      19 |   test('same17', () => { expect(2).toBe(3); });
+      20 |   test('same18', () => { expect(2).toBe(3); });
+    > 21 |   test('same19', () => { expect(2).toBe(3); });
+         |                                    ^
+      22 |   test('same20', () => { expect(2).toBe(3); });
+      23 |   test('same21', () => { expect(2).toBe(3); });
+      24 |   test('same22', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:21:36)
+
+  ● bulk › same20
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      20 |   test('same18', () => { expect(2).toBe(3); });
+      21 |   test('same19', () => { expect(2).toBe(3); });
+    > 22 |   test('same20', () => { expect(2).toBe(3); });
+         |                                    ^
+      23 |   test('same21', () => { expect(2).toBe(3); });
+      24 |   test('same22', () => { expect(2).toBe(3); });
+      25 |   test('same23', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:22:36)
+
+  ● bulk › same21
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      21 |   test('same19', () => { expect(2).toBe(3); });
+      22 |   test('same20', () => { expect(2).toBe(3); });
+    > 23 |   test('same21', () => { expect(2).toBe(3); });
+         |                                    ^
+      24 |   test('same22', () => { expect(2).toBe(3); });
+      25 |   test('same23', () => { expect(2).toBe(3); });
+      26 |   test('same24', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:23:36)
+
+  ● bulk › same22
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      22 |   test('same20', () => { expect(2).toBe(3); });
+      23 |   test('same21', () => { expect(2).toBe(3); });
+    > 24 |   test('same22', () => { expect(2).toBe(3); });
+         |                                    ^
+      25 |   test('same23', () => { expect(2).toBe(3); });
+      26 |   test('same24', () => { expect(2).toBe(3); });
+      27 |   test('same25', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:24:36)
+
+  ● bulk › same23
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      23 |   test('same21', () => { expect(2).toBe(3); });
+      24 |   test('same22', () => { expect(2).toBe(3); });
+    > 25 |   test('same23', () => { expect(2).toBe(3); });
+         |                                    ^
+      26 |   test('same24', () => { expect(2).toBe(3); });
+      27 |   test('same25', () => { expect(2).toBe(3); });
+      28 |   test('same26', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:25:36)
+
+  ● bulk › same24
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      24 |   test('same22', () => { expect(2).toBe(3); });
+      25 |   test('same23', () => { expect(2).toBe(3); });
+    > 26 |   test('same24', () => { expect(2).toBe(3); });
+         |                                    ^
+      27 |   test('same25', () => { expect(2).toBe(3); });
+      28 |   test('same26', () => { expect(2).toBe(3); });
+      29 |   test('same27', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:26:36)
+
+  ● bulk › same25
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      25 |   test('same23', () => { expect(2).toBe(3); });
+      26 |   test('same24', () => { expect(2).toBe(3); });
+    > 27 |   test('same25', () => { expect(2).toBe(3); });
+         |                                    ^
+      28 |   test('same26', () => { expect(2).toBe(3); });
+      29 |   test('same27', () => { expect(2).toBe(3); });
+      30 |   test('same28', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:27:36)
+
+  ● bulk › same26
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      26 |   test('same24', () => { expect(2).toBe(3); });
+      27 |   test('same25', () => { expect(2).toBe(3); });
+    > 28 |   test('same26', () => { expect(2).toBe(3); });
+         |                                    ^
+      29 |   test('same27', () => { expect(2).toBe(3); });
+      30 |   test('same28', () => { expect(2).toBe(3); });
+      31 |   test('same29', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:28:36)
+
+  ● bulk › same27
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      27 |   test('same25', () => { expect(2).toBe(3); });
+      28 |   test('same26', () => { expect(2).toBe(3); });
+    > 29 |   test('same27', () => { expect(2).toBe(3); });
+         |                                    ^
+      30 |   test('same28', () => { expect(2).toBe(3); });
+      31 |   test('same29', () => { expect(2).toBe(3); });
+      32 |   test('same30', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:29:36)
+
+  ● bulk › same28
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      28 |   test('same26', () => { expect(2).toBe(3); });
+      29 |   test('same27', () => { expect(2).toBe(3); });
+    > 30 |   test('same28', () => { expect(2).toBe(3); });
+         |                                    ^
+      31 |   test('same29', () => { expect(2).toBe(3); });
+      32 |   test('same30', () => { expect(2).toBe(3); });
+      33 |   test('same31', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:30:36)
+
+  ● bulk › same29
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      29 |   test('same27', () => { expect(2).toBe(3); });
+      30 |   test('same28', () => { expect(2).toBe(3); });
+    > 31 |   test('same29', () => { expect(2).toBe(3); });
+         |                                    ^
+      32 |   test('same30', () => { expect(2).toBe(3); });
+      33 |   test('same31', () => { expect(2).toBe(3); });
+      34 |   test('same32', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:31:36)
+
+  ● bulk › same30
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      30 |   test('same28', () => { expect(2).toBe(3); });
+      31 |   test('same29', () => { expect(2).toBe(3); });
+    > 32 |   test('same30', () => { expect(2).toBe(3); });
+         |                                    ^
+      33 |   test('same31', () => { expect(2).toBe(3); });
+      34 |   test('same32', () => { expect(2).toBe(3); });
+      35 |   test('same33', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:32:36)
+
+  ● bulk › same31
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      31 |   test('same29', () => { expect(2).toBe(3); });
+      32 |   test('same30', () => { expect(2).toBe(3); });
+    > 33 |   test('same31', () => { expect(2).toBe(3); });
+         |                                    ^
+      34 |   test('same32', () => { expect(2).toBe(3); });
+      35 |   test('same33', () => { expect(2).toBe(3); });
+      36 |   test('same34', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:33:36)
+
+  ● bulk › same32
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      32 |   test('same30', () => { expect(2).toBe(3); });
+      33 |   test('same31', () => { expect(2).toBe(3); });
+    > 34 |   test('same32', () => { expect(2).toBe(3); });
+         |                                    ^
+      35 |   test('same33', () => { expect(2).toBe(3); });
+      36 |   test('same34', () => { expect(2).toBe(3); });
+      37 |   test('same35', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:34:36)
+
+  ● bulk › same33
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      33 |   test('same31', () => { expect(2).toBe(3); });
+      34 |   test('same32', () => { expect(2).toBe(3); });
+    > 35 |   test('same33', () => { expect(2).toBe(3); });
+         |                                    ^
+      36 |   test('same34', () => { expect(2).toBe(3); });
+      37 |   test('same35', () => { expect(2).toBe(3); });
+      38 |   test('same36', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:35:36)
+
+  ● bulk › same34
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      34 |   test('same32', () => { expect(2).toBe(3); });
+      35 |   test('same33', () => { expect(2).toBe(3); });
+    > 36 |   test('same34', () => { expect(2).toBe(3); });
+         |                                    ^
+      37 |   test('same35', () => { expect(2).toBe(3); });
+      38 |   test('same36', () => { expect(2).toBe(3); });
+      39 |   test('same37', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:36:36)
+
+  ● bulk › same35
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      35 |   test('same33', () => { expect(2).toBe(3); });
+      36 |   test('same34', () => { expect(2).toBe(3); });
+    > 37 |   test('same35', () => { expect(2).toBe(3); });
+         |                                    ^
+      38 |   test('same36', () => { expect(2).toBe(3); });
+      39 |   test('same37', () => { expect(2).toBe(3); });
+      40 |   test('same38', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:37:36)
+
+  ● bulk › same36
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      36 |   test('same34', () => { expect(2).toBe(3); });
+      37 |   test('same35', () => { expect(2).toBe(3); });
+    > 38 |   test('same36', () => { expect(2).toBe(3); });
+         |                                    ^
+      39 |   test('same37', () => { expect(2).toBe(3); });
+      40 |   test('same38', () => { expect(2).toBe(3); });
+      41 |   test('same39', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:38:36)
+
+  ● bulk › same37
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      37 |   test('same35', () => { expect(2).toBe(3); });
+      38 |   test('same36', () => { expect(2).toBe(3); });
+    > 39 |   test('same37', () => { expect(2).toBe(3); });
+         |                                    ^
+      40 |   test('same38', () => { expect(2).toBe(3); });
+      41 |   test('same39', () => { expect(2).toBe(3); });
+      42 |   test('same40', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:39:36)
+
+  ● bulk › same38
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      38 |   test('same36', () => { expect(2).toBe(3); });
+      39 |   test('same37', () => { expect(2).toBe(3); });
+    > 40 |   test('same38', () => { expect(2).toBe(3); });
+         |                                    ^
+      41 |   test('same39', () => { expect(2).toBe(3); });
+      42 |   test('same40', () => { expect(2).toBe(3); });
+      43 |   test('same41', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:40:36)
+
+  ● bulk › same39
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      39 |   test('same37', () => { expect(2).toBe(3); });
+      40 |   test('same38', () => { expect(2).toBe(3); });
+    > 41 |   test('same39', () => { expect(2).toBe(3); });
+         |                                    ^
+      42 |   test('same40', () => { expect(2).toBe(3); });
+      43 |   test('same41', () => { expect(2).toBe(3); });
+      44 |   test('same42', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:41:36)
+
+  ● bulk › same40
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      40 |   test('same38', () => { expect(2).toBe(3); });
+      41 |   test('same39', () => { expect(2).toBe(3); });
+    > 42 |   test('same40', () => { expect(2).toBe(3); });
+         |                                    ^
+      43 |   test('same41', () => { expect(2).toBe(3); });
+      44 |   test('same42', () => { expect(2).toBe(3); });
+      45 |   test('same43', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:42:36)
+
+  ● bulk › same41
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      41 |   test('same39', () => { expect(2).toBe(3); });
+      42 |   test('same40', () => { expect(2).toBe(3); });
+    > 43 |   test('same41', () => { expect(2).toBe(3); });
+         |                                    ^
+      44 |   test('same42', () => { expect(2).toBe(3); });
+      45 |   test('same43', () => { expect(2).toBe(3); });
+      46 |   test('same44', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:43:36)
+
+  ● bulk › same42
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      42 |   test('same40', () => { expect(2).toBe(3); });
+      43 |   test('same41', () => { expect(2).toBe(3); });
+    > 44 |   test('same42', () => { expect(2).toBe(3); });
+         |                                    ^
+      45 |   test('same43', () => { expect(2).toBe(3); });
+      46 |   test('same44', () => { expect(2).toBe(3); });
+      47 |   test('same45', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:44:36)
+
+  ● bulk › same43
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      43 |   test('same41', () => { expect(2).toBe(3); });
+      44 |   test('same42', () => { expect(2).toBe(3); });
+    > 45 |   test('same43', () => { expect(2).toBe(3); });
+         |                                    ^
+      46 |   test('same44', () => { expect(2).toBe(3); });
+      47 |   test('same45', () => { expect(2).toBe(3); });
+      48 |   test('same46', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:45:36)
+
+  ● bulk › same44
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      44 |   test('same42', () => { expect(2).toBe(3); });
+      45 |   test('same43', () => { expect(2).toBe(3); });
+    > 46 |   test('same44', () => { expect(2).toBe(3); });
+         |                                    ^
+      47 |   test('same45', () => { expect(2).toBe(3); });
+      48 |   test('same46', () => { expect(2).toBe(3); });
+      49 |   test('same47', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:46:36)
+
+  ● bulk › same45
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      45 |   test('same43', () => { expect(2).toBe(3); });
+      46 |   test('same44', () => { expect(2).toBe(3); });
+    > 47 |   test('same45', () => { expect(2).toBe(3); });
+         |                                    ^
+      48 |   test('same46', () => { expect(2).toBe(3); });
+      49 |   test('same47', () => { expect(2).toBe(3); });
+      50 |   test('same48', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:47:36)
+
+  ● bulk › same46
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      46 |   test('same44', () => { expect(2).toBe(3); });
+      47 |   test('same45', () => { expect(2).toBe(3); });
+    > 48 |   test('same46', () => { expect(2).toBe(3); });
+         |                                    ^
+      49 |   test('same47', () => { expect(2).toBe(3); });
+      50 |   test('same48', () => { expect(2).toBe(3); });
+      51 |   test('same49', () => { expect(2).toBe(3); });
+
+      at Object.toBe (probe.test.js:48:36)
+
+  ● bulk › same47
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      47 |   test('same45', () => { expect(2).toBe(3); });
+      48 |   test('same46', () => { expect(2).toBe(3); });
+    > 49 |   test('same47', () => { expect(2).toBe(3); });
+         |                                    ^
+      50 |   test('same48', () => { expect(2).toBe(3); });
+      51 |   test('same49', () => { expect(2).toBe(3); });
+      52 |   test('distinct', () => { expect('a').toBe('b'); });
+
+      at Object.toBe (probe.test.js:49:36)
+
+  ● bulk › same48
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      48 |   test('same46', () => { expect(2).toBe(3); });
+      49 |   test('same47', () => { expect(2).toBe(3); });
+    > 50 |   test('same48', () => { expect(2).toBe(3); });
+         |                                    ^
+      51 |   test('same49', () => { expect(2).toBe(3); });
+      52 |   test('distinct', () => { expect('a').toBe('b'); });
+      53 | });
+
+      at Object.toBe (probe.test.js:50:36)
+
+  ● bulk › same49
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      49 |   test('same47', () => { expect(2).toBe(3); });
+      50 |   test('same48', () => { expect(2).toBe(3); });
+    > 51 |   test('same49', () => { expect(2).toBe(3); });
+         |                                    ^
+      52 |   test('distinct', () => { expect('a').toBe('b'); });
+      53 | });
+      54 |
+
+      at Object.toBe (probe.test.js:51:36)
+
+  ● bulk › distinct
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: "b"
+    Received: "a"
+
+      50 |   test('same48', () => { expect(2).toBe(3); });
+      51 |   test('same49', () => { expect(2).toBe(3); });
+    > 52 |   test('distinct', () => { expect('a').toBe('b'); });
+         |                                        ^
+      53 | });
+      54 |
+
+      at Object.toBe (probe.test.js:52:40)
+
+Test Suites: 1 failed, 1 total
+Tests:       51 failed, 51 total
+Snapshots:   0 total
+Time:        0.224 s, estimated 1 s
+Ran all test suites.
+Test results written to: jest-out.json

@@ -1,0 +1,3270 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p000.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p000.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p001.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p001.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p002.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p002.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p003.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p003.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p004.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p004.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p005.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p005.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p006.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p006.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p007.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p007.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p008.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p008.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p009.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p009.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p010.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p010.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p011.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p011.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p012.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p012.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p013.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p013.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p014.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p014.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p015.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p015.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p016.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p016.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p017.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p017.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p018.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p018.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p019.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p019.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p020.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p020.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p021.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p021.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p022.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p022.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p023.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p023.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p024.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p024.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p025.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p025.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p026.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p026.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p027.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p027.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p028.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p028.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p029.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p029.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p030.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p030.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p031.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p031.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p032.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p032.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p033.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p033.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p034.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p034.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p035.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p035.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p036.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p036.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p037.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p037.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p038.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p038.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p039.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p039.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p040.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p040.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p041.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p041.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p042.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p042.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p043.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p043.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p044.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p044.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p045.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p045.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p046.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p046.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p047.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p047.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p048.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p048.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p049.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p049.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p050.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p050.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p051.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p051.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p052.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p052.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p053.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p053.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p054.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p054.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p055.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p055.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p056.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p056.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p057.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p057.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p058.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p058.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p059.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p059.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p060.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p060.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p061.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p061.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p062.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p062.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p063.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p063.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p064.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p064.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p065.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p065.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p066.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p066.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p067.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p067.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p068.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p068.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p069.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p069.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p070.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p070.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p071.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p071.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p072.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p072.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p073.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p073.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p074.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p074.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p075.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p075.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p076.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p076.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p077.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p077.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p078.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p078.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p079.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p079.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p080.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p080.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p081.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p081.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p082.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p082.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p083.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p083.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p084.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p084.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p085.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p085.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p086.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p086.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p087.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p087.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p088.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p088.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p089.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p089.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p090.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p090.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p091.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p091.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p092.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p092.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p093.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p093.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p094.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p094.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p095.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p095.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p096.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p096.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p097.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p097.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p098.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p098.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p099.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p099.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p100.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p100.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p101.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p101.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p102.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p102.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p103.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p103.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p104.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p104.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p105.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p105.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p106.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p106.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p107.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p107.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p108.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p108.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p109.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p109.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p110.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p110.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p111.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p111.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p112.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p112.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p113.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p113.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p114.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p114.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p115.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p115.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p116.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p116.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p117.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p117.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p118.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p118.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "F401",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "`os` imported but unused",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 8,
+        "file": "$PROJ/ruff/perfile/p119.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "$PROJ/ruff/perfile/p119.py",
+        "name": "F401",
+        "params": "",
+        "suite": []
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "ruff",
+  "incomplete": false,
+  "invocation": "lint",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 0,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

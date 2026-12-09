@@ -1,0 +1,45 @@
+
+Running 6 tests using 1 worker
+
+[1A[2K[1/6] probe.spec.js:3:3 › add 1+1=2
+[1A[2K[2/6] probe.spec.js:3:3 › add 2+2=4
+[1A[2K[3/6] probe.spec.js:3:3 › add 3+3=7
+[1A[2K  1) probe.spec.js:3:3 › add 3+3=7 ─────────────────────────────────────────────────────────────────
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m7[39m
+    Received: [31m6[39m
+
+      1 | const { test, expect } = require('@playwright/test');
+      2 | for (const [a, b, want] of [[1, 1, 2], [2, 2, 4], [3, 3, 7], [4, 4, 8], [5, 5, 10], [6, 6, 13]]) {
+    > 3 |   test(`add ${a}+${b}=${want}`, async () => { expect(a + b).toBe(want); });
+        |                                                             ^
+      4 | }
+      5 |
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:3:61
+
+
+[1A[2K[4/6] probe.spec.js:3:3 › add 4+4=8
+[1A[2K[5/6] probe.spec.js:3:3 › add 5+5=10
+[1A[2K[6/6] probe.spec.js:3:3 › add 6+6=13
+[1A[2K  2) probe.spec.js:3:3 › add 6+6=13 ────────────────────────────────────────────────────────────────
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m13[39m
+    Received: [31m12[39m
+
+      1 | const { test, expect } = require('@playwright/test');
+      2 | for (const [a, b, want] of [[1, 1, 2], [2, 2, 4], [3, 3, 7], [4, 4, 8], [5, 5, 10], [6, 6, 13]]) {
+    > 3 |   test(`add ${a}+${b}=${want}`, async () => { expect(a + b).toBe(want); });
+        |                                                             ^
+      4 | }
+      5 |
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:3:61
+
+
+[1A[2K  2 failed
+    probe.spec.js:3:3 › add 3+3=7 ──────────────────────────────────────────────────────────────────
+    probe.spec.js:3:3 › add 6+6=13 ─────────────────────────────────────────────────────────────────
+  4 passed (894ms)

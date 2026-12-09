@@ -67,6 +67,19 @@ pub struct ArtifactSpec {
     pub name: String,
 }
 
+/// A glob of artifacts the child may write under `cwd`
+/// (`**/target/surefire-reports/TEST-*.xml` for Maven,
+/// `**/build/test-results/**/TEST-*.xml` for Gradle,
+/// `**/TestResults/*.trx` for dotnet). `*` matches within a
+/// path segment, `**` across segments. Matched files are
+/// collected with the same pre-spawn freshness snapshot as
+/// fixed artifacts, so a stale report left by an earlier run
+/// is never read as current (T10, VAL-ADAPT2-002).
+#[derive(Clone, Debug)]
+pub struct ArtifactGlob {
+    pub pattern: String,
+}
+
 /// Everything the supervisor needs to run one command. `new` fills the
 /// CONTRACTS/ADR-004 defaults; callers override fields per run.
 #[derive(Clone, Debug)]
@@ -75,6 +88,9 @@ pub struct CommandSpec {
     pub cwd: PathBuf,
     pub env: EnvDelta,
     pub artifacts: Vec<ArtifactSpec>,
+    /// Glob-discovered artifacts (mtime-discovered Tier-2
+    /// runners: Maven, Gradle, dotnet TRX).
+    pub artifact_globs: Vec<ArtifactGlob>,
     /// Wall-clock deadline before SIGINT escalation (`--timeout`).
     pub wall: Duration,
     pub grace: Grace,
@@ -100,6 +116,7 @@ impl CommandSpec {
             cwd,
             env: EnvDelta::default(),
             artifacts: Vec::new(),
+            artifact_globs: Vec::new(),
             wall: DEFAULT_WALL_TIMEOUT,
             grace: Grace::default(),
             max_raw_bytes: DEFAULT_MAX_RAW_BYTES,

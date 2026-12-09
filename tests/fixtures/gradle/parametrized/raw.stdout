@@ -1,0 +1,15 @@
+> Task :compileJava NO-SOURCE
+> Task :processResources NO-SOURCE
+> Task :classes UP-TO-DATE
+> Task :compileTestJava
+> Task :processTestResources NO-SOURCE
+> Task :testClasses
+
+> Task :test FAILED
+
+CalcTest > addsParam(int, int, int) > [3] 3, 3, 7 FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:8
+
+CalcTest > addsParam(int, int, int) > [6] 6, 6, 13 FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:8
+2 actionable tasks: 2 executed

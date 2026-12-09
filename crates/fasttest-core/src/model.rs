@@ -166,9 +166,13 @@ pub enum Framework {
     Jest,
     GoTest,
     Tsc,
+    Eslint,
+    Ruff,
+    Clippy,
     Maven,
     Gradle,
     Dotnet,
+    Playwright,
     Junit,
     Generic,
 }

@@ -336,6 +336,172 @@ fn collect_artifacts(
     out
 }
 
+/// One path segment glob match: `*` (any run, incl. empty) and
+/// `?` (one char) within the segment.
+fn segment_matches(pattern: &str, value: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let v: Vec<char> = value.chars().collect();
+    fn go(p: &[char], v: &[char]) -> bool {
+        if p.is_empty() {
+            return v.is_empty();
+        }
+        match p[0] {
+            '*' => {
+                for skip in 0..=v.len() {
+                    if go(&p[1..], &v[skip..]) {
+                        return true;
+                    }
+                }
+                false
+            }
+            '?' => !v.is_empty() && go(&p[1..], &v[1..]),
+            c => !v.is_empty() && v[0] == c && go(&p[1..], &v[1..]),
+        }
+    }
+    go(&p, &v)
+}
+
+/// Full relative-path match: pattern segments vs path segments,
+/// `**` spanning zero or more segments.
+fn glob_matches(pattern: &[String], path: &[String]) -> bool {
+    if pattern.is_empty() {
+        return path.is_empty();
+    }
+    if pattern[0] == "**" {
+        for skip in 0..=path.len() {
+            if glob_matches(&pattern[1..], &path[skip..]) {
+                return true;
+            }
+        }
+        return false;
+    }
+    !path.is_empty()
+        && segment_matches(&pattern[0], &path[0])
+        && glob_matches(&pattern[1..], &path[1..])
+}
+
+/// Expand one artifact glob under `cwd` (bounded walk: depth 16,
+/// 20_000 visited entries, `.git`/`node_modules` pruned).
+/// Absolute patterns and `..` segments never match.
+fn expand_glob(cwd: &Path, pattern: &str) -> Vec<PathBuf> {
+    const MAX_DEPTH: usize = 16;
+    const MAX_VISITED: usize = 20_000;
+    if pattern.starts_with('/') || pattern.is_empty() {
+        return Vec::new();
+    }
+    let segs: Vec<String> = pattern
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if segs.is_empty() || segs.iter().any(|s| s == "..") {
+        return Vec::new();
+    }
+    // Literal prefix dir before the first wildcard segment.
+    let mut base = cwd.to_path_buf();
+    let mut literal = 0usize;
+    for seg in &segs {
+        if seg.contains('*') || seg.contains('?') {
+            break;
+        }
+        base.push(seg);
+        literal += 1;
+    }
+    if !base.is_dir() {
+        return Vec::new();
+    }
+    let mut out: Vec<PathBuf> = Vec::new();
+    let mut visited = 0usize;
+    let mut stack: Vec<(PathBuf, usize)> = vec![(base, literal)];
+    while let Some((dir, depth)) = stack.pop() {
+        if depth > MAX_DEPTH {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            visited += 1;
+            if visited > MAX_VISITED {
+                break;
+            }
+            let path = entry.path();
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_dir() {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                if name == ".git" || name == "node_modules" {
+                    continue;
+                }
+                stack.push((path, depth + 1));
+            } else if ft.is_file() {
+                let Ok(rel) = path.strip_prefix(cwd) else {
+                    continue;
+                };
+                let rel_segs: Vec<String> = rel
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect();
+                if glob_matches(&segs, &rel_segs) {
+                    out.push(path);
+                }
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Collect glob-discovered artifacts with the same freshness
+/// rule as fixed artifacts (T10): a matched file present before
+/// the run and untouched by it is stale and dropped.
+fn collect_glob_artifacts(
+    spec: &CommandSpec,
+    run_dir: &Path,
+    before: &std::collections::HashMap<PathBuf, Option<(u64, Option<std::time::SystemTime>)>>,
+) -> Vec<FoundArtifact> {
+    let mut out = Vec::new();
+    for (idx, glob) in spec.artifact_globs.iter().enumerate() {
+        for source in expand_glob(&spec.cwd, &glob.pattern) {
+            if !artifact_fresh(&source, before) {
+                continue;
+            }
+            let Ok(meta) = std::fs::metadata(&source) else {
+                continue;
+            };
+            if !meta.is_file() {
+                continue;
+            }
+            let rel_name = source
+                .strip_prefix(&spec.cwd)
+                .unwrap_or(&source)
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("__");
+            let name = format!("g{idx}__{rel_name}");
+            let dest_dir = run_dir.join("artifacts");
+            let (stored, present) = if std::fs::create_dir_all(&dest_dir).is_ok() {
+                match std::fs::copy(&source, dest_dir.join(&name)) {
+                    Ok(_) => (Some(dest_dir.join(&name)), true),
+                    Err(_) => (None, false),
+                }
+            } else {
+                (None, false)
+            };
+            out.push(FoundArtifact {
+                name,
+                source,
+                stored,
+                bytes: meta.len(),
+                present,
+            });
+        }
+    }
+    out
+}
+
 /// Run `spec` under supervision, writing raw streams into `run_dir`
 /// (`stdout`, `stderr`, `artifacts/`). See module docs / ADR-004.
 pub fn execute(
@@ -385,6 +551,15 @@ pub fn execute(
             .filter(|m| m.is_file())
             .map(|m| (m.len(), m.modified().ok()));
         artifact_before.insert(source, entry);
+    }
+    for glob in &spec.artifact_globs {
+        for source in expand_glob(&spec.cwd, &glob.pattern) {
+            let entry = std::fs::metadata(&source)
+                .ok()
+                .filter(|m| m.is_file())
+                .map(|m| (m.len(), m.modified().ok()));
+            artifact_before.entry(source).or_insert(entry);
+        }
     }
     let mut cmd = Command::new(&spec.argv[0]);
     cmd.args(&spec.argv[1..])
@@ -579,7 +754,8 @@ pub fn execute(
             (st, 0, remaining)
         };
 
-    let artifacts = collect_artifacts(spec, run_dir, &artifact_before);
+    let mut artifacts = collect_artifacts(spec, run_dir, &artifact_before);
+    artifacts.extend(collect_glob_artifacts(spec, run_dir, &artifact_before));
 
     Ok(ExecOutcome {
         exit,

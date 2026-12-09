@@ -1,0 +1,26 @@
+{"Time":"2026-12-10T00:38:06.336175604+07:00","Action":"start","Package":"example.com/t2"}
+{"Time":"2026-12-10T00:38:06.338210259+07:00","Action":"run","Package":"example.com/t2","Test":"TestParent"}
+{"Time":"2026-12-10T00:38:06.338259083+07:00","Action":"output","Package":"example.com/t2","Test":"TestParent","Output":"=== RUN   TestParent\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:06.338278917+07:00","Action":"run","Package":"example.com/t2","Test":"TestParent/child_panic"}
+{"Time":"2026-12-10T00:38:06.338283244+07:00","Action":"output","Package":"example.com/t2","Test":"TestParent/child_panic","Output":"=== RUN   TestParent/child_panic\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:06.338292097+07:00","Action":"output","Package":"example.com/t2","Test":"TestParent/child_panic","Output":"--- FAIL: TestParent/child_panic (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:06.338299023+07:00","Action":"fail","Package":"example.com/t2","Test":"TestParent/child_panic","Elapsed":0}
+{"Time":"2026-12-10T00:38:06.338305773+07:00","Action":"output","Package":"example.com/t2","Test":"TestParent","Output":"--- FAIL: TestParent (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:06.340377329+07:00","Action":"output","Package":"example.com/t2","Test":"TestParent","Output":"panic: kaboom child [recovered, repanicked]\n"}
+{"Time":"2026-12-10T00:38:06.34039882+07:00","Action":"output","Package":"example.com/t2","Test":"TestParent","Output":"\n"}
+{"Time":"2026-12-10T00:38:06.340404527+07:00","Action":"output","Package":"example.com/t2","Test":"TestParent","Output":"goroutine 19 [running]:\n"}
+{"Time":"2026-12-10T00:38:06.340413036+07:00","Action":"output","Package":"example.com/t2","Test":"TestParent","Output":"testing.tRunner.func1.2({0x6b6bd8, 0x563560})\n"}
+{"Time":"2026-12-10T00:38:06.340417911+07:00","Action":"output","Package":"example.com/t2","Test":"TestParent","Output":"\t/home/hoang/micromamba/envs/rubygo/go/src/testing/testing.go:2123 +0x232\n"}
+{"Time":"2026-12-10T00:38:06.340422647+07:00","Action":"output","Package":"example.com/t2","Test":"TestParent","Output":"testing.tRunner.func1()\n"}
+{"Time":"2026-12-10T00:38:06.340426439+07:00","Action":"output","Package":"example.com/t2","Test":"TestParent","Output":"\t/home/hoang/micromamba/envs/rubygo/go/src/testing/testing.go:2126 +0x329\n"}
+{"Time":"2026-12-10T00:38:06.340429961+07:00","Action":"output","Package":"example.com/t2","Test":"TestParent","Output":"panic({0x6b6bd8?, 0x563560?})\n"}
+{"Time":"2026-12-10T00:38:06.340433592+07:00","Action":"output","Package":"example.com/t2","Test":"TestParent","Output":"\t/home/hoang/micromamba/envs/rubygo/go/src/runtime/panic.go:859 +0x125\n"}
+{"Time":"2026-12-10T00:38:06.340437525+07:00","Action":"output","Package":"example.com/t2","Test":"TestParent","Output":"example.com/t2.TestParent.func1(0x128326162488?)\n"}
+{"Time":"2026-12-10T00:38:06.340440906+07:00","Action":"output","Package":"example.com/t2","Test":"TestParent","Output":"\t/tmp/fasttest-capture/t2/go/a_test.go:6 +0x25\n"}
+{"Time":"2026-12-10T00:38:06.340444241+07:00","Action":"output","Package":"example.com/t2","Test":"TestParent","Output":"testing.tRunner(0x128326162488, 0x6d7480)\n"}
+{"Time":"2026-12-10T00:38:06.340447978+07:00","Action":"output","Package":"example.com/t2","Test":"TestParent","Output":"\t/home/hoang/micromamba/envs/rubygo/go/src/testing/testing.go:2193 +0xea\n"}
+{"Time":"2026-12-10T00:38:06.340451606+07:00","Action":"output","Package":"example.com/t2","Test":"TestParent","Output":"created by testing.(*T).Run in goroutine 18\n"}
+{"Time":"2026-12-10T00:38:06.340455093+07:00","Action":"output","Package":"example.com/t2","Test":"TestParent","Output":"\t/home/hoang/micromamba/envs/rubygo/go/src/testing/testing.go:2258 +0x4d4\n"}
+{"Time":"2026-12-10T00:38:06.340645875+07:00","Action":"fail","Package":"example.com/t2","Test":"TestParent","Elapsed":0}
+{"Time":"2026-12-10T00:38:06.340661413+07:00","Action":"output","Package":"example.com/t2","Output":"FAIL\texample.com/t2\t0.004s\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:06.340672952+07:00","Action":"fail","Package":"example.com/t2","Elapsed":0.005}

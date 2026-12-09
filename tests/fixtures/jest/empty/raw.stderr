@@ -1,0 +1,8 @@
+No tests found, exiting with code 1
+Run with `--passWithNoTests` to exit with code 0
+In /tmp/fasttest-capture/t2/js
+  2 files checked.
+  testMatch: **/__tests__/**/*.[jt]s?(x), **/?(*.)+(spec|test).[tj]s?(x) - 1 match
+  testPathIgnorePatterns: /node_modules/ - 2 matches
+  testRegex:  - 0 matches
+Pattern: no-such-test-file-zzz - 0 matches

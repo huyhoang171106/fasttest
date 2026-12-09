@@ -1,0 +1,75 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "trx_parse_error",
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "parsed",
+        "outcome": "parsed"
+      },
+      "frames": [],
+      "kind": "parse_error",
+      "message": "trx parse_error: truncated document",
+      "origin": "harness",
+      "raw_span": null,
+      "site": null,
+      "test": null
+    },
+    {
+      "error_type": "nonzero_exit_without_parsed_failures",
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "parsed",
+        "outcome": "parsed"
+      },
+      "frames": [],
+      "kind": "parse_error",
+      "message": "nonzero exit without parsed failures",
+      "origin": "harness",
+      "raw_span": null,
+      "site": null,
+      "test": null
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "contradicts:nonzero_exit_without_parsed_failures",
+  "framework": "dotnet",
+  "incomplete": true,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "parsed",
+  "outcomes": [
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Passes",
+        "params": "",
+        "suite": []
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 1,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 1,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": [
+    "parse_error"
+  ]
+}

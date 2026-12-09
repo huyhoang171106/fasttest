@@ -1,0 +1,162 @@
+> Task :compileJava NO-SOURCE
+> Task :processResources NO-SOURCE
+> Task :classes UP-TO-DATE
+> Task :compileTestJava
+> Task :processTestResources NO-SOURCE
+> Task :testClasses
+
+> Task :test FAILED
+
+CalcTest > same00() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:5
+
+CalcTest > same01() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:6
+
+CalcTest > same02() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:7
+
+CalcTest > same03() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:8
+
+CalcTest > same04() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:9
+
+CalcTest > same05() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:10
+
+CalcTest > same06() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:11
+
+CalcTest > same07() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:12
+
+CalcTest > same08() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:13
+
+CalcTest > same09() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:14
+
+CalcTest > same10() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:15
+
+CalcTest > same11() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:16
+
+CalcTest > same12() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:17
+
+CalcTest > same13() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:18
+
+CalcTest > same14() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:19
+
+CalcTest > same15() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:20
+
+CalcTest > same16() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:21
+
+CalcTest > same17() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:22
+
+CalcTest > same18() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:23
+
+CalcTest > same19() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:24
+
+CalcTest > same20() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:25
+
+CalcTest > same21() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:26
+
+CalcTest > same22() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:27
+
+CalcTest > same23() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:28
+
+CalcTest > same24() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:29
+
+CalcTest > same25() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:30
+
+CalcTest > same26() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:31
+
+CalcTest > same27() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:32
+
+CalcTest > same28() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:33
+
+CalcTest > same29() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:34
+
+CalcTest > same30() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:35
+
+CalcTest > same31() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:36
+
+CalcTest > same32() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:37
+
+CalcTest > same33() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:38
+
+CalcTest > same34() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:39
+
+CalcTest > same35() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:40
+
+CalcTest > same36() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:41
+
+CalcTest > same37() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:42
+
+CalcTest > same38() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:43
+
+CalcTest > same39() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:44
+
+CalcTest > same40() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:45
+
+CalcTest > same41() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:46
+
+CalcTest > same42() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:47
+
+CalcTest > same43() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:48
+
+CalcTest > same44() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:49
+
+CalcTest > same45() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:50
+
+CalcTest > same46() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:51
+
+CalcTest > same47() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:52
+
+CalcTest > same48() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:53
+
+CalcTest > same49() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:54
+
+CalcTest > distinct401() FAILED
+    org.opentest4j.AssertionFailedError at CalcTest.java:55
+2 actionable tasks: 2 executed

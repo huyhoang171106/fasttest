@@ -1,0 +1,46 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "$PROJ/js/probe.test.js",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "collection_error",
+      "message": "  ● Test suite failed to run\n\n    Cannot find module './does-not-exist-module' from 'probe.test.js'\n\n    > 1 | require('./does-not-exist-module');\n        |                                   ^\n      2 | test('never runs', () => { expect(1).toBe(1); });\n      3 |\n\n      at Resolver._throwModNotFoundError (../../../fasttest-t2/js1/node_modules/jest-resolve/build/resolver.js:427:11)\n      at Object.<anonymous> (probe.test.js:1:35)\n",
+      "origin": "collection",
+      "raw_span": null,
+      "site": null,
+      "test": null
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "jest",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 0,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

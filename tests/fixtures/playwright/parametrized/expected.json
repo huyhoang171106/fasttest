@@ -1,0 +1,177 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "FAILURE",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": 61,
+          "file": "$PROJ/pw/probe.spec.js",
+          "func": null,
+          "line": 3,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "probe.spec.js:3:3 › add 3+3=7 ────────────────────────────────────────────────────────────────────\n\n    Error: expect(received).toBe(expected) // Object.is equality\n\n    Expected: 7\n    Received: 6\n\n      1 | const { test, expect } = require('@playwright/test');\n      2 | for (const [a, b, want] of [[1, 1, 2], [2, 2, 4], [3, 3, 7], [4, 4, 8], [5, 5, 10], [6, 6, 13]]) {\n    > 3 |   test(`add ${a}+${b}=${want}`, async () => { expect(a + b).toBe(want); });\n        |                                                             ^\n      4 | }\n      5 |\n        at $PROJ/pw/probe.spec.js:3:61",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": 61,
+        "file": "$PROJ/pw/probe.spec.js",
+        "line": 3,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "",
+        "name": "add 3+3=7",
+        "params": "",
+        "suite": [
+          "probe.spec.js"
+        ]
+      }
+    },
+    {
+      "error_type": "FAILURE",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": 61,
+          "file": "$PROJ/pw/probe.spec.js",
+          "func": null,
+          "line": 3,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "probe.spec.js:3:3 › add 6+6=13 ───────────────────────────────────────────────────────────────────\n\n    Error: expect(received).toBe(expected) // Object.is equality\n\n    Expected: 13\n    Received: 12\n\n      1 | const { test, expect } = require('@playwright/test');\n      2 | for (const [a, b, want] of [[1, 1, 2], [2, 2, 4], [3, 3, 7], [4, 4, 8], [5, 5, 10], [6, 6, 13]]) {\n    > 3 |   test(`add ${a}+${b}=${want}`, async () => { expect(a + b).toBe(want); });\n        |                                                             ^\n      4 | }\n      5 |\n        at $PROJ/pw/probe.spec.js:3:61",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": 61,
+        "file": "$PROJ/pw/probe.spec.js",
+        "line": 3,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "",
+        "name": "add 6+6=13",
+        "params": "",
+        "suite": [
+          "probe.spec.js"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "playwright",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "",
+        "name": "add 1+1=2",
+        "params": "",
+        "suite": [
+          "probe.spec.js"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "",
+        "name": "add 2+2=4",
+        "params": "",
+        "suite": [
+          "probe.spec.js"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "",
+        "name": "add 3+3=7",
+        "params": "",
+        "suite": [
+          "probe.spec.js"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "",
+        "name": "add 4+4=8",
+        "params": "",
+        "suite": [
+          "probe.spec.js"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "",
+        "name": "add 5+5=10",
+        "params": "",
+        "suite": [
+          "probe.spec.js"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "",
+        "name": "add 6+6=13",
+        "params": "",
+        "suite": [
+          "probe.spec.js"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 6,
+  "totals": {
+    "errored": 0,
+    "failed": 2,
+    "not_run": 0,
+    "passed": 4,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

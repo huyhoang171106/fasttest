@@ -1,0 +1,23 @@
+
+Running 2 tests using 1 worker
+
+[1A[2K[1/2] probe.spec.js:2:1 › passes
+[1A[2K[2/2] probe.spec.js:3:1 › fails 401
+[1A[2K  1) probe.spec.js:3:1 › fails 401 ─────────────────────────────────────────────────────────────────
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m200[39m
+    Received: [31m401[39m
+
+      1 | const { test, expect } = require('@playwright/test');
+      2 | test('passes', async () => { expect(1 + 1).toBe(2); });
+    > 3 | test('fails 401', async () => { expect(401).toBe(200); });
+        |                                             ^
+      4 |
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:3:45
+
+
+[1A[2K  1 failed
+    probe.spec.js:3:1 › fails 401 ──────────────────────────────────────────────────────────────────
+  1 passed (455ms)

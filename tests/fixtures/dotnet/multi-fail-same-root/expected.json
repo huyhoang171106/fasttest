@@ -1,0 +1,2530 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same27()",
+          "line": 31,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same27() in $PROJ/dotnet/UnitTest1.cs:line 31\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 31,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same27",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same33()",
+          "line": 37,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same33() in $PROJ/dotnet/UnitTest1.cs:line 37\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 37,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same33",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same24()",
+          "line": 28,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same24() in $PROJ/dotnet/UnitTest1.cs:line 28\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 28,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same24",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same12()",
+          "line": 16,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same12() in $PROJ/dotnet/UnitTest1.cs:line 16\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 16,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same12",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same40()",
+          "line": 44,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same40() in $PROJ/dotnet/UnitTest1.cs:line 44\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 44,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same40",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same38()",
+          "line": 42,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same38() in $PROJ/dotnet/UnitTest1.cs:line 42\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 42,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same38",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same43()",
+          "line": 47,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same43() in $PROJ/dotnet/UnitTest1.cs:line 47\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 47,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same43",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same18()",
+          "line": 22,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same18() in $PROJ/dotnet/UnitTest1.cs:line 22\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 22,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same18",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same23()",
+          "line": 27,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same23() in $PROJ/dotnet/UnitTest1.cs:line 27\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 27,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same23",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same05()",
+          "line": 9,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same05() in $PROJ/dotnet/UnitTest1.cs:line 9\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 9,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same05",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same03()",
+          "line": 7,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same03() in $PROJ/dotnet/UnitTest1.cs:line 7\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 7,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same03",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same49()",
+          "line": 53,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same49() in $PROJ/dotnet/UnitTest1.cs:line 53\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 53,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same49",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same17()",
+          "line": 21,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same17() in $PROJ/dotnet/UnitTest1.cs:line 21\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 21,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same17",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same30()",
+          "line": 34,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same30() in $PROJ/dotnet/UnitTest1.cs:line 34\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 34,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same30",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same21()",
+          "line": 25,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same21() in $PROJ/dotnet/UnitTest1.cs:line 25\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 25,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same21",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same10()",
+          "line": 14,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same10() in $PROJ/dotnet/UnitTest1.cs:line 14\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 14,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same10",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same26()",
+          "line": 30,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same26() in $PROJ/dotnet/UnitTest1.cs:line 30\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 30,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same26",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same37()",
+          "line": 41,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same37() in $PROJ/dotnet/UnitTest1.cs:line 41\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 41,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same37",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same44()",
+          "line": 48,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same44() in $PROJ/dotnet/UnitTest1.cs:line 48\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 48,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same44",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same20()",
+          "line": 24,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same20() in $PROJ/dotnet/UnitTest1.cs:line 24\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 24,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same20",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same45()",
+          "line": 49,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same45() in $PROJ/dotnet/UnitTest1.cs:line 49\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 49,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same45",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same09()",
+          "line": 13,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same09() in $PROJ/dotnet/UnitTest1.cs:line 13\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 13,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same09",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same31()",
+          "line": 35,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same31() in $PROJ/dotnet/UnitTest1.cs:line 35\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 35,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same31",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same01()",
+          "line": 5,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same01() in $PROJ/dotnet/UnitTest1.cs:line 5\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 5,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same01",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same32()",
+          "line": 36,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same32() in $PROJ/dotnet/UnitTest1.cs:line 36\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 36,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same32",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same22()",
+          "line": 26,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same22() in $PROJ/dotnet/UnitTest1.cs:line 26\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 26,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same22",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same07()",
+          "line": 11,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same07() in $PROJ/dotnet/UnitTest1.cs:line 11\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 11,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same07",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same06()",
+          "line": 10,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same06() in $PROJ/dotnet/UnitTest1.cs:line 10\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 10,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same06",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same02()",
+          "line": 6,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same02() in $PROJ/dotnet/UnitTest1.cs:line 6\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 6,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same02",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same46()",
+          "line": 50,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same46() in $PROJ/dotnet/UnitTest1.cs:line 50\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 50,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same46",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same11()",
+          "line": 15,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same11() in $PROJ/dotnet/UnitTest1.cs:line 15\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 15,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same11",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same35()",
+          "line": 39,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same35() in $PROJ/dotnet/UnitTest1.cs:line 39\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 39,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same35",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same36()",
+          "line": 40,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same36() in $PROJ/dotnet/UnitTest1.cs:line 40\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 40,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same36",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same14()",
+          "line": 18,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same14() in $PROJ/dotnet/UnitTest1.cs:line 18\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 18,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same14",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Distinct401()",
+          "line": 54,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 401\nActual:   500\nat CalcTests.Distinct401() in $PROJ/dotnet/UnitTest1.cs:line 54\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 54,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Distinct401",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same04()",
+          "line": 8,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same04() in $PROJ/dotnet/UnitTest1.cs:line 8\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 8,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same04",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same15()",
+          "line": 19,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same15() in $PROJ/dotnet/UnitTest1.cs:line 19\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 19,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same15",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same48()",
+          "line": 52,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same48() in $PROJ/dotnet/UnitTest1.cs:line 52\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 52,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same48",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same39()",
+          "line": 43,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same39() in $PROJ/dotnet/UnitTest1.cs:line 43\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 43,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same39",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same13()",
+          "line": 17,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same13() in $PROJ/dotnet/UnitTest1.cs:line 17\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 17,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same13",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same47()",
+          "line": 51,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same47() in $PROJ/dotnet/UnitTest1.cs:line 51\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 51,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same47",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same42()",
+          "line": 46,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same42() in $PROJ/dotnet/UnitTest1.cs:line 46\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 46,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same42",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same16()",
+          "line": 20,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same16() in $PROJ/dotnet/UnitTest1.cs:line 20\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 20,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same16",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same41()",
+          "line": 45,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same41() in $PROJ/dotnet/UnitTest1.cs:line 45\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 45,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same41",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same19()",
+          "line": 23,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same19() in $PROJ/dotnet/UnitTest1.cs:line 23\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 23,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same19",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same34()",
+          "line": 38,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same34() in $PROJ/dotnet/UnitTest1.cs:line 38\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 38,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same34",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same25()",
+          "line": 29,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same25() in $PROJ/dotnet/UnitTest1.cs:line 29\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 29,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same25",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same28()",
+          "line": 32,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same28() in $PROJ/dotnet/UnitTest1.cs:line 32\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 32,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same28",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same29()",
+          "line": 33,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same29() in $PROJ/dotnet/UnitTest1.cs:line 33\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 33,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same29",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same00()",
+          "line": 4,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same00() in $PROJ/dotnet/UnitTest1.cs:line 4\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 4,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same00",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Same08()",
+          "line": 12,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 2\nActual:   3\nat CalcTests.Same08() in $PROJ/dotnet/UnitTest1.cs:line 12\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 12,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same08",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "dotnet",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same27",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same33",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same24",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same12",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same40",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same38",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same43",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same18",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same23",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same05",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same03",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same49",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same17",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same30",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same21",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same10",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same26",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same37",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same44",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same20",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same45",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same09",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same31",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same01",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same32",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same22",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same07",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same06",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same02",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same46",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same11",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same35",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same36",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same14",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Distinct401",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same04",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same15",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same48",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same39",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same13",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same47",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same42",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same16",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same41",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same19",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same34",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same25",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same28",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same29",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same00",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Same08",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 51,
+  "totals": {
+    "errored": 0,
+    "failed": 51,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

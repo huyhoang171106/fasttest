@@ -1,27 +1,14 @@
-//! Go adapter (graph tier for ADR-009 selection; full Tier-2
-//! goldens land in P4): `go test -json` structured capture, package
-//! selection from the reverse-dependency closure, rerun via
-//! `-run` over the stored (package, test) ids.
-//!
-//! The parser lives here (bin side) implementing the core `Parser`
-//! trait from the `-json` event stream: per-test final actions are
-//! outcomes, package-level failures with no test events are build
-//! diagnostics. Never panics on malformed lines.
+//! Go adapter (Tier-2, VAL-ADAPT2-001; graph tier for ADR-009
+//! selection): `go test -json` structured capture injected on
+//! Exact matches (collision: a user `-json` is never
+//! duplicated), package selection from the reverse-dependency
+//! closure, rerun via `-run` over the stored (package, test)
+//! ids. The test2json parser lives in fasttest-core.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
-use std::io::Read;
 use std::path::Path;
 
-use fasttest_core::adapters::common::structured_evidence;
-use fasttest_core::adapters::{
-    ExitPolicy, ParseCtx, ParseResult, ParsedFacts, TestOutcomeRecord, TestTotals, cap_message,
-    min_evidence_of, read_stream_bounded, split_lines_lossy,
-};
-use fasttest_core::{
-    DiagKind, Diagnostic, Ecosystem, Evidence, Framework, InvocationKind, Origin, Outcome, Parser,
-    TestId,
-};
+use fasttest_core::{Framework, InvocationKind, Parser, TestId};
 use fasttest_exec::CommandSpec;
 
 use crate::adapters::{
@@ -170,249 +157,15 @@ impl Adapter for GoAdapter {
     }
 }
 
-/// `go test -json` event-stream parser (pure, panic-free).
-#[derive(Debug, Default)]
-pub struct GoParser;
-
-fn go_test_id(pkg: &str, test: &str) -> TestId {
-    TestId {
-        ecosystem: Ecosystem::Go,
-        file: String::new(),
-        suite: vec![pkg.to_owned()],
-        name: test.to_owned(),
-        params: String::new(),
-    }
-}
-
-impl Parser for GoParser {
-    fn framework(&self) -> Framework {
-        Framework::GoTest
-    }
-
-    fn exit_policy(&self) -> ExitPolicy {
-        // `go test` exits 0/1 like the JUnit runners.
-        ExitPolicy::Junit
-    }
-
-    fn parse(&self, stdout: &mut dyn Read, stderr: &mut dyn Read, ctx: &ParseCtx) -> ParseResult {
-        let (out_bytes, out_over) = read_stream_bounded(stdout);
-        let (_err_bytes, err_over) = read_stream_bounded(stderr);
-        let mut incomplete = out_over || err_over;
-        let mut saw_event = false;
-        let mut outcomes: BTreeMap<(String, String), (Outcome, Option<u64>)> = BTreeMap::new();
-        let mut outputs: BTreeMap<(String, String), String> = BTreeMap::new();
-        let mut pkg_outputs: BTreeMap<String, String> = BTreeMap::new();
-        let mut pkg_failed: BTreeSet<String> = BTreeSet::new();
-        let mut pkg_seen_test: BTreeSet<String> = BTreeSet::new();
-
-        for (line, _, _) in split_lines_lossy(&out_bytes) {
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-            if !line.starts_with('{') {
-                continue;
-            }
-            let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
-                incomplete = true;
-                continue;
-            };
-            saw_event = true;
-            let pkg = value
-                .get("Package")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_owned();
-            let test = value
-                .get("Test")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_owned();
-            let action = value.get("Action").and_then(|v| v.as_str()).unwrap_or("");
-            if action == "build-output" {
-                // Compiler output arrives under ImportPath, not
-                // Package (see go test -json build failures).
-                let ipkg = value
-                    .get("ImportPath")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_owned();
-                let text = value.get("Output").and_then(|v| v.as_str()).unwrap_or("");
-                let entry = pkg_outputs.entry(ipkg).or_default();
-                entry.push_str(text);
-                if entry.len() > 64 * 1024 {
-                    entry.drain(..entry.len() - 64 * 1024);
-                }
-            }
-            if action == "output" {
-                let text = value.get("Output").and_then(|v| v.as_str()).unwrap_or("");
-                if test.is_empty() {
-                    let entry = pkg_outputs.entry(pkg.clone()).or_default();
-                    entry.push_str(text);
-                    if entry.len() > 64 * 1024 {
-                        entry.drain(..entry.len() - 64 * 1024);
-                    }
-                } else {
-                    let entry = outputs.entry((pkg.clone(), test.clone())).or_default();
-                    entry.push_str(text);
-                    if entry.len() > 64 * 1024 {
-                        entry.drain(..entry.len() - 64 * 1024);
-                    }
-                }
-            }
-            if !test.is_empty() {
-                pkg_seen_test.insert(pkg.clone());
-                let outcome = match action {
-                    "pass" => Some(Outcome::Passed),
-                    "fail" => Some(Outcome::Failed),
-                    "skip" => Some(Outcome::Skipped),
-                    _ => None,
-                };
-                if let Some(outcome) = outcome {
-                    let duration_ms = value
-                        .get("Elapsed")
-                        .and_then(|v| v.as_f64())
-                        .map(|s| (s * 1000.0) as u64);
-                    outcomes.insert((pkg.clone(), test.clone()), (outcome, duration_ms));
-                }
-            } else if action == "fail" {
-                pkg_failed.insert(pkg.clone());
-            } else if action == "build-fail" {
-                let ipkg = value
-                    .get("ImportPath")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_owned();
-                if !ipkg.is_empty() {
-                    // Register under both the import path and any
-                    // already-seen package spelling is unnecessary:
-                    // the following fail event carries Package.
-                    pkg_failed.insert(ipkg);
-                }
-            }
-        }
-
-        // Drop parent outcomes shadowed by subtests (go reports a
-        // final pass/fail for the parent after its subtests).
-        let keys: Vec<(String, String)> = outcomes.keys().cloned().collect();
-        let mut records: Vec<TestOutcomeRecord> = Vec::new();
-        let mut diagnostics: Vec<Diagnostic> = Vec::new();
-        for (pkg, test) in &keys {
-            let shadowed = keys.iter().any(|(p, t)| {
-                p == pkg
-                    && t.len() > test.len()
-                    && t.starts_with(test.as_str())
-                    && t.as_bytes().get(test.len()) == Some(&b'/')
-            });
-            if shadowed {
-                continue;
-            }
-            let (outcome, duration_ms) = outcomes[&(pkg.clone(), test.clone())];
-            records.push(TestOutcomeRecord {
-                test: go_test_id(pkg, test),
-                outcome,
-                duration_ms,
-            });
-            if outcome == Outcome::Failed {
-                let raw = outputs
-                    .get(&(pkg.clone(), test.clone()))
-                    .cloned()
-                    .unwrap_or_default();
-                let message = raw
-                    .lines()
-                    .filter(|l| {
-                        !l.starts_with("=== RUN")
-                            && !l.starts_with("--- FAIL")
-                            && !l.starts_with("=== PAUSE")
-                            && !l.starts_with("=== CONT")
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                diagnostics.push(Diagnostic {
-                    origin: Origin::Test,
-                    kind: DiagKind::TestFailure,
-                    test: Some(go_test_id(pkg, test)),
-                    error_type: Some(test.clone()),
-                    message: cap_message(if message.trim().is_empty() {
-                        format!("{test} failed")
-                    } else {
-                        message
-                    }),
-                    site: None,
-                    frames: Vec::new(),
-                    raw_span: None,
-                    evidence: structured_evidence(),
-                });
-            }
-        }
-        // Package failures with no test events: build/setup error.
-        for pkg in &pkg_failed {
-            if pkg_seen_test.contains(pkg) {
-                continue;
-            }
-            let raw = pkg_outputs.get(pkg).cloned().unwrap_or_default();
-            let tail: Vec<&str> = raw
-                .lines()
-                .rev()
-                .take(40)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect();
-            diagnostics.push(Diagnostic {
-                origin: Origin::Build,
-                kind: DiagKind::CompileError,
-                test: None,
-                error_type: Some(pkg.clone()),
-                message: cap_message(if tail.is_empty() {
-                    format!("package {pkg} failed before any test ran")
-                } else {
-                    tail.join("\n")
-                }),
-                site: None,
-                frames: Vec::new(),
-                raw_span: None,
-                evidence: structured_evidence(),
-            });
-        }
-
-        let totals = TestTotals::from_outcomes(&records);
-        let error_diagnostics = diagnostics
-            .iter()
-            .filter(|d| matches!(d.origin, Origin::Build | Origin::Lint | Origin::Collection))
-            .count() as u32;
-        let facts = ParsedFacts {
-            failures: totals.failures(),
-            error_diagnostics,
-            tests_run: totals.executed(),
-            incomplete,
-        };
-        let (candidate, agreement) = ExitPolicy::Junit.assess(ctx.exit, ctx.invocation, facts);
-        let fallback = if saw_event {
-            Evidence::Structured
-        } else {
-            Evidence::Heuristic
-        };
-        let min_evidence = min_evidence_of(&diagnostics, fallback);
-        ParseResult {
-            diagnostics,
-            outcomes: records,
-            totals,
-            candidate_verdict: candidate,
-            exit_agreement: agreement,
-            min_evidence,
-            doctests_complete: true,
-            incomplete,
-            warnings: Vec::new(),
-            lint_warnings: 0,
-        }
-    }
-}
+/// The parser now lives in fasttest-core (pure half, P4); this
+/// alias keeps the bin-side name for tests/callers.
+pub use fasttest_core::adapters::go::GoParser;
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::adapters::{ManifestSnapshot, os};
+    use fasttest_core::{Ecosystem, Evidence, ParseCtx};
     use std::io::Cursor;
 
     #[test]

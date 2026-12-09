@@ -1,0 +1,74 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "gradle_compile_error",
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "parsed",
+        "outcome": "parsed"
+      },
+      "frames": [],
+      "kind": "compile_error",
+      "message": "error: cannot find symbol",
+      "origin": "build",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/gradle/src/test/java/com/example/CalcTest.java",
+        "line": 4,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "gradle_compile_error",
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "parsed",
+        "outcome": "parsed"
+      },
+      "frames": [],
+      "kind": "compile_error",
+      "message": "error: cannot find symbol",
+      "origin": "build",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/gradle/src/test/java/com/example/CalcTest.java",
+        "line": 4,
+        "symbol": null
+      },
+      "test": null
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "gradle",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "parsed",
+  "outcomes": [],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 0,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": [
+    "junit_missing_text_fallback"
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "no-unused-vars",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "'unusedA' is assigned a value but never used.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/bad.js",
+        "line": 1,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/bad.js",
+        "name": "no-unused-vars",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": "eqeqeq",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "lint_error",
+      "message": "Expected '===' and instead saw '=='.",
+      "origin": "lint",
+      "raw_span": null,
+      "site": {
+        "col": 7,
+        "file": "$PROJ/eslint/bad.js",
+        "line": 2,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/eslint/bad.js",
+        "name": "eqeqeq",
+        "params": "",
+        "suite": []
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "eslint",
+  "incomplete": false,
+  "invocation": "lint",
+  "lint_warnings": 1,
+  "min_evidence": "structured",
+  "outcomes": [],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 0,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

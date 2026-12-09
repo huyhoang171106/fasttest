@@ -1,0 +1,14 @@
+Error: spec exploded at import
+
+   at probe.spec.js:1
+
+> 1 | throw new Error('spec exploded at import');
+    |       ^
+  2 | const { test } = require('@playwright/test');
+  3 | test('never runs', async () => {});
+  4 |
+    at Object.<anonymous> (/tmp/fasttest-capture/t2/pw/probe.spec.js:1:7)
+
+Error: No tests found
+
+[1A[2K

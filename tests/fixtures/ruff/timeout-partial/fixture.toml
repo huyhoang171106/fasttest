@@ -1,0 +1,9 @@
+framework = "ruff"
+case = "timeout-partial"
+runner = "ruff"
+runner_version = "ruff 0.14.0"
+command = "ruff check --output-format=json <files>"
+captured_at = "2026-12-09"
+exit_kind = "timed_out"
+invocation = "lint"
+doctests_present = false

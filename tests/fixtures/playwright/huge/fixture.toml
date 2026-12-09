@@ -1,0 +1,9 @@
+framework = "playwright"
+case = "huge"
+runner = "playwright"
+runner_version = "playwright 1.57.0"
+command = "playwright test --reporter=junit (PLAYWRIGHT_JUNIT_OUTPUT_NAME=<case>/artifacts/playwright.xml)"
+captured_at = "2026-12-09"
+exit_kind = "code:1"
+invocation = "test"
+doctests_present = false

@@ -1,0 +1,1 @@
+[{"filePath":"/x.js","messages":[{"ruleId":"no-unused-vars","severity":2,"message":"x is defined but never used.","line":1,"column":1}],"errorCount":1

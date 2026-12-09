@@ -1,0 +1,8 @@
+> Task :compileJava NO-SOURCE
+> Task :processResources NO-SOURCE
+> Task :classes UP-TO-DATE
+
+> Task :compileTestJava FAILED
+
+[Incubating] Problems report is available at: file:///tmp/fasttest-capture/t2/gradle/build/reports/problems/problems-report.html
+1 actionable task: 1 executed

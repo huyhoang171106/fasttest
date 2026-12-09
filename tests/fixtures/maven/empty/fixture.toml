@@ -1,0 +1,9 @@
+framework = "maven"
+case = "empty"
+runner = "maven"
+runner_version = "[1mApache 3.8.7[m"
+command = "mvn --batch-mode test"
+captured_at = "2026-12-09"
+exit_kind = "code:0"
+invocation = "test"
+doctests_present = false

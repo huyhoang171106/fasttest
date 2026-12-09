@@ -8,12 +8,19 @@
 //! detections are never rewritten here (text fallback, Tier 3).
 
 pub mod cargo;
+pub mod clippy;
+pub mod dotnet;
+pub mod eslint;
 pub mod generic;
 pub mod go;
+pub mod gradle;
 pub mod igl;
 pub mod jest;
+pub mod maven;
 pub mod nextest;
+pub mod playwright;
 pub mod pytest;
+pub mod ruff;
 pub mod tsc;
 pub mod vitest;
 
@@ -142,7 +149,7 @@ pub trait Adapter: Sync {
     fn parser(&self) -> &'static dyn Parser;
 }
 
-fn construction() -> [&'static dyn Adapter; 9] {
+fn construction() -> [&'static dyn Adapter; 16] {
     static CARGO: cargo::CargoAdapter = cargo::CargoAdapter;
     static NEXTTEST: nextest::NextestAdapter = nextest::NextestAdapter;
     static IGL: igl::IglAdapter = igl::IglAdapter;
@@ -151,16 +158,40 @@ fn construction() -> [&'static dyn Adapter; 9] {
     static JEST: jest::JestAdapter = jest::JestAdapter;
     static GO: go::GoAdapter = go::GoAdapter;
     static TSC: tsc::TscAdapter = tsc::TscAdapter;
+    static ESLINT: eslint::EslintAdapter = eslint::EslintAdapter;
+    static RUFF: ruff::RuffAdapter = ruff::RuffAdapter;
+    static CLIPPY: clippy::ClippyAdapter = clippy::ClippyAdapter;
+    static MAVEN: maven::MavenAdapter = maven::MavenAdapter;
+    static GRADLE: gradle::GradleAdapter = gradle::GradleAdapter;
+    static DOTNET: dotnet::DotnetAdapter = dotnet::DotnetAdapter;
+    static PLAYWRIGHT: playwright::PlaywrightAdapter = playwright::PlaywrightAdapter;
     static GENERIC: generic::GenericAdapter = generic::GenericAdapter;
     [
-        &CARGO, &NEXTTEST, &IGL, &PYTEST, &VITEST, &JEST, &GO, &TSC, &GENERIC,
+        &CARGO,
+        &NEXTTEST,
+        &IGL,
+        &PYTEST,
+        &VITEST,
+        &JEST,
+        &GO,
+        &TSC,
+        &ESLINT,
+        &RUFF,
+        &CLIPPY,
+        &MAVEN,
+        &GRADLE,
+        &DOTNET,
+        &PLAYWRIGHT,
+        &GENERIC,
     ]
 }
 
-/// Static adapter registry (Tier-1 runners plus the go/jest
-/// selection adapters; Generic last so specific runners win
-/// auto-detection; no dynamic loading).
-pub fn registry() -> [&'static dyn Adapter; 9] {
+/// Static adapter registry (Tier-1 and Tier-2 runners; Generic
+/// last so specific runners win auto-detection; no dynamic
+/// loading). Clippy sits after Cargo: `cargo clippy` suites
+/// detect as Cargo (the shared parser), `--runner clippy`
+/// selects the Clippy adapter directly.
+pub fn registry() -> [&'static dyn Adapter; 16] {
     construction()
 }
 

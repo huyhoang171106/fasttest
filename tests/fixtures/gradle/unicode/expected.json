@@ -1,0 +1,84 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "org.opentest4j.AssertionFailedError",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "org.opentest4j.AssertionFailedError: échec ünïcodé == expected: thé  but was: café\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)\n\tat app//org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)\n\tat app//org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)\n\tat app//org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:182)\n\tat app//org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:1156)\n\tat app//com.example.CalcTest.ünïcodéFäïls(CalcTest.java:6)\n\tat java.base@21.0.13.1/java.lang.reflect.Method.invoke(Method.java:580)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)\n\tat java.base@21.0.13.1/java.util.ArrayList.forEach(ArrayList.java:1596)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "CalcTest.java",
+        "line": 6,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "ünïcodéFäïls()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "gradle",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "ünïcodéPässes()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "jvm",
+        "file": "",
+        "name": "ünïcodéFäïls()",
+        "params": "",
+        "suite": [
+          "com.example.CalcTest"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 2,
+  "totals": {
+    "errored": 0,
+    "failed": 1,
+    "not_run": 0,
+    "passed": 1,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

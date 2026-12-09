@@ -1,0 +1,92 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "Failed",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": null,
+          "file": "$PROJ/dotnet/UnitTest1.cs",
+          "func": "CalcTests.Fails401()",
+          "line": 5,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "Assert.Equal() Failure: Values differ\nExpected: 200\nActual:   401\nat CalcTests.Fails401() in $PROJ/dotnet/UnitTest1.cs:line 5\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "$PROJ/dotnet/UnitTest1.cs",
+        "line": 5,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Fails401",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "dotnet",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Fails401",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "dotnet",
+        "file": "",
+        "name": "Passes",
+        "params": "",
+        "suite": [
+          "CalcTests"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 2,
+  "totals": {
+    "errored": 0,
+    "failed": 1,
+    "not_run": 0,
+    "passed": 1,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

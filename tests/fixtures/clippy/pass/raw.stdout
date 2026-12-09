@@ -1,0 +1,4 @@
+    Checking clip1 v0.1.0 (/tmp/fasttest-capture/t2/clippy)
+{"reason":"compiler-artifact","package_id":"path+file:///tmp/fasttest-capture/t2/clippy#clip1@0.1.0","manifest_path":"/tmp/fasttest-capture/t2/clippy/Cargo.toml","target":{"kind":["lib"],"crate_types":["lib"],"name":"clip1","src_path":"/tmp/fasttest-capture/t2/clippy/src/lib.rs","edition":"2021","doc":true,"doctest":true,"test":true},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":false},"features":[],"filenames":["/tmp/fasttest-capture/t2/clippy/target/debug/deps/libclip1-aaf1ce0e9a3694de.rmeta"],"executable":null,"fresh":false}
+{"reason":"build-finished","success":true}
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.05s

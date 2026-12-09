@@ -1,0 +1,9 @@
+framework = "jest"
+case = "huge"
+runner = "jest"
+runner_version = "jest 29.7.0"
+command = "jest --json --outputFile=<case>/artifacts/jest.json"
+captured_at = "2026-12-09"
+exit_kind = "code:1"
+invocation = "test"
+doctests_present = false

@@ -1,0 +1,29 @@
+{
+  "candidate_verdict": "passed",
+  "diagnostics": [],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "ruff",
+  "incomplete": false,
+  "invocation": "lint",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [],
+  "status": {
+    "exit_code": 0,
+    "verdict": "passed",
+    "verified": true
+  },
+  "tests_run": 0,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

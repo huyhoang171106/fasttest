@@ -1,0 +1,180 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "TestTable/six",
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "    a_test.go:14: in=6 want=66",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "a_test.go",
+        "line": 14,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestTable/six",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "go",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestTable/eight",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestTable/five",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestTable/four",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestTable/nine",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestTable/one",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestTable/seven",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestTable/six",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestTable/ten",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestTable/three",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "go",
+        "file": "",
+        "name": "TestTable/two",
+        "params": "",
+        "suite": [
+          "example.com/t2"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 10,
+  "totals": {
+    "errored": 0,
+    "failed": 1,
+    "not_run": 0,
+    "passed": 9,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

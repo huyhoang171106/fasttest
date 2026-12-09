@@ -1,0 +1,108 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="f745cf5d-bd09-40f4-97bb-71ae85c2a232" name="@hoang-LOQ-15IAX9 2026-12-10 00:40:18" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-10T00:40:18.6603565+07:00" queuing="2026-12-10T00:40:18.6603565+07:00" start="2026-12-10T00:40:18.2388326+07:00" finish="2026-12-10T00:40:18.6652652+07:00" />
+  <TestSettings name="default" id="abaf821a-e79e-4c42-97c7-d5c1eed233fb">
+    <Deployment runDeploymentRoot="_hoang-LOQ-15IAX9_2026-12-10_00_40_18" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="f85b0a4e-2074-41b0-a11b-2490e7b3852b" testId="8ff4c2bc-b33d-514a-bd10-342b1c27aca7" testName="CalcTests.Adds(a: 2, b: 2, want: 4)" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0026835" startTime="2026-12-10T00:40:18.5804735+07:00" endTime="2026-12-10T00:40:18.5804997+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="f85b0a4e-2074-41b0-a11b-2490e7b3852b" />
+    <UnitTestResult executionId="76c9eb31-f9c1-429a-b114-778b17f30c6f" testId="8386b603-01de-3deb-d6ed-02ddd1db31eb" testName="CalcTests.Adds(a: 1, b: 1, want: 2)" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0001875" startTime="2026-12-10T00:40:18.5839643+07:00" endTime="2026-12-10T00:40:18.5839644+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="76c9eb31-f9c1-429a-b114-778b17f30c6f" />
+    <UnitTestResult executionId="45d4dead-fe58-4d34-ab34-67452b668a7f" testId="70457181-4511-c652-0410-0617e257b353" testName="CalcTests.Adds(a: 5, b: 5, want: 10)" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000041" startTime="2026-12-10T00:40:18.5843694+07:00" endTime="2026-12-10T00:40:18.5843695+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="45d4dead-fe58-4d34-ab34-67452b668a7f" />
+    <UnitTestResult executionId="f99c4014-375e-4915-bca4-3ba97e5377c5" testId="51b7ea9b-4188-4944-3bdb-73808539de6e" testName="CalcTests.Adds(a: 4, b: 4, want: 8)" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0000068" startTime="2026-12-10T00:40:18.5908643+07:00" endTime="2026-12-10T00:40:18.5908644+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="f99c4014-375e-4915-bca4-3ba97e5377c5" />
+    <UnitTestResult executionId="75be4722-37ed-415d-9b87-600d501de02c" testId="b8b06ece-d755-7f35-91a0-3ad728d8de9c" testName="CalcTests.Adds(a: 3, b: 3, want: 7)" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0001098" startTime="2026-12-10T00:40:18.5908118+07:00" endTime="2026-12-10T00:40:18.5908119+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="75be4722-37ed-415d-9b87-600d501de02c">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 7
+Actual:   6</Message>
+          <StackTrace>   at CalcTests.Adds(Int32 a, Int32 b, Int32 want) in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 11
+   at InvokeStub_CalcTests.Adds(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="580ea08d-9db9-414c-85bc-5b155117e229" testId="867e53bf-566f-bc6f-07d5-b90ce8edc091" testName="CalcTests.Adds(a: 6, b: 6, want: 13)" computerName="hoang-LOQ-15IAX9" duration="00:00:00.0010975" startTime="2026-12-10T00:40:18.5901994+07:00" endTime="2026-12-10T00:40:18.5901995+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="580ea08d-9db9-414c-85bc-5b155117e229">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 13
+Actual:   12</Message>
+          <StackTrace>   at CalcTests.Adds(Int32 a, Int32 b, Int32 want) in /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs:line 11
+   at InvokeStub_CalcTests.Adds(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="CalcTests.Adds(a: 1, b: 1, want: 2)" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="8386b603-01de-3deb-d6ed-02ddd1db31eb">
+      <Execution id="76c9eb31-f9c1-429a-b114-778b17f30c6f" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Adds" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Adds(a: 4, b: 4, want: 8)" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="51b7ea9b-4188-4944-3bdb-73808539de6e">
+      <Execution id="f99c4014-375e-4915-bca4-3ba97e5377c5" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Adds" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Adds(a: 6, b: 6, want: 13)" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="867e53bf-566f-bc6f-07d5-b90ce8edc091">
+      <Execution id="580ea08d-9db9-414c-85bc-5b155117e229" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Adds" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Adds(a: 2, b: 2, want: 4)" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="8ff4c2bc-b33d-514a-bd10-342b1c27aca7">
+      <Execution id="f85b0a4e-2074-41b0-a11b-2490e7b3852b" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Adds" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Adds(a: 5, b: 5, want: 10)" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="70457181-4511-c652-0410-0617e257b353">
+      <Execution id="45d4dead-fe58-4d34-ab34-67452b668a7f" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Adds" />
+    </UnitTest>
+    <UnitTest name="CalcTests.Adds(a: 3, b: 3, want: 7)" storage="/tmp/fasttest-capture/t2/dotnet/bin/debug/net8.0/probe.dll" id="b8b06ece-d755-7f35-91a0-3ad728d8de9c">
+      <Execution id="75be4722-37ed-415d-9b87-600d501de02c" />
+      <TestMethod codeBase="/tmp/fasttest-capture/t2/dotnet/bin/Debug/net8.0/Probe.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="CalcTests" name="Adds" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="8ff4c2bc-b33d-514a-bd10-342b1c27aca7" executionId="f85b0a4e-2074-41b0-a11b-2490e7b3852b" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="8386b603-01de-3deb-d6ed-02ddd1db31eb" executionId="76c9eb31-f9c1-429a-b114-778b17f30c6f" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="70457181-4511-c652-0410-0617e257b353" executionId="45d4dead-fe58-4d34-ab34-67452b668a7f" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="51b7ea9b-4188-4944-3bdb-73808539de6e" executionId="f99c4014-375e-4915-bca4-3ba97e5377c5" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="b8b06ece-d755-7f35-91a0-3ad728d8de9c" executionId="75be4722-37ed-415d-9b87-600d501de02c" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="867e53bf-566f-bc6f-07d5-b90ce8edc091" executionId="580ea08d-9db9-414c-85bc-5b155117e229" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Failed">
+    <Counters total="6" executed="6" passed="4" failed="2" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.5.3.1+6b60a9e56a (64-bit .NET 8.0.34)
+[xUnit.net 00:00:00.04]   Discovering: Probe
+[xUnit.net 00:00:00.06]   Discovered:  Probe
+[xUnit.net 00:00:00.06]   Starting:    Probe
+[xUnit.net 00:00:00.10]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.10]       Expected: 13
+[xUnit.net 00:00:00.10]       Actual:   12
+[xUnit.net 00:00:00.10]       Stack Trace:
+[xUnit.net 00:00:00.10]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(11,0): at CalcTests.Adds(Int32 a, Int32 b, Int32 want)
+[xUnit.net 00:00:00.10]            at InvokeStub_CalcTests.Adds(Object, Span`1)
+[xUnit.net 00:00:00.10]            at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[xUnit.net 00:00:00.10]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:00.10]       Expected: 7
+[xUnit.net 00:00:00.10]       Actual:   6
+[xUnit.net 00:00:00.10]       Stack Trace:
+[xUnit.net 00:00:00.10]         /tmp/fasttest-capture/t2/dotnet/UnitTest1.cs(11,0): at CalcTests.Adds(Int32 a, Int32 b, Int32 want)
+[xUnit.net 00:00:00.10]            at InvokeStub_CalcTests.Adds(Object, Span`1)
+[xUnit.net 00:00:00.10]            at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[xUnit.net 00:00:00.10]   Finished:    Probe
+</StdOut>
+    </Output>
+    <RunInfos>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:40:18.5884125+07:00">
+        <Text>[xUnit.net 00:00:00.10]     CalcTests.Adds(a: 6, b: 6, want: 13) [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="hoang-LOQ-15IAX9" outcome="Error" timestamp="2026-12-10T00:40:18.5906068+07:00">
+        <Text>[xUnit.net 00:00:00.10]     CalcTests.Adds(a: 3, b: 3, want: 7) [FAIL]</Text>
+      </RunInfo>
+    </RunInfos>
+  </ResultSummary>
+</TestRun>

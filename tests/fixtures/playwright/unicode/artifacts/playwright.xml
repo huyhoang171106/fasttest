@@ -1,0 +1,24 @@
+<testsuites id="" name="" tests="2" failures="1" skipped="0" errors="0" time="0.456385">
+<testsuite name="probe.spec.js" timestamp="2026-12-09T17:41:09.307Z" hostname="" tests="2" failures="1" skipped="0" time="0.006" errors="0">
+<testcase name="ünïcodé ✓ passes" classname="probe.spec.js" time="0.003">
+</testcase>
+<testcase name="échec ünïcodé ✗ fails" classname="probe.spec.js" time="0.003">
+<failure message="probe.spec.js:3:1 échec ünïcodé ✗ fails" type="FAILURE">
+<![CDATA[  probe.spec.js:3:1 › échec ünïcodé ✗ fails ────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "café"
+    Received: "thé 💥"
+
+      1 | const { test, expect } = require('@playwright/test');
+      2 | test('ünïcodé ✓ passes', async () => { expect('café').toBe('café'); });
+    > 3 | test('échec ünïcodé ✗ fails', async () => { expect('thé 💥').toBe('café'); });
+        |                                                              ^
+      4 |
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:3:62
+]]>
+</failure>
+</testcase>
+</testsuite>
+</testsuites>

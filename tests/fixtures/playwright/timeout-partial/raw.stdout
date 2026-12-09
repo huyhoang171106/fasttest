@@ -1,0 +1,5 @@
+
+Running 2 tests using 1 worker
+
+[1A[2K[1/2] probe.spec.js:2:1 › quick
+[1A[2K[2/2] probe.spec.js:3:1 › hangs

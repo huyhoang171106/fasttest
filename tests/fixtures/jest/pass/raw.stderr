@@ -1,0 +1,10 @@
+PASS ./probe.test.js
+  ✓ adds (1 ms)
+  ○ skipped later
+
+Test Suites: 1 passed, 1 total
+Tests:       1 skipped, 1 passed, 2 total
+Snapshots:   0 total
+Time:        0.174 s
+Ran all test suites.
+Test results written to: jest-out.json

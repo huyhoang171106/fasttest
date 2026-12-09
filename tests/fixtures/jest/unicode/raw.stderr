@@ -1,0 +1,24 @@
+FAIL ./probe.test.js
+  ✓ ünïcodé ✓ passes (1 ms)
+  ✕ échec ünïcodé ✗ fails (2 ms)
+
+  ● échec ünïcodé ✗ fails
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: "thé ☕"
+    Received: "café"
+
+      1 | test('ünïcodé ✓ passes', () => { expect('💥').toBe('💥'); });
+    > 2 | test('échec ünïcodé ✗ fails', () => { expect('café').toBe('thé ☕'); });
+        |                                                      ^
+      3 |
+
+      at Object.toBe (probe.test.js:2:54)
+
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 1 passed, 2 total
+Snapshots:   0 total
+Time:        0.18 s, estimated 1 s
+Ran all test suites.
+Test results written to: jest-out.json

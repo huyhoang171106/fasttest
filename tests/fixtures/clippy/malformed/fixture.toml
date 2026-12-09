@@ -1,0 +1,10 @@
+framework = "clippy"
+case = "malformed"
+runner = "clippy"
+runner_version = "clippy 0.1.98 (48a229ceae 2026-09-01)"
+command = "cargo clippy --message-format=json"
+captured_at = "2026-12-09"
+exit_kind = "code:101"
+invocation = "lint"
+doctests_present = false
+notes = "hand-written: truncated cargo JSON lines"

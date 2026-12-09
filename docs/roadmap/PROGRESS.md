@@ -407,12 +407,39 @@ Benchmarks: wall time full vs affected on 2 real repos.
 
 ## P4: Tier-2 adapters
 
-**Phase report:** not yet.
+**Phase report:** shipped. All nine Tier-2 adapters (go test2json
+with subtest-panic attach, jest `--json`, eslint, ruff, clippy,
+Maven/Gradle shared JUnit XML, dotnet TRX, playwright JUnit) land
+with pure core parsers in `fasttest-core/src/adapters/` and bin
+adapters (detect/plan/rerun) in `crates/fasttest/src/adapters/`.
+Shared JUnit-family parsing reuses Tier-1 `parse_junit` (one
+reader, totals cannot diverge); artifact discovery extends the
+supervisor with bounded cwd globs under the same pre-spawn
+`(len, mtime)` freshness snapshot (T10). Collision rules keep
+user output flags sovereign (user formats/loggers/reporters are
+never overridden; in-root user artifacts are reused, out-of-root
+falls back to runner text). Exit contradictions synthesize a
+`nonzero_exit_without_parsed_failures` harness diagnostic (or a
+`crash` diagnostic with the possible-OOM hint for unsent-signal
+kills) in every Tier-2 parser. CLI/MCP `--runner` accepts all 15
+registered runners; `cargo clippy` runs as `--runner clippy`
+(cargo args split at the first rustc flag back behind `--`).
+Fixtures captured from real runners by
+`tests/fixtures/capture-tier2.sh` (go 1.27.1, jest 29.7.0,
+eslint 9.39.5, ruff 0.14.0, clippy 0.1.98, Maven 3.8.7/Java 21,
+Gradle 9.1.0, dotnet 8.0.428, playwright 1.57.0): 91 cases
+(pass/fail/multi-fail-same-root/collection/timeout-partial/
+empty/malformed/huge/parametrized/unicode per runner, plus go
+subtest-panic crash), golden-checked in `adapters_golden.rs`
+with a parser-never-panics truncation sweep. Stale artifacts are
+covered at supervisor level (glob variant) and end-to-end
+through the binary with a fake `mvn` (VAL-ADAPT2-002), including
+the user `-Dsurefire.reportsDirectory` in-root collision.
 
 ROADMAP acceptance, verbatim: goldens for each, plus the stale-artifact test.
 
-- [ ] Goldens for each Tier-2 adapter: go, jest, eslint, ruff, clippy, Maven, Gradle, dotnet TRX, playwright.
-- [ ] The stale-artifact test passes (an artifact with mtime before run start is never read as current).
+- [x] Goldens for each Tier-2 adapter: go, jest, eslint, ruff, clippy, Maven, Gradle, dotnet TRX, playwright.
+- [x] The stale-artifact test passes (an artifact with mtime before run start is never read as current).
 
 Dependencies: P1.
 

@@ -1,0 +1,24 @@
+<testsuites id="" name="" tests="2" failures="1" skipped="0" errors="0" time="0.455049">
+<testsuite name="probe.spec.js" timestamp="2026-12-09T17:40:21.936Z" hostname="" tests="2" failures="1" skipped="0" time="0.005" errors="0">
+<testcase name="passes" classname="probe.spec.js" time="0.003">
+</testcase>
+<testcase name="fails 401" classname="probe.spec.js" time="0.002">
+<failure message="probe.spec.js:3:1 fails 401" type="FAILURE">
+<![CDATA[  probe.spec.js:3:1 › fails 401 ────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 401
+
+      1 | const { test, expect } = require('@playwright/test');
+      2 | test('passes', async () => { expect(1 + 1).toBe(2); });
+    > 3 | test('fails 401', async () => { expect(401).toBe(200); });
+        |                                             ^
+      4 |
+        at /tmp/fasttest-capture/t2/pw/probe.spec.js:3:45
+]]>
+</failure>
+</testcase>
+</testsuite>
+</testsuites>

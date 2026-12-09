@@ -9,21 +9,40 @@
 //! dropped (VAL-ADAPT1-008).
 
 pub mod cargo;
+pub mod clippy;
 pub mod common;
+pub mod dotnet;
+pub mod eslint;
 pub mod generic;
+pub mod go;
+pub mod gradle;
 pub mod igl;
+pub mod jest;
 pub mod junit;
+pub mod junit_fw;
+pub mod maven;
 pub mod nextest;
+pub mod playwright;
 pub mod pytest;
+pub mod ruff;
 pub mod tsc;
 pub mod vitest;
 
 pub use cargo::CargoParser;
+pub use clippy::ClippyParser;
+pub use dotnet::DotnetParser;
+pub use eslint::EslintParser;
 pub use generic::GenericParser;
+pub use go::GoParser;
+pub use gradle::GradleParser;
 pub use igl::IglParser;
+pub use jest::JestParser;
 pub use junit::{JunitCtx, JunitParser, parse_junit};
+pub use maven::MavenParser;
 pub use nextest::NextestParser;
+pub use playwright::PlaywrightParser;
 pub use pytest::PytestParser;
+pub use ruff::RuffParser;
 pub use tsc::TscParser;
 pub use vitest::VitestParser;
 
@@ -237,6 +256,12 @@ pub enum ExitPolicy {
     /// Generic/wrap: any non-zero exit fails; evidence is always
     /// heuristic so a pass can never verify (VAL-ADAPT1-007).
     Generic,
+    /// eslint/ruff JSON linters: 0 = no error diagnostics
+    /// (warnings may exist), 1 = error diagnostics present,
+    /// anything else (config/usage crash) = Infra (live-verified:
+    /// eslint 9.39.5 exits 2 on missing config, ruff 0.14.0 exits
+    /// 2 on a malformed config).
+    Lint,
 }
 
 /// Parsed facts the exit assessment needs.
@@ -313,6 +338,7 @@ impl ExitPolicy {
             // tsc: 1 option/config errors (still `error TS…`
             // diagnostics), 2 type errors (verified live).
             (ExitPolicy::Tsc, 1 | 2) => Kind::Fail,
+            (ExitPolicy::Lint, 1) => Kind::Fail,
             (ExitPolicy::Generic, _) => Kind::Fail,
             _ => Kind::Infra,
         };
@@ -356,13 +382,13 @@ pub trait Parser: Sync {
     fn exit_policy(&self) -> ExitPolicy;
 }
 
-/// Static parser registry for the Tier-1 runners plus the shared
-/// JUnit parser (not a selectable runner, CONTRACTS §3).
-pub fn parsers() -> [&'static dyn Parser; 8] {
+/// Static parser registry for the Tier-1 and Tier-2 runners plus
+/// the shared JUnit parser (not a selectable runner, CONTRACTS §3).
+pub fn parsers() -> [&'static dyn Parser; 17] {
     construction()
 }
 
-fn construction() -> [&'static dyn Parser; 8] {
+fn construction() -> [&'static dyn Parser; 17] {
     // Statics so `parsers()` can return trait objects without leaking.
     static CARGO: CargoParser = CargoParser;
     static NEXTTEST: NextestParser = NextestParser;
@@ -372,9 +398,111 @@ fn construction() -> [&'static dyn Parser; 8] {
     static VITEST: VitestParser = VitestParser;
     static TSC: TscParser = TscParser;
     static GENERIC: GenericParser = GenericParser;
+    static GO: GoParser = GoParser;
+    static JEST: JestParser = JestParser;
+    static ESLINT: EslintParser = EslintParser;
+    static RUFF: RuffParser = RuffParser;
+    static CLIPPY: ClippyParser = ClippyParser;
+    static MAVEN: MavenParser = MavenParser;
+    static GRADLE: GradleParser = GradleParser;
+    static DOTNET: DotnetParser = DotnetParser;
+    static PLAYWRIGHT: PlaywrightParser = PlaywrightParser;
     [
-        &CARGO, &NEXTTEST, &IGL, &PYTEST, &VITEST, &TSC, &GENERIC, &JUNIT,
+        &CARGO,
+        &NEXTTEST,
+        &IGL,
+        &PYTEST,
+        &VITEST,
+        &TSC,
+        &GENERIC,
+        &JUNIT,
+        &GO,
+        &JEST,
+        &ESLINT,
+        &RUFF,
+        &CLIPPY,
+        &MAVEN,
+        &GRADLE,
+        &DOTNET,
+        &PLAYWRIGHT,
     ]
+}
+
+/// Append the synthetic group diagnostic for an exit/parse
+/// contradiction (VAL-ADAPT2-006; the service-level rule from
+/// `Contradiction`'s docs): a non-zero exit with no parsed
+/// failures gets a `nonzero_exit_without_parsed_failures`
+/// harness diagnostic carrying the stderr tail; a kill by a
+/// signal fasttest did not send gets a `crash` diagnostic with
+/// the possible-OOM hint. Zero-exit-with-failures needs no
+/// synthetic group (the parsed failures are the groups).
+pub fn synthesize_contradictions(result: &mut ParseResult, stderr_tail: &str) {
+    use crate::model::{Contradiction, DiagKind, Origin};
+    let tail: String = {
+        let t = stderr_tail.trim_end();
+        let start = t.len().saturating_sub(2000);
+        let mut s = start;
+        while s < t.len() && !t.is_char_boundary(s) {
+            s += 1;
+        }
+        t[s..].to_owned()
+    };
+    let synth = match &result.exit_agreement {
+        ExitAgreement::Contradicts(Contradiction::NonZeroExitWithoutParsedFailures) => {
+            Some(Diagnostic {
+                origin: Origin::Harness,
+                kind: DiagKind::ParseError,
+                test: None,
+                error_type: Some("nonzero_exit_without_parsed_failures".to_owned()),
+                message: cap_message(if tail.is_empty() {
+                    "nonzero exit without parsed failures".to_owned()
+                } else {
+                    format!("nonzero exit without parsed failures; stderr tail:\n{tail}")
+                }),
+                site: None,
+                frames: Vec::new(),
+                raw_span: None,
+                evidence: common::parsed_evidence(),
+            })
+        }
+        ExitAgreement::Contradicts(Contradiction::KilledByUnsentSignal { signal }) => {
+            Some(Diagnostic {
+                origin: Origin::Crash,
+                kind: DiagKind::Crash,
+                test: None,
+                error_type: Some("crash".to_owned()),
+                message: cap_message(if tail.is_empty() {
+                    format!("killed by signal {signal} not sent by fasttest (possible OOM)")
+                } else {
+                    format!(
+                        "killed by signal {signal} not sent by fasttest (possible OOM); stderr tail:\n{tail}"
+                    )
+                }),
+                site: None,
+                frames: Vec::new(),
+                raw_span: None,
+                evidence: common::parsed_evidence(),
+            })
+        }
+        _ => None,
+    };
+    if let Some(d) = synth {
+        let already = result
+            .diagnostics
+            .iter()
+            .any(|x| x.error_type == d.error_type && x.origin == d.origin);
+        if !already {
+            result.diagnostics.push(d);
+            result.min_evidence = result.min_evidence.min(Evidence::Parsed);
+        }
+    }
+}
+
+/// Last `max` bytes of `bytes` as lossy text (stderr tails for
+/// synthetic contradiction diagnostics).
+pub fn stderr_tail(bytes: &[u8], max: usize) -> String {
+    let start = bytes.len().saturating_sub(max);
+    String::from_utf8_lossy(&bytes[start..]).into_owned()
 }
 
 /// Flatten a `ParseResult` into the `derive` inputs that do not

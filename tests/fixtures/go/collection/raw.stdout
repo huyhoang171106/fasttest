@@ -1,0 +1,6 @@
+{"ImportPath":"example.com/t2 [example.com/t2.test]","Action":"build-output","Output":"# example.com/t2 [example.com/t2.test]\n"}
+{"ImportPath":"example.com/t2 [example.com/t2.test]","Action":"build-output","Output":"./a_test.go:5:33: undefined: thisSymbolDoesNotExist\n"}
+{"ImportPath":"example.com/t2 [example.com/t2.test]","Action":"build-fail"}
+{"Time":"2026-12-10T00:38:06.204411846+07:00","Action":"start","Package":"example.com/t2"}
+{"Time":"2026-12-10T00:38:06.204452852+07:00","Action":"output","Package":"example.com/t2","Output":"FAIL\texample.com/t2 [build failed]\n","OutputType":"frame"}
+{"Time":"2026-12-10T00:38:06.204459247+07:00","Action":"fail","Package":"example.com/t2","Elapsed":0,"FailedBuild":"example.com/t2 [example.com/t2.test]"}

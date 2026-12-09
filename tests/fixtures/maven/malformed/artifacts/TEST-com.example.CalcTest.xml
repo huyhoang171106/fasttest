@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.CalcTest" tests="3" failures="1">
+  <testcase name="passes" classname="com.example.CalcTest"/>
+  <testcase name="fails" classname="com.example.CalcTest"><failure message="expected 2 got 3"
