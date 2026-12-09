@@ -17,7 +17,8 @@ use crate::adapters::{Detection, DetectionKind, ManifestSnapshot, by_framework, 
 use crate::config::{self, CliOverrides, Config};
 use crate::service::render::render_json;
 use crate::service::{
-    ReadResult, RerunRequest, RunOutcome, RunRequest, ServiceError, explain, explain_plan, read,
+    ReadResult, RerunRequest, RunOutcome, RunRequest, ServiceError, build_detection,
+    detect_framework_from_root, explain, explain_plan, framework_of_runner, read, user_filtered,
 };
 use parse::{ParseOutcome, Parsed};
 
@@ -37,26 +38,11 @@ fn print_bytes(bytes: &[u8]) {
     let _ = out.flush();
 }
 
-fn warning_objects(warnings: &[String]) -> Vec<serde_json::Value> {
-    warnings
-        .iter()
-        .map(|w| serde_json::json!({"code": w}))
-        .collect()
-}
-
 /// Print a CONTRACTS §2 error envelope (JSON) or text line; returns exit.
 fn print_error(command: &str, json: bool, quiet: bool, err: &ServiceError) -> i32 {
     let (code, exit) = err.code_and_exit();
     if json {
-        let env = serde_json::json!({
-            "schema_version": fasttest_core::SCHEMA_VERSION,
-            "command": command,
-            "run_id": null,
-            "status": null,
-            "next": [],
-            "error": {"code": code, "message": err.message(), "hint": err.hint()},
-        });
-        print_stdout(&env.to_string());
+        print_stdout(&crate::service::render::render_error_envelope(command, err));
     } else if !quiet {
         print_stderr(&format!("error[{}]: {}", code, err.message()));
         if !err.hint().is_empty() {
@@ -68,16 +54,9 @@ fn print_error(command: &str, json: bool, quiet: bool, err: &ServiceError) -> i3
 
 fn print_read_result(command: &str, parsed: &Parsed, result: &ReadResult) {
     if parsed.json {
-        let env = serde_json::json!({
-            "schema_version": fasttest_core::SCHEMA_VERSION,
-            "command": command,
-            "run_id": result.run_id.as_ref().map(|id| id.as_str()),
-            "status": read::envelope_status(result),
-            "data": result.data,
-            "warnings": warning_objects(&result.warnings),
-            "next": result.next,
-        });
-        print_stdout(&env.to_string());
+        print_stdout(&crate::service::render::render_read_envelope(
+            command, result,
+        ));
         return;
     }
     if parsed.quiet {
@@ -89,169 +68,16 @@ fn print_read_result(command: &str, parsed: &Parsed, result: &ReadResult) {
         }
         return;
     }
-    print_stdout(&render_read_text(command, result));
-}
-
-fn render_read_text(command: &str, result: &ReadResult) -> String {
-    let data = &result.data;
-    let mut out = String::new();
-    match command {
-        "failures" => {
-            out.push_str(&format!(
-                "run {} groups {} (page {})\n",
-                result.run_id.as_ref().map_or("?", |id| id.as_str()),
-                data["groups_total"],
-                data["page"],
-            ));
-            if let Some(groups) = data["groups"].as_array() {
-                for g in groups {
-                    out.push_str(&format!(
-                        "  {} {:?} {:?} x{} {}\n    {}\n",
-                        g["ref"].as_str().unwrap_or_default(),
-                        g["origin"].as_str().unwrap_or_default(),
-                        g["kind"].as_str().unwrap_or_default(),
-                        g["count"],
-                        g["site"].as_str().unwrap_or_default(),
-                        g["message"]
-                            .as_str()
-                            .unwrap_or_default()
-                            .lines()
-                            .next()
-                            .unwrap_or_default(),
-                    ));
-                }
-            }
-        }
-        "detail" => {
-            out.push_str(&format!(
-                "{} total {} (offset {})\n",
-                data["ref"].as_str().unwrap_or_default(),
-                data["total"],
-                data["offset"],
-            ));
-            if let Some(occs) = data["occurrences"].as_array() {
-                for occ in occs {
-                    out.push_str(&format!(
-                        "  {}\n",
-                        occ["test"].as_str().unwrap_or("(no test)")
-                    ));
-                }
-            }
-            out.push_str(&format!("history: {}\n", data["history"]));
-        }
-        "status" => {
-            out.push_str(&format!(
-                "{} tree_hash={}\n",
-                if data["verified"].as_bool().unwrap_or(false) {
-                    "verified"
-                } else {
-                    "unverified"
-                },
-                data["tree_hash"].as_str().unwrap_or("-"),
-            ));
-        }
-        "plan" => {
-            out.push_str(&format!("scope: {}\nspawns: false\n", data["scope"]));
-        }
-        "history" => {
-            if let Some(entries) = data["entries"].as_array() {
-                for e in entries {
-                    out.push_str(&format!("{e}\n"));
-                }
-            }
-            if out.is_empty() {
-                out.push_str("no entries\n");
-            }
-        }
-        "flaky" => {
-            if let Some(entries) = data["flaky"].as_array() {
-                for e in entries {
-                    out.push_str(&format!(
-                        "{} flips={}\n",
-                        e["test"].as_str().unwrap_or_default(),
-                        e["flips"]
-                    ));
-                }
-            }
-            if out.is_empty() {
-                out.push_str("no flaky tests observed\n");
-            }
-        }
-        "trust" => {
-            out.push_str(&format!(
-                "{}\n",
-                if data["trusted"].as_bool().unwrap_or(false) {
-                    format!("trusted {}", data["sha256"].as_str().unwrap_or_default())
-                } else {
-                    "untrusted".to_owned()
-                }
-            ));
-        }
-        "cancel" => {
-            out.push_str(&format!(
-                "cancelled={} phase={}\n",
-                data["cancelled"],
-                data["phase"].as_str().unwrap_or_default(),
-            ));
-        }
-        "gc" | "reindex" | "doctor" => {
-            if let Some(checks) = data["checks"].as_array() {
-                for c in checks {
-                    out.push_str(&format!(
-                        "{}: {} ({})\n",
-                        c["name"].as_str().unwrap_or_default(),
-                        if c["ok"].as_bool().unwrap_or(false) {
-                            "ok"
-                        } else {
-                            "FAIL"
-                        },
-                        c["detail"].as_str().unwrap_or_default(),
-                    ));
-                }
-            } else {
-                out.push_str(&format!("{data}\n"));
-            }
-        }
-        _ => out.push_str(&format!("{data}\n")),
-    }
-    out.trim_end().to_owned()
+    print_stdout(&crate::service::render::render_read_text(command, result));
 }
 
 fn print_run_text(command: &str, outcome: &RunOutcome, parsed: &Parsed) {
     if parsed.quiet && !parsed.json {
         return;
     }
-    let verdict = outcome.status.verdict();
-    print_stdout(&format!("argv: {}", outcome.argv.join(" ")));
-    print_stdout(&format!(
-        "{} {} (run {}, exit {})",
-        command,
-        serde_json::to_string(&verdict).unwrap_or_default(),
-        outcome.run_id.as_str(),
-        outcome.status.exit_code(),
-    ));
-    for g in &outcome.groups {
-        let rep = &g.group.representative;
-        let site = rep
-            .site
-            .as_ref()
-            .map(|s| fasttest_core::sanitize(&format!("{}:{}", s.file, s.line)))
-            .unwrap_or_default();
-        print_stdout(&format!(
-            "  {:?} {:?} x{} {} {}",
-            rep.origin,
-            rep.kind,
-            g.group.count,
-            site,
-            g.group.fp_strict.as_str()
-        ));
-        print_stdout(&format!(
-            "    {}",
-            fasttest_core::sanitize(rep.message.lines().next().unwrap_or_default())
-        ));
-    }
-    for w in &outcome.warnings {
-        print_stdout(&format!("warning: {w}"));
+    let text = crate::service::render::render_run_text(command, outcome);
+    if !text.is_empty() {
+        print_stdout(&text);
     }
 }
 
@@ -283,264 +109,6 @@ fn emit_outcome(
         print_run_text(command, outcome, parsed);
     }
     code
-}
-
-fn framework_of_runner(name: &str) -> Option<Framework> {
-    match name {
-        "cargo" => Some(Framework::Cargo),
-        "nextest" => Some(Framework::Nextest),
-        "igl" => Some(Framework::Igl),
-        "pytest" => Some(Framework::Pytest),
-        "vitest" => Some(Framework::Vitest),
-        "tsc" => Some(Framework::Tsc),
-        _ => None,
-    }
-}
-
-/// Build the detection + effective user args for a runner from CLI
-/// trailing args. Accepts both the bare form (`-- -k x`) and the
-/// full invocation (`-- cargo test -k x`): launcher tokens are
-/// consumed as in the original slice.
-fn build_detection(framework: Framework, user_args: &[OsString]) -> (Detection, Vec<OsString>) {
-    let mut rest = user_args.to_vec();
-    let mut prefix: Vec<OsString> = Vec::new();
-    let head = rest
-        .first()
-        .map(|a| {
-            a.to_string_lossy()
-                .rsplit('/')
-                .next()
-                .unwrap_or("")
-                .to_owned()
-        })
-        .unwrap_or_default();
-    let second = rest
-        .get(1)
-        .map(|a| a.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let third = rest
-        .get(2)
-        .map(|a| a.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    match framework {
-        Framework::Pytest => {
-            if head == "pytest" || head == "py.test" {
-                prefix.push(rest.remove(0));
-            } else if ((head == "python" || head == "python3")
-                && second == "-m"
-                && third == "pytest")
-                || (head == "uv" && second == "run" && third == "pytest")
-            {
-                prefix.extend(rest.drain(..3));
-            }
-            if prefix.is_empty() {
-                prefix.push(OsString::from("pytest"));
-            }
-        }
-        Framework::Vitest => {
-            if head == "vitest" {
-                prefix.push(rest.remove(0));
-                if rest.first().is_some_and(|a| a.to_string_lossy() == "run") {
-                    rest.remove(0);
-                }
-            } else {
-                prefix.push(OsString::from("vitest"));
-            }
-        }
-        Framework::Tsc => {
-            if head == "tsc" || head == "tsc.cmd" {
-                prefix.push(rest.remove(0));
-            } else {
-                prefix.push(OsString::from("tsc"));
-            }
-        }
-        Framework::Nextest => {
-            if head == "cargo" {
-                prefix.push(rest.remove(0));
-                if rest
-                    .first()
-                    .is_some_and(|a| a.to_string_lossy() == "nextest")
-                {
-                    prefix.push(rest.remove(0));
-                }
-            } else if head == "nextest" || head == "cargo-nextest" {
-                prefix.push(rest.remove(0));
-            }
-            if rest.first().is_some_and(|a| a.to_string_lossy() == "run") {
-                rest.remove(0);
-            }
-            if prefix.is_empty() {
-                prefix = vec![OsString::from("cargo"), OsString::from("nextest")];
-            }
-        }
-        Framework::Cargo | Framework::Igl => {
-            if head == "cargo" || head == "igl" {
-                prefix.push(rest.remove(0));
-            }
-            if prefix.is_empty() {
-                prefix.push(OsString::from(match framework {
-                    Framework::Cargo => "cargo",
-                    _ => "igl",
-                }));
-            }
-        }
-        _ => {}
-    }
-    let (subcommand, invocation) = match framework {
-        Framework::Nextest => ("run".to_owned(), InvocationKind::Test),
-        Framework::Cargo | Framework::Igl => {
-            let first = rest
-                .first()
-                .map(|a| a.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "test".to_owned());
-            let (sub, inv) = match first.as_str() {
-                "build" => ("build", InvocationKind::Build),
-                "check" => ("check", InvocationKind::Build),
-                "clippy" => ("clippy", InvocationKind::Lint),
-                _ => ("test", InvocationKind::Test),
-            };
-            if !rest.is_empty() && ["test", "build", "check", "clippy"].contains(&first.as_str()) {
-                rest.remove(0);
-            }
-            (sub.to_owned(), inv)
-        }
-        Framework::Tsc => (String::new(), InvocationKind::Build),
-        _ => (String::new(), InvocationKind::Test),
-    };
-    (
-        Detection {
-            kind: DetectionKind::Exact,
-            framework,
-            invocation,
-            subcommand,
-            args_from: prefix.len(),
-            prefix,
-        },
-        rest,
-    )
-}
-
-const FLAG_VALUE_SKIP: &[&str] = &[
-    "-k",
-    "-m",
-    "-o",
-    "-p",
-    "-c",
-    "--deselect",
-    "--rootdir",
-    "--junitxml",
-    "--cov",
-    "--test",
-    "--bench",
-    "--example",
-    "-t",
-    "-E",
-    "--filter-expr",
-    "--profile",
-    "--tool-config-file",
-    "-p",
-    "--package",
-    "--target",
-    "--features",
-    "--config",
-    "--outputFile",
-    "--reporter",
-];
-
-/// Whether the user explicitly filtered the run (positionals /
-/// selection flags). A filtered pass is never verified (exit 7).
-fn user_filtered(framework: Framework, args: &[OsString]) -> bool {
-    let mut i = 0usize;
-    while i < args.len() {
-        let token = args[i].to_string_lossy().into_owned();
-        if token == "--" {
-            // Everything after -- is a filter in every Tier-1 runner.
-            return i + 1 < args.len();
-        }
-        if token.starts_with('-') {
-            // Attached -k<expr> / -t<pattern> forms.
-            if (token.starts_with("-k") && token.len() > 2)
-                || (token.starts_with("-t") && token.len() > 2)
-            {
-                return true;
-            }
-            let name = token.split('=').next().unwrap_or(&token).to_owned();
-            if matches!(
-                name.as_str(),
-                "-k" | "--keyword"
-                    | "-t"
-                    | "--testNamePattern"
-                    | "-E"
-                    | "--filter-expr"
-                    | "--lf"
-                    | "--failed-first"
-                    | "--test"
-                    | "--bench"
-                    | "--example"
-            ) {
-                return true;
-            }
-            if FLAG_VALUE_SKIP.contains(&name.as_str()) && !token.contains('=') {
-                i += 2;
-                continue;
-            }
-            i += 1;
-            continue;
-        }
-        // Positional selection.
-        return matches!(
-            framework,
-            Framework::Pytest
-                | Framework::Cargo
-                | Framework::Nextest
-                | Framework::Vitest
-                | Framework::Igl
-        );
-    }
-    false
-}
-
-fn detect_framework_from_root(root: &Path, cfg: &Config) -> Result<Framework, ServiceError> {
-    if let Some(name) = &cfg.default_runner {
-        return framework_of_runner(name).ok_or_else(|| {
-            ServiceError::usage(
-                "runner_not_detected",
-                format!("config default_runner {name:?} is not a Tier-1 runner"),
-                "set [project] default_runner to cargo|nextest|igl|pytest|vitest|tsc, or pass --runner",
-            )
-        });
-    }
-    if root.join("Cargo.toml").exists() {
-        return Ok(Framework::Cargo);
-    }
-    if root.join("pyproject.toml").exists() || root.join("setup.py").exists() {
-        return Ok(Framework::Pytest);
-    }
-    let pkg = root.join("package.json");
-    if pkg.is_file() {
-        let text = std::fs::read_to_string(&pkg).unwrap_or_default();
-        let has_vitest = text.contains("\"vitest\"");
-        let has_tsc = text.contains("\"typescript\"");
-        return match (has_vitest, has_tsc) {
-            (true, false) => Ok(Framework::Vitest),
-            (false, true) => Ok(Framework::Tsc),
-            (true, true) => Err(ServiceError::usage(
-                "runner_ambiguous",
-                "package.json declares both vitest and typescript",
-                "pass --runner vitest|tsc",
-            )),
-            _ => Err(ServiceError::usage(
-                "runner_not_detected",
-                "package.json declares neither vitest nor typescript",
-                "pass --runner <fw> or set [project] default_runner",
-            )),
-        };
-    }
-    Err(ServiceError::usage(
-        "runner_not_detected",
-        "no runner detected at this root",
-        "pass --runner cargo|nextest|igl|pytest|vitest|tsc, or set [project] default_runner",
-    ))
 }
 
 /// Assemble the RunRequest for run/verify/wrap.
@@ -787,6 +355,7 @@ fn dispatch_rerun(
         flaky_pass: cfg.flaky_pass,
         idle_timeout: None,
         sweep_orphans: cfg.sweep_orphans,
+        predetermined_run_id: None,
     };
     let outcome = read::rerun(&req)?;
     let root_for_render = req.root.clone();
@@ -884,6 +453,15 @@ fn dispatch_read(
 
 /// CLI entry point. Returns the process exit code.
 pub fn main_entry(args: Vec<OsString>) -> i32 {
+    // `__supervise <spec.json>`: detached-supervisor re-exec entry
+    // (ADR-004, spawned by the MCP server; never a user command).
+    if args.get(1).is_some_and(|a| a == "__supervise") {
+        let Some(spec) = args.get(2) else {
+            eprintln!("__supervise needs a spec path");
+            return 2;
+        };
+        return crate::service::detached::supervise_main(Path::new(spec));
+    }
     let parsed = match parse::parse(&args) {
         Ok(ParseOutcome::Help(topic)) => {
             print_stdout(help::full_help(topic.as_deref()).trim_end());
@@ -898,15 +476,18 @@ pub fn main_entry(args: Vec<OsString>) -> i32 {
         }
     };
     let command = parsed.command.clone();
-    // `mcp`: protocol lands in P2; consume stdin to EOF so embedded
-    // clients see a clean exit instead of a usage error.
-    if command == "mcp" {
-        use std::io::Read as _;
-        let mut sink = Vec::new();
-        let _ = std::io::stdin().lock().read_to_end(&mut sink);
-        return 0;
-    }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    if command == "mcp" {
+        let root = match config::discover_root(&cwd, parsed.root.as_deref()) {
+            Ok(root) => root,
+            Err(e) => {
+                eprintln!("error[root_not_found]: {}", e.message);
+                return 2;
+            }
+        };
+        let canonical = std::fs::canonicalize(&root).unwrap_or(root);
+        return crate::mcp::serve(&canonical, parsed.state_dir.clone());
+    }
     let root = match config::discover_root(&cwd, parsed.root.as_deref()) {
         Ok(root) => root,
         Err(e) => {

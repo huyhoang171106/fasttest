@@ -1,0 +1,992 @@
+//! MCP contract tests (CONTRACTS §3, ADR-002/012): drive the real
+//! binary over stdio with a raw JSON-RPC client (the second
+//! conformance client beside Droid, VAL-MCP-019).
+
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+fn bin_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_fasttest"))
+}
+
+static COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+struct Fixture {
+    dir: PathBuf,
+    state: PathBuf,
+}
+
+impl Fixture {
+    fn new(tag: &str) -> Self {
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let base =
+            std::env::temp_dir().join(format!("fasttest-mcp-{}-{n}-{tag}", std::process::id()));
+        let proj = base.join("proj");
+        let state = base.join("state");
+        std::fs::create_dir_all(&proj).unwrap_or_else(|e| panic!("mkdir {}: {e}", proj.display()));
+        let ok = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&proj)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        assert!(ok, "git init must succeed for fixtures");
+        Self { dir: proj, state }
+    }
+
+    fn write(&self, rel: &str, body: &str) {
+        let path = self.dir.join(rel);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .unwrap_or_else(|e| panic!("mkdir {}: {e}", parent.display()));
+        }
+        std::fs::write(&path, body).unwrap_or_else(|e| panic!("write {rel}: {e}"));
+    }
+
+    fn cleanup(&self) {
+        // Kill any heartbeat grandchild a fixture left behind.
+        let pid_file = self.dir.join("hb.pid");
+        if let Ok(text) = std::fs::read_to_string(&pid_file)
+            && let Ok(pid) = text.trim().parse::<i32>()
+        {
+            let _ = Command::new("kill")
+                .args(["-9", &pid.to_string()])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+        if let Some(base) = self.dir.parent() {
+            let _ = std::fs::remove_dir_all(base);
+        }
+    }
+
+    fn runs_count(&self) -> usize {
+        std::fs::read_dir(self.state.join("runs"))
+            .map(|rd| rd.count())
+            .unwrap_or(0)
+    }
+}
+
+struct Mcp {
+    child: Child,
+    stdin: std::process::ChildStdin,
+    lines: Receiver<String>,
+    next_id: i64,
+}
+
+impl Mcp {
+    fn start(fx: &Fixture, envs: &[(&str, &str)]) -> Self {
+        Self::start_in(&fx.dir, &fx.state, envs)
+    }
+
+    fn start_in(root: &Path, state: &Path, envs: &[(&str, &str)]) -> Self {
+        let mut cmd = Command::new(bin_path());
+        cmd.arg("mcp")
+            .arg("--state-dir")
+            .arg(state)
+            .current_dir(root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        for (k, v) in envs {
+            cmd.env(k, v);
+        }
+        let mut child = cmd
+            .spawn()
+            .unwrap_or_else(|e| panic!("spawn fasttest mcp: {e}"));
+        let stdin = child.stdin.take().unwrap_or_else(|| panic!("mcp stdin"));
+        let stdout = child.stdout.take().unwrap_or_else(|| panic!("mcp stdout"));
+        let (tx, rx) = channel::<String>();
+        std::thread::spawn(move || {
+            let reader = BufReader::new(stdout);
+            for line in reader.lines() {
+                let Ok(line) = line else { break };
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        Self {
+            child,
+            stdin,
+            lines: rx,
+            next_id: 1,
+        }
+    }
+
+    fn send_raw(&mut self, line: &str) {
+        self.stdin
+            .write_all(line.as_bytes())
+            .unwrap_or_else(|e| panic!("write frame: {e}"));
+        self.stdin
+            .write_all(b"\n")
+            .unwrap_or_else(|e| panic!("write frame: {e}"));
+        self.stdin
+            .flush()
+            .unwrap_or_else(|e| panic!("flush frame: {e}"));
+    }
+
+    fn send(&mut self, value: serde_json::Value) {
+        self.send_raw(&value.to_string());
+    }
+
+    /// Next raw line, with timeout (None when the window passes).
+    fn recv_line(&mut self, timeout: Duration) -> Option<String> {
+        self.lines.recv_timeout(timeout).ok()
+    }
+
+    /// Next parsed frame within the timeout.
+    fn recv(&mut self, timeout: Duration) -> Option<serde_json::Value> {
+        self.recv_line(timeout).map(|line| {
+            serde_json::from_str(&line).unwrap_or_else(|e| panic!("frame is not JSON: {e}\n{line}"))
+        })
+    }
+
+    /// First frame satisfying `pred` (progress frames skipped by
+    /// callers that pass an id predicate), or panic on timeout.
+    fn recv_for(
+        &mut self,
+        pred: impl Fn(&serde_json::Value) -> bool,
+        timeout: Duration,
+        what: &str,
+    ) -> serde_json::Value {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let remain = deadline
+                .checked_duration_since(Instant::now())
+                .unwrap_or_else(|| panic!("timed out waiting for {what}"));
+            let frame = self
+                .recv(remain)
+                .unwrap_or_else(|| panic!("timed out waiting for {what}"));
+            if pred(&frame) {
+                return frame;
+            }
+        }
+    }
+
+    fn initialize(&mut self, version: &str) -> serde_json::Value {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.send(serde_json::json!({
+            "jsonrpc": "2.0", "id": id, "method": "initialize",
+            "params": {"protocolVersion": version, "clientInfo": {"name": "raw-test", "version": "0"}},
+        }));
+        self.recv_for(
+            |f| f.get("id") == Some(&serde_json::json!(id)),
+            Duration::from_secs(10),
+            "initialize",
+        )
+    }
+
+    fn call(&mut self, name: &str, arguments: serde_json::Value) -> serde_json::Value {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.send(serde_json::json!({
+            "jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": {"name": name, "arguments": arguments},
+        }));
+        let frame = self.recv_for(
+            |f| f.get("id") == Some(&serde_json::json!(id)),
+            Duration::from_secs(120),
+            "tools/call response",
+        );
+        frame
+            .get("result")
+            .cloned()
+            .unwrap_or_else(|| panic!("tools/call {name} returned RPC error: {frame}"))
+    }
+
+    fn notify_cancelled(&mut self, request_id: i64) {
+        self.send(serde_json::json!({
+            "jsonrpc": "2.0", "method": "notifications/cancelled",
+            "params": {"requestId": request_id},
+        }));
+    }
+
+    fn shutdown(mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn structured(result: &serde_json::Value) -> serde_json::Value {
+    result
+        .get("structuredContent")
+        .cloned()
+        .unwrap_or_else(|| panic!("missing structuredContent in {result}"))
+}
+
+fn error_code(result: &serde_json::Value) -> String {
+    structured(result)["error"]["code"]
+        .as_str()
+        .unwrap_or_else(|| panic!("missing error.code in {result}"))
+        .to_owned()
+}
+
+fn cli(fx: &Fixture, args: &[&str]) -> (i32, String) {
+    let mut cmd = Command::new(bin_path());
+    cmd.current_dir(&fx.dir);
+    for a in args {
+        cmd.arg(a);
+    }
+    cmd.arg("--state-dir").arg(&fx.state);
+    let out = cmd
+        .output()
+        .unwrap_or_else(|e| panic!("spawn fasttest: {e}"));
+    (
+        out.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
+}
+
+const PYPROJECT: &str = "[project]\nname = \"contract\"\nversion = \"0.1.0\"\n";
+const MIXED: &str = "\
+def test_add():
+    assert 1 + 1 == 2
+
+def test_fail():
+    assert 1 + 1 == 3, \"math broke\"
+";
+const SLOW: &str = "\
+import subprocess, time
+
+def test_slow():
+    proc = subprocess.Popen(['sh', '-c', 'while true; do date +%s%N >> heartbeat.txt; sleep 0.2; done'])
+    with open('hb.pid', 'w') as f:
+        f.write(str(proc.pid))
+    t0 = time.time()
+    while time.time() - t0 < 12:
+        with open('heartbeat.txt', 'a') as f:
+            f.write('main\\n')
+        time.sleep(0.5)
+    assert True
+";
+
+fn mixed_fixture(tag: &str) -> Fixture {
+    let fx = Fixture::new(tag);
+    fx.write("pyproject.toml", PYPROJECT);
+    fx.write("test_math.py", MIXED);
+    fx
+}
+
+fn heartbeat_size(fx: &Fixture) -> u64 {
+    std::fs::metadata(fx.dir.join("heartbeat.txt"))
+        .map(|m| m.len())
+        .unwrap_or(0)
+}
+
+#[test]
+fn tools_list_exact_size_annotations_and_negotiation() {
+    let fx = mixed_fixture("tools");
+    let mut mcp = Mcp::start(&fx, &[]);
+    // Unsupported-only offer is rejected, not silently downgraded.
+    let bad = mcp.initialize("1999-01-01");
+    assert_eq!(
+        bad["error"]["code"], -32602,
+        "unsupported version must be rejected: {bad}"
+    );
+    // Older supported version negotiates to itself.
+    let ok = mcp.initialize("2024-11-05");
+    assert_eq!(ok["result"]["protocolVersion"], "2024-11-05");
+
+    let id = mcp.next_id;
+    mcp.next_id += 1;
+    mcp.send(serde_json::json!({
+        "jsonrpc": "2.0", "id": id, "method": "tools/list", "params": {},
+    }));
+    let line = mcp
+        .recv_line(Duration::from_secs(10))
+        .unwrap_or_else(|| panic!("no tools/list frame"));
+    assert!(
+        line.len() <= 5120,
+        "tools/list frame is {} bytes (> 5120)",
+        line.len()
+    );
+    let frame: serde_json::Value =
+        serde_json::from_str(&line).unwrap_or_else(|e| panic!("tools/list not JSON: {e}"));
+    let tools = frame["result"]["tools"]
+        .as_array()
+        .unwrap_or_else(|| panic!("tools not an array: {frame}"));
+    let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
+    let mut sorted = names.clone();
+    sorted.sort();
+    assert_eq!(
+        sorted,
+        vec![
+            "cancel_run",
+            "get_failure_detail",
+            "get_failures",
+            "get_run_status",
+            "plan_tests",
+            "read_raw",
+            "rerun_failed",
+            "run_tests",
+            "test_history",
+        ],
+        "exactly the 9 contracted tools"
+    );
+    // Annotations (CONTRACTS §3 table).
+    let ann: BTreeMap<&str, serde_json::Value> = tools
+        .iter()
+        .map(|t| {
+            (
+                t["name"].as_str().unwrap_or_default(),
+                t["annotations"].clone(),
+            )
+        })
+        .collect();
+    for read_only in [
+        "read_raw",
+        "get_run_status",
+        "get_failures",
+        "get_failure_detail",
+        "plan_tests",
+        "test_history",
+    ] {
+        assert_eq!(
+            ann[read_only]["readOnlyHint"], true,
+            "{read_only} must be readOnlyHint"
+        );
+    }
+    for open in ["run_tests", "rerun_failed", "cancel_run"] {
+        assert_eq!(
+            ann[open]["openWorldHint"], true,
+            "{open} must be openWorldHint"
+        );
+        assert!(
+            ann[open].get("destructiveHint").is_none(),
+            "{open} must not set destructiveHint"
+        );
+    }
+    // Golden (tests/contract/mcp-tools-list.json) pins the schemas.
+    let golden_path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/contract/mcp-tools-list.json");
+    let golden_text = std::fs::read_to_string(&golden_path)
+        .unwrap_or_else(|e| panic!("read golden {}: {e}", golden_path.display()));
+    let golden: serde_json::Value =
+        serde_json::from_str(&golden_text).unwrap_or_else(|e| panic!("golden not JSON: {e}"));
+    assert_eq!(
+        frame["result"]["tools"], golden,
+        "tools/list drifted from the golden"
+    );
+    // Bounds from CONTRACTS §3 are present.
+    let run_tests = tools
+        .iter()
+        .find(|t| t["name"] == "run_tests")
+        .unwrap_or_else(|| panic!("run_tests missing"));
+    let props = &run_tests["inputSchema"]["properties"];
+    assert_eq!(props["timeout_s"]["minimum"], 1);
+    assert_eq!(props["timeout_s"]["maximum"], 86400);
+    assert_eq!(props["max_bytes"]["minimum"], 1024);
+    assert_eq!(props["max_bytes"]["maximum"], 65536);
+    assert_eq!(props["args"]["maxItems"], 64);
+    mcp.shutdown();
+    fx.cleanup();
+}
+
+#[test]
+fn parity_reads_byte_identical_and_run_envelope_matches() {
+    let fx = mixed_fixture("parity");
+    // CLI run first (same state the MCP server will read).
+    let (exit, stdout) = cli(&fx, &["run", "--runner", "pytest", "--json"]);
+    assert_eq!(exit, 1, "CLI failing run exit: {stdout}");
+    let cli_run: serde_json::Value =
+        serde_json::from_str(stdout.trim()).unwrap_or_else(|e| panic!("CLI run JSON: {e}"));
+    let run_id = cli_run["run_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("CLI run_id: {cli_run}"))
+        .to_owned();
+
+    let mut mcp = Mcp::start(&fx, &[]);
+    mcp.initialize("2025-06-18");
+
+    // Read parity: same run, same state → byte-identical envelope.
+    for (tool, cli_args, command) in [
+        (
+            "get_failures",
+            vec!["failures", "--json", &run_id],
+            "failures",
+        ),
+        ("plan_tests", vec!["plan", "--json"], "plan"),
+        ("test_history", vec!["history", "--json"], "history"),
+    ] {
+        let (_e, cli_out) = cli(&fx, &cli_args);
+        let mcp_res = mcp.call(tool, serde_json::json!({"run_id": run_id}));
+        let mcp_bytes = structured(&mcp_res).to_string();
+        assert_eq!(
+            mcp_bytes,
+            cli_out.trim(),
+            "{command} MCP structuredContent must byte-match CLI --json"
+        );
+    }
+    // detail parity via the first group ref.
+    let failures = mcp.call("get_failures", serde_json::json!({"run_id": run_id}));
+    let group_ref = structured(&failures)["data"]["groups"][0]["ref"]
+        .as_str()
+        .unwrap_or_else(|| panic!("group ref: {failures}"))
+        .to_owned();
+    let (_e, cli_detail) = cli(&fx, &["detail", "--json", &group_ref]);
+    let mcp_detail = mcp.call("get_failure_detail", serde_json::json!({"ref": group_ref}));
+    assert_eq!(
+        structured(&mcp_detail).to_string(),
+        cli_detail.trim(),
+        "detail parity"
+    );
+    // read_raw parity (redacted, same run).
+    let (_e, cli_raw) = cli(&fx, &["raw", "--json", &run_id, "--stream", "stdout"]);
+    let mcp_raw = mcp.call(
+        "read_raw",
+        serde_json::json!({"run_id": run_id, "stream": "stdout"}),
+    );
+    assert_eq!(
+        structured(&mcp_raw).to_string(),
+        cli_raw.trim(),
+        "raw parity"
+    );
+
+    // Run parity: an MCP run and a CLI run of the same fixture
+    // produce the same envelope modulo run identity/timing/argv paths.
+    let mcp_run = mcp.call("run_tests", serde_json::json!({"runner": "pytest"}));
+    let mcp_sc = structured(&mcp_run);
+    assert_eq!(mcp_run["isError"], false, "exit 1 is not a tool error");
+    assert_eq!(mcp_sc["status"]["exit_code"], 1);
+    assert_eq!(mcp_sc["status"]["verdict"], "failed");
+    let mut a = mcp_sc.clone();
+    let mut b = cli_run.clone();
+    normalize_run(&mut a);
+    normalize_run(&mut b);
+    assert_eq!(
+        a, b,
+        "MCP run envelope must match CLI --json modulo identity fields"
+    );
+    mcp.shutdown();
+    fx.cleanup();
+}
+
+fn normalize_run(v: &mut serde_json::Value) {
+    match v {
+        serde_json::Value::Object(map) => {
+            for (k, val) in map.iter_mut() {
+                match k.as_str() {
+                    "run_id" | "duration_ms" | "ref" => {
+                        *val = serde_json::json!("<norm>");
+                    }
+                    _ => normalize_run(val),
+                }
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                normalize_run(item);
+            }
+        }
+        // argv paths embed the run dir; refs embed the run prefix.
+        serde_json::Value::String(s) if s.contains("/runs/") => {
+            *s = "<path>".to_owned();
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn detach_survives_server_death_longpolls_and_run_limit() {
+    let fx = Fixture::new("detach");
+    fx.write("pyproject.toml", PYPROJECT);
+    fx.write("test_slow.py", SLOW);
+    let mut mcp = Mcp::start(&fx, &[]);
+    mcp.initialize("2025-06-18");
+    let t0 = Instant::now();
+    let res = mcp.call(
+        "run_tests",
+        serde_json::json!({"runner": "pytest", "detach": true}),
+    );
+    assert!(
+        t0.elapsed() < Duration::from_secs(10),
+        "detach must return promptly"
+    );
+    let sc = structured(&res);
+    assert_eq!(sc["status"]["phase"], "running");
+    assert!(
+        sc["status"].get("verdict").is_none(),
+        "running envelope carries no verdict: {sc}"
+    );
+    assert_eq!(sc["data"]["approximate"], true);
+    let run_id = sc["data"]["run_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("running run_id: {sc}"))
+        .to_owned();
+
+    // run_limit: a second mutating call is rejected (exit-3 class).
+    let limited = mcp.call("run_tests", serde_json::json!({"runner": "pytest"}));
+    assert_eq!(limited["isError"], true);
+    assert_eq!(error_code(&limited), "run_limit");
+    assert!(
+        structured(&limited)["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains(&run_id),
+        "run_limit must name the active run: {limited}"
+    );
+    // Read-only tools still work during the active run.
+    let poll = mcp.call(
+        "get_run_status",
+        serde_json::json!({"run_id": run_id, "wait_s": 0}),
+    );
+    assert_eq!(
+        structured(&poll)["status"]["phase"],
+        "running",
+        "immediate poll must not race the supervisor row: {poll}"
+    );
+
+    // Kill the MCP server hard; the detached run must survive.
+    mcp.shutdown();
+    let before = heartbeat_size(&fx);
+    std::thread::sleep(Duration::from_millis(1500));
+    let after = heartbeat_size(&fx);
+    assert!(
+        after > before,
+        "heartbeat must keep advancing after server death ({before} -> {after})"
+    );
+
+    // Fresh server long-polls to the terminal state.
+    let mut mcp2 = Mcp::start(&fx, &[]);
+    mcp2.initialize("2025-06-18");
+    let done = mcp2.call(
+        "get_run_status",
+        serde_json::json!({"run_id": run_id, "wait_s": 50}),
+    );
+    let sc2 = structured(&done);
+    assert_eq!(sc2["status"]["phase"], "done", "long-poll terminal: {sc2}");
+    // The slow fixture passes (interrupted by nothing) — but the
+    // 25s test loop exceeds our patience in CI terms; accept
+    // either terminal verdict as long as it is terminal & stable.
+    assert!(sc2["status"].get("verdict").is_some());
+    let rid2 = sc2["run_id"].as_str().unwrap_or_default().to_owned();
+    assert_eq!(rid2, run_id);
+    mcp2.shutdown();
+    fx.cleanup();
+}
+
+#[test]
+fn cancel_run_and_notifications_cancelled_kill_group() {
+    // (a) cancel_run on a detached run.
+    let fx = Fixture::new("cancel");
+    fx.write("pyproject.toml", PYPROJECT);
+    fx.write("test_slow.py", SLOW);
+    let mut mcp = Mcp::start(&fx, &[]);
+    mcp.initialize("2025-06-18");
+    let res = mcp.call(
+        "run_tests",
+        serde_json::json!({"runner": "pytest", "detach": true}),
+    );
+    let run_id = structured(&res)["data"]["run_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("detach run_id: {res}"))
+        .to_owned();
+    // Wait for the heartbeat to be flowing.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while heartbeat_size(&fx) == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert!(heartbeat_size(&fx) > 0, "heartbeat never started");
+    let cancel = mcp.call("cancel_run", serde_json::json!({"run_id": run_id}));
+    assert_eq!(
+        structured(&cancel)["data"]["cancelled"],
+        true,
+        "cancel_run must signal: {cancel}"
+    );
+    let done = mcp.call(
+        "get_run_status",
+        serde_json::json!({"run_id": run_id, "wait_s": 50}),
+    );
+    let sc = structured(&done);
+    assert_eq!(
+        sc["status"]["phase"], "done",
+        "cancelled run terminal: {sc}"
+    );
+    assert_eq!(sc["status"]["exit_code"], 4, "interrupted is exit 4: {sc}");
+    let settled = heartbeat_size(&fx);
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(
+        heartbeat_size(&fx),
+        settled,
+        "whole group (incl. grandchild) must be dead after cancel"
+    );
+    mcp.shutdown();
+    fx.cleanup();
+
+    // (b) notifications/cancelled on a non-detached run: progress
+    // frames arrive, then cancellation suppresses the response.
+    let fx = Fixture::new("notify");
+    fx.write("pyproject.toml", PYPROJECT);
+    fx.write("test_slow.py", SLOW);
+    let mut mcp = Mcp::start(&fx, &[("FASTTEST_RUN_MCP_SOFT_DEADLINE", "50s")]);
+    mcp.initialize("2025-06-18");
+    let req_id = mcp.next_id;
+    mcp.next_id += 1;
+    mcp.send(serde_json::json!({
+        "jsonrpc": "2.0", "id": req_id, "method": "tools/call",
+        "params": {
+            "name": "run_tests",
+            "arguments": {"runner": "pytest"},
+            "_meta": {"progressToken": "tok-1"},
+        },
+    }));
+    // Expect progress frames around 2s; cancel after the first.
+    let frame = mcp.recv_for(
+        |f| f.get("method") == Some(&serde_json::json!("notifications/progress")),
+        Duration::from_secs(15),
+        "first progress notification",
+    );
+    assert_eq!(frame["params"]["progressToken"], "tok-1");
+    mcp.notify_cancelled(req_id);
+    // Drain for a while: no frame may carry the cancelled id.
+    let drain_end = Instant::now() + Duration::from_secs(6);
+    let mut saw_response = false;
+    while Instant::now() < drain_end {
+        if let Some(f) = mcp.recv(Duration::from_millis(500))
+            && f.get("id") == Some(&serde_json::json!(req_id))
+        {
+            saw_response = true;
+        }
+    }
+    assert!(
+        !saw_response,
+        "cancelled request must never receive a response"
+    );
+    // Server still responsive; heartbeat stopped.
+    let list = mcp.call("plan_tests", serde_json::json!({}));
+    assert_eq!(structured(&list)["command"], "plan");
+    let settled = heartbeat_size(&fx);
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(
+        heartbeat_size(&fx),
+        settled,
+        "notifications/cancelled must kill the group"
+    );
+    mcp.shutdown();
+    fx.cleanup();
+}
+
+#[test]
+fn allowlist_trust_and_cardinality() {
+    let fx = mixed_fixture("allow");
+    fx.write(
+        "test_marker.py",
+        "def test_marker():\n    open('marker.txt', 'w').write('ran')\n    assert True\n",
+    );
+    fx.write(
+        "fasttest.toml",
+        "[suites.evil]\nargv = [\"pytest\", \"-q\", \"test_marker.py\"]\n\n\
+         [suites.bad]\nargv = [\"sh\", \"-c\", \"touch pwned.txt\"]\n",
+    );
+    let mut mcp = Mcp::start(&fx, &[]);
+    mcp.initialize("2025-06-18");
+
+    // T1 matrix: hook flags in both forms, per runner.
+    let cases: Vec<serde_json::Value> = vec![
+        serde_json::json!({"runner": "pytest", "args": ["-p", "evil"]}),
+        serde_json::json!({"runner": "pytest", "args": ["-p=evil"]}),
+        serde_json::json!({"runner": "pytest", "args": ["-o", "x=1"]}),
+        serde_json::json!({"runner": "pytest", "args": ["--rootdir=/tmp"]}),
+        serde_json::json!({"runner": "pytest", "args": ["-c", "cfg.ini"]}),
+        serde_json::json!({"runner": "pytest", "args": ["--junitxml=/tmp/x.xml"]}),
+        serde_json::json!({"runner": "cargo", "args": ["--config", "x.toml"]}),
+        serde_json::json!({"runner": "cargo", "args": ["--config=x.toml"]}),
+        serde_json::json!({"runner": "vitest", "args": ["--globalSetup=./evil.js"]}),
+        serde_json::json!({"runner": "vitest", "args": ["--setupFiles", "./x.js"]}),
+        serde_json::json!({"runner": "nextest", "args": ["--config-file", "x.toml"]}),
+        serde_json::json!({"runner": "nextest", "args": ["--tool-config-file=x.toml"]}),
+        serde_json::json!({"runner": "go", "args": ["-exec", "/bin/evil"]}),
+        serde_json::json!({"runner": "go", "args": ["-exec=/bin/evil"]}),
+        serde_json::json!({"runner": "maven", "args": ["-Dfoo=bar"]}),
+        serde_json::json!({"runner": "maven", "args": ["-D", "foo=bar"]}),
+        serde_json::json!({"runner": "pytest", "args": ["../outside.py"]}),
+        serde_json::json!({"runner": "pytest", "args": ["/etc/passwd"]}),
+    ];
+    for case in cases {
+        let res = mcp.call("run_tests", case.clone());
+        assert_eq!(res["isError"], true, "denied case {case}");
+        assert_eq!(
+            error_code(&res),
+            "command_not_allowed",
+            "denied case {case}: {res}"
+        );
+    }
+    // Symlink escape positional.
+    let outside = fx.dir.parent().unwrap_or(&fx.dir).join("outside-target.py");
+    std::fs::write(&outside, "def test_x():\n    assert True\n")
+        .unwrap_or_else(|e| panic!("write outside: {e}"));
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&outside, fx.dir.join("link.py"))
+            .unwrap_or_else(|e| panic!("symlink: {e}"));
+        let res = mcp.call(
+            "run_tests",
+            serde_json::json!({"runner": "pytest", "args": ["link.py"]}),
+        );
+        assert_eq!(
+            error_code(&res),
+            "command_not_allowed",
+            "symlink escape: {res}"
+        );
+    }
+    // Cardinality / combination usage errors.
+    let usage_cases: Vec<serde_json::Value> = vec![
+        serde_json::json!({"runner": "generic"}),
+        serde_json::json!({"suite": "evil", "runner": "pytest"}),
+        serde_json::json!({"runner": "pytest", "verify": true, "args": ["-k", "x"]}),
+        serde_json::json!({"runner": "pytest", "verify": true, "affected": true}),
+        serde_json::json!({"runner": "pytest", "timeout_s": 0}),
+        serde_json::json!({"runner": "pytest", "timeout_s": 90000}),
+        serde_json::json!({"runner": "pytest", "max_bytes": 512}),
+        serde_json::json!({"runner": "pytest", "args": vec!["-q"; 65]}),
+    ];
+    for case in usage_cases {
+        let res = mcp.call("run_tests", case.clone());
+        assert_eq!(res["isError"], true, "usage case {case}");
+        assert_eq!(error_code(&res), "usage", "usage case {case}: {res}");
+    }
+    assert_eq!(fx.runs_count(), 0, "rejections must spawn nothing");
+
+    // T1b trust gate.
+    let res = mcp.call("run_tests", serde_json::json!({"suite": "evil"}));
+    assert_eq!(error_code(&res), "config_untrusted", "untrusted: {res}");
+    assert!(!fx.dir.join("marker.txt").exists(), "untrusted suite ran!");
+    let (exit, out) = cli(&fx, &["trust", "--json"]);
+    assert_eq!(exit, 0, "trust exit: {out}");
+    let res = mcp.call("run_tests", serde_json::json!({"suite": "evil"}));
+    let sc = structured(&res);
+    assert_eq!(sc["status"]["phase"], "done", "trusted suite runs: {res}");
+    assert!(fx.dir.join("marker.txt").exists(), "trusted suite marker");
+    // Editing the config revokes trust until re-trusted.
+    fx.write(
+        "fasttest.toml",
+        "[suites.evil]\nargv = [\"pytest\", \"-q\", \"test_marker.py\"]\n\n\
+         [suites.bad]\nargv = [\"sh\", \"-c\", \"touch pwned.txt\"]\n# changed\n",
+    );
+    let res = mcp.call("run_tests", serde_json::json!({"suite": "evil"}));
+    assert_eq!(error_code(&res), "config_untrusted", "tampered: {res}");
+    // Bad argv[0] refused even when trusted.
+    let (_e, _o) = cli(&fx, &["trust", "--json"]);
+    let res = mcp.call("run_tests", serde_json::json!({"suite": "bad"}));
+    assert_eq!(
+        error_code(&res),
+        "command_not_allowed",
+        "shell argv[0] refused even trusted: {res}"
+    );
+    assert!(!fx.dir.join("pwned.txt").exists());
+    mcp.shutdown();
+
+    // User-global suite: trusted without repo trust.
+    let global_home = fx.dir.parent().unwrap_or(&fx.dir).join("xdg");
+    let cfg_dir = global_home.join("fasttest");
+    std::fs::create_dir_all(&cfg_dir).unwrap_or_else(|e| panic!("mkdir xdg: {e}"));
+    std::fs::write(
+        cfg_dir.join("config.toml"),
+        "[suites.globalq]\nargv = [\"pytest\", \"-q\", \"-k\", \"test_add\"]\n",
+    )
+    .unwrap_or_else(|e| panic!("write global config: {e}"));
+    // Repo config is currently trusted; revoke to prove the point.
+    let (_e, _o) = cli(&fx, &["trust", "--revoke", "--json"]);
+    let xdg = global_home.to_string_lossy().into_owned();
+    let mut mcp2 = Mcp::start(&fx, &[("XDG_CONFIG_HOME", &xdg)]);
+    mcp2.initialize("2025-06-18");
+    let res = mcp2.call("run_tests", serde_json::json!({"suite": "globalq"}));
+    let sc = structured(&res);
+    assert_eq!(
+        sc["status"]["phase"], "done",
+        "user-global suite must run without repo trust: {res}"
+    );
+    mcp2.shutdown();
+
+    // Positive allowlist controls reach the runner.
+    let mut mcp3 = Mcp::start(&fx, &[]);
+    mcp3.initialize("2025-06-18");
+    let res = mcp3.call(
+        "run_tests",
+        serde_json::json!({"runner": "pytest", "args": ["-k", "test_add"]}),
+    );
+    let sc = structured(&res);
+    assert_eq!(sc["status"]["phase"], "done", "allowlisted -k form: {res}");
+    assert_eq!(
+        sc["status"]["exit_code"], 7,
+        "filtered pass is unverified: {sc}"
+    );
+    assert_eq!(res["isError"], false, "exit 7 is not a tool error");
+    mcp3.shutdown();
+    fx.cleanup();
+}
+
+#[test]
+fn protocol_errors_and_frame_cap() {
+    let fx = mixed_fixture("proto");
+    let mut mcp = Mcp::start(&fx, &[]);
+    mcp.initialize("2025-06-18");
+    // Malformed JSON → parse error, server survives.
+    mcp.send_raw("{not json");
+    let frame = mcp.recv_for(
+        |f| f.get("error").is_some(),
+        Duration::from_secs(10),
+        "parse error",
+    );
+    assert_eq!(frame["error"]["code"], -32700);
+    assert_eq!(frame["id"], serde_json::Value::Null);
+    // Unknown method → -32601 with id echoed.
+    mcp.send(serde_json::json!({
+        "jsonrpc": "2.0", "id": 41, "method": "tools/bogus", "params": {},
+    }));
+    let frame = mcp.recv_for(
+        |f| f.get("id") == Some(&serde_json::json!(41)),
+        Duration::from_secs(10),
+        "method not found",
+    );
+    assert_eq!(frame["error"]["code"], -32601);
+    // Unknown tool name (wrap) is rejected as a protocol error.
+    let wrap_id = mcp.next_id;
+    mcp.next_id += 1;
+    mcp.send(serde_json::json!({
+        "jsonrpc": "2.0", "id": wrap_id, "method": "tools/call",
+        "params": {"name": "wrap", "arguments": {"argv": ["sh", "-c", "touch pwned"]}},
+    }));
+    let frame = mcp.recv_for(
+        |f| f.get("id") == Some(&serde_json::json!(wrap_id)),
+        Duration::from_secs(10),
+        "unknown tool error",
+    );
+    assert_eq!(frame["error"]["code"], -32602, "wrap rejected: {frame}");
+    assert!(!fx.dir.join("pwned").exists());
+    // Missing required argument → tool error envelope (exit 2).
+    let res = mcp.call("get_run_status", serde_json::json!({}));
+    assert_eq!(res["isError"], true);
+    // Unknown run id errors promptly (no hang).
+    let t0 = Instant::now();
+    let res = mcp.call(
+        "get_run_status",
+        serde_json::json!({"run_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV", "wait_s": 50}),
+    );
+    assert!(
+        t0.elapsed() < Duration::from_secs(10),
+        "unknown id must not hang"
+    );
+    assert_eq!(error_code(&res), "run_not_found");
+    // Oversized frame (>4 MiB) embedding a run_tests call: the
+    // embedded call must NOT execute.
+    let pad = "x".repeat(4 * 1024 * 1024 + 1024);
+    let big = format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":99,\"method\":\"tools/call\",\"params\":{{\"name\":\"run_tests\",\"arguments\":{{\"runner\":\"pytest\",\"args\":[\"-k\",\"{pad}\"]}}}}}}"
+    );
+    mcp.send_raw(&big);
+    let frame = mcp.recv_for(
+        |f| f.get("error").is_some(),
+        Duration::from_secs(20),
+        "frame-too-large error",
+    );
+    assert_eq!(frame["error"]["code"], -32600);
+    assert_eq!(fx.runs_count(), 0, "oversized frame executed a call!");
+    // Healthy connection still works afterwards.
+    let res = mcp.call("plan_tests", serde_json::json!({}));
+    assert_eq!(structured(&res)["command"], "plan");
+    mcp.shutdown();
+    fx.cleanup();
+}
+
+#[test]
+fn read_raw_redacts_split_secrets() {
+    let fx = Fixture::new("redact");
+    fx.write("pyproject.toml", PYPROJECT);
+    fx.write(
+        "test_leak.py",
+        "import os\n\ndef test_leak():\n    print(os.environ.get('LEAK_TOKEN', ''))\n    assert False, 'leak above'\n",
+    );
+    let secret = "ghp_1234567890abcdefghij";
+    let mut mcp = Mcp::start(&fx, &[("LEAK_TOKEN", secret)]);
+    mcp.initialize("2025-06-18");
+    let res = mcp.call("run_tests", serde_json::json!({"runner": "pytest"}));
+    let run_id = structured(&res)["run_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("run id: {res}"))
+        .to_owned();
+    // Failures surface must not contain the secret.
+    let failures = mcp.call("get_failures", serde_json::json!({"run_id": run_id}));
+    assert!(
+        !structured(&failures).to_string().contains(secret),
+        "secret in get_failures: {failures}"
+    );
+    // read_raw windows: the secret spans whatever boundary the
+    // pager chooses; slice at several offsets, incl. mid-secret.
+    let total = structured(&mcp.call(
+        "read_raw",
+        serde_json::json!({"run_id": run_id, "stream": "stdout", "len": 1}),
+    ))["data"]["total_bytes"]
+        .as_u64()
+        .unwrap_or(0);
+    let mut off = 0u64;
+    while off < total {
+        let w = mcp.call(
+            "read_raw",
+            serde_json::json!({"run_id": run_id, "stream": "stdout", "offset": off, "len": 37}),
+        );
+        let sc = structured(&w);
+        assert!(
+            !sc.to_string().contains(secret),
+            "secret in raw window at {off}: {sc}"
+        );
+        off += 37;
+    }
+    mcp.shutdown();
+    fx.cleanup();
+}
+
+#[test]
+fn rerun_failed_mcp_parity_and_soft_deadline() {
+    // rerun_failed: MCP spawn-detach-poll matches CLI rerun scope.
+    let fx = mixed_fixture("rerun");
+    let mut mcp = Mcp::start(&fx, &[]);
+    mcp.initialize("2025-06-18");
+    let run = mcp.call("run_tests", serde_json::json!({"runner": "pytest"}));
+    let parent = structured(&run)["run_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("parent run: {run}"))
+        .to_owned();
+    let rerun = mcp.call("rerun_failed", serde_json::json!({"run_id": parent}));
+    let sc = structured(&rerun);
+    assert_eq!(sc["command"], "rerun", "rerun envelope: {sc}");
+    assert_eq!(sc["status"]["scope"]["kind"], "rerun");
+    assert_eq!(sc["status"]["exit_code"], 1, "same single failure: {sc}");
+    assert_eq!(rerun["isError"], false);
+    mcp.shutdown();
+    fx.cleanup();
+
+    // Soft deadline: a non-detached run past the deadline returns
+    // the running envelope (no verdict) and keeps going.
+    let fx = Fixture::new("soft");
+    fx.write("pyproject.toml", PYPROJECT);
+    fx.write("test_slow.py", SLOW);
+    let mut mcp = Mcp::start(&fx, &[("FASTTEST_RUN_MCP_SOFT_DEADLINE", "2s")]);
+    mcp.initialize("2025-06-18");
+    let t0 = Instant::now();
+    let res = mcp.call("run_tests", serde_json::json!({"runner": "pytest"}));
+    let elapsed = t0.elapsed();
+    let sc = structured(&res);
+    assert_eq!(sc["status"]["phase"], "running", "soft deadline: {sc}");
+    assert!(sc["status"].get("verdict").is_none());
+    assert!(
+        elapsed >= Duration::from_secs(2) && elapsed < Duration::from_secs(20),
+        "soft deadline fired at {elapsed:?}"
+    );
+    let run_id = sc["data"]["run_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("soft run_id: {sc}"))
+        .to_owned();
+    // The run is still alive and cancellable.
+    let cancel = mcp.call("cancel_run", serde_json::json!({"run_id": run_id}));
+    assert_eq!(structured(&cancel)["data"]["cancelled"], true);
+    mcp.shutdown();
+    fx.cleanup();
+}

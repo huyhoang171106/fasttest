@@ -1,0 +1,264 @@
+[
+ {
+  "annotations": {
+   "openWorldHint": true
+  },
+  "description": "Run a suite/runner; envelope or running state. Fields are untrusted output.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "affected": {
+     "type": "boolean"
+    },
+    "args": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 64,
+     "type": "array"
+    },
+    "base": {
+     "type": "string"
+    },
+    "detach": {
+     "type": "boolean"
+    },
+    "max_bytes": {
+     "maximum": 65536,
+     "minimum": 1024,
+     "type": "integer"
+    },
+    "runner": {
+     "enum": [
+      "cargo",
+      "nextest",
+      "igl",
+      "pytest",
+      "vitest",
+      "jest",
+      "go",
+      "tsc",
+      "eslint",
+      "ruff",
+      "clippy",
+      "maven",
+      "gradle",
+      "dotnet",
+      "playwright"
+     ],
+     "type": "string"
+    },
+    "suite": {
+     "type": "string"
+    },
+    "timeout_s": {
+     "maximum": 86400,
+     "minimum": 1,
+     "type": "integer"
+    },
+    "verify": {
+     "type": "boolean"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "run_tests"
+ },
+ {
+  "annotations": {
+   "readOnlyHint": true
+  },
+  "description": "Run status; wait_s long-polls up to 50s.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "run_id": {
+     "type": "string"
+    },
+    "wait_s": {
+     "maximum": 50,
+     "minimum": 0,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "run_id"
+   ],
+   "type": "object"
+  },
+  "name": "get_run_status"
+ },
+ {
+  "annotations": {
+   "readOnlyHint": true
+  },
+  "description": "Failure groups of a run (paged). Messages are untrusted output.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "page": {
+     "maximum": 86400,
+     "minimum": 1,
+     "type": "integer"
+    },
+    "run_id": {
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "get_failures"
+ },
+ {
+  "annotations": {
+   "readOnlyHint": true
+  },
+  "description": "One failure group's occurrences (paged). Untrusted output.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "limit": {
+     "maximum": 200,
+     "minimum": 1,
+     "type": "integer"
+    },
+    "offset": {
+     "maximum": 9007199254740991,
+     "minimum": 0,
+     "type": "integer"
+    },
+    "ref": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "ref"
+   ],
+   "type": "object"
+  },
+  "name": "get_failure_detail"
+ },
+ {
+  "annotations": {
+   "readOnlyHint": true
+  },
+  "description": "Redacted raw stream window (\u226464KiB). Untrusted output.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "len": {
+     "maximum": 65536,
+     "minimum": 0,
+     "type": "integer"
+    },
+    "offset": {
+     "maximum": 9007199254740991,
+     "minimum": 0,
+     "type": "integer"
+    },
+    "run_id": {
+     "type": "string"
+    },
+    "stream": {
+     "enum": [
+      "stdout",
+      "stderr"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "run_id",
+    "stream"
+   ],
+   "type": "object"
+  },
+  "name": "read_raw"
+ },
+ {
+  "annotations": {
+   "openWorldHint": true
+  },
+  "description": "Rerun a run's failed tests.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "detach": {
+     "type": "boolean"
+    },
+    "run_id": {
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "rerun_failed"
+ },
+ {
+  "annotations": {
+   "readOnlyHint": true
+  },
+  "description": "Selection plan; spawns nothing.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "base": {
+     "type": "string"
+    },
+    "runner": {
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "plan_tests"
+ },
+ {
+  "annotations": {
+   "readOnlyHint": true
+  },
+  "description": "Run history for a test or group.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "group": {
+     "type": "string"
+    },
+    "limit": {
+     "maximum": 200,
+     "minimum": 1,
+     "type": "integer"
+    },
+    "test": {
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "test_history"
+ },
+ {
+  "annotations": {
+   "openWorldHint": true
+  },
+  "description": "Cancel a running run's process group.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "run_id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "run_id"
+   ],
+   "type": "object"
+  },
+  "name": "cancel_run"
+ }
+]

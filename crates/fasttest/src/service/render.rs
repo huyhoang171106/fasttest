@@ -9,7 +9,7 @@ use fasttest_core::{
 };
 use fasttest_store::format_group_ref;
 
-use crate::service::RunOutcome;
+use crate::service::{ReadResult, RunOutcome, ServiceError};
 
 /// Redact then sanitize one derived string (ADR-012 T3 + ADR-022
 /// T5): every string reaching a summary/detail surface goes
@@ -226,4 +226,200 @@ fn render_minimal(outcome: &RunOutcome, command: &str) -> String {
         "next": [{"command": "failures", "args": {"run_id": outcome.run_id.as_str()}}],
     });
     serde_json::to_string(&env).unwrap_or_default()
+}
+
+/// CONTRACTS §2 error envelope as JSON text (shared CLI/MCP bytes).
+pub fn render_error_envelope(command: &str, err: &ServiceError) -> String {
+    let (code, _exit) = err.code_and_exit();
+    serde_json::json!({
+        "schema_version": fasttest_core::SCHEMA_VERSION,
+        "command": command,
+        "run_id": null,
+        "status": null,
+        "next": [],
+        "error": {"code": code, "message": err.message(), "hint": err.hint()},
+    })
+    .to_string()
+}
+
+/// CONTRACTS §2 read-result envelope as JSON text. This is the
+/// single construction both front ends serialize, which is what
+/// makes MCP `structuredContent` byte-identical to CLI `--json`.
+pub fn render_read_envelope(command: &str, result: &ReadResult) -> String {
+    serde_json::json!({
+        "schema_version": fasttest_core::SCHEMA_VERSION,
+        "command": command,
+        "run_id": result.run_id.as_ref().map(|id| id.as_str()),
+        "status": crate::service::read::envelope_status(result),
+        "data": result.data,
+        "warnings": warning_objects(&result.warnings),
+        "next": result.next,
+    })
+    .to_string()
+}
+
+/// Text rendering of a read result (CLI text mode and MCP
+/// `content[0].text`). Moved verbatim from `cli` in P2.
+pub fn render_read_text(command: &str, result: &ReadResult) -> String {
+    let data = &result.data;
+    let mut out = String::new();
+    match command {
+        "failures" => {
+            out.push_str(&format!(
+                "run {} groups {} (page {})\n",
+                result.run_id.as_ref().map_or("?", |id| id.as_str()),
+                data["groups_total"],
+                data["page"],
+            ));
+            if let Some(groups) = data["groups"].as_array() {
+                for g in groups {
+                    out.push_str(&format!(
+                        "  {} {:?} {:?} x{} {}\n    {}\n",
+                        g["ref"].as_str().unwrap_or_default(),
+                        g["origin"].as_str().unwrap_or_default(),
+                        g["kind"].as_str().unwrap_or_default(),
+                        g["count"],
+                        g["site"].as_str().unwrap_or_default(),
+                        g["message"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .lines()
+                            .next()
+                            .unwrap_or_default(),
+                    ));
+                }
+            }
+        }
+        "detail" => {
+            out.push_str(&format!(
+                "{} total {} (offset {})\n",
+                data["ref"].as_str().unwrap_or_default(),
+                data["total"],
+                data["offset"],
+            ));
+            if let Some(occs) = data["occurrences"].as_array() {
+                for occ in occs {
+                    out.push_str(&format!(
+                        "  {}\n",
+                        occ["test"].as_str().unwrap_or("(no test)")
+                    ));
+                }
+            }
+            out.push_str(&format!("history: {}\n", data["history"]));
+        }
+        "status" => {
+            out.push_str(&format!(
+                "{} tree_hash={}\n",
+                if data["verified"].as_bool().unwrap_or(false) {
+                    "verified"
+                } else {
+                    "unverified"
+                },
+                data["tree_hash"].as_str().unwrap_or("-"),
+            ));
+        }
+        "plan" => {
+            out.push_str(&format!("scope: {}\nspawns: false\n", data["scope"]));
+        }
+        "history" => {
+            if let Some(entries) = data["entries"].as_array() {
+                for e in entries {
+                    out.push_str(&format!("{e}\n"));
+                }
+            }
+            if out.is_empty() {
+                out.push_str("no entries\n");
+            }
+        }
+        "flaky" => {
+            if let Some(entries) = data["flaky"].as_array() {
+                for e in entries {
+                    out.push_str(&format!(
+                        "{} flips={}\n",
+                        e["test"].as_str().unwrap_or_default(),
+                        e["flips"]
+                    ));
+                }
+            }
+            if out.is_empty() {
+                out.push_str("no flaky tests observed\n");
+            }
+        }
+        "trust" => {
+            out.push_str(&format!(
+                "{}\n",
+                if data["trusted"].as_bool().unwrap_or(false) {
+                    format!("trusted {}", data["sha256"].as_str().unwrap_or_default())
+                } else {
+                    "untrusted".to_owned()
+                }
+            ));
+        }
+        "cancel" => {
+            out.push_str(&format!(
+                "cancelled={} phase={}\n",
+                data["cancelled"],
+                data["phase"].as_str().unwrap_or_default(),
+            ));
+        }
+        "gc" | "reindex" | "doctor" => {
+            if let Some(checks) = data["checks"].as_array() {
+                for c in checks {
+                    out.push_str(&format!(
+                        "{}: {} ({})\n",
+                        c["name"].as_str().unwrap_or_default(),
+                        if c["ok"].as_bool().unwrap_or(false) {
+                            "ok"
+                        } else {
+                            "FAIL"
+                        },
+                        c["detail"].as_str().unwrap_or_default(),
+                    ));
+                }
+            } else {
+                out.push_str(&format!("{data}\n"));
+            }
+        }
+        _ => out.push_str(&format!("{data}\n")),
+    }
+    out.trim_end().to_owned()
+}
+
+/// Text rendering of a run outcome (CLI text mode and MCP
+/// `content[0].text`). Moved verbatim from `cli` in P2.
+pub fn render_run_text(command: &str, outcome: &RunOutcome) -> String {
+    let verdict = outcome.status.verdict();
+    let mut out = String::new();
+    out.push_str(&format!("argv: {}\n", outcome.argv.join(" ")));
+    out.push_str(&format!(
+        "{} {} (run {}, exit {})\n",
+        command,
+        serde_json::to_string(&verdict).unwrap_or_default(),
+        outcome.run_id.as_str(),
+        outcome.status.exit_code(),
+    ));
+    for g in &outcome.groups {
+        let rep = &g.group.representative;
+        let site = rep
+            .site
+            .as_ref()
+            .map(|s| fasttest_core::sanitize(&format!("{}:{}", s.file, s.line)))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "  {:?} {:?} x{} {} {}\n",
+            rep.origin,
+            rep.kind,
+            g.group.count,
+            site,
+            g.group.fp_strict.as_str()
+        ));
+        out.push_str(&format!(
+            "    {}\n",
+            fasttest_core::sanitize(rep.message.lines().next().unwrap_or_default())
+        ));
+    }
+    for w in &outcome.warnings {
+        out.push_str(&format!("warning: {w}\n"));
+    }
+    out.trim_end().to_owned()
 }

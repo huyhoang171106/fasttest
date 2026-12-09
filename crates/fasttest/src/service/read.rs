@@ -101,7 +101,10 @@ fn redact_value(value: &serde_json::Value, cfg: &Config, secrets: &[String]) -> 
 }
 
 /// Resolve the state dir for `root` without creating it.
-fn resolve_dir(root: &Path, state_dir: Option<PathBuf>) -> Result<PathBuf, ServiceError> {
+pub(crate) fn resolve_dir(
+    root: &Path,
+    state_dir: Option<PathBuf>,
+) -> Result<PathBuf, ServiceError> {
     let canonical = std::fs::canonicalize(root).map_err(|e| {
         ServiceError::usage(
             "root_not_found",
@@ -200,7 +203,7 @@ fn value<T: serde::Serialize>(v: &T) -> serde_json::Value {
 
 /// Whether `fp_stable` appears in any run started before `run_id`'s
 /// (the P1 `new` annotation; P6 owns the full semantics).
-fn seen_before(metas: &[RunMeta], meta: &RunMeta, fp_stable: &str) -> bool {
+pub(crate) fn seen_before(metas: &[RunMeta], meta: &RunMeta, fp_stable: &str) -> bool {
     metas.iter().any(|other| {
         other.run_id != meta.run_id
             && other.started_at < meta.started_at
@@ -1208,6 +1211,9 @@ pub struct RerunRequest {
     pub flaky_pass: bool,
     pub idle_timeout: Option<std::time::Duration>,
     pub sweep_orphans: bool,
+    /// Preallocated run id (MCP detached spawning; see
+    /// `detached::spawn_rerun`). `None` allocates inside [`rerun`].
+    pub predetermined_run_id: Option<RunId>,
 }
 
 /// `rerun [<run>|last]`: rebuild the exact failed ids from the
@@ -1262,7 +1268,10 @@ pub fn rerun(req: &RerunRequest) -> Result<RunOutcome, ServiceError> {
                 "run the suite again with fasttest run",
             )
         })?;
-    let run_id = fasttest_store::new_run_id();
+    let run_id = req
+        .predetermined_run_id
+        .clone()
+        .unwrap_or_else(fasttest_store::new_run_id);
     let run_dir = prepared.dir.join("runs").join(run_id.as_str());
     std::fs::create_dir_all(run_dir.join("artifacts"))
         .map_err(|e| ServiceError::Io(e.to_string()))?;

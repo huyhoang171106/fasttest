@@ -22,7 +22,7 @@ commands:
   gc        retention housekeeping (leases; pruning lands in P6)
   reindex   rebuild the store from runs/*/meta.json
   doctor    store health report
-  mcp       MCP stdio server (protocol lands in P2)
+  mcp       MCP stdio server (9 tools, NDJSON over stdio)
 
 global flags:
   --root <dir>            repository root (default: nearest fasttest.toml/.git/manifest ancestor)
@@ -189,8 +189,10 @@ Store health checks; exit 6 when a check fails.
             "\
 usage: fasttest mcp
 
-MCP stdio server (hand-written JSON-RPC 2.0). The protocol lands
-in P2; this build reads stdin to EOF and exits.
+MCP stdio server (hand-written JSON-RPC 2.0 over NDJSON stdio,
+ADR-002/012): 9 tools with CLI --json parity, detach +
+__supervise long-poll, soft deadline, progress and cancel.
+Detached runs survive server shutdown.
 "
         }
         _ => return None,

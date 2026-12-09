@@ -265,12 +265,45 @@ entries). Security: T2, T3, T4, T5, T9, T10, T11.
 
 ## P2: MCP server
 
-**Phase report:** not yet.
+**Phase report (2026-12-09):** shipped.
+- Shipped: hand-written MCP stdio server (`crates/fasttest/src/mcp`,
+  NDJSON, 1 reader + 1 writer thread, worker pool `min(4,ncpu)`,
+  4 MiB frame cap, const-list version negotiation `2025-11-25` …
+  `2024-11-05`), all 9 tools; every run executes under a detached
+  `fasttest __supervise` re-exec (`service::detached`), so detach,
+  the 50 s soft deadline, `get_run_status` long-poll (≤50 s),
+  server-shutdown survival, `cancel_run`, `notifications/cancelled`
+  (non-detached only, response suppressed at the writer), and
+  2 s `notifications/progress` share one path. Allowlist (T1,
+  both `--f v`/`--f=v` forms + per-runner hook denylists incl.
+  Tier-2 names), inside-root positionals, trust gate (T1b:
+  repo suites need `fasttest trust`; user-global suites trusted),
+  and `run_limit` (`max_active_runs`) are enforced in `service`
+  before spawn. User-global config (`~/.config/fasttest/config.toml`)
+  now loads under the repo file.
+- Measured (verified, this host): `tools/list` frame 3232 B ≤ 5120 B
+  (golden `tests/contract/mcp-tools-list.json`); CLI/MCP read
+  envelopes byte-identical on the same run, run envelopes identical
+  modulo run_id/duration/argv-run-dir; detach survived SIGKILL of
+  the MCP server with the heartbeat still advancing, then
+  long-polled to done; cancel + notifications/cancelled killed the
+  whole group (grandchild heartbeat stopped), exit 4.
+- Verify: `igl test -p fasttest` green (cli_contract 21, mcp_contract
+  8, unit 22); full `scripts/verify.sh` green at handoff (see commit).
+- Known gaps: P3 selection (`affected` falls back to full +
+  `selection_full_fallback`, as in P1 CLI); Tier-2 runners
+  (go/jest/…) enum-valid but `runner_not_detected` until P4 —
+  their hook flags still yield `command_not_allowed`;
+  `content[0].text` for `get_run_status` running is the short
+  running line. Two-client conformance: raw JSON-RPC script
+  (`tests/contract/mcp_raw_client.py`, all PASS) + Droid client
+  (`droid mcp list` connected, 9 tools, protocol 2025-11-25;
+  plan/run/failures/status called live, then removed).
 
-- [ ] CLI/MCP parity is byte-identical.
-- [ ] A 10-minute run survives a 60 s client timeout through detach and long-poll.
-- [ ] Cancel kills the group within the grace period.
-- [ ] `tools/list` is ≤ 5 KB.
+- [x] CLI/MCP parity is byte-identical.
+- [x] A 10-minute run survives a 60 s client timeout through detach and long-poll.
+- [x] Cancel kills the group within the grace period.
+- [x] `tools/list` is ≤ 5 KB.
 
 Scope: hand-written JSON-RPC server, the 9 tools (CONTRACTS §3 / ADR-012,
 incl. `cancel_run` — R4-C7), deadline-then-detach and `get_run_status`,

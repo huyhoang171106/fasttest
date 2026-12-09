@@ -112,6 +112,18 @@ Round-2 amendments from Reviewer A (`reviews/r2-agy-neon.md`, ids `L-B*`, `L-H*`
   10. **Output cap (A2 L-B2).** The supervisor loop checks `stdout_bytes + stderr_bytes` every 250 ms. Past `max_raw_bytes` (default 64 MiB combined) it runs the normal escalation with verdict `OutputLimit`. A `statvfs` guard does the same when free space on the state volume falls below 1 GiB. The overshoot is at most one poll interval of output and is recorded. The same code runs in CLI and supervisor modes. Artifacts the tests write are never capped.
 - **Trade-off.** stdout and stderr lose their exact interleaving. Structured adapters do not need it, and text parsers parse each stream on its own.
 - **Reconsider when.** Windows support arrives (Job Objects; ADR-019).
+- **P2 note (2026-12-09).** The `__supervise` process spawned by the
+  MCP server deliberately does **not** set the parent-death signal,
+  and the spawner puts it in its own process group instead
+  (`fasttest_exec::prepare_supervisor_session`, subreaper only):
+  CONTRACTS §3 requires detached runs to survive `fasttest mcp`
+  shutdown, which PDEATHSIG would defeat. `prepare_detached_supervisor`
+  remains for callers that do want parent-death cleanup. Signal
+  wakeups still use the signal-hook self-pipe; `register()`'s
+  zero-length probe datagram is drained at install
+  (`SignalSource::install`) so registration never cancels a run,
+  and `set_child_subreaper(Some(getpid()))` is used throughout
+  (`None` would clear the attribute, ADR-003 probe).
 
 ## ADR-005: Flag injection tiers (resolves old Q1)
 1. **Argv rewrite** only when argv *is* the runner (`Detection::Exact`): `pytest`, `python -m pytest`, `uv run pytest`, `cargo test`, `cargo nextest run`, `igl test|check|build|clippy` (A2 L-H1), `go test`, `vitest` / `vitest run` (bare `vitest` gets `--run`, never watch mode), `jest`, `tsc`, `mvn test`.

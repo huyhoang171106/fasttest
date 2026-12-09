@@ -6,6 +6,7 @@
 //! `failures`/`detail`/`raw`/`status`/`history`/`flaky`/`plan`/
 //! `trust`/`cancel`/`gc`/`reindex`/`doctor` (see `read`).
 
+pub mod detached;
 pub mod read;
 pub mod render;
 
@@ -30,7 +31,7 @@ use fasttest_store::{
 };
 
 use crate::adapters::nextest::NextestAdapter;
-use crate::adapters::{Adapter, Detection, PlanReq};
+use crate::adapters::{Adapter, Detection, DetectionKind, PlanReq};
 use crate::config::{Config, sha256_hex};
 
 /// Errors surfaced to the front ends. `Coded` carries the CONTRACTS
@@ -237,6 +238,10 @@ pub struct RunRequest {
     pub base_ref: Option<String>,
     /// Extra warning codes prepended to the outcome.
     pub extra_warnings: Vec<String>,
+    /// Preallocated run id (MCP detached spawning: the server must
+    /// know the id before the `__supervise` process writes the
+    /// running row). `None` allocates inside [`run`].
+    pub predetermined_run_id: Option<fasttest_core::RunId>,
 }
 
 impl RunRequest {
@@ -266,6 +271,7 @@ impl RunRequest {
             grace: Duration::from_secs(2),
             base_ref: None,
             extra_warnings: Vec::new(),
+            predetermined_run_id: None,
         }
     }
 
@@ -505,7 +511,7 @@ pub fn run(req: &RunRequest) -> Result<RunOutcome, ServiceError> {
         // P1: validate only (selection consumes the ref in P3).
         store.resolve_run_ref(base)?;
     }
-    let run_id = new_run_id();
+    let run_id = req.predetermined_run_id.clone().unwrap_or_else(new_run_id);
     let run_dir = prepared.dir.join("runs").join(run_id.as_str());
     std::fs::create_dir_all(run_dir.join("artifacts"))
         .map_err(|e| ServiceError::Io(e.to_string()))?;
@@ -937,4 +943,265 @@ fn execute_and_parse_inner(
     let mut so = std::io::Cursor::new(read_file(&outcome.stdout.path));
     let mut se = std::io::Cursor::new(read_file(&outcome.stderr.path));
     Ok(parser.parse(&mut so, &mut se, &ctx))
+}
+
+// ---------------------------------------------------------------------------
+// Runner-intent resolution shared by the CLI and MCP front ends
+// (moved verbatim from `cli` in P2 so both surfaces build identical
+// detections; the front ends stay thin).
+
+/// Tier-1 runner name → framework (`generic` is CLI-wrap only).
+pub fn framework_of_runner(name: &str) -> Option<Framework> {
+    match name {
+        "cargo" => Some(Framework::Cargo),
+        "nextest" => Some(Framework::Nextest),
+        "igl" => Some(Framework::Igl),
+        "pytest" => Some(Framework::Pytest),
+        "vitest" => Some(Framework::Vitest),
+        "tsc" => Some(Framework::Tsc),
+        _ => None,
+    }
+}
+
+/// Build the detection + effective user args for a runner from
+/// trailing args. Accepts both the bare form (`-- -k x`) and the
+/// full invocation (`-- cargo test -k x`): launcher tokens are
+/// consumed.
+pub fn build_detection(framework: Framework, user_args: &[OsString]) -> (Detection, Vec<OsString>) {
+    let mut rest = user_args.to_vec();
+    let mut prefix: Vec<OsString> = Vec::new();
+    let head = rest
+        .first()
+        .map(|a| {
+            a.to_string_lossy()
+                .rsplit('/')
+                .next()
+                .unwrap_or("")
+                .to_owned()
+        })
+        .unwrap_or_default();
+    let second = rest
+        .get(1)
+        .map(|a| a.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let third = rest
+        .get(2)
+        .map(|a| a.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match framework {
+        Framework::Pytest => {
+            if head == "pytest" || head == "py.test" {
+                prefix.push(rest.remove(0));
+            } else if ((head == "python" || head == "python3")
+                && second == "-m"
+                && third == "pytest")
+                || (head == "uv" && second == "run" && third == "pytest")
+            {
+                prefix.extend(rest.drain(..3));
+            }
+            if prefix.is_empty() {
+                prefix.push(OsString::from("pytest"));
+            }
+        }
+        Framework::Vitest => {
+            if head == "vitest" {
+                prefix.push(rest.remove(0));
+                if rest.first().is_some_and(|a| a.to_string_lossy() == "run") {
+                    rest.remove(0);
+                }
+            } else {
+                prefix.push(OsString::from("vitest"));
+            }
+        }
+        Framework::Tsc => {
+            if head == "tsc" || head == "tsc.cmd" {
+                prefix.push(rest.remove(0));
+            } else {
+                prefix.push(OsString::from("tsc"));
+            }
+        }
+        Framework::Nextest => {
+            if head == "cargo" {
+                prefix.push(rest.remove(0));
+                if rest
+                    .first()
+                    .is_some_and(|a| a.to_string_lossy() == "nextest")
+                {
+                    prefix.push(rest.remove(0));
+                }
+            } else if head == "nextest" || head == "cargo-nextest" {
+                prefix.push(rest.remove(0));
+            }
+            if rest.first().is_some_and(|a| a.to_string_lossy() == "run") {
+                rest.remove(0);
+            }
+            if prefix.is_empty() {
+                prefix = vec![OsString::from("cargo"), OsString::from("nextest")];
+            }
+        }
+        Framework::Cargo | Framework::Igl => {
+            if head == "cargo" || head == "igl" {
+                prefix.push(rest.remove(0));
+            }
+            if prefix.is_empty() {
+                prefix.push(OsString::from(match framework {
+                    Framework::Cargo => "cargo",
+                    _ => "igl",
+                }));
+            }
+        }
+        _ => {}
+    }
+    let (subcommand, invocation) = match framework {
+        Framework::Nextest => ("run".to_owned(), InvocationKind::Test),
+        Framework::Cargo | Framework::Igl => {
+            let first = rest
+                .first()
+                .map(|a| a.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "test".to_owned());
+            let (sub, inv) = match first.as_str() {
+                "build" => ("build", InvocationKind::Build),
+                "check" => ("check", InvocationKind::Build),
+                "clippy" => ("clippy", InvocationKind::Lint),
+                _ => ("test", InvocationKind::Test),
+            };
+            if !rest.is_empty() && ["test", "build", "check", "clippy"].contains(&first.as_str()) {
+                rest.remove(0);
+            }
+            (sub.to_owned(), inv)
+        }
+        Framework::Tsc => (String::new(), InvocationKind::Build),
+        _ => (String::new(), InvocationKind::Test),
+    };
+    (
+        Detection {
+            kind: DetectionKind::Exact,
+            framework,
+            invocation,
+            subcommand,
+            args_from: prefix.len(),
+            prefix,
+        },
+        rest,
+    )
+}
+
+const FLAG_VALUE_SKIP: &[&str] = &[
+    "-k",
+    "-m",
+    "-o",
+    "-p",
+    "-c",
+    "--deselect",
+    "--rootdir",
+    "--junitxml",
+    "--cov",
+    "--test",
+    "--bench",
+    "--example",
+    "-t",
+    "-E",
+    "--filter-expr",
+    "--profile",
+    "--tool-config-file",
+    "--package",
+    "--target",
+    "--features",
+    "--config",
+    "--outputFile",
+    "--reporter",
+];
+
+/// Whether the user explicitly filtered the run (positionals /
+/// selection flags). A filtered pass is never verified (exit 7).
+pub fn user_filtered(framework: Framework, args: &[OsString]) -> bool {
+    let mut i = 0usize;
+    while i < args.len() {
+        let token = args[i].to_string_lossy().into_owned();
+        if token == "--" {
+            return i + 1 < args.len();
+        }
+        if token.starts_with('-') {
+            if (token.starts_with("-k") && token.len() > 2)
+                || (token.starts_with("-t") && token.len() > 2)
+            {
+                return true;
+            }
+            let name = token.split('=').next().unwrap_or(&token).to_owned();
+            if matches!(
+                name.as_str(),
+                "-k" | "--keyword"
+                    | "-t"
+                    | "--testNamePattern"
+                    | "-E"
+                    | "--filter-expr"
+                    | "--lf"
+                    | "--failed-first"
+                    | "--test"
+                    | "--bench"
+                    | "--example"
+            ) {
+                return true;
+            }
+            if FLAG_VALUE_SKIP.contains(&name.as_str()) && !token.contains('=') {
+                i += 2;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        return matches!(
+            framework,
+            Framework::Pytest
+                | Framework::Cargo
+                | Framework::Nextest
+                | Framework::Vitest
+                | Framework::Igl
+        );
+    }
+    false
+}
+
+/// Auto-detect the runner from the root manifests / config.
+pub fn detect_framework_from_root(root: &Path, cfg: &Config) -> Result<Framework, ServiceError> {
+    if let Some(name) = &cfg.default_runner {
+        return framework_of_runner(name).ok_or_else(|| {
+            ServiceError::usage(
+                "runner_not_detected",
+                format!("config default_runner {name:?} is not a Tier-1 runner"),
+                "set [project] default_runner to cargo|nextest|igl|pytest|vitest|tsc, or pass --runner",
+            )
+        });
+    }
+    if root.join("Cargo.toml").exists() {
+        return Ok(Framework::Cargo);
+    }
+    if root.join("pyproject.toml").exists() || root.join("setup.py").exists() {
+        return Ok(Framework::Pytest);
+    }
+    let pkg = root.join("package.json");
+    if pkg.is_file() {
+        let text = std::fs::read_to_string(&pkg).unwrap_or_default();
+        let has_vitest = text.contains("\"vitest\"");
+        let has_tsc = text.contains("\"typescript\"");
+        return match (has_vitest, has_tsc) {
+            (true, false) => Ok(Framework::Vitest),
+            (false, true) => Ok(Framework::Tsc),
+            (true, true) => Err(ServiceError::usage(
+                "runner_ambiguous",
+                "package.json declares both vitest and typescript",
+                "pass --runner vitest|tsc",
+            )),
+            _ => Err(ServiceError::usage(
+                "runner_not_detected",
+                "package.json declares neither vitest nor typescript",
+                "pass --runner <fw> or set [project] default_runner",
+            )),
+        };
+    }
+    Err(ServiceError::usage(
+        "runner_not_detected",
+        "no runner detected at this root",
+        "pass --runner cargo|nextest|igl|pytest|vitest|tsc, or set [project] default_runner",
+    ))
 }

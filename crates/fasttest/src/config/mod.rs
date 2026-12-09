@@ -57,6 +57,10 @@ pub struct Config {
     /// `[suites.<name>] argv` from the file (env may override an
     /// existing suite's argv, never create one).
     pub suites: BTreeMap<String, Vec<String>>,
+    /// Suite names defined by the repo `fasttest.toml` (as opposed
+    /// to the trusted user-global config). The MCP trust gate
+    /// (ADR-012/T1b) requires `fasttest trust` for exactly these.
+    pub repo_suites: Vec<String>,
     pub timeout: Duration,
     pub grace: Duration,
     pub max_raw_bytes: u64,
@@ -84,6 +88,7 @@ impl Default for Config {
             default_runner: None,
             vendored: Vec::new(),
             suites: BTreeMap::new(),
+            repo_suites: Vec::new(),
             timeout: Duration::from_secs(30 * 60),
             grace: Duration::from_secs(2),
             max_raw_bytes: 64 * 1024 * 1024,
@@ -318,6 +323,33 @@ fn env_list(env: &BTreeMap<String, String>, key: &str) -> Option<Vec<String>> {
 /// Load the effective config for `root`: file `<root>/fasttest.toml`
 /// (when present), then `env` overrides, then `cli` overrides.
 /// `env` is injected so tests never mutate process state.
+/// User-global config path: `${XDG_CONFIG_HOME:-~/.config}/
+/// fasttest/config.toml` (CONTRACTS §4). Trusted by definition
+/// (ADR-012): suites defined only here run over MCP without
+/// `fasttest trust`.
+pub fn user_global_config_path() -> Option<PathBuf> {
+    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(xdg).join("fasttest").join("config.toml"));
+    }
+    let home = std::env::var_os("HOME").filter(|v| !v.is_empty())?;
+    Some(
+        PathBuf::from(home)
+            .join(".config")
+            .join("fasttest")
+            .join("config.toml"),
+    )
+}
+
+fn apply_file_path(cfg: &mut Config, path: &Path) -> Result<Vec<String>, ConfigError> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| err(format!("reading {}: {e}", path.display())))?;
+    let doc: toml::Value = text
+        .parse::<toml::Table>()
+        .map(toml::Value::Table)
+        .map_err(|e| err(format!("{}: {e}", path.display())))?;
+    apply_file(cfg, &doc)
+}
+
 pub fn load(
     root: &Path,
     cli: &CliOverrides,
@@ -328,23 +360,26 @@ pub fn load(
         ..Config::default()
     };
     let env_map: BTreeMap<String, String> = env.iter().cloned().collect();
+    // Trusted user-global layer first (defaults), then the repo
+    // file (overrides scalars and same-named suites; its suite
+    // names are recorded for the MCP trust gate).
+    if let Some(global) = user_global_config_path()
+        && global.is_file()
+    {
+        apply_file_path(&mut cfg, &global)?;
+    }
     let path = root.join("fasttest.toml");
     if path.is_file() {
         cfg.config_path = Some(path.clone());
-        let text = std::fs::read_to_string(&path)
-            .map_err(|e| err(format!("reading {}: {e}", path.display())))?;
-        let doc: toml::Value = text
-            .parse::<toml::Table>()
-            .map(toml::Value::Table)
-            .map_err(|e| err(format!("{}: {e}", path.display())))?;
-        apply_file(&mut cfg, &doc)?;
+        cfg.repo_suites = apply_file_path(&mut cfg, &path)?;
     }
     apply_env(&mut cfg, &env_map)?;
     apply_cli(&mut cfg, cli);
     Ok(cfg)
 }
 
-fn apply_file(cfg: &mut Config, doc: &toml::Value) -> Result<(), ConfigError> {
+fn apply_file(cfg: &mut Config, doc: &toml::Value) -> Result<Vec<String>, ConfigError> {
+    let mut suite_names: Vec<String> = Vec::new();
     let top = as_table(doc, "")?;
     check_keys(
         top,
@@ -380,6 +415,7 @@ fn apply_file(cfg: &mut Config, doc: &toml::Value) -> Result<(), ConfigError> {
             let argv = get_strings(st, "argv", &format!("suites.{name}"))?
                 .ok_or_else(|| err(format!("config suites.{name}.argv is required")))?;
             cfg.suites.insert(name.clone(), argv);
+            suite_names.push(name.clone());
         }
     }
     if let Some(v) = top.get("run") {
@@ -471,7 +507,8 @@ fn apply_file(cfg: &mut Config, doc: &toml::Value) -> Result<(), ConfigError> {
             }
         }
     }
-    Ok(())
+    suite_names.sort();
+    Ok(suite_names)
 }
 
 fn parse_flaky(value: &str, where_: &str) -> Result<bool, ConfigError> {

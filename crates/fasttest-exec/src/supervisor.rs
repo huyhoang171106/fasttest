@@ -255,6 +255,26 @@ pub fn prepare_detached_supervisor() -> Result<(), ExecError> {
     Ok(())
 }
 
+/// Prepare an MCP-detached `__supervise` process (ADR-004 item 1 as
+/// amended by CONTRACTS §3): child subreaper — via
+/// `set_child_subreaper(Some(getpid()))`, since `None` would clear
+/// the attribute (ADR-003 probe note) — but deliberately **no**
+/// parent-death signal. A detached run must survive `fasttest mcp`
+/// shutdown (VAL-MCP-006), so PDEATHSIG would kill exactly the runs
+/// it must preserve; the spawner instead puts this process in its
+/// own process group. Signal wakeups still go through
+/// `SignalSource::install` in [`execute`], which drains the
+/// zero-length registration probes so they are never mistaken for
+/// a cancel signal.
+pub fn prepare_supervisor_session() -> Result<(), ExecError> {
+    #[cfg(target_os = "linux")]
+    {
+        rustix::process::set_child_subreaper(Some(rustix::process::getpid()))
+            .map_err(|e| ExecError::Io(io::Error::from(e)))?;
+    }
+    Ok(())
+}
+
 fn artifact_fresh(
     source: &Path,
     before: &std::collections::HashMap<PathBuf, Option<(u64, Option<std::time::SystemTime>)>>,

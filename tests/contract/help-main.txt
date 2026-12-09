@@ -19,7 +19,7 @@ commands:
   gc        retention housekeeping (leases; pruning lands in P6)
   reindex   rebuild the store from runs/*/meta.json
   doctor    store health report
-  mcp       MCP stdio server (protocol lands in P2)
+  mcp       MCP stdio server (9 tools, NDJSON over stdio)
 
 global flags:
   --root <dir>            repository root (default: nearest fasttest.toml/.git/manifest ancestor)
