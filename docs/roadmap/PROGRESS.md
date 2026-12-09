@@ -173,6 +173,15 @@ Subset pass exits 7 (explicit user filters → `Filtered` scope; `wrap` always;
 for `rerun`); `verify` exits 0 iff V1, rejects `--allow-unverified`/`--plugin`.
 `status` answers verified-at-current-tree only (P1 tree hash: `git ls-files`
 content hash with runner-cache dirs filtered; P3 owns the cached production hash).
+Scrutiny round-1 fix (VAL-CLI-007/VAL-SEC-003): unscoped `status` in a repo with
+configured `[suites]` derives required scopes from `fasttest.toml` (every suite's
+`suite:<name>` run verified at the current tree), not from distinct past
+frameworks — the framework derivation went green after one suite verified when
+suites shared a framework or a suite had never run; regression test
+`status_multi_suite_requires_every_configured_suite`. `failures`/`detail`
+snippet lines are redacted+sanitized on read like the summary path (stored
+snippets hold source lines verbatim); `redaction_covers_summary_and_raw` now
+asserts failures/detail stdout and snippet lines carry no seeded secret.
 `failures` pages are 1-based and budget-sized; `detail` defaults to limit 50
 (max 200, page ≤ 64 KiB) with redacted `fingerprint_inputs`; `raw` is redacted by
 default (widened-window core redaction), `--unredacted` CLI-only, `len ≤ 65536`.

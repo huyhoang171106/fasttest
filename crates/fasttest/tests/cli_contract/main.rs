@@ -162,6 +162,79 @@ fn verify_status_and_filtered_exits() {
 }
 
 #[test]
+fn status_multi_suite_requires_every_configured_suite() {
+    // Regression (scrutiny round 1, VAL-CLI-007 false green): with
+    // two configured suites, an unscoped `status` must derive its
+    // required scopes from `fasttest.toml` `[suites]`, not from the
+    // frameworks seen in past runs. Verifying only one suite (both
+    // suites here are pytest, so a framework-derived required set
+    // collapses to just {pytest}) must NOT turn status green.
+    let fx = Fixture::new("twosuite");
+    fx.write("pyproject.toml", "[project]\nname = \"x\"\n");
+    fx.write(
+        "fasttest.toml",
+        "[suites.alpha]\nargv = [\"python3\", \"-m\", \"pytest\", \"-q\", \"test_alpha.py\"]\n\n\
+         [suites.beta]\nargv = [\"python3\", \"-m\", \"pytest\", \"-q\", \"test_beta.py\"]\n",
+    );
+    fx.write("test_alpha.py", "def test_alpha():\n    assert True\n");
+    fx.write("test_beta.py", "def test_beta():\n    assert True\n");
+
+    // No runs yet: unverified.
+    let out = fx.ft(&["status", "--json"]);
+    assert_eq!(out.exit, 7, "fresh two-suite status: {}", out.stdout);
+
+    // Verify only alpha: unscoped status must stay 7 (beta never ran).
+    let out = fx.ft(&["verify", "--suite", "alpha", "--json"]);
+    assert_eq!(out.exit, 0, "verify --suite alpha: {}", out.stdout);
+    assert!(get_bool(get(&out.json(), "status"), "verified"));
+    let out = fx.ft(&["status", "--json"]);
+    assert_eq!(
+        out.exit, 7,
+        "status with only alpha verified must exit 7: {}",
+        out.stdout
+    );
+    let env = out.json();
+    assert!(!get_bool(get(&env, "data"), "verified"));
+    assert!(!get_bool(get(&env, "status"), "verified"));
+    assert_eq!(get_u64(get(&env, "status"), "exit_code"), 7);
+    let suites = get(get(&env, "data"), "suites")
+        .as_array()
+        .unwrap_or_else(|| panic!("status data.suites missing: {env}"));
+    let by_suite: std::collections::BTreeMap<&str, bool> = suites
+        .iter()
+        .map(|s| (get_str(s, "suite"), get_bool(s, "verified")))
+        .collect();
+    assert_eq!(by_suite.get("alpha"), Some(&true), "suites: {suites:?}");
+    assert_eq!(by_suite.get("beta"), Some(&false), "suites: {suites:?}");
+
+    // Scoped status for alpha alone is green; beta alone is not.
+    let out = fx.ft(&["status", "--suite", "alpha", "--json"]);
+    assert_eq!(out.exit, 0, "status --suite alpha: {}", out.stdout);
+    let out = fx.ft(&["status", "--suite", "beta", "--json"]);
+    assert_eq!(out.exit, 7, "status --suite beta: {}", out.stdout);
+
+    // Verify beta too: now every configured suite is verified here.
+    let out = fx.ft(&["verify", "--suite", "beta", "--json"]);
+    assert_eq!(out.exit, 0, "verify --suite beta: {}", out.stdout);
+    let out = fx.ft(&["status", "--json"]);
+    assert_eq!(
+        out.exit, 0,
+        "status with both suites verified: {}",
+        out.stdout
+    );
+    let env = out.json();
+    assert!(get_bool(get(&env, "data"), "verified"));
+    assert!(get_bool(get(&env, "status"), "verified"));
+
+    // A tree edit invalidates both suite verifications.
+    fx.append("test_alpha.py", "\n# edit\n");
+    let out = fx.ft(&["status", "--json"]);
+    assert_eq!(out.exit, 7, "status after edit: {}", out.stdout);
+    assert!(!get_bool(get(&out.json(), "data"), "verified"));
+    fx.cleanup();
+}
+
+#[test]
 fn wrap_always_unverified_and_plugin_guards() {
     let fx = Fixture::new("wrap");
     let out = fx.ft(&["wrap", "--json", "--", "sh", "-c", "exit 0"]);
@@ -329,6 +402,87 @@ fn redaction_covers_summary_and_raw() {
         !out.stdout.contains("supersecretvalue123"),
         "secret leaked into summary: {}",
         out.stdout
+    );
+    // Scrutiny round-1 regression (VAL-SEC-003): failures/detail
+    // surfaces embed the stored snippet (source lines of the failing
+    // test file, which contain the secret verbatim) — snippet lines
+    // must be redacted there exactly like the summary path, and no
+    // other detail field (message, fingerprint_inputs, occurrences)
+    // may carry the secret either.
+    let snippet_lines = |snippet: &serde_json::Value| -> String {
+        snippet
+            .get("lines")
+            .and_then(|l| l.as_array())
+            .map(|lines| {
+                lines
+                    .iter()
+                    .filter_map(|l| l.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .unwrap_or_default()
+    };
+    let out = fx.run(
+        &[
+            "failures",
+            "last",
+            "--state-dir",
+            &fx.state.to_string_lossy(),
+            "--json",
+        ],
+        &fx.dir,
+        &[("MY_SECRET_TOKEN", "supersecretvalue123")],
+    );
+    assert_eq!(out.exit, 0, "failures: {}", out.stdout);
+    assert!(
+        !out.stdout.contains("supersecretvalue123"),
+        "secret leaked into failures: {}",
+        out.stdout
+    );
+    let env = out.json();
+    let groups = get(get(&env, "data"), "groups")
+        .as_array()
+        .unwrap_or_else(|| panic!("failures groups in {env}"));
+    assert_eq!(groups.len(), 1, "one group expected in {env}");
+    let fail_snippet = snippet_lines(&groups[0]["snippet"]);
+    assert!(
+        fail_snippet.contains("test_leak"),
+        "failures snippet not exercised (want source lines): {:?}",
+        groups[0]["snippet"]
+    );
+    assert!(
+        !fail_snippet.contains("supersecretvalue123"),
+        "secret in failures snippet lines: {fail_snippet}"
+    );
+    let reference = get_str(&groups[0], "ref").to_owned();
+
+    let out = fx.run(
+        &[
+            "detail",
+            &reference,
+            "--state-dir",
+            &fx.state.to_string_lossy(),
+            "--json",
+        ],
+        &fx.dir,
+        &[("MY_SECRET_TOKEN", "supersecretvalue123")],
+    );
+    assert_eq!(out.exit, 0, "detail: {}", out.stdout);
+    assert!(
+        !out.stdout.contains("supersecretvalue123"),
+        "secret leaked into detail: {}",
+        out.stdout
+    );
+    let env = out.json();
+    let detail_snippet = snippet_lines(&get(&env, "data")["snippet"]);
+    assert!(
+        detail_snippet.contains("test_leak"),
+        "detail snippet not exercised (want source lines): {:?}",
+        get(&env, "data")["snippet"]
+    );
+    assert!(
+        !detail_snippet.contains("supersecretvalue123"),
+        "secret in detail snippet lines: {detail_snippet}"
     );
     let out = fx.run(
         &[

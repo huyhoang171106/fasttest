@@ -842,6 +842,7 @@ fn dispatch_read(
             state,
             parsed.runner.as_deref(),
             parsed.suite.as_deref(),
+            cfg,
         )?,
         "history" => read::history(
             &root,

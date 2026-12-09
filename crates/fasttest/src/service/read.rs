@@ -687,11 +687,19 @@ pub fn raw(
 
 /// `status [--runner/--suite]`: exit 0 iff a verified run exists at
 /// the current tree hash for the scope (P1 tree hash; P3 refines).
+/// Unscoped status in a repo with configured `[suites]` requires
+/// every configured suite verified at the current tree (matched by
+/// the suite run's `scope_key` `suite:<name>`); deriving the
+/// required set from past frameworks instead would go green after
+/// a single suite verifies when several suites share a framework,
+/// or when a configured suite has simply never run (VAL-CLI-007
+/// false green, scrutiny round 1).
 pub fn status(
     root: &Path,
     state_dir: Option<PathBuf>,
     runner: Option<&str>,
     suite: Option<&str>,
+    cfg: &Config,
 ) -> Result<ReadResult, ServiceError> {
     let dir = resolve_dir(root, state_dir)?;
     let canonical = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
@@ -726,6 +734,15 @@ pub fn status(
             }
         }
     }
+    // Latest verified-at-current-tree run for one configured suite,
+    // matched by the scope key suite runs store (`suite:<name>`).
+    let suite_run = |name: &str| -> Option<&RunMeta> {
+        let key = format!("suite:{name}");
+        metas
+            .iter()
+            .filter(|m| verified_here(m) && m.scope_key == key)
+            .max_by_key(|m| m.started_at)
+    };
     let scoped = runner.is_some() || suite.is_some();
     let (verified, verified_run) = if scoped {
         let found = metas
@@ -733,6 +750,12 @@ pub fn status(
             .filter(|m| matches(m) && verified_here(m))
             .max_by_key(|m| m.started_at);
         (found.is_some(), found.map(|m| m.run_id.clone()))
+    } else if !cfg.suites.is_empty() {
+        // Required scopes come from the configured suites, never
+        // from distinct past frameworks: a suite that never ran is
+        // still required, and several suites may share a framework.
+        let ok = cfg.suites.keys().all(|name| suite_run(name).is_some());
+        (ok, None)
     } else if frameworks.is_empty() {
         (false, None)
     } else {
@@ -767,11 +790,27 @@ pub fn status(
             })
         })
         .collect();
-    let mut result = ReadResult::new(serde_json::json!({
+    let mut data = serde_json::json!({
         "tree_hash": current,
         "verified": verified,
         "frameworks": per_framework,
-    }));
+    });
+    if !cfg.suites.is_empty() {
+        let per_suite: Vec<serde_json::Value> = cfg
+            .suites
+            .keys()
+            .map(|name| {
+                let run = suite_run(name);
+                serde_json::json!({
+                    "suite": name,
+                    "verified": run.is_some(),
+                    "run_id": run.map(|m| m.run_id.as_str()),
+                })
+            })
+            .collect();
+        data["suites"] = serde_json::Value::Array(per_suite);
+    }
+    let mut result = ReadResult::new(data);
     result.run_id = verified_run;
     result.exit_code = if verified { 0 } else { 7 };
     let mut status_obj = serde_json::json!({
