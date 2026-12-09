@@ -131,6 +131,7 @@ Warning codes:
 - `output_truncated`, `tree_hash_timeout`, `baseline_missing`, `retention_pinned_exceeds_budget`
 - `fingerprint_collision`, `snippet_changed`, `selection_full_fallback`
 - `doctests_not_run`, `plugin_failed`, `sidecar_failed`, `low_disk`, `state_in_repo`
+- `cgroup_capture_failed` (additive, ADR-025 follow-up: `--isolate=cgroup` requested but the scope cgroup path was never captured, so `cgroup.kill` handling was unavailable for that run; verdict/exit unchanged)
 
 ### `run` / `verify` / `rerun` (default budget 4096 bytes, measured exactly)
 ```json

@@ -6,6 +6,7 @@
 
 use super::common::{Fixture, Out, get, get_bool, get_str, get_u64};
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 fn ft_env(fx: &Fixture, args: &[&str], envs: &[(&str, &str)]) -> Out {
     let mut full: Vec<String> = Vec::new();
@@ -200,6 +201,74 @@ fn sidecar_invalid_doubles_fall_back_deterministic() {
             "{name} counts unchanged"
         );
     }
+    fx.cleanup();
+}
+
+/// Regression (M4 scrutiny, VAL-ECO-003 bound): a sidecar double
+/// that never reads stdin must not block the run past the 2 s
+/// sidecar deadline even when the request exceeds the 64 KiB pipe
+/// buffer (150 groups with long messages here). The run falls
+/// back to deterministic order with `sidecar_failed` and keeps
+/// its verdict; the whole invocation stays well under 10 s
+/// (generous slack over the 2 s bound for loaded CI). Before the
+/// fix the stdin write blocked until the double exited (30 s).
+#[test]
+fn sidecar_never_reading_double_large_request_falls_back_within_bound() {
+    let fx = Fixture::new("sidecarhang");
+    fx.write(
+        "pyproject.toml",
+        "[project]\nname = \"p9hang\"\nversion = \"0.1.0\"\n",
+    );
+    let mut body = String::new();
+    for i in 0..150 {
+        body.push_str(&format!(
+            "def test_{i}():\n    assert False, \"failure-{i}-{}\"\n\n",
+            "x".repeat(600)
+        ));
+    }
+    fx.write("test_many.py", &body);
+    let base_out = fx.ft(&["run", "--runner", "pytest", "--json"]);
+    assert_eq!(
+        base_out.exit, 1,
+        "baseline failing run: {}",
+        base_out.stdout
+    );
+    let base = group_tails(&base_out.json());
+    assert!(!base.is_empty(), "baseline shows at least one group");
+
+    let double = write_double(
+        &fx,
+        "never-reads.py",
+        "#!/usr/bin/env python3\nimport time\ntime.sleep(30)\n",
+    );
+    let t0 = Instant::now();
+    let out = fx.ft(&[
+        "run",
+        "--runner",
+        "pytest",
+        "--json",
+        "--rank-hint",
+        double.to_str().unwrap_or_default(),
+    ]);
+    let elapsed = t0.elapsed();
+    assert_eq!(out.exit, 1, "verdict unchanged: {}", out.stdout);
+    let env = out.json();
+    assert!(
+        has_warning(&env, "sidecar_failed"),
+        "non-reading sidecar must warn sidecar_failed: {env}"
+    );
+    // The `sidecar_failed` warning costs summary budget, so the
+    // fallback run may show one group fewer; order must still be
+    // the deterministic rank sequence, i.e. a prefix of baseline.
+    let shown = group_tails(&env);
+    assert!(
+        !shown.is_empty() && base.starts_with(&shown),
+        "deterministic shown order kept: {shown:?} vs baseline {base:?}"
+    );
+    assert!(
+        elapsed < Duration::from_secs(10),
+        "run must fall back within the sidecar bound, took {elapsed:?}"
+    );
     fx.cleanup();
 }
 

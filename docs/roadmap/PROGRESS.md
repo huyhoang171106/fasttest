@@ -785,6 +785,56 @@ all actions to 40-char SHAs, `Swatinem/rust-cache` v2.9.3 added,
 cargo path. Three pre-existing cargo-only clippy sites in test code
 fixed so the cargo CI path is green (igl clippy already passed).
 
+## M4 scrutiny follow-ups (2026-12-10)
+
+From `validation/p5-p7-p8-p9-ecosystem/scrutiny/synthesis.json` (all
+PASS, three concrete non-blocking notes):
+
+1. **Sidecar deadline covered the stdin write.** `service/sidecar.rs`
+   wrote the request inline before the 2 s deadline was created, so a
+   double that never reads stdin blocked past the bound once the 64 KiB
+   pipe buffer filled. The write now runs on a writer thread while the
+   main thread enforces the deadline from before spawn (spawn+write+
+   response), and the child is killed on timeout, which breaks the pipe.
+   Regression: `p9::sidecar_never_reading_double_large_request_falls_
+   back_within_bound` (150 real pytest failures, ~310 KiB request) plus
+   a `service::sidecar` unit test. Measured before-fix 35.4 s
+   (write blocked until the 30 s double exited), after-fix 12.6 s
+   wall for the whole test (sidecar bound 2 s, <10 s asserted).
+2. **Cgroup capture failure is retried and warned, never silent.**
+   `capture_cgroup_path` `None` used to disable cgroup handling for the
+   whole run with no signal. The supervisor now retries
+   `try_capture_cgroup_path` from its wait loop for a bounded 5 s window
+   (registration precedes exec; retrying at the 1 ms isolated cadence
+   for a 30-min suite would only burn `/proc` reads), arms the drop
+   guard + membership snapshot on a late capture, and reports
+   `ExecOutcome::cgroup_capture_failed` → `cgroup_capture_failed`
+   warning (additive contract code, `schema_version` 1, verdict/exit
+   unchanged; ADR-025 follow-up + CONTRACTS §2 warning list).
+   Coverage: exec unit + `cgroup_capture_failure_is_surfaced_not_silent`
+   (fake `systemd-run` registering no scope) and
+   `cli_contract::isolate_cgroup_capture_failure_warns_not_silent`.
+3. **MCP parity flake root-caused, not merely stress-tested.**
+   Signature (`MCP groups=[]`/`diagnostics_total=0` vs CLI `groups=[1]`,
+   identical totals) matched `complete_run` flipping meta/DB to `done`
+   and stamping totals BEFORE `record_groups`/`record_occurrences`
+   (annotation needs the done run). A status reader landing in that
+   window rendered a group-less terminal envelope; the 150 ms poll made
+   the window wider under parallel load. Fix:
+   `detached::done_still_finalizing` reports running while the
+   supervisor lives and the recorded groups/occurrences do not yet
+   account for `totals.diagnostics_total`; a dead supervisor renders the
+   stored done record as-is. Regression
+   `done_meta_still_finalizing_reads_as_running` (fails before the fix
+   with exactly the flake envelope). Stress evidence: `igl test -p
+   fasttest --test-jobs 4` 3x green (133 tests each) and the single
+   parity test 10x green under 8 spinning background processes
+   (0/10 failures), all after the fix. Full `scripts/verify.sh`
+   (334 tests) green afterward.
+
+`scripts/verify.sh` green at handoff; V1/exits/fp1 and the
+sidecar/cgroup/MCP goldens otherwise unchanged.
+
 ## Open defaults in use (OPEN.md)
 
 - U1 exit 7 kept, `--allow-unverified` for `run`/`rerun` only.

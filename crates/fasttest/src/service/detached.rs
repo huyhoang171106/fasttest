@@ -1007,7 +1007,10 @@ pub fn run_still_active(
     match metas.iter().find(|m| m.run_id.as_str() == run_id) {
         Some(meta) => match &meta.status {
             MetaStatus::Running => meta.supervisor_pid.is_none_or(pid_alive),
-            MetaStatus::Done { .. } | MetaStatus::Abandoned => false,
+            // A done-but-finalizing run (groups not yet recorded)
+            // is still active for run-limit purposes.
+            MetaStatus::Done { .. } => done_still_finalizing(meta),
+            MetaStatus::Abandoned => false,
         },
         None => supervisor_pid == 0 || pid_alive(i64::from(supervisor_pid)),
     }
@@ -1241,6 +1244,42 @@ pub fn abandoned_envelope(command: &str, view: &RunStatusView) -> String {
     .to_string()
 }
 
+/// True when a `done` meta is still being finalized by its
+/// (live) supervisor. `complete_run` flips the DB/meta status to
+/// `done` and stamps totals BEFORE groups/occurrences are
+/// recorded — history annotation needs the done run's
+/// observations — so between those writes a reader can observe
+/// `done` with the failure totals already present but
+/// `groups=[]`. Rendering that as terminal was the M4 scrutiny
+/// parity flake (MCP `groups=[]`/`diagnostics_total=0` vs CLI
+/// `groups=[1]`/`diagnostics_total=1`, totals identical): the
+/// 150 ms status poll landing in the finalize window, widened
+/// under parallel load. While the supervisor lives and the
+/// recorded groups/occurrences do not yet account for every
+/// diagnostic the totals promise, the run is still finalizing
+/// and snapshots must read as running. A dead supervisor (crash
+/// mid-finalize) renders the stored done record as-is rather
+/// than spinning forever, and a passing run (`want == 0`) has
+/// nothing to finalize.
+fn done_still_finalizing(meta: &RunMeta) -> bool {
+    let Some(totals) = meta.totals else {
+        return false;
+    };
+    let want = usize::try_from(totals.diagnostics_total).unwrap_or(0);
+    if want == 0 {
+        return false;
+    }
+    let grouped: usize = meta
+        .groups
+        .iter()
+        .map(|g| usize::try_from(g.group.count).unwrap_or(usize::MAX))
+        .sum();
+    if grouped == want && meta.occurrences.len() == want {
+        return false;
+    }
+    meta.supervisor_pid.is_some_and(pid_alive)
+}
+
 /// One status snapshot for `reference` (full id or unique prefix
 /// or `last`): running (with byte counts; `done`/`failed` stay
 /// null — the authoritative parse has not run), the terminal
@@ -1321,6 +1360,21 @@ pub fn run_status_snapshot(
             elapsed_ms,
         }),
         MetaStatus::Done { derive_input, .. } => {
+            // Half-finalized window (see `done_still_finalizing`):
+            // totals are stamped but groups/occurrences have not
+            // landed yet — report running so long-polls keep
+            // waiting instead of rendering a group-less terminal
+            // envelope.
+            if done_still_finalizing(&meta) {
+                return Ok(RunStatusView::Running(RunningSnapshot {
+                    run_id: run_id.clone(),
+                    kind: meta.kind.clone(),
+                    scope: meta.scope.clone(),
+                    stdout_bytes: file_len(&run_dir.join("stdout")),
+                    stderr_bytes: file_len(&run_dir.join("stderr")),
+                    elapsed_ms,
+                }));
+            }
             let metas = read::load_metas(&dir);
             let outcome = outcome_from_meta(&dir, &meta, &metas, derive_input);
             let patterns: Vec<&str> = cfg
@@ -1494,5 +1548,136 @@ mod tests {
             code_of("pytest", Some(pytest), &["-pevil"]),
             "command_not_allowed"
         );
+    }
+
+    /// Regression (M4 scrutiny parity flake): `complete_run`
+    /// flips meta/DB to `done` BEFORE groups/occurrences are
+    /// recorded (annotation needs the done run). A status reader
+    /// in that window used to render a terminal envelope with
+    /// `groups=[]`/`diagnostics_total=0` while totals already
+    /// showed the failure — the exact flake signature. While the
+    /// supervisor is still alive and finalizing, the snapshot
+    /// must read as running; once the supervisor is gone the
+    /// stored (possibly group-less) done record renders as-is.
+    #[test]
+    fn done_meta_still_finalizing_reads_as_running() {
+        use fasttest_core::{DeriveInput, Evidence, ExitAgreement, Verdict};
+        use fasttest_store::{Completion, NewRun, Totals};
+
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let base = std::env::temp_dir().join(format!(
+            "fasttest-detached-fin-{}-{stamp}",
+            std::process::id()
+        ));
+        let root = base.join("proj");
+        let state = base.join("state");
+        std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("mkdir {}: {e}", root.display()));
+        let root = std::fs::canonicalize(&root)
+            .unwrap_or_else(|e| panic!("canonicalize {}: {e}", root.display()));
+        let prepared = prepare_state_dir(
+            &root,
+            &StateDirRequest {
+                explicit: Some(state),
+                xdg_state_home: None,
+                home: None,
+            },
+            None,
+        )
+        .unwrap_or_else(|e| panic!("prepare state dir: {e}"));
+        let store =
+            Store::open_writer(&prepared.dir).unwrap_or_else(|e| panic!("open writer store: {e}"));
+        let make_done = |supervisor_pid: i64| -> RunId {
+            let run_id = new_run_id();
+            store
+                .begin_run_with_id(
+                    &run_id,
+                    NewRun {
+                        scope_key: "test".to_owned(),
+                        parent_run_id: None,
+                        kind: "run".to_owned(),
+                        scope: Scope::full_plain(),
+                        framework: Framework::Pytest,
+                        invocation: InvocationKind::Test,
+                        argv: vec!["pytest".to_owned()],
+                        cwd: root.clone(),
+                        env_fp: "test".to_owned(),
+                        tool_versions: None,
+                        tree_hash: None,
+                        git_head: None,
+                        supervisor_pid: Some(supervisor_pid),
+                        started_at: None,
+                    },
+                )
+                .unwrap_or_else(|e| panic!("begin run: {e}"));
+            store
+                .complete_run(
+                    &run_id,
+                    Completion {
+                        derive_input: DeriveInput {
+                            scope_kind: ScopeKind::Full,
+                            candidate_verdict: Verdict::Failed,
+                            min_evidence: Evidence::Parsed,
+                            exit_agreement: ExitAgreement::Agrees,
+                            invocation: InvocationKind::Test,
+                            tests_run: 2,
+                            error_diagnostics: 0,
+                            doctests_complete: true,
+                            plugin_loaded: false,
+                            allow_unverified: false,
+                            flaky_pass: false,
+                            allow_empty: false,
+                        },
+                        totals: Some(Totals {
+                            failed: 1,
+                            diagnostics_total: 1,
+                            ..Default::default()
+                        }),
+                        ended_at: None,
+                        raw_bytes: Some(0),
+                    },
+                )
+                .unwrap_or_else(|e| panic!("complete run: {e}"));
+            // Deliberately no record_groups/record_occurrences:
+            // this is exactly the half-finalized meta a reader
+            // can observe between complete_run and those writes.
+            run_id
+        };
+
+        // Supervisor (this test process) still alive: finalizing.
+        let live_id = make_done(i64::from(std::process::id()));
+        let view = run_status_snapshot(
+            &root,
+            Some(prepared.dir.clone()),
+            live_id.as_str(),
+            &Config::default(),
+            &[],
+            4096,
+        )
+        .unwrap_or_else(|e| panic!("snapshot live: {e}"));
+        assert!(
+            matches!(view, RunStatusView::Running(_)),
+            "half-finalized done meta with live supervisor must read running, got {view:?}"
+        );
+
+        // Supervisor long gone (crashed mid-finalize): the stored
+        // done record renders terminally instead of spinning.
+        let dead_id = make_done(4_294_967_295);
+        let view = run_status_snapshot(
+            &root,
+            Some(prepared.dir.clone()),
+            dead_id.as_str(),
+            &Config::default(),
+            &[],
+            4096,
+        )
+        .unwrap_or_else(|e| panic!("snapshot dead: {e}"));
+        assert!(
+            matches!(view, RunStatusView::Done { .. }),
+            "done meta with dead supervisor must render done, got {view:?}"
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

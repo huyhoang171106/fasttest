@@ -650,8 +650,10 @@ pub fn execute(
     let mut child = cmd.spawn().map_err(ExecError::SpawnFailed)?;
     let child_pid = child.id();
     // Capture the scope cgroup while the child is alive (the move
-    // into the cgroup precedes exec of the command).
-    let cgroup_path: Option<PathBuf> = match &unit {
+    // into the cgroup precedes exec of the command). The wait
+    // loop below retries this while the leader lives, so a slow
+    // registration is not lost (M4 scrutiny).
+    let mut cgroup_path: Option<PathBuf> = match &unit {
         Some(unit) => crate::cgroup::capture_cgroup_path(child_pid, unit),
         None => None,
     };
@@ -708,7 +710,34 @@ pub fn execute(
     // to isolation instead of losing them to the race.
     let mut cg_last_seen: Vec<u32> = Vec::new();
 
+    // Bounded retry window for the scope capture: the spawn-time
+    // poll lasts up to 2 s and systemd registration precedes exec,
+    // so a path not visible shortly after spawn is never coming —
+    // retrying for the whole run would re-read `/proc` at the 1 ms
+    // isolated cadence for a 30-min suite (M4 scrutiny). Past the
+    // window the run is warned via `cgroup_capture_failed`.
+    let capture_deadline = start + Duration::from_secs(5);
+    let mut capture_gave_up = false;
+
     let status: ExitStatus = 'wait: loop {
+        // Retry scope capture while the leader may still be
+        // registering: a late capture must still arm the drop
+        // guard and the membership snapshot below (M4 scrutiny).
+        // Once the leader exits this stops (try_wait below
+        // breaks), and a still-`None` path is surfaced on the
+        // outcome instead of silently disabling cgroup handling.
+        if cgroup_path.is_none()
+            && !capture_gave_up
+            && let Some(unit_name) = &unit
+        {
+            match crate::cgroup::try_capture_cgroup_path(child_pid, unit_name) {
+                Some(path) => {
+                    guard.cgroup_path = Some(path.clone());
+                    cgroup_path = Some(path);
+                }
+                None => capture_gave_up = Instant::now() >= capture_deadline,
+            }
+        }
         // Snapshot cgroup membership every iteration (isolated runs
         // poll at 1 ms below): a daemon spawned just before a fast
         // leader exit must be seen here, because systemd empties
@@ -764,8 +793,10 @@ pub fn execute(
             let sfd = signals.read_fd();
             let cfd = cancel.read_fd();
             // Isolated runs poll at 1 ms so the membership snapshot
-            // above tracks members spawned just before a fast exit.
-            let slice = if cgroup_path.is_some() {
+            // above tracks members spawned just before a fast exit
+            // (and so a late cgroup capture lands promptly); once
+            // capture is given up the normal cadence resumes.
+            let slice = if cgroup_path.is_some() || (unit.is_some() && !capture_gave_up) {
                 Duration::from_millis(1)
             } else if use_pidfd {
                 Duration::from_millis(50)
@@ -921,7 +952,12 @@ pub fn execute(
         overshoot_bytes,
         limit_reason,
         child_pid,
-        cgroup_path,
+        cgroup_path: cgroup_path.clone(),
+        // Never silent (M4 scrutiny): an isolated run whose scope
+        // path was never captured ran without `cgroup.kill`
+        // handling (systemd teardown + the subreaper sweep are
+        // the only backstops); the service layer warns.
+        cgroup_capture_failed: isolated && cgroup_path.is_none(),
     })
 }
 

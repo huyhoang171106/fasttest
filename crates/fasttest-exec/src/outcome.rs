@@ -78,6 +78,14 @@ pub struct ExecOutcome {
     /// runs where the path was captured before the child exited).
     /// `None` for unisolated runs.
     pub cgroup_path: Option<PathBuf>,
+    /// Isolation was requested but the scope cgroup path was
+    /// never captured (the leader exited before registration
+    /// became observable, or registration never happened), so
+    /// `cgroup.kill` handling was unavailable for this run.
+    /// Surfaced as the `cgroup_capture_failed` warning by the
+    /// service layer — never silent (M4 scrutiny). `false` for
+    /// unisolated runs and for captured isolated runs.
+    pub cgroup_capture_failed: bool,
 }
 
 /// Approximate mid-run progress (ADR-004 item 8). Counts only ever

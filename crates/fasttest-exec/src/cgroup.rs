@@ -232,27 +232,40 @@ pub(crate) fn launcher_args(spec: &CommandSpec, unit: &str) -> Vec<OsString> {
     args
 }
 
+/// One-shot probe: the cgroup path of `unit` if `pid` already
+/// sits in it, else `None`. The supervisor retries this from its
+/// wait loop while the leader lives (M4 scrutiny), so a slow
+/// systemd registration that outlasts the spawn-time capture
+/// window is still picked up instead of silently degrading the
+/// run to process-group handling.
+pub(crate) fn try_capture_cgroup_path(pid: u32, unit: &str) -> Option<PathBuf> {
+    let want = format!("{unit}.scope");
+    let text = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
+    for line in text.lines() {
+        // cgroup v2 line: "0::/user.slice/.../<unit>.scope"
+        if let Some(rel) = line.strip_prefix("0::")
+            && Path::new(rel)
+                .file_name()
+                .is_some_and(|n| n == want.as_str())
+        {
+            return Some(PathBuf::from("/sys/fs/cgroup").join(rel.trim_start_matches('/')));
+        }
+    }
+    None
+}
+
 /// Wait (briefly, tight poll) until `pid` sits in the cgroup of
 /// `unit`. Registration precedes the command's exec, so the move is
 /// observable while the launcher is still starting; a child that
 /// exits very fast may still miss the window, in which case there
 /// is nothing left to kill and `None` is correct.
 pub(crate) fn capture_cgroup_path(pid: u32, unit: &str) -> Option<PathBuf> {
-    let want = format!("{unit}.scope");
     let deadline = std::time::Instant::now() + Duration::from_secs(2);
     loop {
-        if let Ok(text) = std::fs::read_to_string(format!("/proc/{pid}/cgroup")) {
-            for line in text.lines() {
-                // cgroup v2 line: "0::/user.slice/.../<unit>.scope"
-                if let Some(rel) = line.strip_prefix("0::")
-                    && Path::new(rel)
-                        .file_name()
-                        .is_some_and(|n| n == want.as_str())
-                {
-                    return Some(PathBuf::from("/sys/fs/cgroup").join(rel.trim_start_matches('/')));
-                }
-            }
-        } else if !Path::new(&format!("/proc/{pid}")).exists() {
+        if let Some(path) = try_capture_cgroup_path(pid, unit) {
+            return Some(path);
+        }
+        if !Path::new(&format!("/proc/{pid}")).exists() {
             return None;
         }
         if std::time::Instant::now() >= deadline {
@@ -321,6 +334,23 @@ mod tests {
             a.chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')),
             "unit name must be systemd-safe: {a}"
+        );
+    }
+
+    /// The `None` path (M4 scrutiny): a dead pid captures to
+    /// `None` promptly (no 2 s spin), and a live pid in some
+    /// other cgroup never matches a bogus unit.
+    #[test]
+    fn capture_missing_pid_is_none_promptly() {
+        let t0 = std::time::Instant::now();
+        assert!(capture_cgroup_path(u32::MAX, "fasttest-nope").is_none());
+        assert!(
+            t0.elapsed() < Duration::from_secs(2),
+            "dead pid must not spin to the deadline"
+        );
+        assert!(
+            try_capture_cgroup_path(std::process::id(), "fasttest-nope-unit").is_none(),
+            "live pid outside the unit scope must not match"
         );
     }
 

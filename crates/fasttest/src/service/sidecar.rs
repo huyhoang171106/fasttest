@@ -2,7 +2,8 @@
 //!
 //! Opt-in external process (CLI `--rank-hint` or user-global
 //! `[run] sidecar` only; never repo config, never MCP) speaking
-//! JSON over stdio under a 2 s timeout and 1 MiB output cap.
+//! JSON over stdio under a 2 s timeout (covering spawn, the
+//! stdin write, and the response) and a 1 MiB output cap.
 //! Input items carry REDACTED text only (the caller redacts).
 //! Every failure — spawn error, timeout, oversize output,
 //! non-zero exit, unparsable response — is an `Err` here; the
@@ -46,17 +47,29 @@ pub fn invoke(
     let err_file =
         std::fs::File::create(&err_path).map_err(|e| format!("sidecar stderr file: {e}"))?;
 
+    // The deadline is created before spawn and covers the stdin
+    // write as well as the response wait (M4 scrutiny): writing
+    // inline here would let a sidecar that never reads block us
+    // past the bound once the pipe fills (~64 KiB).
+    let deadline = Instant::now() + SIDECAR_TIMEOUT;
     let mut child = Command::new(path)
         .stdin(Stdio::piped())
         .stdout(Stdio::from(out_file))
         .stderr(Stdio::from(err_file))
         .spawn()
         .map_err(|e| format!("sidecar spawn {}: {e}", path.display()))?;
+    // Writer thread: it may block in `write_all` while the main
+    // thread enforces the deadline; killing the child breaks the
+    // pipe and the write fails out. The thread is never joined
+    // (a grandchild holding the read end must not hang the
+    // caller); dropping `stdin` closes the pipe, so it lives at
+    // most as long as a surviving reader.
     if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(&stdin_data);
-        // Drop closes stdin: a one-shot request/response sidecar.
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&stdin_data);
+            // Drop closes stdin: a one-shot request/response.
+        });
     }
-    let deadline = Instant::now() + SIDECAR_TIMEOUT;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -77,7 +90,11 @@ pub fn invoke(
                 }
                 std::thread::sleep(Duration::from_millis(10));
             }
-            Err(e) => return Err(format!("sidecar wait: {e}")),
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("sidecar wait: {e}"));
+            }
         }
     };
     let bytes = std::fs::read(&out_path).unwrap_or_default();
@@ -104,4 +121,58 @@ pub fn invoke(
         ids.push(id.to_owned());
     }
     Ok(ids)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// Regression (M4 scrutiny, VAL-ECO-003 bound): the 2 s
+    /// deadline must cover the stdin write. A double that never
+    /// reads stdin blocks `write_all` once the 64 KiB pipe buffer
+    /// fills; with a >64 KiB request the old code (write before
+    /// deadline creation) blocked until the double exited at 30 s.
+    #[test]
+    fn non_reading_sidecar_large_request_times_out_within_bound() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let scratch = std::env::temp_dir().join(format!(
+            "fasttest-sidecar-test-{}-{stamp}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&scratch)
+            .unwrap_or_else(|e| panic!("mkdir {}: {e}", scratch.display()));
+        let double = scratch.join("never-reads.py");
+        std::fs::write(
+            &double,
+            "#!/usr/bin/env python3\nimport time\ntime.sleep(30)\n",
+        )
+        .unwrap_or_else(|e| panic!("write double: {e}"));
+        let mut perm = std::fs::metadata(&double)
+            .unwrap_or_else(|e| panic!("stat double: {e}"))
+            .permissions();
+        perm.set_mode(0o755);
+        std::fs::set_permissions(&double, perm).unwrap_or_else(|e| panic!("chmod double: {e}"));
+        // ~310 KiB request: far past the 64 KiB pipe buffer.
+        let items: Vec<(String, String)> = (0..1000)
+            .map(|i| {
+                (
+                    format!("id-{i:04}"),
+                    format!("failure {i} {}", "x".repeat(300)),
+                )
+            })
+            .collect();
+        let t0 = Instant::now();
+        let r = invoke(&double, &items, &scratch);
+        let elapsed = t0.elapsed();
+        let _ = std::fs::remove_dir_all(&scratch);
+        assert!(r.is_err(), "non-reading sidecar must fail: {r:?}");
+        assert!(
+            elapsed < Duration::from_secs(10),
+            "sidecar must fall back within its bound, blocked for {elapsed:?}"
+        );
+    }
 }

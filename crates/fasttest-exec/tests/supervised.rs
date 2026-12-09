@@ -865,6 +865,64 @@ fn cgroup_clean_exit_kills_daemon() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Regression (M4 scrutiny): when the scope cgroup path can
+/// never be captured — here a fake `systemd-run` that passes
+/// preflight (it is a file on PATH) but execs the command
+/// directly without registering any scope — the outcome must
+/// surface `cgroup_capture_failed` instead of silently running
+/// with cgroup handling disabled. Where no user bus exists the
+/// honest preflight error branch fires instead.
+#[test]
+fn cgroup_capture_failure_is_surfaced_not_silent() {
+    let _g = serial();
+    let dir = tempdir("cgcapture");
+    let fakebin = dir.join("fakebin");
+    must(std::fs::create_dir_all(&fakebin), "mkdir fakebin");
+    let fake = fakebin.join("systemd-run");
+    must(
+        std::fs::write(
+            &fake,
+            "#!/bin/sh\nwhile [ $# -gt 0 ] && [ \"$1\" != \"--\" ]; do shift; done\nshift\nexec \"$@\"\n",
+        ),
+        "write fake systemd-run",
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perm = must(std::fs::metadata(&fake), "stat fake").permissions();
+        perm.set_mode(0o755);
+        must(std::fs::set_permissions(&fake, perm), "chmod fake");
+    }
+    let mut spec = sh_spec("echo capture-probe", &dir);
+    spec.isolate = Isolation::Cgroup;
+    spec.env.set = vec![(
+        OsString::from("PATH"),
+        OsString::from(format!("{}:/usr/bin:/bin", fakebin.display())),
+    )];
+    let cancel = CancelToken::new();
+    match execute(&spec, &dir.join("run"), &cancel, &|_| {}) {
+        Ok(out) => {
+            assert!(
+                out.cgroup_path.is_none(),
+                "fake launcher registers no scope: {out:?}"
+            );
+            assert!(
+                out.cgroup_capture_failed,
+                "capture failure must be surfaced, not silent: {out:?}"
+            );
+            assert_eq!(out.exit, ExitKind::Code(0));
+        }
+        Err(e) => {
+            let msg = e.to_string();
+            assert!(
+                msg.contains("cgroup"),
+                "honest branch must name cgroup isolation: {msg}"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// VAL-COVISO-004 (limits): a small `MemoryMax` actually bounds the
 /// run — allocating far past it gets the child OOM-killed inside
 /// the cgroup instead of completing. Skipped only where cgroup

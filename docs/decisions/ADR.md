@@ -517,6 +517,21 @@ Reviewer A ran these probes on this host. The lead re-verifies each one in P1 fi
   check names the limitation. (VAL-COVISO-005 macOS branch is
   code-pathed and `doctor`-surfaced; it cannot be executed on this
   Linux host.)
+- **Follow-up (M4 scrutiny, capture failure is never silent):**
+  the spawn-time `capture_cgroup_path` poll could miss a slow
+  systemd registration, and a `None` result then silently
+  disabled cgroup handling for the whole run (backstopped only
+  by systemd teardown + the subreaper sweep). The supervisor now
+  retries capture from its wait loop for a bounded 5 s window
+  (arming the drop guard + membership snapshot on a late
+  capture); systemd registration precedes exec, so a path not
+  visible in that window never appears, and retrying for a
+  30-min suite would only re-read `/proc` at the 1 ms isolated
+  cadence. A still-uncaptured isolated run surfaces
+  `cgroup_capture_failed` (new warning code, additive;
+  `schema_version` unchanged, verdict/exit unchanged) via
+  `ExecOutcome::cgroup_capture_failed`. Preflight failures stay
+  exit 3 before spawn.
 - **Revisit when:** a host class without systemd-user is targeted
   (direct cgroupfs containment would need delegated-subtree
   discovery), or the default limits (8G/400%) prove wrong for real

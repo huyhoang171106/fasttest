@@ -158,6 +158,69 @@ fn isolate_cgroup_timeout_kills_escapee() {
     fx.cleanup();
 }
 
+/// Regression (M4 scrutiny): when the scope cgroup path cannot
+/// be captured for the child (here a fake `systemd-run` that
+/// execs the command directly, so no fasttest scope ever
+/// contains it), cgroup handling must not silently vanish for
+/// the run: the envelope warns `cgroup_capture_failed`. The run
+/// verdict itself stays honest (a passing suite still passes).
+#[test]
+fn isolate_cgroup_capture_failure_warns_not_silent() {
+    let fx = Fixture::new("cgcapture");
+    fx.write(
+        "pyproject.toml",
+        "[project]\nname = \"cgcapture\"\nversion = \"0.1.0\"\n",
+    );
+    fx.write("test_ok.py", "def test_ok():\n    assert True\n");
+    let available = cgroup_available(&fx);
+    fx.write(
+        "fakebin/systemd-run",
+        "#!/bin/sh\nwhile [ $# -gt 0 ] && [ \"$1\" != \"--\" ]; do shift; done\nshift\nexec \"$@\"\n",
+    );
+    let fake = fx.dir.join("fakebin/systemd-run");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perm = std::fs::metadata(&fake)
+            .unwrap_or_else(|e| panic!("fake systemd-run stat: {e}"))
+            .permissions();
+        perm.set_mode(0o755);
+        std::fs::set_permissions(&fake, perm)
+            .unwrap_or_else(|e| panic!("chmod fake systemd-run: {e}"));
+    }
+    let existing_path = std::env::var("PATH").unwrap_or_default();
+    let path = format!("{}:{existing_path}", fx.dir.join("fakebin").display());
+    let args = [
+        "run",
+        "--state-dir",
+        &fx.state.to_string_lossy(),
+        "--runner",
+        "pytest",
+        "--isolate",
+        "cgroup",
+        "--json",
+    ];
+    let out = fx.run(&args, &fx.dir, &[("PATH", &path)]);
+    if !available {
+        // Preflight still fails honestly where systemd-user is
+        // unavailable (VAL-COVISO-006 branch above).
+        assert_eq!(out.exit, 3, "unavailable must exit 3: {}", out.stdout);
+        fx.cleanup();
+        return;
+    }
+    assert_eq!(out.exit, 0, "passing run stays passing: {}", out.stdout);
+    let v = out.json();
+    let warnings = get(&v, "warnings").as_array().cloned().unwrap_or_default();
+    assert!(
+        warnings
+            .iter()
+            .any(|w| { w.get("code").and_then(|c| c.as_str()) == Some("cgroup_capture_failed") }),
+        "cgroup_capture_failed warning missing: {}",
+        out.stdout
+    );
+    fx.cleanup();
+}
+
 /// VAL-COVISO-006 (binary): with `systemd-run` unreachable the
 /// requested isolation fails as infra exit 3 naming systemd-run —
 /// the run is never started unisolated and never exits 0/7.

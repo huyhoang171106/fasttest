@@ -1294,6 +1294,14 @@ fn execute_and_parse_inner(
     if outcome.orphans_remaining > 0 {
         result.warnings.push("orphans_remaining".to_owned());
     }
+    if outcome.cgroup_capture_failed {
+        // Requested cgroup isolation never captured its scope
+        // path: the run proceeded without `cgroup.kill` handling
+        // (backstopped by systemd teardown + subreaper sweep),
+        // but that degradation is warned, never silent (M4
+        // scrutiny follow-up to VAL-COVISO-006).
+        result.warnings.push("cgroup_capture_failed".to_owned());
+    }
     Ok((result, plugin_loaded))
 }
 
