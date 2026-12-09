@@ -92,6 +92,7 @@ impl NextestAdapter {
             user_args: Vec::new(),
             timeout,
             max_raw_bytes: max_raw,
+            selector_args: Vec::new(),
         };
         let mut s = spec(
             vec![
@@ -172,6 +173,8 @@ impl Adapter for NextestAdapter {
                 name: "junit.xml".to_owned(),
             });
         }
+        // ADR-009 graph-tier selection (`-p <pkg>` pairs).
+        argv.extend(req.selector_args.iter().cloned());
         argv.extend(req.user_args.iter().cloned());
         let mut s = spec(argv, req);
         s.artifacts = artifacts;

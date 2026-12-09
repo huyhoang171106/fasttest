@@ -9,7 +9,9 @@
 
 pub mod cargo;
 pub mod generic;
+pub mod go;
 pub mod igl;
+pub mod jest;
 pub mod nextest;
 pub mod pytest;
 pub mod tsc;
@@ -66,6 +68,11 @@ pub struct PlanReq {
     pub user_args: Vec<OsString>,
     pub timeout: Duration,
     pub max_raw_bytes: u64,
+    /// Selection-injected selector args (ADR-009): `-p <pkg>` pairs
+    /// (Rust graph), package patterns (Go graph), changed files
+    /// (vitest related / jest --findRelatedTests). Empty for
+    /// full/filtered/rerun plans.
+    pub selector_args: Vec<OsString>,
 }
 
 #[derive(Debug)]
@@ -135,20 +142,25 @@ pub trait Adapter: Sync {
     fn parser(&self) -> &'static dyn Parser;
 }
 
-fn construction() -> [&'static dyn Adapter; 7] {
+fn construction() -> [&'static dyn Adapter; 9] {
     static CARGO: cargo::CargoAdapter = cargo::CargoAdapter;
     static NEXTTEST: nextest::NextestAdapter = nextest::NextestAdapter;
     static IGL: igl::IglAdapter = igl::IglAdapter;
     static PYTEST: pytest::PytestAdapter = pytest::PytestAdapter;
     static VITEST: vitest::VitestAdapter = vitest::VitestAdapter;
+    static JEST: jest::JestAdapter = jest::JestAdapter;
+    static GO: go::GoAdapter = go::GoAdapter;
     static TSC: tsc::TscAdapter = tsc::TscAdapter;
     static GENERIC: generic::GenericAdapter = generic::GenericAdapter;
-    [&CARGO, &NEXTTEST, &IGL, &PYTEST, &VITEST, &TSC, &GENERIC]
+    [
+        &CARGO, &NEXTTEST, &IGL, &PYTEST, &VITEST, &JEST, &GO, &TSC, &GENERIC,
+    ]
 }
 
-/// Static adapter registry (Tier-1 runners; Generic last so
-/// specific runners win auto-detection; no dynamic loading).
-pub fn registry() -> [&'static dyn Adapter; 7] {
+/// Static adapter registry (Tier-1 runners plus the go/jest
+/// selection adapters; Generic last so specific runners win
+/// auto-detection; no dynamic loading).
+pub fn registry() -> [&'static dyn Adapter; 9] {
     construction()
 }
 
@@ -300,6 +312,7 @@ pub(crate) fn test_req(args: &[&str]) -> (PlanReq, PathBuf) {
             user_args: args.iter().map(OsString::from).collect(),
             timeout: Duration::from_secs(60),
             max_raw_bytes: 1024,
+            selector_args: Vec::new(),
         },
         dir,
     )
@@ -329,6 +342,7 @@ mod tests {
                 user_args: args.iter().map(|a| OsString::from(*a)).collect(),
                 timeout: Duration::from_secs(60),
                 max_raw_bytes: 1024,
+                selector_args: Vec::new(),
             },
             dir,
         )
@@ -531,6 +545,7 @@ mod tests {
             user_args: Vec::new(),
             timeout: std::time::Duration::from_secs(60),
             max_raw_bytes: 1024 * 1024,
+            selector_args: Vec::new(),
         };
         let base = NextestAdapter
             .plan(&det, &r, &parent_dir)

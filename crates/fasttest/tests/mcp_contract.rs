@@ -990,3 +990,68 @@ fn rerun_failed_mcp_parity_and_soft_deadline() {
     mcp.shutdown();
     fx.cleanup();
 }
+
+#[test]
+fn affected_selection_parity_plan_and_run() {
+    // P3 (ADR-009 S2/S3): MCP plan_tests and an affected
+    // run_tests (detached supervise path, selection recomputed
+    // there) must agree with each other and with CLI plan.
+    // Pytest has no default selector, so both resolve Full with
+    // the named reason after a verified baseline.
+    let fx = Fixture::new("affected-parity");
+    fx.write("pyproject.toml", PYPROJECT);
+    fx.write(
+        "util.py",
+        "def util():\n    return 1\n# f1\n# f2\n# f3\n# f4\n",
+    );
+    for i in 0..4 {
+        fx.write(&format!("filler{i}.py"), &format!("X{i} = {i}\n"));
+    }
+    fx.write(
+        "test_util.py",
+        "from util import util\ndef test_u():\n    assert util() == 1\n",
+    );
+    // Verified baseline through the CLI (shared store).
+    let (exit, out) = cli(&fx, &["run", "--runner", "pytest", "--json"]);
+    assert_eq!(exit, 0, "baseline: {out}");
+
+    fx.write(
+        "util.py",
+        "def util():\n    return 1\n# changed\n# f2\n# f3\n# f4\n",
+    );
+    let mut mcp = Mcp::start(&fx, &[]);
+    mcp.initialize("2025-06-18");
+    let plan = mcp.call(
+        "plan_tests",
+        serde_json::json!({"runner": "pytest"}),
+    );
+    let plan_sc = structured(&plan);
+    assert_eq!(plan_sc["command"], "plan", "plan envelope: {plan_sc}");
+    assert_eq!(plan_sc["data"]["spawns"], false);
+    assert_eq!(
+        plan_sc["data"]["scope"]["kind"], "full",
+        "pytest plan: {plan_sc}"
+    );
+    let plan_scope = plan_sc["data"]["scope"].clone();
+    assert!(
+        plan_scope["reasons"]
+            .as_array()
+            .unwrap_or_else(|| panic!("plan reasons: {plan_scope}"))
+            .iter()
+            .any(|r| r.as_str() == Some("pytest_no_default_selector")),
+        "plan reasons: {plan_scope}"
+    );
+
+    let run = mcp.call(
+        "run_tests",
+        serde_json::json!({"runner": "pytest", "affected": true}),
+    );
+    let run_sc = structured(&run);
+    assert_eq!(
+        run_sc["status"]["scope"], plan_scope,
+        "MCP affected run scope must equal plan scope: {run_sc}"
+    );
+    assert_eq!(run_sc["status"]["exit_code"], 0, "run: {run_sc}");
+    mcp.shutdown();
+    fx.cleanup();
+}

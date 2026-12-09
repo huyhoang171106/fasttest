@@ -321,6 +321,23 @@ struct SuperviseSpec {
     flaky_pass: bool,
     sweep_orphans: bool,
     reference: Option<String>,
+    /// ADR-009 selection inputs (recomputed in the supervisor
+    /// process by `service::run`, identical to the spawner's
+    /// plan). Defaulted for spec back-compat.
+    #[serde(default)]
+    affected: bool,
+    #[serde(default)]
+    base_ref: Option<String>,
+    #[serde(default)]
+    always_full_globs: Vec<String>,
+    #[serde(default = "default_changed_ratio")]
+    max_changed_ratio: f64,
+    #[serde(default)]
+    extra_env: Vec<String>,
+}
+
+fn default_changed_ratio() -> f64 {
+    0.30
 }
 
 fn invocation_name(inv: InvocationKind) -> &'static str {
@@ -343,7 +360,13 @@ fn scope_from_kind(kind: &str) -> Scope {
     match kind {
         "filtered" => Scope::Filtered,
         "wrap" => Scope::Wrap,
-        _ => Scope::Full,
+        "rerun" => Scope::full_plain(),
+        "affected" => Scope::Affected {
+            reasons: Vec::new(),
+            tier: None,
+            selected: Vec::new(),
+        },
+        _ => Scope::full_plain(),
     }
 }
 
@@ -468,6 +491,7 @@ pub fn spawn_run(req: &RunRequest) -> Result<SpawnedRun, ServiceError> {
         scope_kind: match req.scope_kind() {
             ScopeKind::Filtered => "filtered",
             ScopeKind::Wrap => "wrap",
+            ScopeKind::Affected => "affected",
             _ => "full",
         }
         .to_owned(),
@@ -476,6 +500,11 @@ pub fn spawn_run(req: &RunRequest) -> Result<SpawnedRun, ServiceError> {
         flaky_pass: req.flaky_pass,
         sweep_orphans: req.sweep_orphans,
         reference: None,
+        affected: req.affected,
+        base_ref: req.base_ref.clone(),
+        always_full_globs: req.select_cfg.always_full_globs.clone(),
+        max_changed_ratio: req.select_cfg.max_changed_ratio,
+        extra_env: req.extra_env.clone(),
     };
     finish_spawn(&req.root, req.state_dir.clone(), spec)
 }
@@ -515,6 +544,11 @@ pub fn spawn_rerun(
         flaky_pass,
         sweep_orphans,
         reference: Some(reference.to_owned()),
+        affected: false,
+        base_ref: None,
+        always_full_globs: Vec::new(),
+        max_changed_ratio: 0.30,
+        extra_env: Vec::new(),
     };
     finish_spawn(root, state_dir, spec)
 }
@@ -597,6 +631,13 @@ pub fn supervise_main(spec_path: &Path) -> i32 {
         req.scope_key = spec.scope_key.clone();
         req.flaky_pass = spec.flaky_pass;
         req.sweep_orphans = spec.sweep_orphans;
+        req.affected = spec.affected;
+        req.base_ref = spec.base_ref.clone();
+        req.select_cfg = crate::select::SelectCfg {
+            always_full_globs: spec.always_full_globs.clone(),
+            max_changed_ratio: spec.max_changed_ratio,
+        };
+        req.extra_env = spec.extra_env.clone();
         req.grace = Duration::from_secs(spec.grace_s);
         req.predetermined_run_id = Some(run_id);
         super::run(&req)
@@ -739,7 +780,7 @@ pub fn prepare_mcp_run(
         ));
     }
 
-    let mut extra_warnings: Vec<String> = Vec::new();
+    let extra_warnings: Vec<String> = Vec::new();
     let (adapter, detection, user_args, scope, scope_key) = if let Some(suite) = &params.suite {
         let Some(argv) = cfg.suites.get(suite) else {
             return Err(ServiceError::usage(
@@ -801,7 +842,7 @@ pub fn prepare_mcp_run(
             adapter,
             detection,
             merged,
-            Scope::Full,
+            Scope::full_plain(),
             Some(format!("suite:{suite}")),
         )
     } else {
@@ -842,12 +883,17 @@ pub fn prepare_mcp_run(
             root,
         )?;
         let scope = if params.affected {
-            extra_warnings.push("selection_full_fallback".to_owned());
-            Scope::Full
+            // ADR-009 selection runs inside service::run (shared
+            // with CLI plan/run and MCP plan_tests); placeholder.
+            Scope::Affected {
+                reasons: Vec::new(),
+                tier: None,
+                selected: Vec::new(),
+            }
         } else if user_filtered(framework, &effective) {
             Scope::Filtered
         } else {
-            Scope::Full
+            Scope::full_plain()
         };
         (adapter, detection, effective, scope, None)
     };
@@ -868,6 +914,12 @@ pub fn prepare_mcp_run(
     req.grace = cfg.grace;
     req.sweep_orphans = cfg.sweep_orphans;
     req.base_ref = params.base.clone();
+    req.affected = params.affected;
+    req.select_cfg = crate::select::SelectCfg {
+        always_full_globs: cfg.always_full_globs.clone(),
+        max_changed_ratio: cfg.max_changed_ratio,
+    };
+    req.extra_env = cfg.redact_env_allowlist.clone();
     req.extra_warnings = extra_warnings;
     req.predetermined_run_id = Some(new_run_id());
     Ok(req)
@@ -1230,7 +1282,7 @@ pub fn synthetic_running(run_id: RunId, kind: &str) -> RunningSnapshot {
     RunningSnapshot {
         run_id,
         kind: kind.to_owned(),
-        scope: Scope::Full,
+        scope: Scope::full_plain(),
         stdout_bytes: 0,
         stderr_bytes: 0,
         elapsed_ms: 0,

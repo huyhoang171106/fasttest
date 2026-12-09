@@ -97,7 +97,8 @@ impl Default for Config {
             flaky_pass: false,
             sweep_orphans: false,
             max_active_runs: 1,
-            always_full_globs: Vec::new(),
+            // CONTRACTS §4 example defaults.
+            always_full_globs: vec!["fixtures/**".to_owned(), "**/*.snap".to_owned()],
             max_changed_ratio: 0.30,
             retention_max_runs: 100,
             retention_max_raw: 1024 * 1024 * 1024,

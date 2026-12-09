@@ -178,7 +178,11 @@ fn build_run_request(
             .cloned()
             .collect();
         let is_generic = detection.framework == Framework::Generic;
-        let scope = if is_generic { Scope::Wrap } else { Scope::Full };
+        let scope = if is_generic {
+            Scope::Wrap
+        } else {
+            Scope::full_plain()
+        };
         (
             adapter,
             detection,
@@ -214,14 +218,22 @@ fn build_run_request(
             ));
         };
         let (detection, args) = build_detection(framework, &parsed.runner_args);
-        let scope = if parsed.affected || parsed.strategy.is_some() {
-            // Selection lands in P3; P1 runs the full suite and says so.
+        let scope = if parsed.affected {
+            // ADR-009 selection runs inside service::run (shared
+            // with plan/--explain/MCP); placeholder until then.
+            Scope::Affected {
+                reasons: Vec::new(),
+                tier: None,
+                selected: Vec::new(),
+            }
+        } else if parsed.strategy.is_some() {
+            // Composite failed-first strategy lands in P6.
             extra_warnings.push("selection_full_fallback".to_owned());
-            Scope::Full
+            Scope::full_plain()
         } else if user_filtered(framework, &args) {
             Scope::Filtered
         } else {
-            Scope::Full
+            Scope::full_plain()
         };
         (adapter, detection, args, scope, None)
     };
@@ -257,11 +269,17 @@ fn build_run_request(
     req.plugin_requested = parsed.plugin;
     req.grace = cfg.grace;
     req.base_ref = parsed.base.clone();
+    req.affected = parsed.affected && command == "run";
+    req.select_cfg = crate::select::SelectCfg {
+        always_full_globs: cfg.always_full_globs.clone(),
+        max_changed_ratio: cfg.max_changed_ratio,
+    };
+    req.extra_env = cfg.redact_env_allowlist.clone();
     req.extra_warnings = extra_warnings;
     // Runner-arg filters are judged on the merged args for scope:
     // recompute Filtered when config args filtered (Full stays
     // truthful only when nothing filtered).
-    if req.scope == Scope::Full
+    if matches!(req.scope, Scope::Full { .. })
         && parsed.suite.is_none()
         && command != "wrap"
         && user_filtered(req.adapter.framework(), &req.user_args)
@@ -310,6 +328,8 @@ fn dispatch_run_family(
                     "max_raw_bytes": explained.max_raw_bytes,
                     "summary_max_bytes": cfg.summary_max_bytes,
                     "argv": argv_redacted,
+                    "selector_args": explained.selector_args,
+                    "selection_scope": explained.selection_scope,
                     "env": explained.env,
                     "artifacts": explained.artifacts,
                 },
@@ -428,6 +448,7 @@ fn dispatch_read(
             state,
             parsed.runner.as_deref(),
             parsed.base.as_deref(),
+            cfg,
         )?,
         "trust" => read::trust(&root, state, parsed.revoke)?,
         "cancel" => read::cancel(

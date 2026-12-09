@@ -132,6 +132,8 @@ fn complete_run_subset_scope_exits_seven_unverified() {
     let mut new = new_run();
     new.scope = fasttest_core::Scope::Affected {
         reasons: vec![fasttest_core::Reason("2 changed files".to_owned())],
+        tier: None,
+        selected: Vec::new(),
     };
     let run_id = must(store.begin_run(new), "begin");
     let status = must(

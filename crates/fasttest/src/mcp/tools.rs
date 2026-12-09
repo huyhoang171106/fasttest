@@ -757,8 +757,8 @@ pub fn handle_call(
             };
             let root = shared.root.clone();
             let state = shared.state_dir.clone();
-            read_tool(shared, "plan", move |_cfg, _secrets| {
-                read::plan(&root, state, runner.as_deref(), base.as_deref())
+            read_tool(shared, "plan", move |cfg, _secrets| {
+                read::plan(&root, state, runner.as_deref(), base.as_deref(), cfg)
             })
         }
         "test_history" => {

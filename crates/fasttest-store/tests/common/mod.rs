@@ -59,7 +59,7 @@ pub fn new_run() -> NewRun {
         scope_key: "scope-key-1".to_owned(),
         parent_run_id: None,
         kind: "run".to_owned(),
-        scope: Scope::Full,
+        scope: Scope::full_plain(),
         framework: Framework::Cargo,
         invocation: InvocationKind::Test,
         argv: vec!["cargo".to_owned(), "test".to_owned()],

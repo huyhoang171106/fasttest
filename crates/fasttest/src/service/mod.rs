@@ -236,6 +236,22 @@ pub struct RunRequest {
     /// `--base <run>` reference, validated when given (P3 selection
     /// consumes it; P1 only checks it resolves).
     pub base_ref: Option<String>,
+    /// `--affected`: compute the ADR-009 selection in `run()`
+    /// (subset with selector args, or Full with reasons).
+    pub affected: bool,
+    /// Selection-injected selector argv (set by selection in
+    /// `run()`, or directly by tests).
+    pub selector_args: Vec<OsString>,
+    /// ADR-009 scope key stored as the run's `env_fp` (computed
+    /// in `run()` when empty).
+    pub selection_key: String,
+    /// Precomputed tree snapshot from selection (avoids hashing
+    /// twice on the affected path).
+    pub manifest_snapshot: Option<crate::select::TreeSnapshot>,
+    /// `[select]` configuration for selection.
+    pub select_cfg: crate::select::SelectCfg,
+    /// Extra env-allowlist names for the scope key.
+    pub extra_env: Vec<String>,
     /// Extra warning codes prepended to the outcome.
     pub extra_warnings: Vec<String>,
     /// Preallocated run id (MCP detached spawning: the server must
@@ -258,7 +274,7 @@ impl RunRequest {
             verify: false,
             allow_unverified: false,
             kind: "run".to_owned(),
-            scope: Scope::Full,
+            scope: Scope::full_plain(),
             scope_key: None,
             parent_run_id: None,
             flaky_pass: false,
@@ -270,6 +286,12 @@ impl RunRequest {
             plugin_requested: false,
             grace: Duration::from_secs(2),
             base_ref: None,
+            affected: false,
+            selector_args: Vec::new(),
+            selection_key: String::new(),
+            manifest_snapshot: None,
+            select_cfg: crate::select::SelectCfg::default(),
+            extra_env: Vec::new(),
             extra_warnings: Vec::new(),
             predetermined_run_id: None,
         }
@@ -286,7 +308,7 @@ impl RunRequest {
             return key.clone();
         }
         match &self.scope {
-            Scope::Full => "full".to_owned(),
+            Scope::Full { .. } => "full".to_owned(),
             Scope::Affected { .. } => "affected".to_owned(),
             Scope::Wrap => "wrap".to_owned(),
             Scope::Filtered => {
@@ -379,122 +401,66 @@ pub fn open_writer_store(
     Ok((root, store, prepared))
 }
 
-/// Content tree hash for `status` (ADR-009 shape; P3 owns the
-/// cached production implementation and format). Read-only:
-/// `git ls-files` when `.git` exists, else a bounded walk.
+/// Content tree hash for `status` (ADR-009 shape, owned by
+/// `crate::select`): `git ls-files` hashed in Rust within the
+/// 2 s box; `None` on timeout/incomplete (never a partial hash).
 pub fn tree_hash_of(root: &Path) -> Option<String> {
-    let files = git_listed_files(root).or_else(|| walked_files(root))?;
-    let mut acc = String::new();
-    for rel in files {
-        let path = root.join(&rel);
-        let meta = std::fs::symlink_metadata(&path).ok()?;
-        let (mode, digest) = if meta.file_type().is_symlink() {
-            let target = std::fs::read_link(&path).ok()?;
-            (
-                0o120000u32,
-                sha256_hex(format!("link:{}", target.to_string_lossy()).as_bytes()),
-            )
-        } else if meta.is_file() {
-            #[cfg(unix)]
-            let mode = {
-                use std::os::unix::fs::MetadataExt;
-                meta.mode()
-            };
-            #[cfg(not(unix))]
-            let mode = 0o100644u32;
-            let bytes = std::fs::read(&path).ok()?;
-            (mode, sha256_hex(&bytes))
-        } else {
-            continue;
-        };
-        acc.push_str(&rel);
-        acc.push('\0');
-        acc.push_str(&format!("{mode:o}"));
-        acc.push('\0');
-        acc.push_str(&digest);
-        acc.push('\n');
-    }
-    Some(sha256_hex(acc.as_bytes()))
+    crate::select::tree_hash(root)
 }
 
-fn git_listed_files(root: &Path) -> Option<Vec<String>> {
-    if !root.join(".git").exists() {
-        return None;
-    }
-    let out = std::process::Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args([
-            "ls-files",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-            "-z",
-        ])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    let mut files: Vec<String> = text
-        .split('\0')
-        .filter(|s| !s.is_empty())
-        .map(ToOwned::to_owned)
-        // Runner cache dirs churn on every execution; hashing them
-        // would make `status` stale after any run. P3 owns the
-        // production hash; this filter keeps P1 status usable.
-        .filter(|rel| !rel.split('/').any(|seg| GIT_HASH_SKIP_DIRS.contains(&seg)))
-        .collect();
-    files.sort();
-    Some(files)
-}
-
-const GIT_HASH_SKIP_DIRS: &[&str] = &[
-    "__pycache__",
-    ".pytest_cache",
-    ".mypy_cache",
-    "node_modules",
-    "target",
-    ".cache",
-    ".igel",
-    ".fasttest",
-];
-
-const WALK_SKIP_DIRS: &[&str] = &[
-    ".git",
-    "target",
-    "node_modules",
-    ".fasttest",
-    "dist",
-    "build",
-    "__pycache__",
-    ".venv",
-    "venv",
-];
-
-fn walked_files(root: &Path) -> Option<Vec<String>> {
-    let mut out = Vec::new();
-    let mut stack: Vec<PathBuf> = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let entries = std::fs::read_dir(&dir).ok()?;
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if WALK_SKIP_DIRS.contains(&name.as_str()) {
-                continue;
-            }
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-            } else {
-                if let Ok(rel) = path.strip_prefix(root) {
-                    out.push(rel.to_string_lossy().into_owned().replace('\\', "/"));
-                }
-            }
+/// Apply ADR-009 selection to a cloned request (S2: the same
+/// computation backs `run`, `--explain`, and `plan`). Computes
+/// the scope key, resolves the last-verified baseline from
+/// `metas`, and on a subset injects the selector argv; on Full
+/// the scope carries the classifier reasons (S3) and the
+/// `selection_full_fallback` warning is added. Returns the
+/// outcome for plan payloads.
+fn apply_selection(
+    req: &mut RunRequest,
+    root: &Path,
+    metas: &[fasttest_store::RunMeta],
+) -> crate::select::SelectionOutcome {
+    use crate::select::{Selection, SelectionInput};
+    let input = SelectionInput {
+        root: root.to_path_buf(),
+        framework: req.adapter.framework(),
+        user_args: req.user_args.clone(),
+        base_ref: req.base_ref.clone(),
+        cfg: req.select_cfg.clone(),
+        extra_env: req.extra_env.clone(),
+    };
+    let outcome = crate::select::compute_selection(&input, metas);
+    req.selection_key = outcome.scope_key.clone();
+    req.manifest_snapshot = Some(outcome.snapshot.clone());
+    match &outcome.selection {
+        Selection::Subset {
+            tier,
+            reasons,
+            selected,
+            selector_args,
+        } => {
+            req.scope = Scope::affected(tier.as_str(), reasons.clone(), selected.clone());
+            req.selector_args = selector_args.iter().map(OsString::from).collect();
+        }
+        Selection::Full { reasons } => {
+            req.scope = Scope::full_with_reasons(reasons.clone());
         }
     }
-    out.sort();
-    Some(out)
+    for warning in &outcome.warnings {
+        if !req.extra_warnings.contains(warning) {
+            req.extra_warnings.push(warning.clone());
+        }
+    }
+    if outcome.selection.is_full()
+        && !req
+            .extra_warnings
+            .iter()
+            .any(|w| w == "selection_full_fallback")
+    {
+        req.extra_warnings
+            .push("selection_full_fallback".to_owned());
+    }
+    outcome
 }
 
 /// Execute, parse, group, persist, and derive one run.
@@ -508,9 +474,24 @@ pub fn run(req: &RunRequest) -> Result<RunOutcome, ServiceError> {
     }
     let (root, store, prepared) = open_writer_store(&req.root, req.state_dir.clone())?;
     if let Some(base) = &req.base_ref {
-        // P1: validate only (selection consumes the ref in P3).
         store.resolve_run_ref(base)?;
     }
+    // Selection + scope key (ADR-009). The scope key is computed
+    // for every run so a later verified full run can serve as a
+    // baseline; selection itself only runs for `--affected`.
+    let mut owned = req.clone();
+    if owned.affected && !owned.verify {
+        let metas = read::load_metas(&prepared.dir);
+        apply_selection(&mut owned, &root, &metas);
+    } else {
+        owned.selection_key = crate::select::scope_key(
+            &root,
+            owned.adapter.framework(),
+            &owned.user_args,
+            &owned.extra_env,
+        );
+    }
+    let req = &owned;
     let run_id = req.predetermined_run_id.clone().unwrap_or_else(new_run_id);
     let run_dir = prepared.dir.join("runs").join(run_id.as_str());
     std::fs::create_dir_all(run_dir.join("artifacts"))
@@ -520,6 +501,7 @@ pub fn run(req: &RunRequest) -> Result<RunOutcome, ServiceError> {
         user_args: req.user_args.clone(),
         timeout: req.timeout,
         max_raw_bytes: req.max_raw_bytes,
+        selector_args: req.selector_args.clone(),
     };
     let mut spec = req
         .adapter
@@ -549,7 +531,18 @@ fn execute_core(
     spec: &CommandSpec,
 ) -> Result<RunOutcome, ServiceError> {
     let started = Instant::now();
-    let tree_hash = tree_hash_of(root);
+    // ADR-009 manifest: reuse the selection snapshot when present,
+    // else hash once here. Timed-out/incomplete snapshots record
+    // no manifest (the run simply cannot become a baseline).
+    let snapshot = req
+        .manifest_snapshot
+        .clone()
+        .unwrap_or_else(|| crate::select::compute_manifest(root, crate::select::TREE_HASH_BUDGET));
+    let tree_hash = if snapshot.timed_out || snapshot.incomplete {
+        None
+    } else {
+        Some(snapshot.tree_hash.clone())
+    };
     store.begin_run_with_id(
         run_id,
         NewRun {
@@ -561,7 +554,7 @@ fn execute_core(
             invocation: req.detection.invocation,
             argv: argv_strings(&spec.argv),
             cwd: root.to_path_buf(),
-            env_fp: String::new(),
+            env_fp: req.selection_key.clone(),
             tool_versions: None,
             tree_hash: tree_hash.clone(),
             git_head: None,
@@ -569,6 +562,11 @@ fn execute_core(
             started_at: None,
         },
     )?;
+    if !snapshot.timed_out && !snapshot.incomplete {
+        let entries: Vec<fasttest_store::ManifestEntry> =
+            snapshot.entries.values().cloned().collect();
+        store.record_manifest(run_id, &entries)?;
+    }
 
     let mut result = execute_and_parse(
         req.adapter.parser(),
@@ -756,12 +754,33 @@ pub struct Explained {
     pub idle_timeout_s: Option<u64>,
     pub max_raw_bytes: u64,
     pub scope_kind: ScopeKind,
+    /// ADR-009 selection scope object (kind/tier/reasons/selected)
+    /// when `--affected` was requested; `plan` and the eventual
+    /// run produce the identical object (S2).
+    pub selection_scope: Option<serde_json::Value>,
+    /// Selector argv injected by selection (e.g. `-p` pairs).
+    pub selector_args: Vec<String>,
 }
 
 /// `--explain` (ADR-005): compute the plan and spawn nothing.
 pub fn explain_plan(req: &RunRequest) -> Result<Explained, ServiceError> {
     let root = std::fs::canonicalize(&req.root)
         .map_err(|e| ServiceError::Io(format!("root {}: {e}", req.root.display())))?;
+    // Selection agreement (VAL-CLI-008): `--affected --explain`
+    // runs the identical selection computation as the run, so
+    // the explained argv carries the same selector injection.
+    let mut owned = req.clone();
+    let mut selection_scope: Option<serde_json::Value> = None;
+    let mut selector_args: Vec<String> = Vec::new();
+    if owned.affected && !owned.verify {
+        let metas = read::resolve_dir(&root, req.state_dir.clone())
+            .map(|dir| read::load_metas(&dir))
+            .unwrap_or_default();
+        let outcome = apply_selection(&mut owned, &root, &metas);
+        selection_scope = Some(outcome.selection.scope_json());
+        selector_args = outcome.selection.selector_args().to_vec();
+    }
+    let req = &owned;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -774,6 +793,7 @@ pub fn explain_plan(req: &RunRequest) -> Result<Explained, ServiceError> {
         user_args: req.user_args.clone(),
         timeout: req.timeout,
         max_raw_bytes: req.max_raw_bytes,
+        selector_args: req.selector_args.clone(),
     };
     let planned = req
         .adapter
@@ -810,6 +830,8 @@ pub fn explain_plan(req: &RunRequest) -> Result<Explained, ServiceError> {
         idle_timeout_s: req.idle_timeout.map(|d| d.as_secs()),
         max_raw_bytes: req.max_raw_bytes,
         scope_kind: req.scope_kind(),
+        selection_scope,
+        selector_args,
     })
 }
 
@@ -836,6 +858,9 @@ pub fn explain(req: &RunRequest) -> Result<String, ServiceError> {
     }
     for (name, source) in &explained.artifacts {
         out.push_str(&format!("\nartifact: {name} <- {source}"));
+    }
+    if let Some(scope) = &explained.selection_scope {
+        out.push_str(&format!("\nselection_scope: {scope}"));
     }
     out.push('\n');
     Ok(out)
@@ -958,6 +983,8 @@ pub fn framework_of_runner(name: &str) -> Option<Framework> {
         "igl" => Some(Framework::Igl),
         "pytest" => Some(Framework::Pytest),
         "vitest" => Some(Framework::Vitest),
+        "jest" => Some(Framework::Jest),
+        "go" => Some(Framework::GoTest),
         "tsc" => Some(Framework::Tsc),
         _ => None,
     }
@@ -1011,6 +1038,25 @@ pub fn build_detection(framework: Framework, user_args: &[OsString]) -> (Detecti
                 }
             } else {
                 prefix.push(OsString::from("vitest"));
+            }
+        }
+        Framework::Jest => {
+            if head == "jest" {
+                prefix.push(rest.remove(0));
+            } else if head == "npx" && second == "jest" {
+                prefix.extend(rest.drain(..2));
+            } else {
+                prefix.push(OsString::from("jest"));
+            }
+        }
+        Framework::GoTest => {
+            if head == "go" {
+                prefix.push(rest.remove(0));
+                if rest.first().is_some_and(|a| a.to_string_lossy() == "test") {
+                    rest.remove(0);
+                }
+            } else {
+                prefix.push(OsString::from("go"));
             }
         }
         Framework::Tsc => {
@@ -1156,6 +1202,8 @@ pub fn user_filtered(framework: Framework, args: &[OsString]) -> bool {
                 | Framework::Cargo
                 | Framework::Nextest
                 | Framework::Vitest
+                | Framework::Jest
+                | Framework::GoTest
                 | Framework::Igl
         );
     }
@@ -1176,6 +1224,9 @@ pub fn detect_framework_from_root(root: &Path, cfg: &Config) -> Result<Framework
     if root.join("Cargo.toml").exists() {
         return Ok(Framework::Cargo);
     }
+    if root.join("go.mod").exists() {
+        return Ok(Framework::GoTest);
+    }
     if root.join("pyproject.toml").exists() || root.join("setup.py").exists() {
         return Ok(Framework::Pytest);
     }
@@ -1183,18 +1234,24 @@ pub fn detect_framework_from_root(root: &Path, cfg: &Config) -> Result<Framework
     if pkg.is_file() {
         let text = std::fs::read_to_string(&pkg).unwrap_or_default();
         let has_vitest = text.contains("\"vitest\"");
+        let has_jest = text.contains("\"jest\"");
         let has_tsc = text.contains("\"typescript\"");
-        return match (has_vitest, has_tsc) {
-            (true, false) => Ok(Framework::Vitest),
-            (false, true) => Ok(Framework::Tsc),
-            (true, true) => Err(ServiceError::usage(
+        let declared = [has_vitest, has_jest, has_tsc]
+            .iter()
+            .filter(|b| **b)
+            .count();
+        return match (has_vitest, has_jest, has_tsc) {
+            (true, false, false) => Ok(Framework::Vitest),
+            (false, true, false) => Ok(Framework::Jest),
+            (false, false, true) => Ok(Framework::Tsc),
+            _ if declared > 1 => Err(ServiceError::usage(
                 "runner_ambiguous",
-                "package.json declares both vitest and typescript",
-                "pass --runner vitest|tsc",
+                "package.json declares multiple JS runners",
+                "pass --runner vitest|jest|tsc",
             )),
             _ => Err(ServiceError::usage(
                 "runner_not_detected",
-                "package.json declares neither vitest nor typescript",
+                "package.json declares no known JS runner",
                 "pass --runner <fw> or set [project] default_runner",
             )),
         };

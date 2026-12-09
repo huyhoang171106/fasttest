@@ -984,24 +984,95 @@ pub fn flaky(
 }
 
 /// `plan [--runner <fw>] [--base <run>]`: spawns nothing, creates
-/// no run. P1 stub: full-scope fallback (selection lands in P3).
+/// no run. Returns the identical ADR-009 selection a
+/// `run --affected` would use on this tree (S2), including
+/// selector argv and machine-readable Full reasons (S3).
 pub fn plan(
     root: &Path,
     state_dir: Option<PathBuf>,
     runner: Option<&str>,
     base: Option<&str>,
+    cfg: &Config,
 ) -> Result<ReadResult, ServiceError> {
+    let canonical = std::fs::canonicalize(root).map_err(|e| {
+        ServiceError::usage(
+            "root_not_found",
+            format!("root {}: {e}", root.display()),
+            "run from inside the repository or pass --root <dir>",
+        )
+    })?;
     if let Some(reference) = base {
-        let (_dir, store, _run_id) = resolve_run(root, state_dir, reference)?;
+        let (_dir, store, _run_id) = resolve_run(root, state_dir.clone(), reference)?;
         let _ = store;
     }
-    Ok(ReadResult::new(serde_json::json!({
+    let framework = match runner {
+        Some(name) => super::framework_of_runner(name).ok_or_else(|| {
+            ServiceError::usage(
+                "runner_not_detected",
+                format!("runner {name:?} is not a known runner"),
+                "pass --runner cargo|nextest|igl|pytest|vitest|jest|go|tsc",
+            )
+        })?,
+        None => super::detect_framework_from_root(&canonical, cfg)?,
+    };
+    let dir = resolve_dir(root, state_dir).unwrap_or_else(|_| canonical.join(".fasttest"));
+    let metas = load_metas(&dir);
+    let input = crate::select::SelectionInput {
+        root: canonical.clone(),
+        framework,
+        user_args: Vec::new(),
+        base_ref: base.map(ToOwned::to_owned),
+        cfg: crate::select::SelectCfg {
+            always_full_globs: cfg.always_full_globs.clone(),
+            max_changed_ratio: cfg.max_changed_ratio,
+        },
+        extra_env: cfg.redact_env_allowlist.clone(),
+    };
+    let outcome = crate::select::compute_selection(&input, &metas);
+    let scope = outcome.selection.scope_json();
+    let selector = match &outcome.selection {
+        crate::select::Selection::Full { .. } => "full",
+        crate::select::Selection::Subset {
+            tier: crate::select::Tier::Graph,
+            ..
+        } => "graph",
+        crate::select::Selection::Subset {
+            tier: crate::select::Tier::Native,
+            ..
+        } => "native",
+    };
+    let mut result = ReadResult::new(serde_json::json!({
         "runner": runner,
+        "framework": serde_json::to_value(framework).unwrap_or(serde_json::Value::Null),
         "base": base,
+        "baseline_run": outcome.baseline_run,
         "spawns": false,
-        "selector": "full",
-        "scope": {"kind": "full", "reasons": ["selection_not_implemented_p1_full_fallback"]},
-    })))
+        "selector": selector,
+        "tier": outcome.selection.tier().map(|t| t.as_str()),
+        "reasons": outcome.selection.reasons(),
+        "selected": outcome.selection.selected(),
+        "selector_args": outcome.selection.selector_args(),
+        "scope_key": outcome.scope_key,
+        "tree_hash": if outcome.snapshot.timed_out {
+            serde_json::Value::Null
+        } else {
+            serde_json::Value::String(outcome.snapshot.tree_hash.clone())
+        },
+        "changed_files": outcome.changed.len(),
+        "changed": outcome.changed.iter().map(|c| {
+            serde_json::json!({
+                "path": c.path,
+                "kind": match c.kind {
+                    crate::select::ChangeKind::Added => "added",
+                    crate::select::ChangeKind::Modified => "modified",
+                    crate::select::ChangeKind::Deleted => "deleted",
+                },
+            })
+        }).collect::<Vec<_>>(),
+        "scope": scope,
+    }));
+    result.warnings = outcome.warnings;
+    Ok(result)
 }
 
 /// `trust [--revoke]`: record/revoke sha256 trust of the repo
@@ -1285,6 +1356,7 @@ pub fn rerun(req: &RerunRequest) -> Result<RunOutcome, ServiceError> {
         user_args: tail,
         timeout: req.timeout,
         max_raw_bytes: req.max_raw_bytes,
+        selector_args: Vec::new(),
     };
     let base_spec = adapter
         .plan(&detection, &plan_req, &run_dir)

@@ -69,7 +69,18 @@ impl Adapter for VitestAdapter {
         // Fixture-local install: resolve node_modules/.bin upward
         // (never bare `npx`), else plain `vitest` on PATH.
         let binary = find_bin(&req.root, "vitest");
-        let mut argv: Vec<OsString> = vec![OsString::from(binary.as_os_str()), os("run")];
+        // ADR-009 native tier: `vitest related <changed files>`
+        // runs exactly the dependent test files (live-verified on
+        // vitest 5.1.2). Reporter/output injection below applies
+        // unchanged in related mode.
+        let related = !req.selector_args.is_empty();
+        let mut argv: Vec<OsString> = vec![
+            OsString::from(binary.as_os_str()),
+            os(if related { "related" } else { "run" }),
+        ];
+        if related {
+            argv.extend(req.selector_args.iter().cloned());
+        }
         let mut artifacts: Vec<ArtifactSpec> = Vec::new();
 
         // Collision: user reporters/outputFile win.
@@ -212,7 +223,7 @@ impl Adapter for VitestAdapter {
 }
 
 /// Escape regex metacharacters for a vitest `-t` pattern.
-fn regex_escape(s: &str) -> String {
+pub(crate) fn regex_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         if "()[]{}.*+?^$|\\".contains(c) {

@@ -5,6 +5,7 @@
 
 mod common;
 mod rerun;
+mod selection;
 
 use common::{Fixture, get, get_bool, get_str, get_u64, golden_path, run_pytest_fixture};
 use std::collections::BTreeSet;

@@ -82,6 +82,8 @@ impl Adapter for IglAdapter {
         if !has_flag(&req.user_args, "--message-format") {
             argv.push(os("--message-format=json"));
         }
+        // ADR-009 graph-tier selection (`-p <pkg>` pairs).
+        argv.extend(req.selector_args.iter().cloned());
         argv.extend(req.user_args.iter().cloned());
         Ok(spec(argv, req))
     }

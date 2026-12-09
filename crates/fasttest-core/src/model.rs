@@ -82,18 +82,60 @@ pub enum ScopeKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Scope {
-    Full,
-    Affected { reasons: Vec<Reason> },
-    Rerun { of: RunId },
+    /// Full scope. `reasons` is empty for plain full runs
+    /// (serialized away, keeping the `{"kind":"full"}` shape);
+    /// classifier-driven Full selections carry their S3 reasons.
+    Full {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        reasons: Vec<Reason>,
+    },
+    /// Affected (subset) scope from ADR-009 selection: mapping
+    /// reasons plus the selector tier (`graph`/`native`) and the
+    /// selected packages/files when known.
+    Affected {
+        reasons: Vec<Reason>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tier: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        selected: Vec<String>,
+    },
+    Rerun {
+        of: RunId,
+    },
     Filtered,
     Wrap,
+}
+
+impl Scope {
+    /// Plain full scope (no classifier reasons).
+    pub fn full_plain() -> Self {
+        Self::Full {
+            reasons: Vec::new(),
+        }
+    }
+
+    /// Classifier Full scope with machine-readable reasons (S3).
+    pub fn full_with_reasons(reasons: Vec<String>) -> Self {
+        Self::Full {
+            reasons: reasons.into_iter().map(Reason::from).collect(),
+        }
+    }
+
+    /// Affected subset scope from selection.
+    pub fn affected(tier: &str, reasons: Vec<String>, selected: Vec<String>) -> Self {
+        Self::Affected {
+            reasons: reasons.into_iter().map(Reason::from).collect(),
+            tier: Some(tier.to_owned()),
+            selected,
+        }
+    }
 }
 
 impl Scope {
     /// The discriminator.
     pub fn kind(&self) -> ScopeKind {
         match self {
-            Self::Full => ScopeKind::Full,
+            Self::Full { .. } => ScopeKind::Full,
             Self::Affected { .. } => ScopeKind::Affected,
             Self::Rerun { .. } => ScopeKind::Rerun,
             Self::Filtered => ScopeKind::Filtered,
