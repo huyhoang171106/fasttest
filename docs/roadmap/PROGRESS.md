@@ -52,7 +52,11 @@ P1 → P7 needs P3 (+P6); P8 needs P0 only; P9 needs P3+P4.
 **Phase report:** not yet.
 
 - [ ] The exec tests pass on Linux: timeout, group kill, escapee swept, SIGINT flush, 1 GB flood capped, stdin EOF, non-UTF-8.
-- [ ] `derive` is exhaustive. (Canonical `DeriveInput` table: ARCHITECTURE §2.)
+- [x] `derive` is exhaustive. (Canonical `DeriveInput` table: ARCHITECTURE §2.
+  Implemented P0 task 4: 144,000-combination sweep + proptest in
+  `crates/fasttest-core/tests/derive_prop.rs`, golden rows in
+  `tests/derive_truth_table.rs`; resolved collision rows recorded in
+  ARCHITECTURE §2.)
 - [ ] `verify.sh` fails when `trim-2` is modified.
 - [ ] Boundary gate hard-fails on a missing `crates/fasttest/src/cli` or `crates/fasttest/src/mcp` dir and its seeded-violation self-test passes (R4-C1; landed at triage, gate evidence in `scripts/verify.sh`).
 

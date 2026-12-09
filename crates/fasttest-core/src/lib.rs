@@ -1,6 +1,18 @@
 //! Pure domain core for fasttest (ARCHITECTURE §2). No I/O.
-//! P0 scaffold: contract constants only; model types and
-//! `RunStatus::derive` land in P0 tasks 4-5 per ROADMAP.md.
+//!
+//! Owns the domain model (`model`), per-field evidence, and
+//! `RunStatus::derive` — the sole constructor of a terminal run
+//! status, implementing V1 (ADR-007) and the ADR-008 exit table.
+
+pub mod derive;
+pub mod model;
+
+pub use derive::{DeriveInput, RunPhase, RunStatus};
+pub use model::{
+    ClusterKey, Contradiction, DiagKind, Diagnostic, Ecosystem, Evidence, ExitAgreement,
+    FieldEvidence, Fp, Frame, FrameOrigin, Framework, Group, InvocationKind, Origin, Outcome,
+    RawSpan, RawStream, Reason, RunId, Scope, ScopeKind, Site, TestId, Verdict,
+};
 
 /// Public-contract schema version (CONTRACTS.md).
 pub const SCHEMA_VERSION: u32 = 1;

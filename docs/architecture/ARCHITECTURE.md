@@ -116,6 +116,24 @@ this table, with ADR-008 precedence `2>6>3>4>1>5>7>0`):
   => exit 7, turned to 0 only by `allow_unverified` on run/rerun scopes;
   the JSON still reports `verified: false`.
 
+Resolved rows (P0 task 4, implemented in `crates/fasttest-core/src/derive.rs`;
+the rows above leave these collisions implicit):
+
+- Precedence resolves every collision: `Internal` (6) > `InfraError` (3) >
+  timeout family (4) > contradiction / failed Build-Lint diagnostics /
+  `Failed` (1) > unverifiable (5) > unverified pass (7) > verified (0).
+- `Contradicts(_)` with a `Passed`/`PassedWithFlaky` candidate yields
+  verdict `Failed`, and failed Build/Lint diagnostics with such a
+  candidate likewise yield `Failed`; neither user modifier
+  (`flaky_pass`/`allow_unverified`) can turn a contradiction into exit 0.
+- `ExitAgreement::Unknown` with a `Passed` candidate is unverifiable
+  => exit 5 (outranks 7). For `PassedWithFlaky` the default exit 1
+  outranks 5; `--flaky pass` still cannot zero an unknown agreement.
+- `Passed` with `tests_run == 0` (Test) => exit 5, not 7.
+- `allow_unverified` zeroes exit 7 only for `Full`/`Affected`/`Rerun`
+  scopes — never `Filtered` or `Wrap` — and never touches exits 1/5;
+  `verified` stays `false`.
+
 ## 3. Execution (`fasttest-exec`, ADR-003/004)
 
 ```rust
