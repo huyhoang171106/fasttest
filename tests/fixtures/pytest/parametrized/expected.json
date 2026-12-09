@@ -1,0 +1,178 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "x = 'bad'\n\n    @pytest.mark.parametrize(\"x\", [0, 1, 2, 3, 4, 5, 6, 7, \"bad\"])\n    def test_param_case(x):\n       assert x != \"bad\"\nE       AssertionError: assert 'bad' != 'bad'\n\ntest_probe.py:19: AssertionError",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "test_probe.py",
+        "line": 17,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "test_probe.py",
+        "name": "test_param_case",
+        "params": "bad",
+        "suite": []
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "pytest",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_probe.py",
+        "name": "test_passes_one",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_probe.py",
+        "name": "test_passes_two",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "skipped",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_probe.py",
+        "name": "test_skipped_one",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_probe.py",
+        "name": "test_param_case",
+        "params": "0",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_probe.py",
+        "name": "test_param_case",
+        "params": "1",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_probe.py",
+        "name": "test_param_case",
+        "params": "2",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_probe.py",
+        "name": "test_param_case",
+        "params": "3",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_probe.py",
+        "name": "test_param_case",
+        "params": "4",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_probe.py",
+        "name": "test_param_case",
+        "params": "5",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_probe.py",
+        "name": "test_param_case",
+        "params": "6",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_probe.py",
+        "name": "test_param_case",
+        "params": "7",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_probe.py",
+        "name": "test_param_case",
+        "params": "bad",
+        "suite": []
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 11,
+  "totals": {
+    "errored": 0,
+    "failed": 1,
+    "not_run": 0,
+    "passed": 10,
+    "skipped": 1,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

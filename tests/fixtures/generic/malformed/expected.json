@@ -1,0 +1,77 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "heuristic",
+        "location": "heuristic",
+        "message": "heuristic",
+        "outcome": "heuristic"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "src/main.py:12:5: error: boom",
+      "origin": "test",
+      "raw_span": {
+        "end": 38,
+        "start": 0,
+        "stream": "stdout"
+      },
+      "site": {
+        "col": 5,
+        "file": "src/main.py",
+        "line": 12,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "heuristic",
+        "location": "heuristic",
+        "message": "heuristic",
+        "outcome": "heuristic"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "src/main.py:notanumber: error: broken location",
+      "origin": "test",
+      "raw_span": {
+        "end": 116,
+        "start": 70,
+        "stream": "stdout"
+      },
+      "site": null,
+      "test": null
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "contradicts:nonzero_exit_without_parsed_failures",
+  "framework": "generic",
+  "incomplete": false,
+  "invocation": "build",
+  "lint_warnings": 0,
+  "min_evidence": "heuristic",
+  "outcomes": [],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 0,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": [
+    "heuristic_evidence"
+  ]
+}

@@ -1,0 +1,21 @@
+
+ RUN  v5.1.2 /tmp/fasttest-capture/jswork
+
+ ❯ tests/param.test.ts (9 tests | 1 failed) 5ms
+   ❯ param (9)
+     ✓ case zero 1ms
+     ✓ case one 0ms
+     ✓ case two 0ms
+     ✓ case three 0ms
+     ✓ case four 0ms
+     ✓ case five 0ms
+     ✓ case six 0ms
+     ✓ case seven 0ms
+     × case bad 2ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 passed (9)
+   Start at  21:09:23
+   Duration  108ms (transform 53%, import 24%, tests 14%, worker 9%)
+
+JSON report written to /tmp/fasttest-capture/vitest.json

@@ -49,6 +49,7 @@ impl Adapter for IglAdapter {
                     invocation: invocation_of(&sub),
                     subcommand: sub,
                     args_from: 2,
+                    prefix: vec![argv[0].clone()],
                 });
             }
             return None;
@@ -60,6 +61,7 @@ impl Adapter for IglAdapter {
                 invocation: InvocationKind::Test,
                 subcommand: "test".to_owned(),
                 args_from: argv.len(),
+                prefix: argv.to_vec(),
             });
         }
         None

@@ -1,0 +1,55 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "TS2322",
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "parsed",
+        "outcome": "parsed"
+      },
+      "frames": [],
+      "kind": "type_error",
+      "message": "Type 'string' is not assignable to type 'number'.",
+      "origin": "build",
+      "raw_span": {
+        "end": 82,
+        "start": 0,
+        "stream": "stdout"
+      },
+      "site": {
+        "col": 14,
+        "file": "src/good.ts",
+        "line": 1,
+        "symbol": null
+      },
+      "test": null
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "tsc",
+  "incomplete": false,
+  "invocation": "build",
+  "lint_warnings": 0,
+  "min_evidence": "parsed",
+  "outcomes": [],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 0,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

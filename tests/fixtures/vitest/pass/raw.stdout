@@ -1,0 +1,11 @@
+
+ RUN  v5.1.2 /tmp/fasttest-capture/jswork
+
+ ✓ tests/math.test.ts (4 tests | 1 skipped) 2ms
+
+ Test Files  1 passed (1)
+      Tests  3 passed | 1 skipped (4)
+   Start at  21:09:18
+   Duration  105ms (transform 55%, import 27%, worker 9%, tests 9%)
+
+JSON report written to /tmp/fasttest-capture/vitest.json

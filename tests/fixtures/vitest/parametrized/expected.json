@@ -1,0 +1,176 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": 19,
+          "file": "$PROJ/tests/param.test.ts",
+          "func": null,
+          "line": 15,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "AssertionError: expected -1 to be greater than or equal to 0\n    at $PROJ/tests/param.test.ts:15:19\n    at file://$PROJ/node_modules/vitest/dist/chunks/run.HASH.js:2949:64\n    at file://$PROJ/node_modules/vitest/dist/chunks/run.HASH.js:1695:35\n    at file://$PROJ/node_modules/vitest/dist/chunks/run.HASH.js:2864:26\n    at file://$PROJ/node_modules/vitest/dist/chunks/run.HASH.js:3402:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file://$PROJ/node_modules/vitest/dist/chunks/run.HASH.js:3397:10)\n    at file://$PROJ/node_modules/vitest/dist/chunks/run.HASH.js:3381:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file://$PROJ/node_modules/vitest/dist/chunks/run.HASH.js:3339:10)",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": 19,
+        "file": "$PROJ/tests/param.test.ts",
+        "line": 15,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/tests/param.test.ts",
+        "name": "case bad",
+        "params": "",
+        "suite": [
+          "param"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "vitest",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/tests/param.test.ts",
+        "name": "case zero",
+        "params": "",
+        "suite": [
+          "param"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/tests/param.test.ts",
+        "name": "case one",
+        "params": "",
+        "suite": [
+          "param"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/tests/param.test.ts",
+        "name": "case two",
+        "params": "",
+        "suite": [
+          "param"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/tests/param.test.ts",
+        "name": "case three",
+        "params": "",
+        "suite": [
+          "param"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/tests/param.test.ts",
+        "name": "case four",
+        "params": "",
+        "suite": [
+          "param"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/tests/param.test.ts",
+        "name": "case five",
+        "params": "",
+        "suite": [
+          "param"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/tests/param.test.ts",
+        "name": "case six",
+        "params": "",
+        "suite": [
+          "param"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/tests/param.test.ts",
+        "name": "case seven",
+        "params": "",
+        "suite": [
+          "param"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/tests/param.test.ts",
+        "name": "case bad",
+        "params": "",
+        "suite": [
+          "param"
+        ]
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 9,
+  "totals": {
+    "errored": 0,
+    "failed": 1,
+    "not_run": 0,
+    "passed": 8,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

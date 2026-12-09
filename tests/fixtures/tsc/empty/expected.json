@@ -1,0 +1,29 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [],
+  "doctests_complete": true,
+  "exit_agreement": "contradicts:nonzero_exit_without_parsed_failures",
+  "framework": "tsc",
+  "incomplete": false,
+  "invocation": "build",
+  "lint_warnings": 0,
+  "min_evidence": "parsed",
+  "outcomes": [],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 0,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

@@ -98,7 +98,7 @@ pub fn render_json(outcome: &RunOutcome, root: &Path, summary_max: usize, comman
                 "status": {
                     "phase": "done",
                     "verdict": verdict,
-                    "scope": {"kind": "full"},
+                    "scope": {"kind": value(&status.scope_kind())},
                     "verified": status.verified(),
                     "exit_code": status.exit_code(),
                 },
@@ -154,7 +154,7 @@ fn render_minimal(outcome: &RunOutcome, command: &str) -> String {
         "status": {
             "phase": "done",
             "verdict": value(&status.verdict()),
-            "scope": {"kind": "full"},
+            "scope": {"kind": value(&status.scope_kind())},
             "verified": status.verified(),
             "exit_code": status.exit_code(),
         },

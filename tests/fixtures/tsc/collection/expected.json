@@ -1,0 +1,50 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "TS6053",
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "parsed",
+        "outcome": "parsed"
+      },
+      "frames": [],
+      "kind": "type_error",
+      "message": "File '$PROJ/src/missing.ts' not found. The file is in the program because: Part of 'files' list in tsconfig.json",
+      "origin": "build",
+      "raw_span": {
+        "end": 155,
+        "start": 0,
+        "stream": "stdout"
+      },
+      "site": null,
+      "test": null
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "tsc",
+  "incomplete": false,
+  "invocation": "build",
+  "lint_warnings": 0,
+  "min_evidence": "parsed",
+  "outcomes": [],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 0,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="2"><testcase classname="test_probe" name="test_passes_one" file="test_probe.py" line="3" time="0.000" /><testcase classname="test_probe" name="test_passes_two" file="test_probe.py" line="7" time="0.001"><failure message="AssertionError: wrong">def test_passes_two():
+&gt;       assert False
+E       AssertionError: wrong
+
+test_probe.py:8: AssertionError</failure></testcase><test

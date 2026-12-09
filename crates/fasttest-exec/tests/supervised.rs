@@ -151,6 +151,42 @@ fn stdin_eof_and_files_mode_0600() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// VAL-ADAPT1-014 (T10): a pre-seeded stale artifact (mtime before
+/// run start) is never collected as current; a file the child
+/// writes during the run still is.
+#[test]
+fn stale_artifact_not_collected() {
+    let _g = serial();
+    let dir = tempdir("stale");
+    let stale = dir.join("junit.xml");
+    std::fs::write(
+        &stale,
+        "<testsuites tests=\"9\" failures=\"0\">PASSING STALE</testsuites>\n",
+    )
+    .unwrap_or_else(|e| panic!("seed stale artifact: {e}"));
+    let mut spec = sh_spec("true", &dir);
+    spec.artifacts = vec![ArtifactSpec {
+        source: PathBuf::from("junit.xml"),
+        name: "junit.xml".to_string(),
+    }];
+    let out = run(&spec, &dir);
+    assert_eq!(out.artifacts.len(), 1);
+    assert!(
+        !out.artifacts[0].present,
+        "stale artifact from before run start must not be collected"
+    );
+    assert_eq!(out.artifacts[0].bytes, 0);
+    // Control: the child rewrites the file during the run.
+    let mut spec = sh_spec("printf '<testsuites>fresh</testsuites>' > junit.xml", &dir);
+    spec.artifacts = vec![ArtifactSpec {
+        source: PathBuf::from("junit.xml"),
+        name: "junit.xml".to_string(),
+    }];
+    let out = run(&spec, &dir);
+    assert!(out.artifacts[0].present, "fresh artifact must be collected");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// VAL-EXEC-003: on wall deadline the supervisor escalates
 /// SIGINT -> SIGTERM -> SIGKILL to the whole process group, rechecking
 /// liveness before each signal. A SIGINT/SIGTERM-ignoring grandchild in

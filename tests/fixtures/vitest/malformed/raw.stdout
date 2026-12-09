@@ -1,0 +1,5 @@
+
+ RUN  v5.1.2 /tmp/proj
+
+ ❯ tests/math.test.ts (2 tests | 1 failed)
+   × math suite > fails subtraction

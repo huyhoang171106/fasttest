@@ -12,7 +12,7 @@ use std::io;
 use std::os::unix::fs::OpenOptionsExt;
 #[cfg(unix)]
 use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
@@ -255,7 +255,29 @@ pub fn prepare_detached_supervisor() -> Result<(), ExecError> {
     Ok(())
 }
 
-fn collect_artifacts(spec: &CommandSpec, run_dir: &Path) -> Vec<FoundArtifact> {
+fn artifact_fresh(
+    source: &Path,
+    before: &std::collections::HashMap<PathBuf, Option<(u64, Option<std::time::SystemTime>)>>,
+) -> bool {
+    let now = std::fs::metadata(source).ok().filter(|m| m.is_file());
+    let Some(now) = now else { return false };
+    match before.get(source) {
+        // Absent before the run: anything present now is fresh.
+        Some(None) | None => true,
+        // Present before: accept only if the child changed it
+        // (mtime or size). Comparing against a pre-spawn snapshot
+        // instead of the wall clock is immune to coarse
+        // filesystem timestamps, which made a pure
+        // `mtime >= start` check flaky (VAL-ADAPT1-014).
+        Some(Some((len, modified))) => now.len() != *len || now.modified().ok() != *modified,
+    }
+}
+
+fn collect_artifacts(
+    spec: &CommandSpec,
+    run_dir: &Path,
+    before: &std::collections::HashMap<PathBuf, Option<(u64, Option<std::time::SystemTime>)>>,
+) -> Vec<FoundArtifact> {
     let mut out = Vec::with_capacity(spec.artifacts.len());
     for art in &spec.artifacts {
         let source = if art.source.is_absolute() {
@@ -263,7 +285,11 @@ fn collect_artifacts(spec: &CommandSpec, run_dir: &Path) -> Vec<FoundArtifact> {
         } else {
             spec.cwd.join(&art.source)
         };
-        let meta = std::fs::metadata(&source).ok().filter(|m| m.is_file());
+        // Stale artifacts (T10, VAL-ADAPT1-014): a fixed-path
+        // report left untouched by this run is never current.
+        let meta = std::fs::metadata(&source)
+            .ok()
+            .filter(|m| m.is_file() && artifact_fresh(&source, before));
         let (stored, present, bytes) = match meta {
             Some(m) => {
                 let dest_dir = run_dir.join("artifacts");
@@ -323,6 +349,23 @@ pub fn execute(
         let _ = rustix::process::set_child_subreaper(Some(rustix::process::getpid()));
     }
 
+    // Pre-spawn artifact snapshot for the stale check (T10).
+    let mut artifact_before: std::collections::HashMap<
+        PathBuf,
+        Option<(u64, Option<std::time::SystemTime>)>,
+    > = std::collections::HashMap::new();
+    for art in &spec.artifacts {
+        let source = if art.source.is_absolute() {
+            art.source.clone()
+        } else {
+            spec.cwd.join(&art.source)
+        };
+        let entry = std::fs::metadata(&source)
+            .ok()
+            .filter(|m| m.is_file())
+            .map(|m| (m.len(), m.modified().ok()));
+        artifact_before.insert(source, entry);
+    }
     let mut cmd = Command::new(&spec.argv[0]);
     cmd.args(&spec.argv[1..])
         .current_dir(&spec.cwd)
@@ -516,7 +559,7 @@ pub fn execute(
             (st, 0, remaining)
         };
 
-    let artifacts = collect_artifacts(spec, run_dir);
+    let artifacts = collect_artifacts(spec, run_dir, &artifact_before);
 
     Ok(ExecOutcome {
         exit,

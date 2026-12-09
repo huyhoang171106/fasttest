@@ -1,0 +1,6 @@
+src/params.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.
+src/params.ts(3,14): error TS2322: Type 'boolean' is not assignable to type 'number'.
+src/params.ts(4,14): error TS2322: Type 'null' is not assignable to type 'number'.
+src/params.ts(5,14): error TS2322: Type 'string' is not assignable to type 'number'.
+src/params.ts(7,14): error TS2322: Type 'never[]' is not assignable to type 'number'.
+src/params.ts(8,14): error TS2322: Type '{}' is not assignable to type 'number'.

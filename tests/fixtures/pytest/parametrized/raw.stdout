@@ -1,0 +1,23 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.1.1, pluggy-1.6.0
+rootdir: /tmp/fasttest-capture/pywork
+plugins: anyio-4.15.1
+collected 12 items
+
+test_probe.py ..s........F                                               [100%]
+
+=================================== FAILURES ===================================
+_____________________________ test_param_case[bad] _____________________________
+
+x = 'bad'
+
+    @pytest.mark.parametrize("x", [0, 1, 2, 3, 4, 5, 6, 7, "bad"])
+    def test_param_case(x):
+>       assert x != "bad"
+E       AssertionError: assert 'bad' != 'bad'
+
+test_probe.py:19: AssertionError
+------------- generated xml file: /tmp/fasttest-capture/junit.xml --------------
+=========================== short test summary info ============================
+FAILED test_probe.py::test_param_case[bad] - AssertionError: assert 'bad' != ...
+=================== 1 failed, 10 passed, 1 skipped in 0.02s ====================

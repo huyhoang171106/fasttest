@@ -1,0 +1,135 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "def test_üricode_テスト():\n       assert False, \"unicode ident failure ✓\"\nE       AssertionError: unicode ident failure ✓\nE       assert False\n\ntest_probe.py:18: AssertionError",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "test_probe.py",
+        "line": 17,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "test_probe.py",
+        "name": "test_üricode_テスト",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "def test_writes_non_utf8():\n        import os\n        os.write(1, b\"raw \\xff\\xfe bytes\\n\")\n       assert False, \"after non-utf8\"\nE       AssertionError: after non-utf8\nE       assert False\n\ntest_probe.py:24: AssertionError",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "test_probe.py",
+        "line": 21,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "test_probe.py",
+        "name": "test_writes_non_utf8",
+        "params": "",
+        "suite": []
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "pytest",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_probe.py",
+        "name": "test_passes_one",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_probe.py",
+        "name": "test_passes_two",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "skipped",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_probe.py",
+        "name": "test_skipped_one",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_probe.py",
+        "name": "test_üricode_テスト",
+        "params": "",
+        "suite": []
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_probe.py",
+        "name": "test_writes_non_utf8",
+        "params": "",
+        "suite": []
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 4,
+  "totals": {
+    "errored": 0,
+    "failed": 2,
+    "not_run": 0,
+    "passed": 2,
+    "skipped": 1,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

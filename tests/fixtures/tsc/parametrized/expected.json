@@ -1,0 +1,180 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": "TS2322",
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "parsed",
+        "outcome": "parsed"
+      },
+      "frames": [],
+      "kind": "type_error",
+      "message": "Type 'string' is not assignable to type 'number'.",
+      "origin": "build",
+      "raw_span": {
+        "end": 84,
+        "start": 0,
+        "stream": "stdout"
+      },
+      "site": {
+        "col": 14,
+        "file": "src/params.ts",
+        "line": 1,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "TS2322",
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "parsed",
+        "outcome": "parsed"
+      },
+      "frames": [],
+      "kind": "type_error",
+      "message": "Type 'boolean' is not assignable to type 'number'.",
+      "origin": "build",
+      "raw_span": {
+        "end": 170,
+        "start": 85,
+        "stream": "stdout"
+      },
+      "site": {
+        "col": 14,
+        "file": "src/params.ts",
+        "line": 3,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "TS2322",
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "parsed",
+        "outcome": "parsed"
+      },
+      "frames": [],
+      "kind": "type_error",
+      "message": "Type 'null' is not assignable to type 'number'.",
+      "origin": "build",
+      "raw_span": {
+        "end": 253,
+        "start": 171,
+        "stream": "stdout"
+      },
+      "site": {
+        "col": 14,
+        "file": "src/params.ts",
+        "line": 4,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "TS2322",
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "parsed",
+        "outcome": "parsed"
+      },
+      "frames": [],
+      "kind": "type_error",
+      "message": "Type 'string' is not assignable to type 'number'.",
+      "origin": "build",
+      "raw_span": {
+        "end": 338,
+        "start": 254,
+        "stream": "stdout"
+      },
+      "site": {
+        "col": 14,
+        "file": "src/params.ts",
+        "line": 5,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "TS2322",
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "parsed",
+        "outcome": "parsed"
+      },
+      "frames": [],
+      "kind": "type_error",
+      "message": "Type 'never[]' is not assignable to type 'number'.",
+      "origin": "build",
+      "raw_span": {
+        "end": 424,
+        "start": 339,
+        "stream": "stdout"
+      },
+      "site": {
+        "col": 14,
+        "file": "src/params.ts",
+        "line": 7,
+        "symbol": null
+      },
+      "test": null
+    },
+    {
+      "error_type": "TS2322",
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "parsed",
+        "outcome": "parsed"
+      },
+      "frames": [],
+      "kind": "type_error",
+      "message": "Type '{}' is not assignable to type 'number'.",
+      "origin": "build",
+      "raw_span": {
+        "end": 505,
+        "start": 425,
+        "stream": "stdout"
+      },
+      "site": {
+        "col": 14,
+        "file": "src/params.ts",
+        "line": 8,
+        "symbol": null
+      },
+      "test": null
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "tsc",
+  "incomplete": false,
+  "invocation": "build",
+  "lint_warnings": 0,
+  "min_evidence": "parsed",
+  "outcomes": [],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 0,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

@@ -1,0 +1,114 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [
+        {
+          "col": 19,
+          "file": "$PROJ/tests/math.test.ts",
+          "func": null,
+          "line": 5,
+          "origin": "unknown"
+        }
+      ],
+      "kind": "test_failure",
+      "message": "AssertionError: expected 2 to be 99 // Object.is equality\n    at $PROJ/tests/math.test.ts:5:19\n    at file://$PROJ/node_modules/vitest/dist/chunks/run.HASH.js:1695:35\n    at file://$PROJ/node_modules/vitest/dist/chunks/run.HASH.js:2864:26\n    at file://$PROJ/node_modules/vitest/dist/chunks/run.HASH.js:3402:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file://$PROJ/node_modules/vitest/dist/chunks/run.HASH.js:3397:10)\n    at file://$PROJ/node_modules/vitest/dist/chunks/run.HASH.js:3381:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file://$PROJ/node_modules/vitest/dist/chunks/run.HASH.js:3339:10)\n    at file://$PROJ/node_modules/vitest/dist/chunks/run.HASH.js:3989:64",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": 19,
+        "file": "$PROJ/tests/math.test.ts",
+        "line": 5,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/tests/math.test.ts",
+        "name": "adds numbers",
+        "params": "",
+        "suite": [
+          "math suite"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "vitest",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/tests/math.test.ts",
+        "name": "adds numbers",
+        "params": "",
+        "suite": [
+          "math suite"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/tests/math.test.ts",
+        "name": "uppercases strings",
+        "params": "",
+        "suite": [
+          "math suite"
+        ]
+      }
+    },
+    {
+      "outcome": "skipped",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/tests/math.test.ts",
+        "name": "skipped case",
+        "params": "",
+        "suite": [
+          "math suite"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/tests/math.test.ts",
+        "name": "top level passes",
+        "params": "",
+        "suite": []
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 3,
+  "totals": {
+    "errored": 0,
+    "failed": 1,
+    "not_run": 0,
+    "passed": 2,
+    "skipped": 1,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

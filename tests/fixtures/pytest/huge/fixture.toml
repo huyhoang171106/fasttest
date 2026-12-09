@@ -1,0 +1,10 @@
+framework = "pytest"
+case = "huge"
+runner = "pytest"
+runner_version = "pytest 9.1.1"
+command = "pytest -o junit_family=xunit1 --junitxml=<run>/junit.xml -rfE test_huge.py"
+captured_at = "2026-12-09"
+exit_kind = "code:1"
+invocation = "test"
+doctests_present = false
+notes = "1200 passing + 2 failing generated tests"

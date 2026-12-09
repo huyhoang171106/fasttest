@@ -1,0 +1,10 @@
+framework = "pytest"
+case = "empty"
+runner = "pytest"
+runner_version = "pytest 9.1.1"
+command = "pytest -o junit_family=xunit1 --junitxml=<run>/junit.xml -rfE emptydir"
+captured_at = "2026-12-09"
+exit_kind = "code:5"
+invocation = "test"
+doctests_present = false
+notes = "zero tests collected (exit 5)"

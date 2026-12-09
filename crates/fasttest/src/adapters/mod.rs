@@ -8,8 +8,12 @@
 //! detections are never rewritten here (text fallback, Tier 3).
 
 pub mod cargo;
+pub mod generic;
 pub mod igl;
 pub mod nextest;
+pub mod pytest;
+pub mod tsc;
+pub mod vitest;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -47,6 +51,10 @@ pub struct Detection {
     pub subcommand: String,
     /// Index in argv just past the subcommand (user args start here).
     pub args_from: usize,
+    /// Program tokens before the subcommand (e.g. `["python", "-m",
+    /// "pytest"]`, or the whole wrapper argv for Wrapper kinds).
+    /// Lets `plan` preserve the user's chosen launcher.
+    pub prefix: Vec<OsString>,
 }
 
 /// What `plan` needs beyond the detection.
@@ -114,19 +122,47 @@ pub trait Adapter: Sync {
     /// Flags whose presence in user args suppresses fasttest's own
     /// injection (ADR-005 collision rule).
     fn output_flags(&self) -> &'static [&'static str];
+    /// ADR-005 injection tier for this detection (shown by
+    /// `--explain`): 1 argv rewrite (Exact), 2 env/tool-config,
+    /// 3 text fallback. pytest overrides Wrapper to 2
+    /// (`PYTEST_ADDOPTS`); the default maps Exact->1, Wrapper->3.
+    fn injection_tier(&self, d: &Detection) -> u8 {
+        match d.kind {
+            DetectionKind::Exact => 1,
+            DetectionKind::Wrapper => 3,
+        }
+    }
     fn parser(&self) -> &'static dyn Parser;
 }
 
-fn construction() -> [&'static dyn Adapter; 3] {
+fn construction() -> [&'static dyn Adapter; 7] {
     static CARGO: cargo::CargoAdapter = cargo::CargoAdapter;
     static NEXTTEST: nextest::NextestAdapter = nextest::NextestAdapter;
     static IGL: igl::IglAdapter = igl::IglAdapter;
-    [&CARGO, &NEXTTEST, &IGL]
+    static PYTEST: pytest::PytestAdapter = pytest::PytestAdapter;
+    static VITEST: vitest::VitestAdapter = vitest::VitestAdapter;
+    static TSC: tsc::TscAdapter = tsc::TscAdapter;
+    static GENERIC: generic::GenericAdapter = generic::GenericAdapter;
+    [&CARGO, &NEXTTEST, &IGL, &PYTEST, &VITEST, &TSC, &GENERIC]
 }
 
-/// Static adapter registry (Tier-1 Rust runners; no dynamic loading).
-pub fn registry() -> [&'static dyn Adapter; 3] {
+/// Static adapter registry (Tier-1 runners; Generic last so
+/// specific runners win auto-detection; no dynamic loading).
+pub fn registry() -> [&'static dyn Adapter; 7] {
     construction()
+}
+
+/// Find the first Exact detection across the registry (Generic,
+/// last, matches anything). Used by `wrap`-style fallbacks.
+pub fn detect_any(argv: &[OsString], m: &ManifestSnapshot) -> Option<Detection> {
+    registry()
+        .into_iter()
+        .filter_map(|a| a.detect(argv, m))
+        .find(|d| d.kind == DetectionKind::Exact && d.framework != Framework::Generic)
+        .or_else(|| {
+            static GENERIC: generic::GenericAdapter = generic::GenericAdapter;
+            GENERIC.detect(argv, m).filter(|_| !argv.is_empty())
+        })
 }
 
 /// Find an adapter by framework.
@@ -251,6 +287,28 @@ pub fn spec(argv: Vec<OsString>, req: &PlanReq) -> CommandSpec {
 
 pub fn os(v: &str) -> OsString {
     OsString::from(v)
+}
+
+/// Test helper: a PlanReq rooted in a per-pid temp dir.
+#[cfg(test)]
+pub(crate) fn test_req(args: &[&str]) -> (PlanReq, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("fasttest-adapters-test-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    (
+        PlanReq {
+            root: dir.clone(),
+            user_args: args.iter().map(OsString::from).collect(),
+            timeout: Duration::from_secs(60),
+            max_raw_bytes: 1024,
+        },
+        dir,
+    )
+}
+
+/// Test helper: injection tier of a detection.
+#[cfg(test)]
+pub(crate) fn detection_tier_for_test(a: &dyn Adapter, d: &Detection) -> u8 {
+    a.injection_tier(d)
 }
 
 #[cfg(test)]

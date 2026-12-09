@@ -116,6 +116,41 @@ compile, workspace `package_id` fragments may be version-only. Built
 binary e2e (`run`/`verify` for the three Rust runners) recorded in the
 feature handoff; full CLI/MCP surfaces remain with later features.
 
+**Adapter slice (pytest/vitest/tsc/Generic, VAL-ADAPT1-004/005/006/007/009/010/011/012/013/014/015):**
+real-runner fixtures captured by `tests/fixtures/capture-pyjs.sh`
+(pytest 9.1.1, vitest 5.1.2, tsc 5.9.3, python3 for wrap; JS via
+fixture-local `npm install` in scratch copies only, templates under
+`tests/fixtures/projects/{python-single,js-vitest,ts-single}`; 40 cases
+incl. pass/fail/multi-fail-same-root/collection/timeout-partial/empty/
+malformed/huge/parametrized/unicode per framework, only `*/malformed/*`
+hand-written); goldens in `adapters_golden.rs` (`pytest_goldens`,
+`vitest_goldens`, `tsc_goldens`, `generic_goldens`,
+`pytest_rerun_ids_from_rfe`, `tier1_fixture_matrix_present`).
+ADR-021 rules verified live, with two corrections to the probe text:
+pytest 9 usage errors exit **4** (SIGINT still exits 2 with a
+nameless testcase; collection errors exit 2 with a module-stem
+`<error>` testcase reclassified to `Collection` via the
+`ERROR collecting` line), and tsc exits **2** on type errors / **1**
+on option errors. vitest 5.1.2 JSON keeps the Jest-like shape;
+empty runs exit 1 with zero tests (-> `NoTests`). Rerun ids come
+from `-rfE` (JUnit classname canonicalized onto node-id shape so
+pass/fail share one TestId); suites are canonicalized by dropping
+the module-stem prefix of dotted classnames. Injection tiers:
+Exact argv rewrite (pytest xunit1+`-rfE`+run-dir junitxml+
+faulthandler `wall-15s`; vitest dual reporter with run-dir
+`--outputFile` and upward `.bin` resolution; tsc `--pretty false`
+with upward `.bin` search, never `npx`), tier-2 `PYTEST_ADDOPTS`
+for wrappers, tier-3 text fallback otherwise; `--explain` prints
+tier/argv/env/artifacts and spawns nothing. Collision: user
+`--junitxml`/`--reporter`/`--outputFile`/`--pretty` (argv or
+`addopts` in pyproject/pytest.ini/tox.ini/setup.cfg) never
+overridden; outside-root artifacts dropped (T2). Stale fixed-path
+artifacts are rejected by a pre-spawn snapshot in exec (T10;
+mtime-vs-wallclock proved flaky on coarse timestamps). Wrap is
+heuristic-evidence + Wrap scope: pass exits 7, never verified.
+Built-binary e2e recorded in the feature handoff (pytest/vitest/
+tsc pass+fail, wrap pass=7/fail=1, explain, stale-timeout).
+
 - [ ] All goldens pass.
 - [x] 50 identical failures produce 1 group with count 50.
   (Distillation core: `group_diagnostics` in
@@ -145,7 +180,12 @@ feature handoff; full CLI/MCP surfaces remain with later features.
 - [ ] Rerun of pytest, cargo, nextest and vitest reruns exactly the failed ids.
   (Rust slice: rerun argv built & unit-tested incl. T11 hostile-id
   rejection and nextest `-E test(=…)` filter injection safety;
-  e2e rerun syntax probed live against the real runners.)
+  e2e rerun syntax probed live against the real runners.
+  Py/JS slice: pytest rerun rebuilds `-rfE` node ids (from stored
+  TestIds) after `--` with hostile leading-dash ids rejected;
+  vitest rerun uses file filters + regex-escaped `-t` patterns;
+  both unit-tested with hostile ids `[-x, --config=…, a;rm]`.
+  Live rerun execution rides with the CLI `rerun` surface.)
 
 Scope: adapters for cargo, nextest, igl, pytest, vitest, tsc and Generic
 (shared JUnit parser, ADR-021 rules); grouping/rank/redaction/budget;

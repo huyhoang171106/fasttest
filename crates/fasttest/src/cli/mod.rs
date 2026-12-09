@@ -1,9 +1,11 @@
 //! CLI front end (calls only `service`, ARCHITECTURE §1 — the
 //! verify.sh boundary gate enforces it).
 //!
-//! This slice implements `run` / `verify` for the Tier-1 Rust
-//! runners (`--runner cargo|nextest|igl`) end-to-end. The full
-//! CONTRACTS §1 surface lands with the CLI feature.
+//! This slice implements `run` / `verify` for the Tier-1
+//! runners (`--runner cargo|nextest|igl|pytest|vitest|tsc`)
+//! end-to-end plus `wrap` for ad-hoc commands (always
+//! unverified, VAL-ADAPT1-007) and `--explain` plan printing.
+//! The full CONTRACTS §1 surface lands with the CLI feature.
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -15,7 +17,7 @@ use fasttest_core::{Framework, InvocationKind};
 use crate::adapters::{Detection, DetectionKind};
 use crate::service::{RunRequest, render::render_json};
 
-const USAGE: &str = "usage: fasttest <run|verify> --json --runner <cargo|nextest|igl> [--root <dir>] [--state-dir <dir>] [--timeout <90s|5m|1h>] [--allow-unverified] [--summary-max-bytes <n>] [-- <runner args...>]";
+const USAGE: &str = "usage: fasttest <run|verify> --json --runner <cargo|nextest|igl|pytest|vitest|tsc> [--explain] [--root <dir>] [--state-dir <dir>] [--timeout <90s|5m|1h>] [--allow-unverified] [--summary-max-bytes <n>] [-- <runner args...>]\n       fasttest wrap --json [--root <dir>] [-- <argv...>]";
 
 fn eprint_line(s: &str) {
     let mut err = std::io::stderr().lock();
@@ -51,6 +53,7 @@ struct Parsed {
     state_dir: Option<PathBuf>,
     timeout: Duration,
     allow_unverified: bool,
+    explain: bool,
     summary_max: usize,
     max_raw: u64,
     user_args: Vec<OsString>,
@@ -61,15 +64,17 @@ fn parse_args(args: &[OsString]) -> Result<Parsed, String> {
         return Err(USAGE.to_owned());
     }
     let command = args[1].to_string_lossy().into_owned();
-    if command != "run" && command != "verify" {
+    if command != "run" && command != "verify" && command != "wrap" {
         return Err(format!("unknown command {command:?}\n{USAGE}"));
     }
+    let is_wrap = command == "wrap";
     let mut json = false;
     let mut runner: Option<Framework> = None;
     let mut root = std::env::current_dir().map_err(|e| e.to_string())?;
     let mut state_dir: Option<PathBuf> = None;
     let mut timeout = Duration::from_secs(30 * 60);
     let mut allow_unverified = false;
+    let mut explain = false;
     let mut summary_max = 4096usize;
     let mut max_raw = 64 * 1024 * 1024u64;
     let mut user_args: Vec<OsString> = Vec::new();
@@ -83,6 +88,7 @@ fn parse_args(args: &[OsString]) -> Result<Parsed, String> {
                 break;
             }
             "--json" => json = true,
+            "--explain" => explain = true,
             "--allow-unverified" => allow_unverified = true,
             "--quiet" => {}
             "--runner"
@@ -103,9 +109,15 @@ fn parse_args(args: &[OsString]) -> Result<Parsed, String> {
                             "cargo" => Framework::Cargo,
                             "nextest" => Framework::Nextest,
                             "igl" => Framework::Igl,
+                            "pytest" => Framework::Pytest,
+                            "vitest" => Framework::Vitest,
+                            "tsc" => Framework::Tsc,
+                            "generic" => {
+                                return Err("generic is CLI-only via `fasttest wrap`".to_owned());
+                            }
                             other => {
                                 return Err(format!(
-                                    "unsupported runner {other:?} (this slice: cargo|nextest|igl)"
+                                    "unsupported runner {other:?} (this slice: cargo|nextest|igl|pytest|vitest|tsc)"
                                 ));
                             }
                         });
@@ -131,6 +143,9 @@ fn parse_args(args: &[OsString]) -> Result<Parsed, String> {
                         "cargo" => Framework::Cargo,
                         "nextest" => Framework::Nextest,
                         "igl" => Framework::Igl,
+                        "pytest" => Framework::Pytest,
+                        "vitest" => Framework::Vitest,
+                        "tsc" => Framework::Tsc,
                         x => return Err(format!("unsupported runner {x:?}")),
                     });
                 } else if let Some(v) = other.strip_prefix("--timeout=") {
@@ -146,11 +161,19 @@ fn parse_args(args: &[OsString]) -> Result<Parsed, String> {
         }
         i += 1;
     }
-    let runner = runner.ok_or_else(|| format!("--runner is required in this slice\n{USAGE}"))?;
+    let runner = if is_wrap {
+        Framework::Generic
+    } else {
+        runner.ok_or_else(|| format!("--runner is required in this slice\n{USAGE}"))?
+    };
+    if is_wrap && user_args.is_empty() {
+        return Err(format!("wrap needs a command after --\n{USAGE}"));
+    }
     Ok(Parsed {
         command,
         json,
         runner,
+        explain,
         root,
         state_dir,
         timeout,
@@ -168,37 +191,112 @@ fn parse_args(args: &[OsString]) -> Result<Parsed, String> {
 /// `test|build|check|clippy` token is the subcommand; nextest
 /// consumes an optional `run`.
 fn build_detection(p: &Parsed) -> (Detection, Vec<OsString>) {
-    let mut rest = p.user_args.clone();
-    // Strip leading program tokens (`cargo`, `cargo nextest`, `igl`…).
-    for _ in 0..2 {
-        let first = rest
-            .first()
-            .map(|a| {
-                let s = a.to_string_lossy();
-                s.rsplit('/').next().unwrap_or(&s).to_owned()
-            })
-            .unwrap_or_default();
-        match first.as_str() {
-            "cargo" | "igl" | "nextest" | "cargo-nextest" => {
-                rest.remove(0);
-                let second = rest
+    // wrap: the whole argv is the command; plan passes it through.
+    if p.runner == Framework::Generic {
+        return (
+            Detection {
+                kind: DetectionKind::Exact,
+                framework: Framework::Generic,
+                invocation: InvocationKind::Build,
+                subcommand: "wrap".to_owned(),
+                args_from: 1,
+                prefix: p
+                    .user_args
                     .first()
-                    .map(|a| a.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                if first == "cargo" && second == "nextest" {
+                    .map(|a| vec![a.clone()])
+                    .unwrap_or_default(),
+            },
+            p.user_args.clone(),
+        );
+    }
+    let mut rest = p.user_args.clone();
+    let mut prefix: Vec<OsString> = Vec::new();
+    // Consume a leading launcher the user repeated (`cargo test`,
+    // `python3 -m pytest`, `vitest run`, `tsc`…).
+    let head = rest
+        .first()
+        .map(|a| {
+            a.to_string_lossy()
+                .rsplit('/')
+                .next()
+                .unwrap_or("")
+                .to_owned()
+        })
+        .unwrap_or_default();
+    let second = rest
+        .get(1)
+        .map(|a| a.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let third = rest
+        .get(2)
+        .map(|a| a.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match p.runner {
+        Framework::Pytest => {
+            if head == "pytest" || head == "py.test" {
+                prefix.push(rest.remove(0));
+            } else if ((head == "python" || head == "python3")
+                && second == "-m"
+                && third == "pytest")
+                || (head == "uv" && second == "run" && third == "pytest")
+            {
+                prefix.extend(rest.drain(..3));
+            }
+            if prefix.is_empty() {
+                prefix.push(OsString::from("pytest"));
+            }
+        }
+        Framework::Vitest => {
+            if head == "vitest" {
+                prefix.push(rest.remove(0));
+                if rest.first().is_some_and(|a| a.to_string_lossy() == "run") {
                     rest.remove(0);
                 }
+            } else {
+                prefix.push(OsString::from("vitest"));
             }
-            _ => break,
         }
-    }
-    let (subcommand, invocation, args_from) = match p.runner {
+        Framework::Tsc => {
+            if head == "tsc" || head == "tsc.cmd" {
+                prefix.push(rest.remove(0));
+            } else {
+                prefix.push(OsString::from("tsc"));
+            }
+        }
         Framework::Nextest => {
+            if head == "cargo" {
+                prefix.push(rest.remove(0));
+                if rest
+                    .first()
+                    .is_some_and(|a| a.to_string_lossy() == "nextest")
+                {
+                    prefix.push(rest.remove(0));
+                }
+            } else if head == "nextest" || head == "cargo-nextest" {
+                prefix.push(rest.remove(0));
+            }
             if rest.first().is_some_and(|a| a.to_string_lossy() == "run") {
                 rest.remove(0);
             }
-            ("run".to_owned(), InvocationKind::Test, 3usize)
+            if prefix.is_empty() {
+                prefix = vec![OsString::from("cargo"), OsString::from("nextest")];
+            }
         }
+        Framework::Cargo | Framework::Igl => {
+            if head == "cargo" || head == "igl" {
+                prefix.push(rest.remove(0));
+            }
+            if prefix.is_empty() {
+                prefix.push(OsString::from(match p.runner {
+                    Framework::Cargo => "cargo",
+                    _ => "igl",
+                }));
+            }
+        }
+        _ => {}
+    }
+    let (subcommand, invocation) = match p.runner {
+        Framework::Nextest => ("run".to_owned(), InvocationKind::Test),
         Framework::Cargo | Framework::Igl => {
             let first = rest
                 .first()
@@ -213,9 +311,10 @@ fn build_detection(p: &Parsed) -> (Detection, Vec<OsString>) {
             if ["test", "build", "check", "clippy"].contains(&first.as_str()) {
                 rest.remove(0);
             }
-            (sub.to_owned(), inv, 2usize)
+            (sub.to_owned(), inv)
         }
-        _ => ("test".to_owned(), InvocationKind::Test, 2usize),
+        Framework::Tsc => (String::new(), InvocationKind::Build),
+        _ => (String::new(), InvocationKind::Test),
     };
     (
         Detection {
@@ -223,7 +322,8 @@ fn build_detection(p: &Parsed) -> (Detection, Vec<OsString>) {
             framework: p.runner,
             invocation,
             subcommand,
-            args_from,
+            args_from: prefix.len(),
+            prefix,
         },
         rest,
     )
@@ -255,6 +355,18 @@ pub fn main_entry(args: Vec<OsString>) -> i32 {
         verify,
         allow_unverified: parsed.allow_unverified,
     };
+    if parsed.explain && parsed.command != "wrap" {
+        return match crate::service::explain(&req) {
+            Ok(text) => {
+                out_line(text.trim_end());
+                0
+            }
+            Err(e) => {
+                eprint_line(&format!("error: {e}"));
+                3
+            }
+        };
+    }
     match crate::service::run(&req) {
         Ok(outcome) => {
             let code = outcome.status.exit_code() as i32;

@@ -1,0 +1,38 @@
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/unicode.test.ts > ünicode suite ✓ > writes non-utf8 then fails
+AssertionError: expected 1 to be 2 // Object.is equality
+
+- Expected
++ Received
+
+- 2
++ 1
+
+ ❯ tests/unicode.test.ts:10:15
+      8|   it('writes non-utf8 then fails', () => {
+      9|     process.stdout.write(Buffer.from([0xff, 0xfe, 0x0a]));
+     10|     expect(1).toBe(2);
+       |               ^
+     11|   });
+     12|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/unicode.test.ts > ünicode suite ✓ > unicode message failure
+AssertionError: expected 'héllo' to be 'wörld ✓' // Object.is equality
+
+Expected: "wörld ✓"
+Received: "héllo"
+
+ ❯ tests/unicode.test.ts:14:21
+     12|
+     13|   it('unicode message failure', () => {
+     14|     expect('héllo').toBe('wörld ✓');
+       |                     ^
+     15|   });
+     16| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+

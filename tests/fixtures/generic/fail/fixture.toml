@@ -1,0 +1,10 @@
+framework = "generic"
+case = "fail"
+runner = "python3"
+runner_version = "Python 3.12.3"
+command = "python3 gen.py"
+captured_at = "2026-12-09"
+exit_kind = "code:1"
+invocation = "build"
+doctests_present = false
+notes = "wrap heuristic capture (rm -rf scratch script)"

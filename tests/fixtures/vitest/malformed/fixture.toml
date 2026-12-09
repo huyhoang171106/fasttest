@@ -1,0 +1,10 @@
+framework = "vitest"
+case = "malformed"
+runner = "vitest"
+runner_version = "vitest/5.1.2 linux-x64 node-v24.21.0"
+command = "vitest run --reporter=default --reporter=json --outputFile=<run>/vitest.json (hand-written truncated)"
+captured_at = "2026-12-09"
+exit_kind = "code:1"
+invocation = "test"
+doctests_present = false
+notes = "hand-written truncated JSON artifact"

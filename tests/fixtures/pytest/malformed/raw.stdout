@@ -1,0 +1,6 @@
+============================= test session starts ==============================
+collected 2 items
+
+test_probe.py .F
+FAILED test_probe.py::test_passes_two - AssertionError: wrong
+1 failed, 1 passed in 0.01s

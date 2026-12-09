@@ -11,8 +11,12 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use fasttest_core::adapters::cargo::CargoParser;
+use fasttest_core::adapters::generic::GenericParser;
 use fasttest_core::adapters::igl::IglParser;
 use fasttest_core::adapters::nextest::NextestParser;
+use fasttest_core::adapters::pytest::PytestParser;
+use fasttest_core::adapters::tsc::TscParser;
+use fasttest_core::adapters::vitest::VitestParser;
 use fasttest_core::{
     ArtifactInput, DeriveInput, ExitInfo, InvocationKind, ParseCtx, Parser, RunStatus, ScopeKind,
 };
@@ -104,9 +108,17 @@ fn parser_for(fw: &str) -> &'static dyn Parser {
     static CARGO: CargoParser = CargoParser;
     static NEXTTEST: NextestParser = NextestParser;
     static IGL: IglParser = IglParser;
+    static PYTEST: PytestParser = PytestParser;
+    static VITEST: VitestParser = VitestParser;
+    static TSC: TscParser = TscParser;
+    static GENERIC: GenericParser = GenericParser;
     match fw {
         "nextest" | "junit" => &NEXTTEST,
         "igl" => &IGL,
+        "pytest" => &PYTEST,
+        "vitest" => &VITEST,
+        "tsc" => &TSC,
+        "generic" => &GENERIC,
         _ => &CARGO,
     }
 }
@@ -122,10 +134,23 @@ fn normalize_str(s: &str) -> String {
             "hash regex",
         )
     });
-    let root = ROOT.get_or_init(|| must(Regex::new(r"/tmp/fasttest-capture/work"), "root regex"));
+    let root = ROOT.get_or_init(|| {
+        must(
+            Regex::new(r"/tmp/fasttest-capture/[A-Za-z0-9_.-]+|/tmp/proj\b"),
+            "root regex",
+        )
+    });
+    static VHASH: OnceLock<Regex> = OnceLock::new();
+    let vhash = VHASH.get_or_init(|| {
+        must(
+            Regex::new(r"run\.[A-Za-z0-9_-]{6,}\.js"),
+            "vitest hash regex",
+        )
+    });
     let s = pid.replace_all(s, "thread '$1' (PID)").into_owned();
     let s = hash.replace_all(&s, "$1-HASH").into_owned();
-    root.replace_all(&s, "$PROJ").into_owned()
+    let s = vhash.replace_all(&s, "run.HASH.js").into_owned();
+    root.replace_all(&s, "$$PROJ").into_owned()
 }
 
 fn normalize(v: &Value) -> Value {
@@ -152,8 +177,13 @@ fn projection(fw: &str, fx: &Fixture) -> Value {
     let mut se = Cursor::new(fx.stderr.clone());
     let res = parser.parse(&mut so, &mut se, &ctx);
 
+    let scope_kind = if fw == "generic" {
+        ScopeKind::Wrap
+    } else {
+        ScopeKind::Full
+    };
     let status = RunStatus::derive(DeriveInput {
-        scope_kind: ScopeKind::Full,
+        scope_kind,
         candidate_verdict: res.candidate_verdict,
         min_evidence: res.min_evidence,
         exit_agreement: res.exit_agreement,
@@ -483,6 +513,322 @@ fn junit_goldens() {
         1,
         "parse_error",
     );
+}
+
+#[test]
+fn pytest_goldens() {
+    check("pytest", "pass", 2, 0, 1, "passed", true, 0, "");
+    check("pytest", "fail", 1, 1, 1, "failed", false, 1, "");
+    check(
+        "pytest",
+        "multi-fail-same-root",
+        0,
+        2,
+        1,
+        "failed",
+        false,
+        1,
+        "",
+    );
+    check("pytest", "collection", 0, 0, 0, "failed", false, 1, "");
+    check("pytest", "unicode", 2, 2, 1, "failed", false, 1, "");
+    check("pytest", "parametrized", 10, 1, 1, "failed", false, 1, "");
+    check("pytest", "huge", 1200, 2, 0, "failed", false, 1, "");
+    check("pytest", "empty", 0, 0, 0, "no_tests", false, 5, "");
+    check(
+        "pytest",
+        "timeout-partial",
+        0,
+        0,
+        0,
+        "timeout",
+        false,
+        4,
+        "junit_missing_text_fallback",
+    );
+    check(
+        "pytest",
+        "malformed",
+        1,
+        1,
+        0,
+        "failed",
+        false,
+        1,
+        "parse_error",
+    );
+}
+
+/// VAL-ADAPT1-004: rerun ids come from `-rfE` lines, so a class
+/// test's stored TestId reconstructs the node id (JUnit classname
+/// is dotted and cannot).
+#[test]
+fn pytest_rerun_ids_from_rfe() {
+    let (fx, _) = read_fixture("pytest", "fail");
+    let actual = projection("pytest", &fx);
+    let outcomes = actual["outcomes"]
+        .as_array()
+        .unwrap_or_else(|| panic!("outcomes"));
+    let failed: Vec<&Value> = outcomes
+        .iter()
+        .filter(|o| o["outcome"] == "failed")
+        .collect();
+    assert_eq!(failed.len(), 1);
+    let t = &failed[0]["test"];
+    assert_eq!(t["file"], "test_probe.py");
+    assert_eq!(t["name"], "test_passes_two");
+    // The -rfE node id for the parametrized case keeps params.
+    let (fx2, _) = read_fixture("pytest", "parametrized");
+    let actual2 = projection("pytest", &fx2);
+    let outs2 = actual2["outcomes"]
+        .as_array()
+        .unwrap_or_else(|| panic!("outcomes"));
+    let bad: Vec<&Value> = outs2
+        .iter()
+        .filter(|o| o["test"]["params"] == "bad")
+        .collect();
+    assert_eq!(bad.len(), 1, "parametrized params preserved separately");
+}
+
+#[test]
+fn vitest_goldens() {
+    check("vitest", "pass", 3, 0, 1, "passed", true, 0, "");
+    check("vitest", "fail", 2, 1, 1, "failed", false, 1, "");
+    check(
+        "vitest",
+        "multi-fail-same-root",
+        1,
+        2,
+        1,
+        "failed",
+        false,
+        1,
+        "",
+    );
+    check("vitest", "collection", 0, 0, 0, "failed", false, 1, "");
+    check("vitest", "unicode", 1, 2, 0, "failed", false, 1, "");
+    check("vitest", "parametrized", 8, 1, 0, "failed", false, 1, "");
+    check("vitest", "huge", 1200, 2, 0, "failed", false, 1, "");
+    check("vitest", "empty", 0, 0, 0, "no_tests", false, 5, "");
+    check(
+        "vitest",
+        "timeout-partial",
+        0,
+        0,
+        0,
+        "timeout",
+        false,
+        4,
+        "artifact_missing_text_fallback",
+    );
+    check(
+        "vitest",
+        "malformed",
+        0,
+        0,
+        0,
+        "failed",
+        false,
+        1,
+        "parse_error",
+    );
+}
+
+#[test]
+fn tsc_goldens() {
+    check("tsc", "pass", 0, 0, 0, "passed", true, 0, "");
+    check("tsc", "fail", 0, 0, 0, "failed", false, 1, "");
+    check(
+        "tsc",
+        "multi-fail-same-root",
+        0,
+        0,
+        0,
+        "failed",
+        false,
+        1,
+        "",
+    );
+    check("tsc", "collection", 0, 0, 0, "failed", false, 1, "");
+    check("tsc", "empty", 0, 0, 0, "failed", false, 1, "");
+    check("tsc", "unicode", 0, 0, 0, "failed", false, 1, "");
+    check("tsc", "parametrized", 0, 0, 0, "failed", false, 1, "");
+    check("tsc", "huge", 0, 0, 0, "failed", false, 1, "");
+    check("tsc", "timeout-partial", 0, 0, 0, "timeout", false, 4, "");
+    check("tsc", "malformed", 0, 0, 0, "failed", false, 1, "");
+}
+
+#[test]
+fn generic_goldens() {
+    // Wrap scope + heuristic evidence: a pass exits 7, never 0.
+    check(
+        "generic",
+        "pass",
+        0,
+        0,
+        0,
+        "passed",
+        false,
+        7,
+        "heuristic_evidence",
+    );
+    check("generic", "empty", 0, 0, 0, "passed", false, 7, "");
+    check("generic", "fail", 0, 0, 0, "failed", false, 1, "");
+    check(
+        "generic",
+        "multi-fail-same-root",
+        0,
+        0,
+        0,
+        "failed",
+        false,
+        1,
+        "",
+    );
+    check("generic", "collection", 0, 0, 0, "failed", false, 1, "");
+    check("generic", "unicode", 0, 0, 0, "failed", false, 1, "");
+    check("generic", "parametrized", 0, 0, 0, "failed", false, 1, "");
+    check("generic", "huge", 0, 0, 0, "failed", false, 1, "");
+    check(
+        "generic",
+        "timeout-partial",
+        0,
+        0,
+        0,
+        "timeout",
+        false,
+        4,
+        "",
+    );
+    check("generic", "malformed", 0, 0, 0, "failed", false, 1, "");
+}
+
+/// VAL-ADAPT1-009: every Tier-1 framework carries the full case
+/// matrix with version-stamped fixture.toml files (only
+/// `malformed/` may be hand-written).
+#[test]
+fn tier1_fixture_matrix_present() {
+    let matrix: &[(&str, &[&str])] = &[
+        (
+            "cargo",
+            &[
+                "pass",
+                "fail",
+                "multi-fail-same-root",
+                "collection",
+                "timeout-partial",
+                "empty",
+                "malformed",
+                "huge",
+                "parametrized",
+                "unicode",
+            ],
+        ),
+        (
+            "nextest",
+            &[
+                "pass",
+                "fail",
+                "multi",
+                "collection",
+                "timeout-partial",
+                "empty",
+                "malformed",
+                "huge",
+                "parametrized",
+                "unicode",
+            ],
+        ),
+        (
+            "igl",
+            &[
+                "pass",
+                "fail",
+                "multi-fail-same-root",
+                "collection",
+                "timeout-partial",
+                "empty",
+                "malformed",
+                "huge",
+                "parametrized",
+                "unicode",
+            ],
+        ),
+        (
+            "pytest",
+            &[
+                "pass",
+                "fail",
+                "multi-fail-same-root",
+                "collection",
+                "timeout-partial",
+                "empty",
+                "malformed",
+                "huge",
+                "parametrized",
+                "unicode",
+            ],
+        ),
+        (
+            "vitest",
+            &[
+                "pass",
+                "fail",
+                "multi-fail-same-root",
+                "collection",
+                "timeout-partial",
+                "empty",
+                "malformed",
+                "huge",
+                "parametrized",
+                "unicode",
+            ],
+        ),
+        (
+            "tsc",
+            &[
+                "pass",
+                "fail",
+                "multi-fail-same-root",
+                "collection",
+                "timeout-partial",
+                "empty",
+                "malformed",
+                "huge",
+                "parametrized",
+                "unicode",
+            ],
+        ),
+        (
+            "generic",
+            &[
+                "pass",
+                "fail",
+                "multi-fail-same-root",
+                "collection",
+                "timeout-partial",
+                "empty",
+                "malformed",
+                "huge",
+                "parametrized",
+                "unicode",
+            ],
+        ),
+    ];
+    for (fw, cases) in matrix {
+        for case in *cases {
+            let dir = fixtures_root().join(fw).join(case);
+            assert!(dir.is_dir(), "{fw}/{case} missing");
+            for f in ["raw.stdout", "raw.stderr", "fixture.toml"] {
+                assert!(dir.join(f).exists(), "{fw}/{case}/{f} missing");
+            }
+            let toml = std::fs::read_to_string(dir.join("fixture.toml"))
+                .unwrap_or_else(|e| panic!("{fw}/{case} fixture.toml: {e}"));
+            for key in ["runner_version", "command", "captured_at", "exit_kind"] {
+                assert!(toml.contains(key), "{fw}/{case} fixture.toml lacks {key}");
+            }
+        }
+    }
 }
 
 /// VAL-ADAPT1-008: the same JUnit bytes parsed directly and through

@@ -1,0 +1,33 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.1.1, pluggy-1.6.0
+rootdir: /tmp/fasttest-capture/pywork
+plugins: anyio-4.15.1
+collected 3 items
+
+test_probe.py FFs                                                        [100%]
+
+=================================== FAILURES ===================================
+_______________________________ test_passes_one ________________________________
+
+    def test_passes_one():
+>       assert 1 + 1 == 30, "first failure"
+E       AssertionError: first failure
+E       assert (1 + 1) == 30
+
+test_probe.py:5: AssertionError
+_______________________________ test_passes_two ________________________________
+
+    def test_passes_two():
+>       assert "a".upper() == "Z", "second failure"
+E       AssertionError: second failure
+E       assert 'A' == 'Z'
+E         
+E         - Z
+E         + A
+
+test_probe.py:9: AssertionError
+------------- generated xml file: /tmp/fasttest-capture/junit.xml --------------
+=========================== short test summary info ============================
+FAILED test_probe.py::test_passes_one - AssertionError: first failure
+FAILED test_probe.py::test_passes_two - AssertionError: second failure
+========================= 2 failed, 1 skipped in 0.02s =========================

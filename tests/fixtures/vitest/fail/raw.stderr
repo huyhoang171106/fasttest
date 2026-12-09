@@ -1,0 +1,22 @@
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/math.test.ts > math suite > adds numbers
+AssertionError: expected 2 to be 99 // Object.is equality
+
+- Expected
++ Received
+
+- 99
++ 2
+
+ ❯ tests/math.test.ts:5:19
+      3| describe('math suite', () => {
+      4|   it('adds numbers', () => {
+      5|     expect(1 + 1).toBe(99);
+       |                   ^
+      6|   });
+      7|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

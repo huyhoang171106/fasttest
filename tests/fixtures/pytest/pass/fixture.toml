@@ -1,0 +1,9 @@
+framework = "pytest"
+case = "pass"
+runner = "pytest"
+runner_version = "pytest 9.1.1"
+command = "pytest -o junit_family=xunit1 --junitxml=<run>/junit.xml -rfE ."
+captured_at = "2026-12-09"
+exit_kind = "code:0"
+invocation = "test"
+doctests_present = false

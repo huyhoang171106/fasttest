@@ -5,3 +5,5 @@ target/
 openkodo.txt
 
 Igel.lock.bin
+
+node_modules/

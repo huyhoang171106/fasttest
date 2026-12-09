@@ -1,0 +1,10 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.1.1, pluggy-1.6.0
+rootdir: /tmp/fasttest-capture/pywork
+plugins: anyio-4.15.1
+collected 3 items
+
+test_probe.py ..s                                                        [100%]
+
+------------- generated xml file: /tmp/fasttest-capture/junit.xml --------------
+========================= 2 passed, 1 skipped in 0.01s =========================

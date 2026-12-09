@@ -1,0 +1,3 @@
+src/main.py:12:5: error: first boom
+src/main.py:40:9: error: second boom
+src/main.py:41:9: error: third boom

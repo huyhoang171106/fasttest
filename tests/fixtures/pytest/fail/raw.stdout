@@ -1,0 +1,24 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.1.1, pluggy-1.6.0
+rootdir: /tmp/fasttest-capture/pywork
+plugins: anyio-4.15.1
+collected 3 items
+
+test_probe.py .Fs                                                        [100%]
+
+=================================== FAILURES ===================================
+_______________________________ test_passes_two ________________________________
+
+    def test_passes_two():
+>       assert "a".upper() == "Z", "wrong letter"
+E       AssertionError: wrong letter
+E       assert 'A' == 'Z'
+E         
+E         - Z
+E         + A
+
+test_probe.py:9: AssertionError
+------------- generated xml file: /tmp/fasttest-capture/junit.xml --------------
+=========================== short test summary info ============================
+FAILED test_probe.py::test_passes_two - AssertionError: wrong letter
+==================== 1 failed, 1 passed, 1 skipped in 0.02s ====================

@@ -1,0 +1,57 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "heuristic",
+        "location": "heuristic",
+        "message": "heuristic",
+        "outcome": "heuristic"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "src/broken.py:1:1: error: import failed",
+      "origin": "test",
+      "raw_span": {
+        "end": 70,
+        "start": 31,
+        "stream": "stdout"
+      },
+      "site": {
+        "col": 1,
+        "file": "src/broken.py",
+        "line": 1,
+        "symbol": null
+      },
+      "test": null
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "contradicts:nonzero_exit_without_parsed_failures",
+  "framework": "generic",
+  "incomplete": false,
+  "invocation": "build",
+  "lint_warnings": 0,
+  "min_evidence": "heuristic",
+  "outcomes": [],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 0,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 0,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": [
+    "heuristic_evidence"
+  ]
+}

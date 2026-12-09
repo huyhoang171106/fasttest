@@ -10,14 +10,22 @@
 
 pub mod cargo;
 pub mod common;
+pub mod generic;
 pub mod igl;
 pub mod junit;
 pub mod nextest;
+pub mod pytest;
+pub mod tsc;
+pub mod vitest;
 
 pub use cargo::CargoParser;
+pub use generic::GenericParser;
 pub use igl::IglParser;
 pub use junit::{JunitCtx, JunitParser, parse_junit};
 pub use nextest::NextestParser;
+pub use pytest::PytestParser;
+pub use tsc::TscParser;
+pub use vitest::VitestParser;
 
 use std::io::Read;
 
@@ -218,6 +226,17 @@ pub enum ExitPolicy {
     Nextest,
     Igl,
     Junit,
+    /// pytest 1/2/5 (ADR-021; usage errors exit 4 on pytest 9,
+    /// verified live — see the pytest parser's code-2 overrides).
+    Pytest,
+    /// vitest: 0 pass, 1 fail (incl. collection and no-files;
+    /// the parser maps the zero-test JSON case to `NoTests`).
+    Vitest,
+    /// tsc: 0 clean, 1 option errors, 2 diagnostics (verified live).
+    Tsc,
+    /// Generic/wrap: any non-zero exit fails; evidence is always
+    /// heuristic so a pass can never verify (VAL-ADAPT1-007).
+    Generic,
 }
 
 /// Parsed facts the exit assessment needs.
@@ -285,6 +304,16 @@ impl ExitPolicy {
             (ExitPolicy::Igl, 101 | 1) => Kind::Fail,
             (ExitPolicy::Junit, 1) => Kind::Fail,
             (ExitPolicy::Junit, 5) => Kind::NoTests,
+            // pytest: 1 tests failed, 2 interrupted/collection,
+            // 5 no tests collected (3 internal / 4 usage -> Infra).
+            (ExitPolicy::Pytest, 1) => Kind::Fail,
+            (ExitPolicy::Pytest, 2) => Kind::Interrupted,
+            (ExitPolicy::Pytest, 5) => Kind::NoTests,
+            (ExitPolicy::Vitest, 1) => Kind::Fail,
+            // tsc: 1 option/config errors (still `error TS…`
+            // diagnostics), 2 type errors (verified live).
+            (ExitPolicy::Tsc, 1 | 2) => Kind::Fail,
+            (ExitPolicy::Generic, _) => Kind::Fail,
             _ => Kind::Infra,
         };
         let has_failures = facts.failures > 0 || facts.error_diagnostics > 0;
@@ -327,19 +356,25 @@ pub trait Parser: Sync {
     fn exit_policy(&self) -> ExitPolicy;
 }
 
-/// Static parser registry for the Tier-1 Rust runners plus the
-/// shared JUnit parser (not a selectable runner, CONTRACTS §3).
-pub fn parsers() -> [&'static dyn Parser; 4] {
+/// Static parser registry for the Tier-1 runners plus the shared
+/// JUnit parser (not a selectable runner, CONTRACTS §3).
+pub fn parsers() -> [&'static dyn Parser; 8] {
     construction()
 }
 
-fn construction() -> [&'static dyn Parser; 4] {
+fn construction() -> [&'static dyn Parser; 8] {
     // Statics so `parsers()` can return trait objects without leaking.
     static CARGO: CargoParser = CargoParser;
     static NEXTTEST: NextestParser = NextestParser;
     static IGL: IglParser = IglParser;
     static JUNIT: JunitParser = JunitParser;
-    [&CARGO, &NEXTTEST, &IGL, &JUNIT]
+    static PYTEST: PytestParser = PytestParser;
+    static VITEST: VitestParser = VitestParser;
+    static TSC: TscParser = TscParser;
+    static GENERIC: GenericParser = GenericParser;
+    [
+        &CARGO, &NEXTTEST, &IGL, &PYTEST, &VITEST, &TSC, &GENERIC, &JUNIT,
+    ]
 }
 
 /// Flatten a `ParseResult` into the `derive` inputs that do not

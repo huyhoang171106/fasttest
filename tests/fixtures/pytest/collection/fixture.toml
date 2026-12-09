@@ -1,0 +1,10 @@
+framework = "pytest"
+case = "collection"
+runner = "pytest"
+runner_version = "pytest 9.1.1"
+command = "pytest -o junit_family=xunit1 --junitxml=<run>/junit.xml -rfE test_bad.py"
+captured_at = "2026-12-09"
+exit_kind = "code:2"
+invocation = "test"
+doctests_present = false
+notes = "import error during collection; JUnit testcase carries <error>"

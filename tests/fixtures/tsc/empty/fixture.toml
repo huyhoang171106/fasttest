@@ -1,0 +1,9 @@
+framework = "tsc"
+case = "empty"
+runner = "tsc"
+runner_version = "Version 5.9.3"
+command = "tsc --pretty false --noEmit -p tsconfig.json"
+captured_at = "2026-12-09"
+exit_kind = "code:2"
+invocation = "build"
+doctests_present = false

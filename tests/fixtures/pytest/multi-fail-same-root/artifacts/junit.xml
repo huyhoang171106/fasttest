@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="1" tests="3" time="0.020" timestamp="2026-12-09T21:09:12.235700+07:00" hostname="hoang-LOQ-15IAX9"><testcase classname="test_probe" name="test_passes_one" file="test_probe.py" line="3" time="0.001"><failure message="AssertionError: first failure&#10;assert (1 + 1) == 30">def test_passes_one():
+&gt;       assert 1 + 1 == 30, "first failure"
+E       AssertionError: first failure
+E       assert (1 + 1) == 30
+
+test_probe.py:5: AssertionError</failure></testcase><testcase classname="test_probe" name="test_passes_two" file="test_probe.py" line="7" time="0.000"><failure message="AssertionError: second failure&#10;assert 'A' == 'Z'&#10;  &#10;  - Z&#10;  + A">def test_passes_two():
+&gt;       assert "a".upper() == "Z", "second failure"
+E       AssertionError: second failure
+E       assert 'A' == 'Z'
+E         
+E         - Z
+E         + A
+
+test_probe.py:9: AssertionError</failure></testcase><testcase classname="test_probe" name="test_skipped_one" file="test_probe.py" line="11" time="0.000"><skipped type="pytest.skip" message="not today">/tmp/fasttest-capture/pywork/test_probe.py:12: not today</skipped></testcase></testsuite></testsuites>

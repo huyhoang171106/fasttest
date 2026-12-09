@@ -119,20 +119,27 @@ impl Adapter for NextestAdapter {
         let prog = program_name(&argv[0]);
         let a1 = argv.get(1).map(|a| a.to_string_lossy().into_owned());
         let a2 = argv.get(2).map(|a| a.to_string_lossy().into_owned());
-        let exact = |args_from: usize| Detection {
+        let exact = |args_from: usize, prefix: Vec<OsString>| Detection {
             kind: DetectionKind::Exact,
             framework: Framework::Nextest,
             invocation: InvocationKind::Test,
             subcommand: "run".to_owned(),
             args_from,
+            prefix,
         };
         if prog == "cargo" && a1.as_deref() == Some("nextest") {
-            return Some(exact(if a2.as_deref() == Some("run") { 3 } else { 2 }));
+            return Some(exact(
+                if a2.as_deref() == Some("run") { 3 } else { 2 },
+                vec![argv[0].clone(), argv[1].clone()],
+            ));
         }
         if (prog == "nextest" || prog == "cargo-nextest")
             && (a1.as_deref() == Some("run") || a1.is_none())
         {
-            return Some(exact(if a1.as_deref() == Some("run") { 2 } else { 1 }));
+            return Some(exact(
+                if a1.as_deref() == Some("run") { 2 } else { 1 },
+                vec![argv[0].clone()],
+            ));
         }
         if wrapper_token_index(argv, "nextest").is_some() {
             return Some(Detection {
@@ -141,6 +148,7 @@ impl Adapter for NextestAdapter {
                 invocation: InvocationKind::Test,
                 subcommand: "run".to_owned(),
                 args_from: argv.len(),
+                prefix: argv.to_vec(),
             });
         }
         None

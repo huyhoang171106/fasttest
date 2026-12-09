@@ -1,0 +1,8 @@
+src/params.py:3:1: error: case 0 differs (value=11)
+src/params.py:3:1: error: case 1 differs (value=22)
+src/params.py:3:1: error: case 2 differs (value=33)
+src/params.py:3:1: error: case 3 differs (value=44)
+src/params.py:3:1: error: case 4 differs (value=55)
+src/params.py:3:1: error: case 5 differs (value=66)
+src/params.py:3:1: error: case 6 differs (value=77)
+src/params.py:3:1: error: case 7 differs (value=99)

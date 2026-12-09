@@ -1,0 +1,10 @@
+framework = "pytest"
+case = "timeout-partial"
+runner = "pytest"
+runner_version = "pytest 9.1.1"
+command = "pytest -o junit_family=xunit1 --junitxml=<run>/junit.xml -rfE test_slow.py (killed after 3s)"
+captured_at = "2026-12-09"
+exit_kind = "timed_out"
+invocation = "test"
+doctests_present = false
+notes = "killed mid-run: no JUnit written; text fallback supplies partials"

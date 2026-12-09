@@ -1,0 +1,34 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.1.1, pluggy-1.6.0
+rootdir: /tmp/fasttest-capture/pywork
+plugins: anyio-4.15.1
+collected 5 items
+
+test_probe.py ..sFF                                                      [100%]
+
+=================================== FAILURES ===================================
+_______________________________ test_üricode_テスト _______________________________
+
+    def test_üricode_テスト():
+>       assert False, "unicode ident failure ✓"
+E       AssertionError: unicode ident failure ✓
+E       assert False
+
+test_probe.py:18: AssertionError
+_____________________________ test_writes_non_utf8 _____________________________
+
+    def test_writes_non_utf8():
+        import os
+        os.write(1, b"raw \xff\xfe bytes\n")
+>       assert False, "after non-utf8"
+E       AssertionError: after non-utf8
+E       assert False
+
+test_probe.py:24: AssertionError
+----------------------------- Captured stdout call -----------------------------
+raw �� bytes
+------------- generated xml file: /tmp/fasttest-capture/junit.xml --------------
+=========================== short test summary info ============================
+FAILED test_probe.py::test_üricode_テスト - AssertionError: unicode ident fai...
+FAILED test_probe.py::test_writes_non_utf8 - AssertionError: after non-utf8
+==================== 2 failed, 2 passed, 1 skipped in 0.02s ====================

@@ -1,0 +1,10 @@
+framework = "tsc"
+case = "malformed"
+runner = "tsc"
+runner_version = "Version 5.9.3"
+command = "tsc --pretty false --noEmit -p tsconfig.json (hand-written truncated)"
+captured_at = "2026-12-09"
+exit_kind = "code:1"
+invocation = "build"
+doctests_present = false
+notes = "hand-written truncated diagnostic line"

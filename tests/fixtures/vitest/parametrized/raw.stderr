@@ -1,0 +1,15 @@
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/param.test.ts > param > case bad
+AssertionError: expected -1 to be greater than or equal to 0
+ ❯ tests/param.test.ts:15:19
+     13|     { label: 'bad', value: -1 },
+     14|   ])('case $label', ({ value }) => {
+     15|     expect(value).toBeGreaterThanOrEqual(0);
+       |                   ^
+     16|   });
+     17| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

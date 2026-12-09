@@ -1,0 +1,11 @@
+
+ RUN  v5.1.2 /tmp/fasttest-capture/jswork
+
+ ❯ tests/broken.test.ts (0 test)
+
+ Test Files  1 failed (1)
+      Tests  no tests
+   Start at  21:09:19
+   Duration  107ms (worker 96%, environment 4%)
+
+JSON report written to /tmp/fasttest-capture/vitest.json

@@ -1,0 +1,41 @@
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/huge.test.ts > huge > huge fail a
+AssertionError: expected 1 to be 2 // Object.is equality
+
+- Expected
++ Received
+
+- 2
++ 1
+
+ ❯ tests/huge.test.ts:1204:39
+    1202|   it('huge case 1198', () => { expect(1198).toBe(1198); });
+    1203|   it('huge case 1199', () => { expect(1199).toBe(1199); });
+    1204|   it('huge fail a', () => { expect(1).toBe(2); });
+       |                                       ^
+    1205|   it('huge fail b', () => { expect(3).toBe(4); });
+    1206| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/huge.test.ts > huge > huge fail b
+AssertionError: expected 3 to be 4 // Object.is equality
+
+- Expected
++ Received
+
+- 4
++ 3
+
+ ❯ tests/huge.test.ts:1205:39
+    1203|   it('huge case 1199', () => { expect(1199).toBe(1199); });
+    1204|   it('huge fail a', () => { expect(1).toBe(2); });
+    1205|   it('huge fail b', () => { expect(3).toBe(4); });
+       |                                       ^
+    1206| });
+    1207|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+

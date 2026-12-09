@@ -150,14 +150,23 @@ pub fn run(req: &RunRequest) -> Result<RunOutcome, ServiceError> {
         .plan(&req.detection, &plan_req, &run_dir)
         .map_err(|e| ServiceError::Plan(e.to_string()))?;
 
+    // Wrap scope for the generic adapter (VAL-ADAPT1-007):
+    // heuristic evidence + Wrap scope can never verify.
+    let is_wrap = req.adapter.framework() == Framework::Generic;
+    let (scope_value, scope_key, scope_kind) = if is_wrap {
+        (Scope::Wrap, "wrap".to_owned(), ScopeKind::Wrap)
+    } else {
+        (Scope::Full, "full".to_owned(), ScopeKind::Full)
+    };
+
     let started = Instant::now();
     store.begin_run_with_id(
         &run_id,
         NewRun {
-            scope_key: "full".to_owned(),
+            scope_key,
             parent_run_id: None,
             kind: if req.verify { "verify" } else { "run" }.to_owned(),
-            scope: Scope::Full,
+            scope: scope_value,
             framework: req.adapter.framework(),
             invocation: req.detection.invocation,
             argv: argv_strings(&spec.argv),
@@ -249,7 +258,7 @@ pub fn run(req: &RunRequest) -> Result<RunOutcome, ServiceError> {
     store.record_occurrences(&run_id, &occurrence_records)?;
 
     let derive_input = DeriveInput {
-        scope_kind: ScopeKind::Full,
+        scope_kind,
         candidate_verdict: result.candidate_verdict,
         min_evidence: result.min_evidence,
         exit_agreement: result.exit_agreement,
@@ -315,6 +324,57 @@ pub fn run(req: &RunRequest) -> Result<RunOutcome, ServiceError> {
         stderr_bytes,
         warnings,
     })
+}
+
+/// `--explain` (ADR-005): print the plan (tier, argv, env,
+/// artifacts) and spawn nothing.
+pub fn explain(req: &RunRequest) -> Result<String, ServiceError> {
+    let root = std::fs::canonicalize(&req.root)
+        .map_err(|e| ServiceError::Io(format!("root {}: {e}", req.root.display())))?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let run_dir =
+        std::env::temp_dir().join(format!("fasttest-explain-{}-{stamp}", std::process::id()));
+    std::fs::create_dir_all(&run_dir).map_err(|e| ServiceError::Io(e.to_string()))?;
+    let plan_req = PlanReq {
+        root: root.clone(),
+        user_args: req.user_args.clone(),
+        timeout: req.timeout,
+        max_raw_bytes: req.max_raw_bytes,
+    };
+    let planned = req
+        .adapter
+        .plan(&req.detection, &plan_req, &run_dir)
+        .map_err(|e| ServiceError::Plan(e.to_string()));
+    let _ = std::fs::remove_dir_all(&run_dir);
+    let planned = planned?;
+    let tier = req.adapter.injection_tier(&req.detection);
+    let mut out = format!(
+        "framework: {}\ndetection: {:?}\ntier: {tier}\nargv:",
+        serde_json::to_string(&req.adapter.framework()).unwrap_or_default(),
+        req.detection.kind,
+    );
+    for a in &planned.argv {
+        out.push_str(&format!(" {}", a.to_string_lossy()));
+    }
+    for (k, v) in &planned.env.set {
+        out.push_str(&format!(
+            "\nenv: {}={}",
+            k.to_string_lossy(),
+            v.to_string_lossy()
+        ));
+    }
+    for art in &planned.artifacts {
+        out.push_str(&format!(
+            "\nartifact: {} <- {}",
+            art.name,
+            art.source.display()
+        ));
+    }
+    out.push('\n');
+    Ok(out)
 }
 
 /// Execute one spec into `run_dir` and parse with `parser`.

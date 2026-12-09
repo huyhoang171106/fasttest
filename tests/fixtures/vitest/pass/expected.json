@@ -1,0 +1,76 @@
+{
+  "candidate_verdict": "passed",
+  "diagnostics": [],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "vitest",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/tests/math.test.ts",
+        "name": "adds numbers",
+        "params": "",
+        "suite": [
+          "math suite"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/tests/math.test.ts",
+        "name": "uppercases strings",
+        "params": "",
+        "suite": [
+          "math suite"
+        ]
+      }
+    },
+    {
+      "outcome": "skipped",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/tests/math.test.ts",
+        "name": "skipped case",
+        "params": "",
+        "suite": [
+          "math suite"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "js",
+        "file": "$PROJ/tests/math.test.ts",
+        "name": "top level passes",
+        "params": "",
+        "suite": []
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 0,
+    "verdict": "passed",
+    "verified": true
+  },
+  "tests_run": 3,
+  "totals": {
+    "errored": 0,
+    "failed": 0,
+    "not_run": 0,
+    "passed": 3,
+    "skipped": 1,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

@@ -1,0 +1,1 @@
+tsconfig.json(10,12): error TS18002: The 'files' list in config file '/tmp/fasttest-capture/tswork/tsconfig.json' is empty.

@@ -57,6 +57,36 @@ fn nextest_exit_policy_table() {
 }
 
 #[test]
+fn pyjs_generic_exit_policy_table() {
+    use ExitPolicy::{Generic, Pytest, Tsc, Vitest};
+    let t = InvocationKind::Test;
+    let b = InvocationKind::Build;
+    // pytest: 0/1/2/5 mapped; 3/4 are internal/usage (pytest 9).
+    assert_eq!(assess(Pytest, 0, t, facts(0, 0, 3)).0, Verdict::Passed);
+    assert_eq!(assess(Pytest, 1, t, facts(1, 0, 3)).0, Verdict::Failed);
+    assert_eq!(assess(Pytest, 2, t, facts(0, 1, 0)).0, Verdict::Interrupted);
+    assert_eq!(assess(Pytest, 5, t, facts(0, 0, 0)).0, Verdict::NoTests);
+    assert_eq!(assess(Pytest, 4, t, facts(0, 0, 0)).0, Verdict::InfraError);
+    assert_eq!(assess(Pytest, 3, t, facts(0, 0, 0)).0, Verdict::InfraError);
+    // vitest: 1 is failure (collection included); zero-test JSON
+    // is remapped to NoTests by the parser, not the policy.
+    assert_eq!(assess(Vitest, 0, t, facts(0, 0, 4)).0, Verdict::Passed);
+    assert_eq!(assess(Vitest, 1, t, facts(1, 0, 4)).0, Verdict::Failed);
+    assert_eq!(assess(Vitest, 1, t, facts(0, 1, 0)).0, Verdict::Failed);
+    // tsc: 1 (options) and 2 (diagnostics) both fail with diags.
+    assert_eq!(assess(Tsc, 0, b, facts(0, 0, 0)).0, Verdict::Passed);
+    assert_eq!(assess(Tsc, 2, b, facts(0, 3, 0)).0, Verdict::Failed);
+    assert_eq!(assess(Tsc, 1, b, facts(0, 1, 0)).0, Verdict::Failed);
+    let (v, a) = assess(Tsc, 2, b, facts(0, 0, 0));
+    assert_eq!(v, Verdict::Failed);
+    assert!(matches!(a, ExitAgreement::Contradicts(_)));
+    // Generic: any nonzero fails; zero passes at policy level
+    // (heuristic evidence + Wrap scope make derive exit 7).
+    assert_eq!(assess(Generic, 0, b, facts(0, 0, 0)).0, Verdict::Passed);
+    assert_eq!(assess(Generic, 9, b, facts(0, 0, 0)).0, Verdict::Failed);
+}
+
+#[test]
 fn cargo_and_igl_exit_policy_table() {
     let t = InvocationKind::Test;
     let b = InvocationKind::Build;
