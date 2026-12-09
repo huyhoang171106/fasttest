@@ -1,8 +1,8 @@
 # fasttest — Consolidated Plan (authoritative)
 
-This plan is the result of a 4-round multi-agent review. The reviewers were:
+This plan is the result of 3 completed review rounds plus a final R4 audit (`r4-neon`), triaged in `docs/research/REVIEW_SUMMARY.md` §5. The reviewers were:
 - **A:** agy with Gemini 4 Neon (High).
-- **B:** opencode with a DeepSeek-family model (the TUI showed "Hy4 flash").
+- **B:** opencode via `orca-cli`; canonical provenance (requested/served model) is in `REVIEW_SUMMARY.md` §1 — the served model is not independently confirmed (R4-F6).
 - **Supplementary:** an R1 from agy with Claude Opus 5.5, superseded by user directive.
 
 The reviews are in `docs/research/reviews/` and summarized in `docs/research/REVIEW_SUMMARY.md`.

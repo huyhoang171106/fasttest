@@ -11,7 +11,7 @@
 | Selection | fixture git repos per ecosystem: classifier triggers, reverse closure, baseline ref survives `git gc`, worktree index path | temp git repos | every PR |
 | Contract | CLI `--json` vs MCP `structuredContent` byte parity; exit-code table; error codes | built binary | every PR |
 | MCP conformance | recorded transcripts from 2 real clients; cancel; detach and long-poll; unknown method; frame over 4 MiB | built binary | every PR |
-| E2E | real repos: a Rust workspace, a pytest repo, a vitest repo, a go module | `scripts/e2e.sh` | release |
+| E2E | real repos: a Rust workspace, a pytest repo, a vitest repo, a go module | `scripts/e2e.sh` (P1 will create, R4-F8) | release |
 
 Fixture rules:
 - `[test]` Every fixture is real captured output. Its `fixture.toml` records the runner version, the command and the capture date.

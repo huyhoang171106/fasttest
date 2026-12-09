@@ -19,8 +19,8 @@ Architecture: `docs/architecture/ARCHITECTURE.md`. Decisions: `docs/decisions/AD
   - The bin depends on all of them.
 
   Cargo rejects any other edge (ADR-001).
-- `[script]` `cli` and `mcp` call only `service`. `verify.sh` fails on any `use crate::(exec|store|select)` match under `src/cli` or `src/mcp`.
-- `[type]` `fasttest-core` does no I/O. Parsers take `&mut dyn Read` or `&[u8]`, and the crate does not depend on `std::fs`. **(proposed `[script]`)** An `rg` check for `std::fs|std::process|std::net` in `crates/core`.
+- `[script]` `cli` and `mcp` call only `service`. `verify.sh` fails on any `use crate::(exec|store|select)` match under `crates/fasttest/src/cli` or `crates/fasttest/src/mcp`; a missing boundary dir is a hard failure and the gate carries a seeded-violation self-test (R4-C1).
+- `[type]` `fasttest-core` does no I/O. Parsers take `&mut dyn Read` or `&[u8]`, and the crate does not depend on `std::fs`. `[lint]` Enforcement is the P0 task-2 `clippy.toml` deliverable (R4-U1): fully qualified `disallowed-methods` paths (`std::fs::read`, `std::fs::File::open`, `std::env::var`, … — wildcards are not valid clippy config), wired through workspace `[lints]`, with a negative test observing lint failure. Until it lands, ADR-001 says "will enforce in P0".
 - `[type]` Keep items private by default. Use `pub` only across crates.
 - `[review]` Add a trait only when it has two implementations. The exceptions are `Adapter` and `LineSelector`, which have two implementations from day one.
 
@@ -65,7 +65,7 @@ print_stdout = "deny"           # stdout belongs to JSON output / MCP framing; o
 Pre-approved crates:
 - serde, serde_json, quick-xml, regex, sha2, thiserror, anyhow
 - clap, toml, rusqlite (`bundled`), ulid
-- rustix (`process`, `fs`, `pipe`), signal-hook
+- rustix (`process`, `fs`), signal-hook
 - proptest (dev), insta (dev)
 
 `libc` is **not** approved (ADR-003).

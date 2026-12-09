@@ -20,7 +20,7 @@ Tools:
 
 **Corpora:**
 - **Failing-run corpus.** 3 real repos, one each for Rust, Python and TS. Inject 1, 10 and 100 failures by reverting known fixes or mutating asserts. Record the injection script.
-- **Synthetic corpus.** The 10k-test and 100 MiB log generators live in `benches/gen/`.
+- **Synthetic corpus.** P1 will create the 10k-test and 100 MiB log generators in `benches/gen/` (R4-F8; the path does not exist yet).
 
 **Selection quality (P3, P7):**
 - **Recall.** The fraction of seeded breakages caught by `--affected`. The target is 100 % for the graph and native tiers.

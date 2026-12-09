@@ -20,7 +20,7 @@ Before reporting any work done:
 | Raw output recoverable | direct-to-file capture before parsing; `raw_pruned` error after retention | exec SIGKILL test; GC test |
 | Every failure traceable | all occurrences stored; `detail` pagination | 10k-occurrence fixture |
 | Bounded memory | line, message and frame caps; streaming parse | 100 MiB RSS test |
-| No ML or network on the critical path | dependency list; no HTTP crate in core/exec/store | `cargo tree` check in verify.sh (proposed) |
+| No ML or network on the critical path | dependency list; no HTTP crate in core/exec/store | `cargo tree` check in verify.sh (proposed; not yet in verify.sh, R4-F7) |
 | No `unsafe` | `forbid` | lint |
 | Summary ≤ budget | exact serialization measure | proptest |
 | CLI and MCP agree | parity test | contract suite |

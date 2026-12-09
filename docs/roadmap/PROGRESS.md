@@ -1,0 +1,202 @@
+# fasttest — Progress (P0–P9)
+
+Single checklist of record for ROADMAP phases. Source of criteria:
+`docs/roadmap/ROADMAP.md`. A criterion is checked only with evidence
+(test/golden/bench entry); a phase is marked done only under the
+close-out rule below. Unchecked means not yet done — at R4 triage the
+repo is a P0 scaffold (4 crates, `verify.sh` green, no features yet).
+
+## Critical path
+
+```
+P0 -> P1 -> P2 -> P3 -> P6
+```
+
+Prerequisite graph (ROADMAP): P0 → P1 → P2 → P3 → P6; P1 → P4 → P5;
+P1 → P7 needs P3 (+P6); P8 needs P0 only; P9 needs P3+P4.
+
+## First 5 concrete tasks
+
+1. **rustix probe crate (ADR-003 gate)** — compile and run
+   `kill_process_group`, `pidfd_open`, `set_child_subreaper`, the
+   parent-death signal and `statvfs` (free-space guard) on the pinned
+   rustix version. No `setrlimit` (`RLIMIT_FSIZE` is not used, R4-C4).
+   The ADR-003 fallback triggers only if a wrapper actually used fails.
+2. **Workspace and lints** — including the `clippy.toml` purity
+   deliverable for `fasttest-core` (R4-U1): fully qualified
+   `disallowed-methods` paths wired through workspace `[lints]`, plus a
+   negative test that observes the lint failure.
+3. **`Supervised` exec engine** — file-backed streams, escalation
+   (SIGINT→SIGTERM→SIGKILL), pidfd wait, orphan sweep (abnormal ends
+   only), combined stdout+stderr output-size cap.
+4. **`RunStatus::derive` truth table** — against the canonical
+   `DeriveInput` field list and exit mapping in ARCHITECTURE §2 (R4-P2);
+   proptest asserts that exact table.
+5. **Store** — migration 0001, the `running` row inserted before spawn,
+   `abandoned` recovery on next start.
+6. `.fasttest` creation rules (ROADMAP P0 task 6).
+
+## Definition of Done (every phase, ROADMAP)
+
+- [ ] `scripts/verify.sh` is green.
+- [ ] The phase acceptance criteria hold (checklist below).
+- [ ] The phase gate in `docs/verification/RELEASE_GATES.md` passes.
+- [ ] ADRs are updated.
+- [ ] No open Blocker or High review finding remains.
+- [ ] 5-line phase report recorded in this file under the phase
+      (shipped / measured / verify result / known gaps); no perf/token
+      number is quoted unless it is in `docs/verification/bench.md`.
+
+## P0: Foundation
+
+**Phase report:** not yet.
+
+- [ ] The exec tests pass on Linux: timeout, group kill, escapee swept, SIGINT flush, 1 GB flood capped, stdin EOF, non-UTF-8.
+- [ ] `derive` is exhaustive. (Canonical `DeriveInput` table: ARCHITECTURE §2.)
+- [ ] `verify.sh` fails when `trim-2` is modified.
+- [ ] Boundary gate hard-fails on a missing `crates/fasttest/src/cli` or `crates/fasttest/src/mcp` dir and its seeded-violation self-test passes (R4-C1; landed at triage, gate evidence in `scripts/verify.sh`).
+
+Tasks: rustix probe (task 1 above), workspace/lints incl. `clippy.toml`
+purity gate, `Supervised`, `derive` truth table, store migrations +
+`running`/`abandoned`, `.fasttest` creation rules.
+Benchmarks: wrapper overhead baseline (`true`).
+Security: T6, T7, T8, T12.
+
+## P1: Distillation core and Tier-1 CLI
+
+**Phase report:** not yet.
+
+- [ ] All goldens pass.
+- [ ] 50 identical failures produce 1 group with count 50.
+- [ ] Distinct literal values produce distinct groups (the `401`/`500` fixture).
+- [ ] Every summary is ≤ 4096 B.
+- [ ] A subset pass exits 7.
+- [ ] `verify` exits 0 only when V1 holds.
+- [ ] Rerun of pytest, cargo, nextest and vitest reruns exactly the failed ids.
+
+Scope: adapters for cargo, nextest, igl, pytest, vitest, tsc and Generic
+(shared JUnit parser, ADR-021 rules); grouping/rank/redaction/budget;
+commands `run`, `verify`, `failures`, `detail`, `raw`, `rerun`, `status`.
+Benchmarks: raw bytes vs summary bytes on 3 real repos (first `bench.md`
+entries). Security: T2, T3, T4, T5, T9, T10, T11.
+
+## P2: MCP server
+
+**Phase report:** not yet.
+
+- [ ] CLI/MCP parity is byte-identical.
+- [ ] A 10-minute run survives a 60 s client timeout through detach and long-poll.
+- [ ] Cancel kills the group within the grace period.
+- [ ] `tools/list` is ≤ 5 KB.
+
+Scope: hand-written JSON-RPC server, the 9 tools (CONTRACTS §3 / ADR-012,
+incl. `cancel_run` — R4-C7), deadline-then-detach and `get_run_status`,
+cancel, progress, named suites, `command_not_allowed`, conformance
+transcripts from 2 clients. Security: T1, T3, T5.
+
+## P3: Safe selection
+
+**Phase report:** not yet.
+
+- [ ] Fixture repos prove each full-suite trigger.
+- [ ] A reverse-dependency crate change selects its dependents.
+- [ ] The baseline survives `git gc --prune=now`.
+- [ ] Worktrees work.
+- [ ] Every `Full` result has reasons.
+- [ ] A mutation test passes: an injected break in a dependent crate is always caught.
+
+Scope: tree hash and baseline refs (manifests, never git refs — R4-C8),
+`scope_key`, the classifier, cargo and go graph tiers, vitest and jest
+native tiers, `plan`, `--strategy failed-first`.
+Benchmarks: wall time full vs affected on 2 real repos.
+
+## P4: Tier-2 adapters
+
+**Phase report:** not yet.
+
+ROADMAP acceptance, verbatim: goldens for each, plus the stale-artifact test.
+
+- [ ] Goldens for each Tier-2 adapter: go, jest, eslint, ruff, clippy, Maven, Gradle, dotnet TRX, playwright.
+- [ ] The stale-artifact test passes (an artifact with mtime before run start is never read as current).
+
+Dependencies: P1.
+
+## P5: Reporter plugins
+
+**Phase report:** not yet.
+
+- [ ] With the plugin missing, fasttest falls back to JUnit.
+- [ ] The plugin works under xdist.
+- [ ] It does not shadow repo modules.
+
+Scope: the pytest plugin, plus vitest/jest reporters for streaming
+per-test events and exact ids (ADR-017). Dependencies: P4.
+
+## P6: History intelligence
+
+**Phase report:** not yet.
+
+- [ ] A deterministic SQL test suite.
+- [ ] A flaky fixture is detected at the same tree.
+- [ ] A regression is detected only against a verified ancestor.
+
+Scope: flaky scoring, regression detection, `history`, `flaky`, the
+`failed-first` ordering by risk, retention and GC with leases.
+Dependencies: P3.
+
+## P7: Coverage-tier selection (opt-in)
+
+**Phase report:** not yet.
+
+- [ ] It is never the default.
+- [ ] A stale map forces a full run.
+- [ ] Its precision and recall are measured before it is exposed.
+
+Scope: `--select=coverage` for pytest (coverage.py contexts) and for Rust
+(`igl coverage`). Dependencies: P3, P6.
+
+## P8: Strong isolation
+
+**Phase report:** not yet.
+
+ROADMAP states no separate acceptance list for P8; its scope items are
+the checklist:
+
+- [ ] `--isolate=cgroup` (systemd-run scope, `cgroup.kill`) is implemented.
+- [ ] Memory and CPU limits are implemented.
+- [ ] macOS parity notes are documented.
+
+Dependencies: P0. Can run parallel after P1.
+
+## P9: Ecosystem and team
+
+**Phase report:** not yet.
+
+ROADMAP states no separate acceptance list for P9; its scope items are
+the checklist, each shipped only when its benchmark justifies it:
+
+- [ ] The JSONL/OTLP export sink (each item ships only when its benchmark justifies it).
+- [ ] The `fasttest-trim` sidecar and `RankHint` (each item ships only when its benchmark justifies it).
+- [ ] The hermetic cache research spike (each item ships only when its benchmark justifies it).
+- [ ] Windows Job Objects (each item ships only when its benchmark justifies it).
+- [ ] Release packaging (each item ships only when its benchmark justifies it).
+
+Dependencies: P3, P4.
+
+## Open defaults in use (OPEN.md)
+
+- U1 exit 7 kept, `--allow-unverified` for `run`/`rerun` only.
+- U2 flaky-fail default (`PassedWithFlaky` exits 1 unless `--flaky pass`;
+  never `verified`, R4-G4).
+- U3 config optional and committed (`fasttest.toml`).
+- U4 cgroup isolation opt-in, Linux (P8).
+- U5 orphan sweep automatic after abnormal ends only.
+- U6 release binaries (P9 packaging).
+
+## Triage record
+
+R4 (`docs/research/reviews/r4-neon.md`) was triaged in one pass before
+P1 goldens; dispositions (Fixed / Fixed-as-deliverable / Deferred /
+Rejected) are in `docs/research/REVIEW_SUMMARY.md` §5. Deferred R4 rows
+are owned by their named phase (G1→P5, G13→P1, G17/G18/G19→P0 task 5,
+F2/F3/F5→next edit of their document) and must be ticked off there.

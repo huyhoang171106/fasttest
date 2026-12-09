@@ -12,24 +12,26 @@ Adding an optional field is not a breaking change.
 ## 1. CLI
 
 ```
-fasttest run     [--runner <fw>] [--suite <name>] [--affected [--base <ref>]] [--strategy failed-first]
+fasttest run     [--runner <fw>] [--suite <name>] [--affected [--base <run>]] [--strategy failed-first]
                  [RUNTIME] [--allow-unverified] [--plugin] [--explain] [--json] [-- <runner args>]
 fasttest verify  [--runner <fw>] [--suite <name>] [RUNTIME] [--no-doctests] [--json] [-- <runner args>]
                  # full scope; exits 0 only if verified; never loads plugins
   RUNTIME = [--timeout <dur>] [--idle-timeout <dur>] [--summary-max-bytes N] [--max-raw-bytes <size>]
             [--flaky fail|pass] [--isolate none|cgroup] [--sweep-orphans] [--allow-empty]
 fasttest wrap    [--timeout <dur>] [--json] -- <argv...>         # CLI only, never MCP; always unverified
-fasttest plan    [--runner <fw>] [--base <ref>] [--json]         # Selection, spawns nothing
+fasttest plan    [--runner <fw>] [--base <run>] [--json]        # Selection, spawns nothing
 fasttest status  [--runner <fw>] [--suite <name>] [--json]      # is the current tree verified green?
-fasttest trust   [--revoke]                                      # trust this repo's fasttest.toml for MCP suites
-fasttest cancel  <run>
+fasttest trust   [--revoke] [--json]                            # trust this repo's fasttest.toml for MCP suites
+fasttest cancel  <run> [--json]
 fasttest failures [<run>|last] [--page N] [--json]
 fasttest detail  <group_ref> [--offset N] [--limit N] [--json]   # group_ref = <run_prefix≥6>:<fp_strict 12hex>
 fasttest raw     <run> --stream stdout|stderr [--offset N] [--len N≤65536] [--unredacted]
 fasttest rerun   [<run>|last] [--json]
 fasttest history [--test <id>|--group <fp>] [--limit N] [--json]
 fasttest flaky   [--json]
-fasttest gc | reindex | doctor [--json]
+fasttest gc      [--json]
+fasttest reindex [--json]
+fasttest doctor  [--json]
 fasttest mcp
 ```
 
@@ -40,12 +42,19 @@ fasttest mcp
   - `--color never|auto|always`
 - **Durations** use `90s`, `5m` or `1h` form.
 - **`--timeout`** defaults to `30m`.
+- **`--base <run>`** selects the stored manifest of a fasttest run reference
+  (`<run_prefix≥6>` or `last`) as the selection baseline (ADR-009). It never
+  resolves a git ref: no `git rev-parse`, no `git diff`, nothing written in
+  `.git/`. An unknown run reference is a usage error (exit 2). The MCP
+  `base` inputs (`run_tests`, `plan_tests`) have the same meaning.
+- **`verify --suite`** combined with trailing `-- <runner args>` is a usage
+  error (exit 2), matching MCP `run_tests{verify:true}` (R4-G3).
 
 ### Exit codes (ADR-008)
 | Code | Meaning |
 |---|---|
 | 0 | Verified pass (V1). |
-| 1 | Failures: tests, build or lint errors, a crash, `PassedWithFlaky` (when `--flaky fail`), or exit/parse contradiction. |
+| 1 | Failures: tests, build or lint errors, a crash, `PassedWithFlaky` (default; with `--flaky pass` it exits 0), or exit/parse contradiction. `PassedWithFlaky` is never `verified` (R4-G4/G6). |
 | 2 | Usage or config error. |
 | 3 | Infra error: spawn failed, runner aborted, collection error with no results. |
 | 4 | Timeout, interrupt, or output limit. |
@@ -54,8 +63,8 @@ fasttest mcp
 | 7 | Unverified pass: a passing `affected`, `rerun`, `filtered` or `wrap` run, or heuristic evidence. |
 
 - **Precedence:** `2 > 6 > 3 > 4 > 1 > 5 > 7 > 0`.
-- **Read-only commands** (`failures`, `detail`, `raw`, `history`, `status`, `plan`) exit with one of 0, 2, 3 or 6; see the error table in §2.
-- **`status`** exits 0 when the tree is verified and 7 otherwise.
+- **Read-only commands** (`failures`, `detail`, `raw`, `history`, `plan`) exit with one of 0, 2, 3 or 6; see the error table in §2.
+- **`status`** exits 0 when the tree is verified and 7 otherwise (2, 3 or 6 still apply on usage, infra or internal errors). 7 is a `status`-only carve-out from the read-only set above (R4-C2/G5).
 - **`--allow-unverified`** turns 7 into 0 for `run` and `rerun` only.
 
 ## 2. JSON
@@ -63,14 +72,19 @@ fasttest mcp
 ### Envelope
 ```json
 { "schema_version": 1, "command": "run", "run_id": "01JF8Z…",
-  "status": { "verdict": "failed", "scope": {"kind":"affected","reasons":["…"]}, "verified": false, "exit_code": 1 },
-  "data": { … }, "warnings": [ {"code":"orphans_killed","count":2} ], "next": ["…"] }
+  "status": { "phase": "done", "verdict": "failed", "scope": {"kind":"affected","reasons":["…"]}, "verified": false, "exit_code": 1 },
+  "data": { … }, "warnings": [ {"code":"orphans_killed","count":2} ], "next": [{"command":"failures","args":{}}] }
 ```
 
+`next[]` elements are always objects with `command` (CLI) or `tool` (MCP)
+plus `args`; raw strings are forbidden (R4-C5/G7, ADR-012/022).
+
 ### Errors
-Error envelope:
+Error envelope (every response carries the envelope fields; `run_id` and
+`status` are `null` and `next` is `[]` when not applicable, R4-C9/G8):
 ```json
-{ "schema_version": 1, "command": "detail", "error": { "code": "group_not_found", "message": "…", "hint": "fasttest failures last" } }
+{ "schema_version": 1, "command": "detail", "run_id": null, "status": null, "next": [],
+  "error": { "code": "group_not_found", "message": "…", "hint": "fasttest failures last" } }
 ```
 
 Error codes:
@@ -90,7 +104,7 @@ Warning codes:
 ```json
 {
   "schema_version": 1, "command": "run", "run_id": "01JF8Z3K…",
-  "status": { "verdict": "failed", "scope": {"kind":"affected","tier":"native",
+  "status": { "phase": "done", "verdict": "failed", "scope": {"kind":"affected","tier":"native",
               "reasons":["2 changed files mapped by vitest related"]}, "verified": false, "exit_code": 1 },
   "data": {
     "framework": "vitest", "invocation": "test", "duration_ms": 4120, "tree_hash": "9c1e…",
@@ -120,7 +134,8 @@ Invariants (golden + property tests):
 - The sum of `count` over shown plus hidden groups equals failing test occurrences (`origin = test`) plus `diagnostics_total` (build, lint, collection, crash, harness).
 - A `ref` stays stable for as long as the run is retained.
 - The serialized size is at most `summary_max_bytes` (minimum 1024).
-- `status.verdict` is terminal. A run still in progress has `status.phase = "running"` and no verdict; `phase ∈ running|done|abandoned`.
+- `status.verdict` is terminal. A run still in progress has `status.phase = "running"` and no verdict; `phase ∈ running|done|abandoned`. Every terminal example carries `"phase":"done"` (R4-C10/G9).
+- Every `next[]` element is an object (`{command,args}` on CLI, `{tool,args}` over MCP); a golden asserts `next[0]` is an object, never a string (R4-C5/G7).
 
 ### `detail`
 - `occurrences[]` is paginated:
@@ -154,6 +169,13 @@ The whole `tools/list` response is at most 5 KB (golden-measured).
 | `plan_tests` | `{runner?: enum, base?: string}` | spawns nothing |
 | `test_history` | `{test?: string, group?: string, limit?: ≤200}` | |
 | `cancel_run` | `{run_id: string}` | cancels a detached or running run |
+
+The MCP `runner` enum is exactly: `cargo`, `nextest`, `igl`, `pytest`,
+`vitest`, `jest`, `go`, `tsc`, `eslint`, `ruff`, `clippy`, `maven`,
+`gradle`, `dotnet`, `playwright`. It excludes `generic` (ad-hoc `wrap` is
+CLI-only, ADR-012) and the shared JUnit parser, which is not a selectable
+runner. Any other value, including `"generic"`, is a usage error before
+anything is spawned (R4-G11).
 
 Constraints on `run_tests`:
 - Exactly one of `suite` or `runner` is allowed; auto-detect is used when both are omitted.
@@ -209,7 +231,8 @@ args = []
 
 - **Unknown keys** are an error, except keys prefixed `x_`.
 - **Trust.** A repo file is untrusted for MCP suite execution until `fasttest trust`. Sidecar and plugin paths are accepted only from user-global config `~/.config/fasttest/config.toml` or CLI flags.
-- **Env mapping** is `FASTTEST_<SECTION>_<KEY>`, for example `FASTTEST_RUN_TIMEOUT` and `FASTTEST_RETENTION_MAX_RUNS`.
+- **Env mapping** is `FASTTEST_<SECTION>_<KEY>`, for example `FASTTEST_RUN_TIMEOUT` and `FASTTEST_RETENTION_MAX_RUNS`. Nested tables flatten by joining every path segment with `_` and uppercasing: `[suites.unit]` key `argv` is `FASTTEST_SUITES_UNIT_ARGV`, `[runner.pytest]` key `args` is `FASTTEST_RUNNER_PYTEST_ARGS` (R4-G14). Env vars never create a new `[suites.*]` or `[runner.*]` entry: naming an undefined suite/runner via env is a config error, not a new suite.
+- **CLI-only flags** (no `fasttest.toml` key, no env mapping, absent from `[run]`): `--idle-timeout`, `--isolate`, `--allow-empty`, `--explain`, `--plugin` (R4-G15).
 - **Precedence:** CLI > env > file > default.
 
 ## 5. On-disk layout

@@ -30,7 +30,7 @@ Rules cite their ADR.
 | Crate | Owns | I/O | Deps |
 |---|---|---|---|
 | `fasttest-core` | domain types; adapter parsers (take `&mut dyn Read`); fingerprint, group, rank, redact, budget; V1 | none | serde, serde_json, quick-xml, regex, sha2, thiserror |
-| `fasttest-exec` | spawn, supervisor, signals, pidfd, subreaper, rlimits, raw files, tail reader | OS | core, rustix, signal-hook |
+| `fasttest-exec` | spawn, supervisor, signals, pidfd, subreaper, statvfs free-space guard, raw files, tail reader | OS | core, rustix, signal-hook |
 | `fasttest-store` | SQLite schema, migrations, queries, retention and GC, leases | fs | core, rusqlite (bundled) |
 | `fasttest` (bin) | `service`, `select`, `config`, `cli`, `mcp`, adapter `detect`/`plan` | all | above + clap, toml, ulid |
 
@@ -77,6 +77,44 @@ impl RunStatus { pub fn derive(i: DeriveInput) -> RunStatus /* sole constructor:
 ```
 
 `derive` is a pure truth table. It is property-tested exhaustively over the input enums.
+
+Canonical `DeriveInput` (R4-P2; P0 task-4 deliverable — the implementation
+must match this field list, one field per ADR-007 V1 condition plus the
+ADR-008 modifiers):
+
+```rust
+pub struct DeriveInput {
+    scope_kind: ScopeKind,          // Full | Affected | Rerun | Filtered | Wrap
+    candidate_verdict: Verdict,     // adapter-computed verdict before V1/exit mapping
+    min_evidence: Evidence,         // minimum over outcome-bearing FieldEvidence fields
+                                    // (Heuristic < Parsed < Structured)
+    exit_agreement: ExitAgreement,  // Agrees | Contradicts(_) | Unknown
+    invocation: InvocationKind,     // Test | Build | Lint
+    tests_run: u32,                 // Test invocations only
+    error_diagnostics: u32,         // error-severity diagnostics (Build/Lint)
+    doctests_complete: bool,        // coverage complete, or explicitly waived (--no-doctests)
+    plugin_loaded: bool,            // any reporter plugin was loaded (ADR-017)
+    allow_unverified: bool,         // ADR-008 modifier; run/rerun only, never verify/status
+    flaky_pass: bool,               // --flaky pass; PassedWithFlaky exits 0, verified stays false
+}
+```
+
+The canonical mapping `derive` must implement (proptest asserts exactly
+this table, with ADR-008 precedence `2>6>3>4>1>5>7>0`):
+
+- `verified` iff **every** V1 conjunct holds (ADR-007): scope `Full`,
+  candidate verdict `Passed`, `min_evidence >= Parsed`,
+  `exit_agreement == Agrees`, `tests_run > 0` for Test, zero error
+  diagnostics for Build/Lint, doctest coverage complete, no plugin loaded.
+- Any `Contradicts` agreement, `Failed` verdict or failed Build/Lint
+  diagnostics => exit 1, never verified.
+- `PassedWithFlaky` => exit 1 by default, 0 with `flaky_pass`; `verified`
+  is `false` either way (R4-G4).
+- `Timeout`/`Interrupted`/`OutputLimit` => 4; `InfraError` => 3;
+  `Unparsed`/`NoTests` => 5; `Internal` => 6.
+- A passing run that is not verified (subset scope or heuristic evidence)
+  => exit 7, turned to 0 only by `allow_unverified` on run/rerun scopes;
+  the JSON still reports `verified: false`.
 
 ## 3. Execution (`fasttest-exec`, ADR-003/004)
 
@@ -228,6 +266,10 @@ Every response carries:
 - `run_id`
 - `status{phase, verdict, scope, verified, exit_code}` (`verdict` only when `phase = done`)
 - `next[]`
+
+Error responses carry the same envelope fields with `run_id: null`,
+`status: null` and `next: []` when not applicable (R4-C9/G8; see
+CONTRACTS §2).
 
 MCP `structuredContent` is byte-identical to the CLI `--json` output, and a parity test enforces it.
 

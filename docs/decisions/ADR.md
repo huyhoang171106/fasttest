@@ -26,7 +26,7 @@ Round-2 amendments from Reviewer A (`reviews/r2-agy-neon.md`, ids `L-B*`, `L-H*`
   - 9 crates (lead draft)
   - 4 crates (O §4, B L8)
 - **Decision.** Workspace with one binary:
-  - `fasttest-core` is pure: model, distill, fingerprint, adapter parsers, budget, redaction. It does no I/O except reading from `Read` arguments it is handed. It never calls `std::env` or `std::fs`: secret values (`&[SecretValue]`) and snippet bytes are collected and root-jailed by `service` and passed in. `clippy.toml` `disallowed-methods` enforces this (A2 L-H9).
+  - `fasttest-core` is pure: model, distill, fingerprint, adapter parsers, budget, redaction. It does no I/O except reading from `Read` arguments it is handed. It never calls `std::env` or `std::fs`: secret values (`&[SecretValue]`) and snippet bytes are collected and root-jailed by `service` and passed in. `clippy.toml` `disallowed-methods` will enforce this in P0 (A2 L-H9): the ROADMAP P0 task-2 deliverable is a `clippy.toml` with fully qualified paths (`std::fs::read`, `std::fs::read_to_string`, `std::fs::File::open`, `std::env::var`, `std::env::var_os`, and the other `std::fs`/`std::env`/`std::process`/`std::net` entry points), wired through workspace `[lints]`, plus a negative test that introduces a forbidden call and observes the lint failure (R4-U1/P4). No `clippy.toml` exists yet at R4 triage, so until that task lands this enforcement is a deliverable definition, not a fact.
   - **Adapter split (A2 L-B5).** `fasttest_core::Parser` holds the pure half (`parse`, `exit_policy`). The bin's `Adapter` holds `detect(&ManifestSnapshot)`, `plan`, `rerun`, `allowed_flags`, `output_flags` and `parser()`. Neither core nor exec imports the other.
   - `fasttest-exec` covers process supervision and OS calls.
   - `fasttest-store` covers SQLite.
@@ -47,7 +47,7 @@ Round-2 amendments from Reviewer A (`reviews/r2-agy-neon.md`, ids `L-B*`, `L-H*`
   - a 4 MiB frame cap
 - **Why.**
   - Process supervision blocks by nature.
-  - The tools-only stdio surface is about 700 lines.
+  - The tools-only stdio surface is about 700 lines [H] (R4-F4: an estimate, not a measurement).
   - Pulling in tokio and a fast-moving 3.x major for that surface adds churn exactly where the public contract must be stable.
 - **Failure modes.** Spec drift. Mitigation:
   - protocol versions come from a const list
@@ -177,7 +177,7 @@ User-supplied args are checked against a per-adapter **output-flag list**, so ar
   - The child exits non-zero but no failures were parsed: exit 1, plus a synthetic group `nonzero_exit_without_parsed_failures` holding the stderr tail.
   - The child exits 0 but failures were parsed: exit 1.
   - The child was killed by a signal we did not send: exit 1, with a `crash` group and an "possible OOM" hint.
-- `PassedWithFlaky` (runner retries hid a failure) gives **exit 1 by default**. `--flaky pass` makes it exit 0 (B A12).
+- `PassedWithFlaky` (runner retries hid a failure) gives **exit 1 by default**. `--flaky pass` makes it exit 0 (B A12). `verified` stays `false` for `PassedWithFlaky` regardless of the exit code: a hidden failure means the verdict is not `Passed`, so V1 never holds (R4-G4/G6).
 - **Why code 7.** Agents that read only exit codes must not mistake a subset pass for green (hard constraint 3). CI scripts run full scope and never see 7.
 - **`--allow-unverified` (A2 L-M6).** For human shell use, `run` and `rerun` may return 0 instead of 7. The JSON still says `verified: false`. `verify` and `status` do not accept the flag.
 
@@ -232,11 +232,11 @@ User-supplied args are checked against a per-adapter **output-flag list**, so ar
 - SQLite runs with WAL, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON` and STRICT tables. A run row with status `running` is inserted **before spawn**. A later start finds stale `running` rows whose supervisor pid is dead and marks them `abandoned`.
 
 ## ADR-011: Retention and GC (resolves old Q4; qualifies old D7)
-- Defaults: 100 runs **or** 1 GiB raw, whichever comes first. The disk on this machine is tight. With `max_raw_bytes = 64MiB` combined, at least 16 maximal runs fit (A2 L-M3).
+- Defaults: 100 runs **or** 1 GiB raw, whichever comes first. The disk on this machine is tight [H] (R4-F1; the only recorded measurement is the brief's free-disk figure, not a `bench.md` entry). With `max_raw_bytes = 64MiB` combined, at least 16 maximal runs fit (A2 L-M3).
 - If pinned runs alone exceed the budget, GC deletes nothing pinned and warns `retention_pinned_exceeds_budget`.
 - Pinned runs: baselines, the latest failing run per `scope_key`, and runs that hold an active **reader lease**.
 - GC:
-  - Takes `std::fs::File::lock` on `.fasttest/gc.lock` (exclusive).
+  - Takes `std::fs::File::lock` on `<state_dir>/gc.lock` (exclusive; `<state_dir>` is the resolved state dir of ADR-010, see ARCHITECTURE §7 — never a path inside the repo by default) (R4-C3/G16).
   - Renames each run dir to `.trash/<id>` and only then deletes it, so GC can resume after an interruption.
   - Marks rows `raw_pruned=1` (B L11, L12).
 - A pruned run returns `error.code = "raw_pruned"`, never empty bytes.

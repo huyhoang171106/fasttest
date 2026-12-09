@@ -37,10 +37,10 @@ P9 needs P3+P4.
   - store migration 0001
 - **Dependencies:** none.
 - **Tasks:**
-  1. **rustix probe crate (ADR-003 gate).** Compile and run `kill_process_group`, `pidfd_open`, `set_child_subreaper`, the parent-death signal and `setrlimit` on the pinned version. The ADR-003 fallback is triggered if any of them fails.
-  2. Workspace and lints.
+  1. **rustix probe crate (ADR-003 gate).** Compile and run `kill_process_group`, `pidfd_open`, `set_child_subreaper`, the parent-death signal and `statvfs` (the free-space guard of ADR-004 item 10) on the pinned version. No `setrlimit`: `RLIMIT_FSIZE` is not used (ADR-003, R4-C4). The ADR-003 fallback is triggered only if a wrapper actually used fails.
+  2. Workspace and lints, including the `clippy.toml` purity deliverable for `fasttest-core` (R4-U1): fully qualified `disallowed-methods` paths wired through workspace `[lints]`, plus a negative test that observes the lint failure.
   3. `Supervised` with file-backed streams, escalation, pidfd, orphan sweep (abnormal ends only) and the combined output-size cap.
-  4. The `derive` truth table.
+  4. The `derive` truth table, against the canonical `DeriveInput` field list and exit mapping in ARCHITECTURE §2 (R4-P2); the proptest asserts that exact table.
   5. Store: migrations, the `running` row, `abandoned` recovery.
   6. `.fasttest` creation rules.
 - **Acceptance:**
@@ -86,7 +86,7 @@ P9 needs P3+P4.
 - **Dependencies:** P1.
 - **Tasks:**
   - the hand-written JSON-RPC server
-  - the 8 tools
+  - the 9 tools (CONTRACTS §3 / ADR-012, incl. `cancel_run`)
   - deadline-then-detach and `get_run_status`
   - cancel
   - progress

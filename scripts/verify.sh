@@ -15,7 +15,30 @@ if [[ ! -f Cargo.toml ]]; then
 fi
 
 echo "== boundaries"
-if rg -n 'use crate::(exec|store|select)|fasttest_(exec|store)::' crates/fasttest/src/cli crates/fasttest/src/mcp; then
+# R4-C1: the gate points at the bin crate's real dirs, a missing dir is a
+# hard failure (never a silent pass), and a self-test proves the gate bites.
+for dir in crates/fasttest/src/cli crates/fasttest/src/mcp; do
+  if [[ ! -d $dir ]]; then
+    echo "FAIL: boundary dir missing: $dir"; exit 1
+  fi
+done
+check_boundaries() {
+  rg -n 'use crate::(exec|store|select)|fasttest_(exec|store)::' "$@"
+}
+boundary_tmp="$(mktemp -d)"
+trap 'rm -rf "$boundary_tmp"' EXIT
+mkdir -p "$boundary_tmp/cli" "$boundary_tmp/mcp"
+printf 'use fasttest_store::x;\n' > "$boundary_tmp/cli/mod.rs"
+if ! check_boundaries "$boundary_tmp/cli" "$boundary_tmp/mcp" >/dev/null; then
+  echo "FAIL: boundary gate self-test (seeded violation not detected)"; exit 1
+fi
+printf '' > "$boundary_tmp/cli/mod.rs"
+if check_boundaries "$boundary_tmp/cli" "$boundary_tmp/mcp" >/dev/null; then
+  echo "FAIL: boundary gate self-test (clean tree flagged)"; exit 1
+fi
+rm -rf "$boundary_tmp"
+trap - EXIT
+if check_boundaries crates/fasttest/src/cli crates/fasttest/src/mcp; then
   echo "FAIL: cli/mcp must call only service (ARCHITECTURE §1)"; exit 1
 fi
 echo "== fmt";    igl fmt --check
