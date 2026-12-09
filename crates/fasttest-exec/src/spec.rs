@@ -38,8 +38,10 @@ impl Default for Grace {
     }
 }
 
-/// Strong isolation (ADR-004 item 7). `Cgroup` is P8; `execute` rejects
-/// it until then rather than silently running unisolated.
+/// Strong isolation (ADR-004 item 7, ADR-025): run under a systemd
+/// user scope and kill via `cgroup.kill`. Linux + systemd-user
+/// only; `execute` errors honestly (`IsolationUnavailable`) where
+/// unavailable instead of running unisolated.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Isolation {
     #[default]
@@ -100,6 +102,12 @@ pub struct CommandSpec {
     /// supervisor escalates with `OutputLimit`/`LowDisk` (ADR-004.10).
     pub min_free_bytes: u64,
     pub isolate: Isolation,
+    /// `MemoryMax` property for the scope (`--isolate=cgroup` only),
+    /// systemd size syntax ("8G"). Empty means no memory limit.
+    pub cgroup_memory_max: String,
+    /// `CPUQuota` property for the scope ("400%" = 4 cores). Empty
+    /// means no CPU quota.
+    pub cgroup_cpu_quota: String,
     pub sweep: SweepPolicy,
     /// Both streams to the one stdout file (cargo test ordering,
     /// ADR-021). The stderr file is still created, empty.
@@ -122,6 +130,8 @@ impl CommandSpec {
             max_raw_bytes: DEFAULT_MAX_RAW_BYTES,
             min_free_bytes: DEFAULT_MIN_FREE_BYTES,
             isolate: Isolation::None,
+            cgroup_memory_max: "8G".to_owned(),
+            cgroup_cpu_quota: "400%".to_owned(),
             sweep: SweepPolicy::OnAbnormal,
             merge_streams: false,
             force_fallback_wait: false,
@@ -144,6 +154,8 @@ mod tests {
         assert_eq!(s.min_free_bytes, 1024 * 1024 * 1024);
         assert_eq!(s.sweep, SweepPolicy::OnAbnormal);
         assert_eq!(s.isolate, Isolation::None);
+        assert_eq!(s.cgroup_memory_max, "8G");
+        assert_eq!(s.cgroup_cpu_quota, "400%");
         assert!(!s.merge_streams);
         assert!(!s.force_fallback_wait);
     }

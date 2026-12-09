@@ -74,6 +74,10 @@ pub struct ExecOutcome {
     pub overshoot_bytes: u64,
     pub limit_reason: Option<LimitReason>,
     pub child_pid: u32,
+    /// The systemd scope cgroup the child ran in (`--isolate=cgroup`
+    /// runs where the path was captured before the child exited).
+    /// `None` for unisolated runs.
+    pub cgroup_path: Option<PathBuf>,
 }
 
 /// Approximate mid-run progress (ADR-004 item 8). Counts only ever
@@ -91,8 +95,10 @@ pub struct Progress {
 pub enum ExecError {
     SpawnFailed(io::Error),
     Io(io::Error),
-    /// `--isolate=cgroup` requested before P8 implements it.
-    IsolationUnsupported,
+    /// `--isolate=cgroup` requested but unavailable here (no Linux,
+    /// no systemd-run, no user bus, no cgroup v2). The run is NOT
+    /// started unisolated; callers surface this as an infra error.
+    IsolationUnavailable(String),
     /// Empty argv.
     InvalidSpec(&'static str),
     /// The parent changed while arming the parent-death signal
@@ -105,8 +111,8 @@ impl fmt::Display for ExecError {
         match self {
             Self::SpawnFailed(e) => write!(f, "spawn failed: {e}"),
             Self::Io(e) => write!(f, "io error: {e}"),
-            Self::IsolationUnsupported => {
-                write!(f, "cgroup isolation is not available yet (P8)")
+            Self::IsolationUnavailable(why) => {
+                write!(f, "cgroup isolation unavailable: {why}")
             }
             Self::InvalidSpec(what) => write!(f, "invalid command spec: {what}"),
             Self::ParentChanged => write!(f, "parent changed during supervisor setup"),
@@ -118,7 +124,7 @@ impl std::error::Error for ExecError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::SpawnFailed(e) | Self::Io(e) => Some(e),
-            Self::IsolationUnsupported | Self::InvalidSpec(_) | Self::ParentChanged => None,
+            Self::IsolationUnavailable(_) | Self::InvalidSpec(_) | Self::ParentChanged => None,
         }
     }
 }

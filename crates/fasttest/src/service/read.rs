@@ -1329,6 +1329,31 @@ pub fn doctor(root: &Path, state_dir: Option<PathBuf>) -> Result<ReadResult, Ser
         "name": "runs_indexed", "ok": true,
         "detail": format!("{runs} run metas present"),
     }));
+    // Platform supervision guarantees (ADR-019) and opt-in cgroup
+    // isolation (ADR-025) are capabilities, not health: they are
+    // reported honestly but never flip `healthy` — `--isolate=cgroup`
+    // is opt-in, and macOS is supported best-effort. Neither is
+    // faked: an unavailable cgroup preflight here is the same one
+    // `execute` enforces before spawn.
+    let platform_detail: String = match std::env::consts::OS {
+        "linux" => "Linux: pidfd + subreaper orphan sweep available".to_owned(),
+        "macos" => "macOS: no subreaper and no cgroup (ADR-019); process-group supervision only, orphans reported as unknown".to_owned(),
+        other => format!("{other}: best-effort supervision; Linux guarantees (pidfd, subreaper, cgroup) do not apply"),
+    };
+    checks.push(serde_json::json!({
+        "name": "platform", "ok": true,
+        "detail": platform_detail,
+    }));
+    match fasttest_exec::cgroup_available() {
+        Ok(()) => checks.push(serde_json::json!({
+            "name": "cgroup_isolation", "ok": true,
+            "detail": "systemd-run --user --scope available; --isolate=cgroup kills via cgroup.kill with MemoryMax/CPUQuota limits",
+        })),
+        Err(reason) => checks.push(serde_json::json!({
+            "name": "cgroup_isolation", "ok": false,
+            "detail": format!("unavailable: {reason}; --isolate=cgroup fails with spawn_failed (exit 3), never runs unisolated silently"),
+        })),
+    }
     let mut result = ReadResult::new(serde_json::json!({
         "schema_version": fasttest_core::SCHEMA_VERSION,
         "state_dir": dir.display().to_string(),

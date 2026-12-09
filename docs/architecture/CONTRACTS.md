@@ -55,6 +55,14 @@ fasttest mcp
   `status.scope.reasons` include `coverage_tier_deferred`, and no coverage
   map is read. It is never the default and no config key enables it.
   Additive optional flag: `schema_version` unchanged.
+- **`--isolate=cgroup`** (`run`/`verify` RUNTIME only; never MCP, no config
+  key) is the opt-in P8 strong isolation (ADR-025): Linux-only, the child
+  runs under `systemd-run --user --scope` with `MemoryMax`/`CPUQuota`
+  limits and is killed via `cgroup.kill` (reaching `setsid` escapees) on
+  every exit path. Where systemd-user is unavailable the run fails
+  pre-spawn with `spawn_failed` (exit 3) — never silently unisolated,
+  never a false pass. On macOS it errors the same way and `doctor`
+  states the limitation (ADR-019). `schema_version` unchanged.
 
 ### Exit codes (ADR-008)
 | Code | Meaning |

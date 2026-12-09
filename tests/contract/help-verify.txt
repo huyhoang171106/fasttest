@@ -11,7 +11,7 @@ runtime flags:
   --summary-max-bytes N   JSON summary cap (default 4096, minimum 1024)
   --max-raw-bytes <size>  combined stdout+stderr cap (default 64MiB)
   --flaky fail|pass       exit code for PassedWithFlaky (default fail)
-  --isolate none|cgroup   isolation (cgroup lands in P8)
+  --isolate none|cgroup   strong isolation via systemd-run scope (Linux opt-in)
   --sweep-orphans         sweep leftover processes also after clean exits
   --allow-empty           NoTests becomes an unverified pass (exit 7)
 

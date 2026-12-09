@@ -598,14 +598,35 @@ Scope: `--select=coverage` for pytest (coverage.py contexts) and for Rust
 
 ## P8: Strong isolation
 
-**Phase report:** not yet.
+**Phase report (2026-12-10, ADR-025):**
+- Shipped: `--isolate=cgroup` opt-in Linux via `systemd-run --user
+  --scope` (exec-in-place; pidfd/group machinery unchanged),
+  INT->TERM->`cgroup.kill` escalation, and a post-exit
+  `cgroup.kill` of all leftovers at every exit kind before the
+  subreaper sweep accounts survivors (VAL-COVISO-004).
+- Measured (`bench.md` 2026-12-10, `benches/cgroup/`): +10 ms
+  median (+2.9%) per run, no RSS/envelope change; limits read back
+  in-scope (8G / 400%); `MemorySwapMax=0` makes `MemoryMax` a hard
+  bound (512 MiB under 64M: swapped-through without it, OOM-killed
+  with it).
+- Verify: exec cgroup tests + binary cli_contract tests green
+  (see commit); full `scripts/verify.sh` result in the commit
+  report.
+- Known gaps: macOS branch is code-pathed + `doctor`-surfaced but
+  not executable on this Linux host (errors exit 3, orphans
+  unknown, never faked); MCP has no isolate input (frozen §3);
+  limits are exec-API fields with no CLI surface.
 
 ROADMAP states no separate acceptance list for P8; its scope items are
 the checklist:
 
-- [ ] `--isolate=cgroup` (systemd-run scope, `cgroup.kill`) is implemented.
-- [ ] Memory and CPU limits are implemented.
-- [ ] macOS parity notes are documented.
+- [x] `--isolate=cgroup` (systemd-run scope, `cgroup.kill`) is implemented.
+- [x] Memory and CPU limits are implemented.
+  (`MemoryMax=8G` + `MemorySwapMax=0` + `CPUQuota=400%` defaults,
+  overridable at the exec API; enforcement tested.)
+- [x] macOS parity notes are documented.
+  (`doctor` platform/cgroup checks + ADR-019/025; `--isolate=cgroup`
+  errors exit 3 there, orphans reported unknown.)
 
 Dependencies: P0. Can run parallel after P1.
 
@@ -645,7 +666,7 @@ fixed so the cargo CI path is green (igl clippy already passed).
 - U2 flaky-fail default (`PassedWithFlaky` exits 1 unless `--flaky pass`;
   never `verified`, R4-G4).
 - U3 config optional and committed (`fasttest.toml`).
-- U4 cgroup isolation opt-in, Linux (P8).
+- U4 cgroup isolation opt-in, Linux (P8) — shipped per ADR-025.
 - U5 orphan sweep automatic after abnormal ends only.
 - U6 release binaries (P9 packaging).
 

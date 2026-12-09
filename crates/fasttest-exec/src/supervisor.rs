@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use crate::cancel::CancelToken;
 use crate::orphan;
 use crate::outcome::{
-    ExecError, ExecOutcome, ExitKind, FoundArtifact, LimitReason, Progress, RawFile,
+    ExecError, ExecOutcome, ExitKind, FoundArtifact, LimitReason, OrphanStatus, Progress, RawFile,
 };
 use crate::signals::SignalSource;
 use crate::spec::{CommandSpec, Grace, Isolation, SweepPolicy};
@@ -95,6 +95,7 @@ fn escalate(
     pidfd: Option<&std::os::fd::OwnedFd>,
     signals: &SignalSource,
     grace: &Grace,
+    cgroup_path: Option<&Path>,
 ) -> Result<ExitStatus, ExecError> {
     let stages: [(rustix::process::Signal, Duration); 3] = [
         (rustix::process::Signal::INT, grace.after_interrupt),
@@ -108,6 +109,13 @@ fn escalate(
         }
         let (sig, wait) = stages[stage];
         let _ = rustix::process::kill_process_group(rustix::process::Pid::from_child(child), sig);
+        if sig == rustix::process::Signal::KILL
+            && let Some(cg) = cgroup_path
+        {
+            // Final stage under isolation: SIGKILL the whole cgroup,
+            // which also reaches `setsid` escapees outside the group.
+            crate::cgroup::kill_cgroup(cg);
+        }
         if sig == rustix::process::Signal::KILL {
             break;
         }
@@ -163,12 +171,23 @@ struct DropGuard {
     pid: rustix::process::Pid,
     #[cfg(unix)]
     grace: Grace,
+    /// Scope cgroup under `--isolate=cgroup`: the drop path kills it
+    /// wholesale so a panic unwind cannot strand escapees either.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    cgroup_path: Option<PathBuf>,
     armed: bool,
 }
 
 impl DropGuard {
     fn disarm(&mut self) {
         self.armed = false;
+    }
+
+    #[cfg(unix)]
+    fn kill_cgroup(&self) {
+        if let Some(p) = &self.cgroup_path {
+            crate::cgroup::kill_cgroup(p);
+        }
     }
 }
 
@@ -200,6 +219,7 @@ impl Drop for DropGuard {
             if let Ok(n) = poll(&mut fds, Some(&zero))
                 && n > 0
             {
+                self.kill_cgroup();
                 return; // leader already exited
             }
         }
@@ -209,7 +229,11 @@ impl Drop for DropGuard {
             (rustix::process::Signal::KILL, Duration::ZERO),
         ];
         for (sig, wait) in stages {
+            if sig == rustix::process::Signal::KILL {
+                self.kill_cgroup();
+            }
             if !group_alive(self.pid) {
+                self.kill_cgroup();
                 return;
             }
             let _ = rustix::process::kill_process_group(self.pid, sig);
@@ -513,9 +537,30 @@ pub fn execute(
     if spec.argv.is_empty() {
         return Err(ExecError::InvalidSpec("argv is empty"));
     }
-    if spec.isolate == Isolation::Cgroup {
-        return Err(ExecError::IsolationUnsupported);
-    }
+    // Strong isolation is preflighted before anything is spawned:
+    // where systemd-user is unavailable the run fails honestly
+    // instead of silently running unisolated (VAL-COVISO-006).
+    let isolated = spec.isolate == Isolation::Cgroup;
+    let systemd_run: Option<PathBuf> = if isolated {
+        Some(crate::cgroup::preflight(spec).map_err(ExecError::IsolationUnavailable)?)
+    } else {
+        None
+    };
+    let unit: Option<String> = if isolated {
+        Some(crate::cgroup::unit_name())
+    } else {
+        None
+    };
+    // Zombie reparentees already ours before spawn (stale from an
+    // earlier run in this process): post-exit zombie accounting
+    // credits only zombies that appear during THIS run.
+    let cg_zombie_baseline: std::collections::HashSet<u32> = if isolated {
+        orphan::zombie_children(std::process::id(), 0)
+            .into_iter()
+            .collect()
+    } else {
+        std::collections::HashSet::new()
+    };
     std::fs::create_dir_all(run_dir).map_err(ExecError::Io)?;
     let stdout_path = run_dir.join("stdout");
     let stderr_path = run_dir.join("stderr");
@@ -561,20 +606,38 @@ pub fn execute(
             artifact_before.entry(source).or_insert(entry);
         }
     }
-    let mut cmd = Command::new(&spec.argv[0]);
-    cmd.args(&spec.argv[1..])
-        .current_dir(&spec.cwd)
+    // Spawn through `systemd-run --scope` when isolating: the
+    // launcher registers the scope and execs the command in place
+    // (same pid/cwd/stdio), with the spec's environment applied to
+    // the launcher (bus variables always present, see cgroup.rs).
+    let mut cmd = match (&systemd_run, &unit) {
+        (Some(runner), Some(unit)) => {
+            let mut c = Command::new(runner);
+            c.args(crate::cgroup::launcher_args(spec, unit));
+            c.env_clear();
+            for (k, v) in crate::cgroup::launcher_env(spec) {
+                c.env(k, v);
+            }
+            c
+        }
+        _ => {
+            let mut c = Command::new(&spec.argv[0]);
+            c.args(&spec.argv[1..]);
+            if spec.env.clear {
+                c.env_clear();
+            }
+            for (k, v) in &spec.env.set {
+                c.env(k, v);
+            }
+            for k in &spec.env.remove {
+                c.env_remove(k);
+            }
+            c
+        }
+    };
+    cmd.current_dir(&spec.cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::from(stdout_file.try_clone().map_err(ExecError::Io)?));
-    if spec.env.clear {
-        cmd.env_clear();
-    }
-    for (k, v) in &spec.env.set {
-        cmd.env(k, v);
-    }
-    for k in &spec.env.remove {
-        cmd.env_remove(k);
-    }
     if spec.merge_streams {
         let merged = stdout_file.try_clone().map_err(ExecError::Io)?;
         cmd.stderr(Stdio::from(merged));
@@ -586,6 +649,12 @@ pub fn execute(
 
     let mut child = cmd.spawn().map_err(ExecError::SpawnFailed)?;
     let child_pid = child.id();
+    // Capture the scope cgroup while the child is alive (the move
+    // into the cgroup precedes exec of the command).
+    let cgroup_path: Option<PathBuf> = match &unit {
+        Some(unit) => crate::cgroup::capture_cgroup_path(child_pid, unit),
+        None => None,
+    };
     #[cfg(unix)]
     let child_rpid = rustix::process::Pid::from_child(&child);
 
@@ -604,10 +673,14 @@ pub fn execute(
     let mut guard = DropGuard {
         pid: child_rpid,
         grace: spec.grace,
+        cgroup_path: cgroup_path.clone(),
         armed: true,
     };
     #[cfg(not(unix))]
-    let mut guard = DropGuard { armed: true };
+    let mut guard = DropGuard {
+        cgroup_path: cgroup_path.clone(),
+        armed: true,
+    };
 
     let start = Instant::now();
     let deadline = start + spec.wall;
@@ -628,8 +701,24 @@ pub fn execute(
 
     let mut reason: Option<EscalationReason> = None;
     let mut last_check = start.checked_sub(SIZE_POLL_INTERVAL).unwrap_or(start);
+    // Last cgroup membership snapshot from the wait loop. systemd
+    // tears the scope down (killing members) the moment the leader
+    // exits, often before a post-exit `cgroup.procs` read; the
+    // snapshot lets the post-exit accounting credit those kills
+    // to isolation instead of losing them to the race.
+    let mut cg_last_seen: Vec<u32> = Vec::new();
 
     let status: ExitStatus = 'wait: loop {
+        // Snapshot cgroup membership every iteration (isolated runs
+        // poll at 1 ms below): a daemon spawned just before a fast
+        // leader exit must be seen here, because systemd empties
+        // the cgroup during teardown before any post-exit read.
+        if let Some(cg) = &cgroup_path {
+            cg_last_seen = crate::cgroup::cgroup_procs(cg)
+                .into_iter()
+                .filter(|p| *p != child_pid)
+                .collect();
+        }
         if let Some(st) = child.try_wait().map_err(ExecError::Io)? {
             break 'wait st;
         }
@@ -658,7 +747,13 @@ pub fn execute(
             reason = Some(EscalationReason::Cancelled);
         }
         if reason.is_some() {
-            break 'wait escalate(&mut child, pidfd.as_ref(), &signals, &spec.grace)?;
+            break 'wait escalate(
+                &mut child,
+                pidfd.as_ref(),
+                &signals,
+                &spec.grace,
+                cgroup_path.as_deref(),
+            )?;
         }
         // Wakeup slice: pidfd (exit), signal pipe, cancel pipe in one
         // poll; fallback mode polls signals only and try_wait above
@@ -668,7 +763,11 @@ pub fn execute(
             use rustix::event::{PollFd, PollFlags, poll};
             let sfd = signals.read_fd();
             let cfd = cancel.read_fd();
-            let slice = if use_pidfd {
+            // Isolated runs poll at 1 ms so the membership snapshot
+            // above tracks members spawned just before a fast exit.
+            let slice = if cgroup_path.is_some() {
+                Duration::from_millis(1)
+            } else if use_pidfd {
                 Duration::from_millis(50)
             } else {
                 FALLBACK_POLL_INTERVAL
@@ -746,13 +845,60 @@ pub fn execute(
         exit,
         ExitKind::TimedOut | ExitKind::Cancelled | ExitKind::OutputLimit | ExitKind::Signal(_)
     );
-    let (orphans_status, orphans_killed, orphans_remaining) =
-        if spec.sweep == SweepPolicy::Always || abnormal {
+    // Strong isolation: whatever is still in the scope cgroup after
+    // the leader exits (clean or abnormal) is killed via
+    // `cgroup.kill` — nothing the run spawned survives it. The
+    // subreaper sweep below then mops up anything outside the
+    // cgroup and accounts the survivors; confirmed cgroup kills
+    // are disjoint from sweep kills (the dead are not candidates).
+    let mut cgroup_killed: u32 = 0;
+    if let Some(cg) = &cgroup_path {
+        // Candidates: still present now, plus the wait loop's last
+        // snapshot (members systemd already killed during scope
+        // teardown). Kill whatever is still alive, then credit
+        // every candidate that is now dead to isolation.
+        let mut candidates: Vec<u32> = cg_last_seen.clone();
+        for p in crate::cgroup::cgroup_procs(cg) {
+            if p != child_pid && !candidates.contains(&p) {
+                candidates.push(p);
+            }
+        }
+        if candidates.iter().any(|p| crate::cgroup::pid_alive(*p)) {
+            crate::cgroup::kill_cgroup(cg);
+            crate::cgroup::wait_cgroup_empty(cg, Duration::from_secs(2));
+        }
+        // Credit every candidate now dead, plus zombie reparentees
+        // of this supervisor: members systemd killed during scope
+        // teardown on a fast leader exit (before any snapshot or
+        // post-exit read could see them) reparent here as zombies.
+        // A zombie that died entirely on its own mid-run would be
+        // over-credited the same way; that window is one reap
+        // cycle and the alternative is losing real kills to races.
+        let mut credited: std::collections::HashSet<u32> = candidates
+            .iter()
+            .filter(|p| !crate::cgroup::pid_alive(**p))
+            .copied()
+            .collect();
+        for z in orphan::zombie_children(std::process::id(), child_pid) {
+            if !cg_zombie_baseline.contains(&z) {
+                credited.insert(z);
+            }
+        }
+        cgroup_killed = credited.len() as u32;
+    }
+    let (orphans_status, sweep_killed, orphans_remaining) =
+        if cgroup_path.is_some() || spec.sweep == SweepPolicy::Always || abnormal {
             orphan::sweep_orphans(child_pid)
         } else {
             let (st, remaining) = orphan::count_orphans(child_pid);
             (st, 0, remaining)
         };
+    let orphans_killed = cgroup_killed + sweep_killed;
+    let orphans_status = if cgroup_killed > 0 && orphans_remaining == 0 {
+        OrphanStatus::Swept
+    } else {
+        orphans_status
+    };
 
     let mut artifacts = collect_artifacts(spec, run_dir, &artifact_before);
     artifacts.extend(collect_glob_artifacts(spec, run_dir, &artifact_before));
@@ -775,6 +921,7 @@ pub fn execute(
         overshoot_bytes,
         limit_reason,
         child_pid,
+        cgroup_path,
     })
 }
 

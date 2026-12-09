@@ -697,11 +697,9 @@ fn second_ctrl_c_jumps_to_sigkill() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Missing artifacts are recorded, not errors; isolate=cgroup is
-/// rejected honestly in P0 (P8 owns the feature) instead of silently
-/// running unisolated.
+/// Missing artifacts are recorded, not errors.
 #[test]
-fn missing_artifact_recorded_and_cgroup_rejected() {
+fn missing_artifact_recorded() {
     let _g = serial();
     let dir = tempdir("artifact");
     let mut spec = sh_spec("true", &dir);
@@ -713,14 +711,190 @@ fn missing_artifact_recorded_and_cgroup_rejected() {
     assert_eq!(out.artifacts.len(), 1);
     assert!(!out.artifacts[0].present);
     assert_eq!(out.artifacts[0].bytes, 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
 
-    let mut spec = sh_spec("true", &dir);
+/// Local probe mirroring the documented preflight: systemd-run on
+/// PATH and a unified cgroup v2 hierarchy with `cgroup.kill`.
+/// Returns `Some(reason)` when cgroup isolation cannot run here.
+fn cgroup_unavailable_reason() -> Option<String> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let found = std::env::split_paths(&path)
+        .map(|d| d.join("systemd-run"))
+        .any(|p| p.is_file());
+    if !found {
+        return Some("systemd-run not on PATH".to_owned());
+    }
+    if !Path::new("/sys/fs/cgroup/cgroup.controllers").exists() {
+        return Some("no unified cgroup v2 hierarchy".to_owned());
+    }
+    None
+}
+
+/// VAL-COVISO-006 (exec level): when systemd-run is unreachable the
+/// run fails with a structured isolation error naming systemd-run —
+/// never a silent unisolated run, never a success outcome.
+#[test]
+fn cgroup_missing_systemd_run_is_honest_error() {
+    let _g = serial();
+    let dir = tempdir("cgopath");
+    let mut spec = sh_spec("echo must-not-run", &dir);
     spec.isolate = Isolation::Cgroup;
+    spec.env.set = vec![(
+        OsString::from("PATH"),
+        OsString::from("/fasttest-nonexistent-dir"),
+    )];
     let cancel = CancelToken::new();
-    let r = execute(&spec, &dir.join("run2"), &cancel, &|_| {});
+    let r = execute(&spec, &dir.join("run"), &cancel, &|_| {});
+    match r {
+        Err(e) => {
+            let msg = e.to_string();
+            assert!(
+                msg.contains("systemd-run"),
+                "error must name systemd-run: {msg}"
+            );
+        }
+        Ok(out) => panic!("cgroup silently dropped, child ran unisolated: {out:?}"),
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// VAL-COVISO-004: under `--isolate=cgroup` a `setsid` escapee is
+/// killed via `cgroup.kill` when the run times out, and finite
+/// memory/CPU limits are visible inside the cgroup. Without the
+/// flag no cgroup is engaged (`cgroup_path` stays `None`, covered
+/// by every other test here). When systemd-user is unavailable the
+/// honest-error branch (VAL-COVISO-006) must fire instead.
+#[test]
+fn cgroup_timeout_kills_setsid_escapee_with_limits() {
+    let _g = serial();
+    let dir = tempdir("cgtimeout");
+    let script = "cg=$(cut -d: -f3 /proc/self/cgroup); \
+                  echo memmax=$(cat /sys/fs/cgroup$cg/memory.max); \
+                  echo cpumax=$(cat /sys/fs/cgroup$cg/cpu.max); \
+                  setsid sh -c 'echo $$ > esc.pid; exec sleep 60' & sleep 60";
+    let mut spec = sh_spec(script, &dir);
+    spec.isolate = Isolation::Cgroup;
+    spec.wall = Duration::from_millis(1500);
+    if let Some(reason) = cgroup_unavailable_reason() {
+        let cancel = CancelToken::new();
+        let r = execute(&spec, &dir.join("run"), &cancel, &|_| {});
+        assert!(
+            matches!(&r, Err(e) if e.to_string().contains("cgroup")),
+            "unavailable ({reason}) must error honestly, got {r:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        return;
+    }
+    let out = run(&spec, &dir);
+    assert_eq!(out.exit, ExitKind::TimedOut);
+    let stdout = must(std::fs::read_to_string(&out.stdout.path), "read stdout");
+    let memmax = stdout
+        .lines()
+        .find_map(|l| l.strip_prefix("memmax="))
+        .unwrap_or("");
     assert!(
-        matches!(r, Err(ExecError::IsolationUnsupported)),
-        "cgroup silently dropped: {r:?}"
+        !memmax.is_empty() && memmax != "max",
+        "memory limit not finite/visible: {stdout:?}"
+    );
+    let cpumax = stdout
+        .lines()
+        .find_map(|l| l.strip_prefix("cpumax="))
+        .unwrap_or("");
+    assert!(
+        cpumax
+            .split_whitespace()
+            .next()
+            .is_some_and(|q| q != "max" && !q.is_empty()),
+        "cpu limit not finite/visible: {stdout:?}"
+    );
+    assert!(
+        out.cgroup_path.is_some(),
+        "isolated run must record its cgroup path"
+    );
+    assert!(
+        out.orphans_killed >= 1,
+        "escapee not counted killed via cgroup: {out:?}"
+    );
+    let esc = read_pid_file(&dir.join("esc.pid"), Duration::from_secs(2));
+    assert!(
+        wait_pid_dead(esc, Duration::from_secs(3)),
+        "escapee {esc} alive after cgroup kill"
+    );
+    kill_hard(esc);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// VAL-COVISO-004 / VAL-EXEC-006: a clean exit under
+/// `--isolate=cgroup` still kills leftover daemons (the strong
+/// guarantee the flag buys); without the flag the same daemon is
+/// only counted (see `clean_exit_counts_daemon_sweep_flag_kills`).
+#[test]
+fn cgroup_clean_exit_kills_daemon() {
+    let _g = serial();
+    let dir = tempdir("cgclean");
+    // Synchronise on the daemon actually starting: under strong
+    // isolation the supervisor kills leftovers the moment the
+    // leader exits, so an unsynchronised daemon could be killed
+    // before it ever writes its pid file.
+    let script = "setsid sh -c 'echo $$ > d.pid; exec sleep 60' & \
+                  while [ ! -f d.pid ]; do sleep 0.005; done; echo started";
+    let mut spec = sh_spec(script, &dir);
+    spec.isolate = Isolation::Cgroup;
+    if cgroup_unavailable_reason().is_some() {
+        let cancel = CancelToken::new();
+        let r = execute(&spec, &dir.join("run"), &cancel, &|_| {});
+        assert!(
+            matches!(&r, Err(e) if e.to_string().contains("cgroup")),
+            "unavailable must error honestly, got {r:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        return;
+    }
+    let out = run(&spec, &dir);
+    assert_eq!(out.exit, ExitKind::Code(0));
+    assert_eq!(out.orphans, OrphanStatus::Swept);
+    assert!(out.orphans_killed >= 1, "daemon not killed: {out:?}");
+    assert_eq!(out.orphans_remaining, 0);
+    let daemon = read_pid_file(&dir.join("d.pid"), Duration::from_secs(2));
+    assert!(
+        wait_pid_dead(daemon, Duration::from_secs(3)),
+        "daemon survived clean exit under cgroup isolation"
+    );
+    kill_hard(daemon);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// VAL-COVISO-004 (limits): a small `MemoryMax` actually bounds the
+/// run — allocating far past it gets the child OOM-killed inside
+/// the cgroup instead of completing. Skipped only where cgroup
+/// isolation is honestly unavailable (previous tests cover that
+/// branch).
+#[test]
+fn cgroup_memory_limit_enforced() {
+    let _g = serial();
+    if cgroup_unavailable_reason().is_some() {
+        return;
+    }
+    let dir = tempdir("cgmem");
+    let script = "exec python3 -c 'x = bytearray(512 * 1024 * 1024); \
+                  [x.__setitem__(i, 1) for i in range(0, len(x), 4096)]; \
+                  print(\"survived\")'";
+    let mut spec = sh_spec(script, &dir);
+    spec.isolate = Isolation::Cgroup;
+    spec.cgroup_memory_max = "64M".to_owned();
+    spec.wall = Duration::from_secs(30);
+    let out = run(&spec, &dir);
+    let stdout = must(std::fs::read_to_string(&out.stdout.path), "read stdout");
+    assert!(
+        !stdout.contains("survived"),
+        "allocation past MemoryMax=64M completed, exit={:?} stdout={stdout:?}",
+        out.exit
+    );
+    assert_ne!(
+        out.exit,
+        ExitKind::Code(0),
+        "OOM-killed child must not look like a clean pass"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -25,7 +25,8 @@ use fasttest_core::{
     ParseResult, RunId, Scope, ScopeKind,
 };
 use fasttest_exec::{
-    CancelToken, CommandSpec, ExecError, ExitKind, Grace, Progress, SweepPolicy, execute,
+    CancelToken, CommandSpec, ExecError, ExitKind, Grace, OrphanStatus, Progress, SweepPolicy,
+    execute,
 };
 use fasttest_store::{
     Completion, NewRun, OccurrenceRecord, PreparedStateDir, RecordGroup, ResultRecord,
@@ -229,7 +230,9 @@ pub struct RunRequest {
     pub idle_timeout: Option<Duration>,
     /// `--sweep-orphans`: sweep also after clean exits.
     pub sweep_orphans: bool,
-    /// `--isolate cgroup`: rejected until P8 (never silently ignored).
+    /// `--isolate cgroup`: strong isolation via systemd-run scope
+    /// (Linux opt-in, ADR-025). Where unavailable the exec engine
+    /// errors before spawn (infra exit 3), never runs unisolated.
     pub isolate_cgroup: bool,
     /// `--plugin` requested on `run` (P5 loads plugins; `verify`
     /// never does — the service gates on `!verify`).
@@ -615,13 +618,6 @@ fn run_failed_first(req: &RunRequest) -> Result<RunOutcome, ServiceError> {
 
 /// Execute, parse, group, persist, and derive one run.
 fn run_single(req: &RunRequest) -> Result<RunOutcome, ServiceError> {
-    if req.isolate_cgroup {
-        return Err(ServiceError::usage(
-            "usage",
-            "--isolate cgroup is not available yet (isolation lands in P8)",
-            "run without --isolate, or with --isolate none",
-        ));
-    }
     let (root, store, prepared) = open_writer_store(&req.root, req.state_dir.clone())?;
     if let Some(base) = &req.base_ref {
         store.resolve_run_ref(base)?;
@@ -667,6 +663,9 @@ fn run_single(req: &RunRequest) -> Result<RunOutcome, ServiceError> {
 fn apply_spec_overrides(spec: &mut CommandSpec, req: &RunRequest) {
     if req.sweep_orphans {
         spec.sweep = SweepPolicy::Always;
+    }
+    if req.isolate_cgroup {
+        spec.isolate = fasttest_exec::Isolation::Cgroup;
     }
     spec.grace = Grace::new(req.grace);
 }
@@ -1141,10 +1140,14 @@ fn map_exec_error(e: ExecError) -> ServiceError {
             format!("failed to spawn runner: {inner}"),
             "check the runner is installed and on PATH",
         ),
-        ExecError::IsolationUnsupported => ServiceError::usage(
-            "usage",
-            "--isolate cgroup is not available yet (isolation lands in P8)",
-            "run without --isolate, or with --isolate none",
+        ExecError::IsolationUnavailable(why) => ServiceError::coded(
+            "spawn_failed",
+            3,
+            format!(
+                "cgroup isolation unavailable: {why}; \
+                 the run was not started unisolated"
+            ),
+            "check `systemctl --user is-system-running`, or run with --isolate none",
         ),
         ExecError::Io(inner) => ServiceError::coded("io", 3, inner.to_string(), ""),
         other => ServiceError::coded("internal", 6, other.to_string(), "raw output is preserved"),
@@ -1204,7 +1207,20 @@ fn execute_and_parse_inner(
     let plugin_loaded = fasttest_core::adapters::plugin_loaded_from_artifacts(&ctx.artifacts);
     let mut so = std::io::Cursor::new(read_file(&outcome.stdout.path));
     let mut se = std::io::Cursor::new(read_file(&outcome.stderr.path));
-    Ok((parser.parse(&mut so, &mut se, &ctx), plugin_loaded))
+    let mut result = parser.parse(&mut so, &mut se, &ctx);
+    // Orphan accounting is supervisor truth (ADR-004): surface it
+    // in the envelope warnings instead of burying it in the
+    // outcome struct. On platforms without pidfd/subreaper the
+    // sweep is impossible and `orphans_unknown` says so (ADR-019).
+    if outcome.orphans == OrphanStatus::Unknown {
+        result.warnings.push("orphans_unknown".to_owned());
+    } else if outcome.orphans_killed > 0 {
+        result.warnings.push("orphans_killed".to_owned());
+    }
+    if outcome.orphans_remaining > 0 {
+        result.warnings.push("orphans_remaining".to_owned());
+    }
+    Ok((result, plugin_loaded))
 }
 
 // ---------------------------------------------------------------------------

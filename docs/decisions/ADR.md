@@ -470,6 +470,59 @@ Reviewer A ran these probes on this host. The lead re-verifies each one in P1 fi
   rules enumerated; and Rust per-test capture cost is measured on
   a mid-size crate. Until then `--select=coverage` stays Full-only.
 
+## ADR-025: P8 cgroup isolation shipped (opt-in, Linux, systemd-run scope)
+- **Decision:** `--isolate=cgroup` is **shipped** as an opt-in Linux
+  flag (CLI `run`/`verify` RUNTIME; never MCP, never the default,
+  no config key — CLI-only per CONTRACTS §4). The supervisor spawns
+  the child via `systemd-run --user --quiet --scope
+  --expand-environment=no --unit=fasttest-<unique>` with
+  `MemoryMax=8G`, `MemorySwapMax=0`, `CPUQuota=400%` properties
+  (exec-API overridable via `CommandSpec::cgroup_*`; no CLI surface
+  for the limits). `systemd-run --scope` registers the scope and
+  execs the command in place (same pid, cwd, stdio, process group),
+  so the pidfd/poll/escalation machinery is unchanged; the INT ->
+  TERM -> KILL ladder ends in `cgroup.kill` instead of plain group
+  SIGKILL, and at every exit (clean included) anything still in the
+  cgroup is killed via `cgroup.kill` before the subreaper sweep
+  accounts survivors. Additive behaviour change to a flag already
+  in CONTRACTS §1; `schema_version` unchanged; executes the
+  ADR-004 item 7 choose (resolves OPEN U4).
+- **Measurement** (`docs/verification/bench.md` 2026-12-10 entry,
+  harness `benches/cgroup/measure.py`): median wall overhead
+  0.3541 s vs 0.3439 s unisolated (+10 ms, +2.9%) on a 2-test pytest
+  fixture (N=9, warmup 1), peak RSS identical (35,792 KiB);
+  `memory.max=8589934592` / `cpu.max=400000 100000` read back inside
+  the scope; a `setsid` escapee on a 5 s timeout was dead at
+  binary exit and reported as `orphans_killed`; with `systemd-run`
+  unreachable the run exits 3 `spawn_failed` naming systemd-run
+  (VAL-COVISO-006). Limit enforcement probe: touching 512 MiB under
+  `MemoryMax=64M` completed by swapping when `MemorySwapMax` was
+  unset (anon pages reclaimed at the limit, no OOM), and was
+  OOM-killed (exit 137) with `MemorySwapMax=0` — hence the shipped
+  hard bound.
+- **Preflight, never silent:** before spawn the supervisor requires
+  Linux, a unified cgroup v2 hierarchy, `systemd-run` on the
+  spec's effective PATH (a stripped PATH honestly fails), and a
+  user bus (`DBUS_SESSION_BUS_ADDRESS`/`XDG_RUNTIME_DIR`, or a
+  synthesised `/run/user/<uid>`). Failure is
+  `IsolationUnavailable` -> exit 3 `spawn_failed`, the run is not
+  started unisolated, and `doctor`'s `cgroup_isolation` check
+  reports the same reason. Under `EnvDelta::clear` the launcher
+  keeps only the bus variables (documented in `cgroup.rs`); the
+  spec's set/remove otherwise apply to the launcher environment,
+  which the exec'd child inherits.
+- **macOS parity is stated, not faked (ADR-019):** no cgroup, no
+  subreaper — `--isolate=cgroup` errors exit 3 on macOS, orphan
+  accounting stays `orphans_unknown`, and `doctor`'s `platform`
+  check names the limitation. (VAL-COVISO-005 macOS branch is
+  code-pathed and `doctor`-surfaced; it cannot be executed on this
+  Linux host.)
+- **Revisit when:** a host class without systemd-user is targeted
+  (direct cgroupfs containment would need delegated-subtree
+  discovery), or the default limits (8G/400%) prove wrong for real
+  suites — they are exec-API fields, so tuning needs no contract
+  change.
+
 ## Index of superseded drafts
 | Old | Status |
 |---|---|

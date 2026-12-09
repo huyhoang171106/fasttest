@@ -383,3 +383,71 @@ hazards are unmeasured, while ADR-009 forbids skipping on doubt;
 (4) Rust has no one-pass attribution (O(tests) capture). Revisit
 criteria are recorded in ADR-024.
 
+## 2026-12-10 — P8 cgroup isolation: overhead, kill efficacy, fallback (VAL-COVISO-004..006)
+
+Host: Linux 7.0.0-44-generic x86_64, Intel Core i5-12450HX (12th Gen),
+28433664 kB RAM. fasttest commit: measured on the working tree over
+bcce45f (the P8 change itself, this commit).
+Runner versions: python 3.12.3, pytest 9.1.1, systemd 255
+(255.4-1ubuntu8.19; `systemctl --user is-system-running` => running,
+unified cgroup v2).
+Target: a 2-test pytest fixture created by the harness
+(`benches/cgroup/measure.py`, temp git repo) — the scope-creation
+overhead is runner-independent and this isolates it.
+
+Exact commands:
+
+- `python3 benches/cgroup/measure.py` (N=9 runs per mode after 1
+  warmup per mode; `-k test_a or test_b` filtered scope, identical
+  in both modes; wall clock around the whole fasttest invocation;
+  peak RSS via `/usr/bin/time -v`, one run per mode; envelope
+  bytes are the `--json` byte length).
+- Limit-enforcement probe (manual, same host):
+  `systemd-run --user --quiet --scope --property=MemoryMax=64M`
+  (+/- `--property=MemorySwapMax=0`) wrapping a python process that
+  touches 512 MiB.
+
+### Results
+
+| mode | median | p90 | peak RSS | envelope median |
+|---|---|---|---|---|
+| `--isolate none` | 0.3439 s | 0.3782 s | 35,792 KiB | 752 B |
+| `--isolate=cgroup` | 0.3541 s | 0.3832 s | 35,792 KiB | 752 B |
+
+Raw walls (s): none [0.378, 0.343, 0.349, 0.348, 0.343, 0.344,
+0.344, 0.345, 0.336]; cgroup [0.352, 0.366, 0.371, 0.354, 0.345,
+0.353, 0.354, 0.359, 0.383]. Scope overhead: **+0.0102 s median
+(+2.9%)**, within noise at p90; no RSS or envelope change.
+
+- Limits read back inside the scope cgroup from the child itself:
+  `memory.max = 8589934592` (8G), `cpu.max = 400000 100000` (400%).
+- Limit enforcement: touching 512 MiB under `MemoryMax=64M` alone
+  **completed** (kernel reclaimed anon pages to swap at the limit;
+  `memory.events max` fired 4,789 times, `oom_kill 0`, resident
+  ~64 MiB). With `MemorySwapMax=0` the same allocation was
+  OOM-killed inside the cgroup (exit 137, "Killed"). The shipped
+  defaults therefore pair `MemoryMax` with `MemorySwapMax=0`
+  (hard bound). The exec-level regression test
+  (`cgroup_memory_limit_enforced`, 64M vs 512 MiB) asserts the
+  child never reports success.
+- Kill efficacy: a `setsid` escapee (`sleep 60`, own session)
+  spawned by a hanging test was dead when the binary exited after
+  a 5 s timeout (exit 4, wall 5.33 s, `orphans_killed` warning in
+  the envelope); the same daemon scenario at the exec level
+  (`cgroup_timeout_kills_setsid_escapee_with_limits`,
+  `cgroup_clean_exit_kills_daemon`) passes, and a clean exit under
+  isolation kills leftovers that survive without the flag.
+- Honest degradation: with `PATH` stripped of `systemd-run` the
+  run exits 3 `spawn_failed` ("cgroup isolation unavailable:
+  systemd-run not found on PATH ...; the run was not started
+  unisolated") — no child output, no verdict. `doctor` reports
+  the same preflight as its `cgroup_isolation` check.
+
+### Decision: SHIPPED (ADR-025)
+
+Overhead is ~10 ms/run and the guarantee (whole-cgroup kill incl.
+escapees) is the one the process group cannot give; where
+systemd-user is absent the feature degrades to a structured
+exit 3 instead of a silent no-op, so shipping the opt-in flag
+cannot produce a false verdict. Resolves OPEN U4.
+

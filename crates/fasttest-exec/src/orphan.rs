@@ -195,6 +195,42 @@ pub(crate) fn sweep_orphans(child_pid: u32) -> (OrphanStatus, u32, u32) {
     }
 }
 
+/// Zombie direct children of `ppid` (excluding `exclude_pid`):
+/// reparentees that already died — under cgroup isolation these
+/// are members systemd killed during scope teardown, before any
+/// post-exit `cgroup.procs` read could see them alive. Linux only;
+/// empty elsewhere/unavailable.
+#[cfg(target_os = "linux")]
+pub(crate) fn zombie_children(ppid: u32, exclude_pid: u32) -> Vec<u32> {
+    let Ok(rd) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    let me = std::process::id();
+    let mut out = Vec::new();
+    for entry in rd.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let Ok(pid) = name.parse::<u32>() else {
+            continue;
+        };
+        if pid == exclude_pid || pid == me {
+            continue;
+        }
+        if let Some(info) = read_proc(pid)
+            && info.ppid == ppid
+            && !is_alive(info.state)
+        {
+            out.push(pid);
+        }
+    }
+    out
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn zombie_children(_ppid: u32, _exclude_pid: u32) -> Vec<u32> {
+    Vec::new()
+}
+
 /// Count-only after a clean exit (ADR-004 item 6).
 pub(crate) fn count_orphans(child_pid: u32) -> (OrphanStatus, u32) {
     #[cfg(target_os = "linux")]

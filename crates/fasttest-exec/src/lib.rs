@@ -16,6 +16,7 @@
 //! rustix version.
 
 pub mod cancel;
+pub mod cgroup;
 pub mod orphan;
 pub mod outcome;
 pub mod signals;
@@ -26,6 +27,7 @@ pub mod supervisor;
 mod probe;
 
 pub use cancel::CancelToken;
+pub use cgroup::cgroup_available;
 pub use outcome::{
     ExecError, ExecOutcome, ExitKind, FoundArtifact, LimitReason, OrphanStatus, Progress, RawFile,
 };

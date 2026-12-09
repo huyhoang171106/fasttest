@@ -6,7 +6,7 @@
 | U1 | Should a passing subset scope exit 7, or exit 0 with `verified:false`? | 7 (ADR-008); `--allow-unverified` gives 0 for humans (A2 L-M6) | P1 |
 | U2 | Should `PassedWithFlaky` exit 1 by default? | 1; `--flaky pass` opts out | P4 |
 | U3 | Should projects commit `fasttest.toml`, or keep it local only? | Optional, committed if present | P2 |
-| U4 | Is `--isolate=cgroup` worth supporting given its systemd-user dependency? | Opt-in, Linux only | P8 |
+| U4 | ~~Is `--isolate=cgroup` worth supporting given its systemd-user dependency?~~ **Resolved in P8 (ADR-025):** shipped opt-in, Linux only, via `systemd-run --user --scope` + `cgroup.kill`; unavailable hosts fail exit 3, never silently unisolated. Measured overhead ~10 ms/run (`bench.md` 2026-12-10). | — | — |
 | U5 | ~~Orphan sweep default~~ **Resolved by A2 L-H5:** sweep after abnormal ends only; clean exit counts and warns; `--sweep-orphans` opts in. | — | — |
 | U6 | Should fasttest publish to crates.io, or ship only GitHub release binaries? | Release binaries | P9 |
 
