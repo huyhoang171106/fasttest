@@ -1021,10 +1021,7 @@ fn affected_selection_parity_plan_and_run() {
     );
     let mut mcp = Mcp::start(&fx, &[]);
     mcp.initialize("2025-06-18");
-    let plan = mcp.call(
-        "plan_tests",
-        serde_json::json!({"runner": "pytest"}),
-    );
+    let plan = mcp.call("plan_tests", serde_json::json!({"runner": "pytest"}));
     let plan_sc = structured(&plan);
     assert_eq!(plan_sc["command"], "plan", "plan envelope: {plan_sc}");
     assert_eq!(plan_sc["data"]["spawns"], false);
