@@ -1,0 +1,8 @@
+{
+  "name": "fasttest-bench-vitest-app",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "vitest": "5.1.2"
+  }
+}

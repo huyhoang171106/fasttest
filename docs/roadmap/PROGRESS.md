@@ -380,6 +380,18 @@ unredacted value in the store). The tree-hash 2 s timeout path is
 covered by a zero-budget unit test rather than a
 timing-dependent live fixture.
 
+**Scrutiny round-1 fix (VAL-SELECT-001/016):** the classifier now
+also scans every snapshot `.rs` file for literal
+`include!`/`include_str!`/`include_bytes!` targets (mirroring the
+`go:embed` scan), so a target-only change forces Full with
+`include_target_changed:<target>` even when the including file is
+unchanged (regression test `include_target_only_change_forces_full`,
+fails before the fix). The VAL-SELECT-016 bench is now committed
+and reproducible: `benches/selection/` (cargo-ws + vitest-app
+fixtures, `run-bench.sh`) with per-row selected/total counts and
+direct `plan` selection/tree-hash overhead (cargo 31 ms, vitest
+44 ms median) in `bench.md` section C; sections A/B are historical.
+
 - [x] Fixture repos prove each full-suite trigger.
 - [x] A reverse-dependency crate change selects its dependents.
 - [x] The baseline survives `git gc --prune=now`.

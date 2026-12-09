@@ -417,6 +417,88 @@ fn remove(path: &Path) {
     }
 }
 
+/// VAL-SELECT-001 regression: a change to ONLY an `include!` /
+/// `include_str!` target must force Full, even though the
+/// including file (`core/src/lib.rs`) is unchanged. Before the
+/// fix, `content_flags` only scanned changed `.rs` files, so the
+/// target-only change slipped through as a cargo-graph subset and
+/// a broken helper could be missed by packages outside the closure
+/// (and the run reported the wrong scope).
+#[test]
+fn include_target_only_change_forces_full() {
+    if !tool_ok("cargo") {
+        eprintln!("skip: cargo unavailable");
+        return;
+    }
+    let fx = cargo_ws("sel-include-target");
+    // Baseline tree: lib.rs includes helper.rs and embeds data.txt.
+    fx.write("core/src/helper.rs", "pub fn helper() -> i32 { 42 }\n");
+    fx.write("core/src/data.txt", "hello\n");
+    fx.write(
+        "core/src/lib.rs",
+        &format!(
+            "{CORE_OK}pub const DATA: &str = include_str!(\"data.txt\");\n\
+             include!(\"helper.rs\");\n\
+             #[cfg(test)]\nmod t2 {{ use super::*; \
+             #[test] fn helper_and_data_ok() {{ assert_eq!(helper(), 42); assert_eq!(DATA, \"hello\\n\"); }} }}\n"
+        ),
+    );
+    git(&fx.dir, &["add", "-A"]);
+    git(
+        &fx.dir,
+        &[
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "user.name=t",
+            "commit",
+            "-qm",
+            "include-targets",
+        ],
+    );
+    baseline(&fx, "cargo");
+
+    // (a) Break ONLY helper.rs (the include! target). The
+    // affected run must go Full (not the core/mid/app subset) and
+    // must catch the break.
+    fx.write("core/src/helper.rs", "pub fn helper() -> i32 { 0 }\n");
+    let data = plan_data(&fx, "cargo");
+    assert_eq!(ptr(&data, "/scope/kind"), Some(&s("full")), "{data}");
+    let rs = reasons(&data);
+    assert!(
+        rs.iter()
+            .any(|r| r == "include_target_changed:core/src/helper.rs"),
+        "helper.rs target change: reasons {rs:?}"
+    );
+    let out = fx.ft(&["run", "--runner", "cargo", "--affected", "--json"]);
+    assert_eq!(
+        out.exit, 1,
+        "include-target break must fail: {}",
+        out.stderr
+    );
+    let value = out.json();
+    assert_eq!(ptr(&value, "/status/verified"), Some(&Value::Bool(false)));
+    assert_eq!(
+        ptr(&value, "/status/scope/kind"),
+        Some(&s("full")),
+        "{value}"
+    );
+
+    // (b) Target-only include_str! change: content change in
+    // data.txt alone must also force Full.
+    fx.write("core/src/helper.rs", "pub fn helper() -> i32 { 42 }\n");
+    fx.write("core/src/data.txt", "changed\n");
+    let data = plan_data(&fx, "cargo");
+    assert_eq!(ptr(&data, "/scope/kind"), Some(&s("full")), "{data}");
+    let rs = reasons(&data);
+    assert!(
+        rs.iter()
+            .any(|r| r == "include_target_changed:core/src/data.txt"),
+        "data.txt target change: reasons {rs:?}"
+    );
+    fx.cleanup();
+}
+
 #[test]
 fn no_baseline_and_not_git_are_full_with_reasons() {
     if !tool_ok("cargo") {

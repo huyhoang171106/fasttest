@@ -934,7 +934,10 @@ fn is_source(path: &str) -> bool {
 /// module's Go sources.
 #[derive(Default)]
 struct ContentFlags {
-    /// Changed files containing `include_*!`.
+    /// Changed files containing `include_*!`, plus changed files
+    /// that are the literal target of an `include_*!` anywhere in
+    /// the snapshot's `.rs` files (target-only changes, where the
+    /// including file itself is unchanged).
     include_targets: BTreeSet<String>,
     /// Changed files containing a `//go:embed` directive.
     embed_directive_files: BTreeSet<String>,
@@ -950,6 +953,100 @@ fn read_bounded(path: &Path, cap: usize) -> Option<String> {
         .read_to_end(&mut buf)
         .ok()?;
     Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
+/// Lexically resolve an `include_*!` literal `target` against the
+/// directory of `includer` (both root-relative, `/`-separated),
+/// folding `.`/`..` segments. Absolute targets never match a
+/// root-relative changed path, so they resolve to `None`.
+fn resolve_include_target(includer: &str, target: &str) -> Option<String> {
+    if target.is_empty() || target.starts_with('/') {
+        return None;
+    }
+    let mut segs: Vec<&str> = match includer.rfind('/') {
+        Some(i) => includer[..i].split('/').filter(|s| !s.is_empty()).collect(),
+        None => Vec::new(),
+    };
+    for seg in target.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                if segs.last().is_some_and(|s| *s != "..") {
+                    segs.pop();
+                } else {
+                    segs.push("..");
+                }
+            }
+            _ => segs.push(seg),
+        }
+    }
+    if segs.is_empty() {
+        return None;
+    }
+    Some(segs.join("/"))
+}
+
+/// Parse the string literal starting at `rest` (just past the
+/// opening `(` of an `include_*!` call, leading whitespace
+/// already skipped): a plain `"..."` or a raw `r"..."` /
+/// `r#"..."#` literal. Returns the literal contents.
+fn parse_include_literal(rest: &str) -> Option<String> {
+    let bytes = rest.as_bytes();
+    if bytes.first() == Some(&b'"') {
+        let mut out = String::new();
+        let mut chars = rest[1..].chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => out.push(chars.next()?),
+                '"' => return Some(out),
+                _ => out.push(c),
+            }
+        }
+        return None;
+    }
+    if bytes.first() == Some(&b'r') {
+        let hashes = rest[1..].bytes().take_while(|b| *b == b'#').count();
+        let open = 1 + hashes;
+        if bytes.get(open) != Some(&b'"') {
+            return None;
+        }
+        let body = &rest[open + 1..];
+        let close = format!("\"{}", "#".repeat(hashes));
+        return body.split(&close).next().map(str::to_owned);
+    }
+    None
+}
+
+/// Root-relative targets of every literal `include!` /
+/// `include_str!` / `include_bytes!` call in `content` (the unit
+/// tests pin the whitespace and raw-string forms).
+fn include_targets_in(content: &str, includer: &str) -> Vec<String> {
+    let mut targets = Vec::new();
+    let mut rest = content;
+    while let Some(at) = rest.find("include") {
+        let tail = &rest[at + "include".len()..];
+        let after = if let Some(t) = tail.strip_prefix("_str!") {
+            t
+        } else if let Some(t) = tail.strip_prefix("_bytes!") {
+            t
+        } else if let Some(t) = tail.strip_prefix('!') {
+            t
+        } else {
+            rest = &rest[at + "include".len()..];
+            continue;
+        };
+        rest = after;
+        let after = after.trim_start();
+        let Some(after) = after.strip_prefix('(') else {
+            continue;
+        };
+        if let Some(target) = parse_include_literal(after.trim_start())
+            && let Some(resolved) = resolve_include_target(includer, &target)
+        {
+            targets.push(resolved);
+        }
+    }
+    targets
 }
 
 fn content_flags(
@@ -979,6 +1076,37 @@ fn content_flags(
                 flags.embed_directive_files.insert(change.path.clone());
             }
             _ => {}
+        }
+    }
+    if matches!(
+        framework,
+        Framework::Cargo | Framework::Nextest | Framework::Igl
+    ) {
+        // Mirror of the go:embed scan below, for Rust: collect the
+        // literal targets of every include_*! in the snapshot's
+        // .rs files (bounded, like the Go scan), so a target-only
+        // change — helper.rs / data.txt edited while the including
+        // file is unchanged — forces Full instead of slipping into
+        // the cargo-graph subset (VAL-SELECT-001).
+        let mut targets: HashSet<String> = HashSet::new();
+        let mut scanned = 0usize;
+        for path in snapshot.entries.keys() {
+            if extension(path) != "rs" || scanned >= 2048 {
+                continue;
+            }
+            scanned += 1;
+            let Some(content) = read_bounded(&root.join(path), 512 * 1024) else {
+                continue;
+            };
+            if !content.contains("include") {
+                continue;
+            }
+            targets.extend(include_targets_in(&content, path));
+        }
+        for change in changed {
+            if targets.contains(&change.path) {
+                flags.include_targets.insert(change.path.clone());
+            }
         }
     }
     if framework == Framework::GoTest {
@@ -1742,6 +1870,30 @@ mod tests {
         assert!(!glob_match("fixtures/**", "src/fixtures/a.txt"));
         assert!(glob_match("src/*.rs", "src/lib.rs"));
         assert!(!glob_match("src/*.rs", "src/sub/lib.rs"));
+    }
+
+    #[test]
+    fn include_targets_resolve_against_including_file() {
+        let content = "include!(\"helper.rs\");\n\
+            include_str! (\"data.txt\")\n\
+            include_bytes!(r#\"../assets/blob.bin\"#);\n\
+            include!(concat!(\"gen\", \".rs\"));\n\
+            let include = 1;\n";
+        let targets = include_targets_in(content, "core/src/lib.rs");
+        assert_eq!(
+            targets,
+            vec![
+                "core/src/helper.rs".to_owned(),
+                "core/src/data.txt".to_owned(),
+                "core/assets/blob.bin".to_owned(),
+            ],
+            "non-literal concat! and bare `include` must not resolve"
+        );
+        assert_eq!(
+            resolve_include_target("src/main.rs", "/abs/path.rs"),
+            None,
+            "absolute targets never match a root-relative change"
+        );
     }
 
     #[test]
