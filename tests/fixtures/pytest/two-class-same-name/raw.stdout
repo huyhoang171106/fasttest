@@ -1,0 +1,35 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.1.1, pluggy-1.6.0
+rootdir: /tmp/fasttest-capture/pywork-two-class
+plugins: anyio-4.15.1
+collected 5 items
+
+test_two_class.py .F.F.                                                  [100%]
+
+=================================== FAILURES ===================================
+__________________________ TestAlpha.test_check[bad] ___________________________
+
+self = <test_two_class.TestAlpha object at 0x746177ec97f0>, x = 'bad'
+
+    @pytest.mark.parametrize("x", [1, "bad"])
+    def test_check(self, x):
+>       assert x != "bad"
+E       AssertionError: assert 'bad' != 'bad'
+
+test_two_class.py:7: AssertionError
+___________________________ TestBeta.test_check[bad] ___________________________
+
+self = <test_two_class.TestBeta object at 0x746177ec9d30>, x = 'bad'
+
+    @pytest.mark.parametrize("x", [1, "bad"])
+    def test_check(self, x):
+>       assert x != "bad", "beta bad"
+E       AssertionError: beta bad
+E       assert 'bad' != 'bad'
+
+test_two_class.py:13: AssertionError
+-------- generated xml file: /tmp/fasttest-capture/junit-two-class.xml ---------
+=========================== short test summary info ============================
+FAILED test_two_class.py::TestAlpha::test_check[bad] - AssertionError: assert...
+FAILED test_two_class.py::TestBeta::test_check[bad] - AssertionError: beta bad
+========================= 2 failed, 3 passed in 0.02s ==========================

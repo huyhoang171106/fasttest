@@ -1,0 +1,147 @@
+{
+  "candidate_verdict": "failed",
+  "diagnostics": [
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "self = test_two_class.TestAlpha object at 0x746177ec97f0, x = 'bad'\n\n    @pytest.mark.parametrize(\"x\", [1, \"bad\"])\n    def test_check(self, x):\n       assert x != \"bad\"\nE       AssertionError: assert 'bad' != 'bad'\n\ntest_two_class.py:7: AssertionError",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "test_two_class.py",
+        "line": 5,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "test_two_class.py",
+        "name": "test_check",
+        "params": "bad",
+        "suite": [
+          "TestAlpha"
+        ]
+      }
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "structured",
+        "location": "structured",
+        "message": "structured",
+        "outcome": "structured"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "self = test_two_class.TestBeta object at 0x746177ec9d30, x = 'bad'\n\n    @pytest.mark.parametrize(\"x\", [1, \"bad\"])\n    def test_check(self, x):\n       assert x != \"bad\", \"beta bad\"\nE       AssertionError: beta bad\nE       assert 'bad' != 'bad'\n\ntest_two_class.py:13: AssertionError",
+      "origin": "test",
+      "raw_span": null,
+      "site": {
+        "col": null,
+        "file": "test_two_class.py",
+        "line": 11,
+        "symbol": null
+      },
+      "test": {
+        "ecosystem": "python",
+        "file": "test_two_class.py",
+        "name": "test_check",
+        "params": "bad",
+        "suite": [
+          "TestBeta"
+        ]
+      }
+    }
+  ],
+  "doctests_complete": true,
+  "exit_agreement": "agrees",
+  "framework": "pytest",
+  "incomplete": false,
+  "invocation": "test",
+  "lint_warnings": 0,
+  "min_evidence": "structured",
+  "outcomes": [
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_two_class.py",
+        "name": "test_check",
+        "params": "1",
+        "suite": [
+          "TestAlpha"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_two_class.py",
+        "name": "test_check",
+        "params": "bad",
+        "suite": [
+          "TestAlpha"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_two_class.py",
+        "name": "test_check",
+        "params": "1",
+        "suite": [
+          "TestBeta"
+        ]
+      }
+    },
+    {
+      "outcome": "failed",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_two_class.py",
+        "name": "test_check",
+        "params": "bad",
+        "suite": [
+          "TestBeta"
+        ]
+      }
+    },
+    {
+      "outcome": "passed",
+      "test": {
+        "ecosystem": "python",
+        "file": "test_two_class.py",
+        "name": "test_plain",
+        "params": "",
+        "suite": []
+      }
+    }
+  ],
+  "status": {
+    "exit_code": 1,
+    "verdict": "failed",
+    "verified": false
+  },
+  "tests_run": 5,
+  "totals": {
+    "errored": 0,
+    "failed": 2,
+    "not_run": 0,
+    "passed": 3,
+    "skipped": 0,
+    "timeout": 0,
+    "xfailed": 0,
+    "xpassed": 0
+  },
+  "warnings": []
+}

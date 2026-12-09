@@ -534,6 +534,17 @@ fn pytest_goldens() {
     check("pytest", "collection", 0, 0, 0, "failed", false, 1, "");
     check("pytest", "unicode", 2, 2, 1, "failed", false, 1, "");
     check("pytest", "parametrized", 10, 1, 1, "failed", false, 1, "");
+    check(
+        "pytest",
+        "two-class-same-name",
+        3,
+        2,
+        0,
+        "failed",
+        false,
+        1,
+        "",
+    );
     check("pytest", "huge", 1200, 2, 0, "failed", false, 1, "");
     check("pytest", "empty", 0, 0, 0, "no_tests", false, 5, "");
     check(
@@ -589,6 +600,65 @@ fn pytest_rerun_ids_from_rfe() {
         .filter(|o| o["test"]["params"] == "bad")
         .collect();
     assert_eq!(bad.len(), 1, "parametrized params preserved separately");
+}
+
+/// VAL-ADAPT1-004/011 regression (scrutiny round 1): two classes in
+/// one file with the same parametrized method (`test_check[bad]`
+/// in both `TestAlpha` and `TestBeta`) must keep distinct TestIds
+/// in outcomes AND diagnostics. The `-rfE` remap requires suite
+/// equality, otherwise the second summary line overwrites the
+/// first identity and rerun targets only one class.
+#[test]
+fn pytest_two_class_same_name_distinct_ids() {
+    let (fx, _) = read_fixture("pytest", "two-class-same-name");
+    let actual = projection("pytest", &fx);
+    let nodeids = |t: &Value| -> String {
+        let suite: Vec<&str> = t["suite"]
+            .as_array()
+            .unwrap_or_else(|| panic!("suite array"))
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        let params = t["params"].as_str().unwrap_or_default();
+        let suffix = if params.is_empty() {
+            String::new()
+        } else {
+            format!("[{params}]")
+        };
+        let mut out = format!("{}::", t["file"].as_str().unwrap_or_default());
+        if !suite.is_empty() {
+            out.push_str(&suite.join("::"));
+            out.push_str("::");
+        }
+        out.push_str(t["name"].as_str().unwrap_or_default());
+        out.push_str(&suffix);
+        out
+    };
+    let outcome_ids: Vec<String> = actual["outcomes"]
+        .as_array()
+        .unwrap_or_else(|| panic!("outcomes"))
+        .iter()
+        .filter(|o| o["outcome"] == "failed")
+        .map(|o| nodeids(&o["test"]))
+        .collect();
+    assert_eq!(
+        outcome_ids,
+        vec![
+            "test_two_class.py::TestAlpha::test_check[bad]".to_owned(),
+            "test_two_class.py::TestBeta::test_check[bad]".to_owned(),
+        ],
+        "failed outcomes keep distinct per-class TestIds"
+    );
+    let diag_ids: Vec<String> = actual["diagnostics"]
+        .as_array()
+        .unwrap_or_else(|| panic!("diagnostics"))
+        .iter()
+        .filter_map(|d| d["test"].as_object().map(|_| nodeids(&d["test"])))
+        .collect();
+    assert_eq!(
+        diag_ids, outcome_ids,
+        "diagnostics carry the same distinct per-class TestIds"
+    );
 }
 
 #[test]

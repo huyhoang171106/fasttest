@@ -1,0 +1,10 @@
+framework = "pytest"
+case = "two-class-same-name"
+runner = "pytest"
+runner_version = "pytest 9.1.1"
+command = "pytest -o junit_family=xunit1 --junitxml=<run>/junit.xml -rfE ."
+captured_at = "2026-12-09"
+exit_kind = "code:1"
+invocation = "test"
+doctests_present = false
+notes = "TestAlpha/TestBeta same method name+params [bad] both fail; -rfE remap must require suite equality"

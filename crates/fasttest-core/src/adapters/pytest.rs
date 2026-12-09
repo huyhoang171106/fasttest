@@ -231,7 +231,9 @@ impl crate::adapters::Parser for PytestParser {
 
         // Rerun ids from -rfE: remap failed/errored outcomes whose
         // JUnit identity matches the summary node id (same file,
-        // same trailing name+params) onto the node-id TestId.
+        // same suite, same trailing name+params) onto the node-id
+        // TestId. Suite is required: same-name tests in two
+        // classes must keep distinct identities.
         remap_nodeids(&summary, &mut outcomes, &mut diagnostics);
 
         let totals = TestTotals::from_outcomes(&outcomes);
@@ -349,6 +351,7 @@ fn remap_nodeids(
         for o in outcomes.iter_mut() {
             if (o.outcome == crate::model::Outcome::Failed
                 || o.outcome == crate::model::Outcome::Errored)
+                && o.test.suite == node_test.suite
                 && o.test.name == name
                 && o.test.params == params
                 && (o.test.file.is_empty() || o.test.file == file)
@@ -358,6 +361,7 @@ fn remap_nodeids(
         }
         for d in diagnostics.iter_mut() {
             if let Some(t) = &mut d.test
+                && t.suite == node_test.suite
                 && t.name == name
                 && t.params == params
                 && (t.file.is_empty() || t.file == file)

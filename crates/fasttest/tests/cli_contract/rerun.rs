@@ -51,6 +51,83 @@ fn rerun_pytest_exact_live() {
     fx.cleanup();
 }
 
+/// VAL-ADAPT1-004/011 regression (scrutiny round 1): same-name
+/// parametrized tests in two classes (`test_check[bad]` in both)
+/// keep distinct TestIds, so one rerun executes exactly the two
+/// bad cases (one per class) and its stored argv names both
+/// node ids. Before the suite-equality fix both identities
+/// collapsed to the last class and rerun ran only that one.
+#[test]
+fn rerun_pytest_two_class_same_name_live() {
+    let fx = Fixture::new("reruntwoclass");
+    fx.write(
+        "pyproject.toml",
+        "[project]\nname = \"contract\"\nversion = \"0.1.0\"\n",
+    );
+    fx.write(
+        "test_two_class.py",
+        "import pytest\n\n\n\
+         class TestAlpha:\n    \
+         @pytest.mark.parametrize(\"x\", [1, \"bad\"])\n    \
+         def test_check(self, x):\n        \
+         assert x != \"bad\"\n\n\n\
+         class TestBeta:\n    \
+         @pytest.mark.parametrize(\"x\", [1, \"bad\"])\n    \
+         def test_check(self, x):\n        \
+         assert x != \"bad\", \"beta bad\"\n\n\n\
+         def test_plain():\n    \
+         assert True\n",
+    );
+    let out = fx.ft(&["run", "--json"]);
+    assert_eq!(out.exit, 1, "initial run: {}", out.stdout);
+    let parent = get_str(&out.json(), "run_id").to_owned();
+    assert_eq!(
+        totals(&out.json()),
+        (3, 2, 0),
+        "initial run: 1x[1] pass per class + plain pass, [bad] fail per class"
+    );
+    let out = fx.ft(&["rerun", "last", "--json"]);
+    assert_eq!(out.exit, 1, "rerun: {}", out.stdout);
+    let env = out.json();
+    assert_eq!(
+        totals(&env),
+        (0, 2, 0),
+        "rerun must execute exactly TestAlpha::test_check[bad] and \
+         TestBeta::test_check[bad], nothing passing"
+    );
+    assert_rerun_scope(&env, &parent);
+    // Live argv check: the rerun run's stored meta.json argv must
+    // name both classes' node ids (after `--`), and no passing case.
+    let rerun_id = get_str(&env, "run_id").to_owned();
+    let meta_path = fx.state.join("runs").join(&rerun_id).join("meta.json");
+    let meta_text = std::fs::read_to_string(&meta_path)
+        .unwrap_or_else(|e| panic!("read {}: {e}", meta_path.display()));
+    let meta: serde_json::Value =
+        serde_json::from_str(&meta_text).unwrap_or_else(|e| panic!("parse meta.json: {e}"));
+    let argv: Vec<String> = meta["argv"]
+        .as_array()
+        .unwrap_or_else(|| panic!("meta argv array"))
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .map(ToOwned::to_owned)
+        .collect();
+    assert!(
+        argv.iter()
+            .any(|a| a == "test_two_class.py::TestAlpha::test_check[bad]"),
+        "rerun argv must target TestAlpha: {argv:?}"
+    );
+    assert!(
+        argv.iter()
+            .any(|a| a == "test_two_class.py::TestBeta::test_check[bad]"),
+        "rerun argv must target TestBeta: {argv:?}"
+    );
+    assert!(
+        !argv.iter().any(|a| a.contains("test_check[1]")),
+        "rerun argv must not include passing params: {argv:?}"
+    );
+    fx.cleanup();
+}
+
 #[test]
 fn rerun_no_failures_is_usage() {
     let fx = Fixture::new("rerunnone");

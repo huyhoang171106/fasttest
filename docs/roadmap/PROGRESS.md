@@ -188,9 +188,14 @@ Live rerun proofs (previously argv-level only): pytest/cargo/nextest/vitest
 rerun exactly the stored failed ids — two adapter bugs found and fixed live
 (nextest rerun regenerated its tool-config into the parent JUnit path; vitest
 rerun put `-t` after `--` and joined suite names with spaces instead of ` > `).
+Scrutiny round-1 fix: pytest `-rfE` remap in `remap_nodeids` now requires
+suite equality (in addition to file+name+params) in both remap loops, so
+same-name parametrized failures in two classes keep distinct TestIds and a
+live rerun targets each class (golden `pytest/two-class-same-name`, real
+pytest 9.1.1 capture, plus `rerun_pytest_two_class_same_name_live`).
 Contract goldens in `tests/contract/` (help texts + normalized run envelope);
 `crates/fasttest/tests/cli_contract` drives the real binary in isolated state
-dirs (17 tests incl. live reruns; nextest/vitest gated on toolchain presence).
+dirs (20 tests incl. live reruns; nextest/vitest gated on toolchain presence).
 ADR-021 pytest bullet annotated: usage errors exit 4 on pytest 9.1.1.
 Known P1 stubs: `history`/`flaky` are meta scans (EWMA/regression semantics in
 P6), `gc` prunes leases only (retention in P6), `--affected`/`--strategy` run

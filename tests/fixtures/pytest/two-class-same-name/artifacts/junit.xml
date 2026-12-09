@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="5" time="0.017" timestamp="2026-12-09T22:02:37.495559+07:00" hostname="hoang-LOQ-15IAX9"><testcase classname="test_two_class.TestAlpha" name="test_check[1]" file="test_two_class.py" line="4" time="0.000" /><testcase classname="test_two_class.TestAlpha" name="test_check[bad]" file="test_two_class.py" line="4" time="0.000"><failure message="AssertionError: assert 'bad' != 'bad'">self = &lt;test_two_class.TestAlpha object at 0x746177ec97f0&gt;, x = 'bad'
+
+    @pytest.mark.parametrize("x", [1, "bad"])
+    def test_check(self, x):
+&gt;       assert x != "bad"
+E       AssertionError: assert 'bad' != 'bad'
+
+test_two_class.py:7: AssertionError</failure></testcase><testcase classname="test_two_class.TestBeta" name="test_check[1]" file="test_two_class.py" line="10" time="0.000" /><testcase classname="test_two_class.TestBeta" name="test_check[bad]" file="test_two_class.py" line="10" time="0.000"><failure message="AssertionError: beta bad&#10;assert 'bad' != 'bad'">self = &lt;test_two_class.TestBeta object at 0x746177ec9d30&gt;, x = 'bad'
+
+    @pytest.mark.parametrize("x", [1, "bad"])
+    def test_check(self, x):
+&gt;       assert x != "bad", "beta bad"
+E       AssertionError: beta bad
+E       assert 'bad' != 'bad'
+
+test_two_class.py:13: AssertionError</failure></testcase><testcase classname="test_two_class" name="test_plain" file="test_two_class.py" line="15" time="0.000" /></testsuite></testsuites>
