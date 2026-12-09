@@ -23,6 +23,7 @@ use crate::adapters::common::{
 use crate::adapters::{
     ExitInfo, ExitPolicy, ParseCtx, ParseResult, ParsedFacts, TestOutcomeRecord, TestTotals,
     cap_message, min_evidence_of, push_warning, read_stream_bounded, split_lines_lossy,
+    stderr_tail, synthesize_contradictions,
 };
 use crate::model::{
     DiagKind, Diagnostic, Ecosystem, Evidence, Framework, InvocationKind, Origin, Outcome, Site,
@@ -461,7 +462,7 @@ impl crate::adapters::Parser for CargoParser {
             min_ev = Evidence::Heuristic;
         }
 
-        ParseResult {
+        let mut result = ParseResult {
             diagnostics,
             outcomes: libtest.outcomes,
             totals,
@@ -472,7 +473,13 @@ impl crate::adapters::Parser for CargoParser {
             incomplete,
             warnings,
             lint_warnings,
-        }
+        };
+        // P4 follow-up: like the Tier-2 parsers, a nonzero exit with
+        // no parsed failures (or an unsent-signal kill) gets a
+        // synthetic harness/crash diagnostic carrying the stderr
+        // tail. Clippy delegates here, so both paths are covered.
+        synthesize_contradictions(&mut result, &stderr_tail(&err_bytes, 8192));
+        result
     }
 }
 

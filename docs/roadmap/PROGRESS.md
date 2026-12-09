@@ -436,6 +436,20 @@ covered at supervisor level (glob variant) and end-to-end
 through the binary with a fake `mvn` (VAL-ADAPT2-002), including
 the user `-Dsurefire.reportsDirectory` in-root collision.
 
+**P4 follow-up fix (cargo/clippy contradiction synthesis):** the
+shared Tier-1 `CargoParser` never called `synthesize_contradictions`,
+so the clippy malformed golden reported
+`Contradicts(nonzero_exit_without_parsed_failures)` with zero
+diagnostics (exit code still derived failed/1 correctly). The
+cargo parser now synthesizes at the end of `parse` (stderr tail,
+8192-byte cap, same as the Tier-2 parsers); clippy delegates to it,
+so both Framework paths are covered, including the
+unsent-signal `crash` diagnostic. Only `clippy/malformed`
+re-blessed (diagnostic addition only; verdict/totals/verified/exit
+unchanged); all cargo goldens unchanged. Regression test
+`cargo_clippy_nonzero_without_failures_synthesizes_contradiction`
+(fails before the fix).
+
 ROADMAP acceptance, verbatim: goldens for each, plus the stale-artifact test.
 
 - [x] Goldens for each Tier-2 adapter: go, jest, eslint, ruff, clippy, Maven, Gradle, dotnet TRX, playwright.

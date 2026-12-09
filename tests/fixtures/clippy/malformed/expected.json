@@ -1,6 +1,23 @@
 {
   "candidate_verdict": "failed",
-  "diagnostics": [],
+  "diagnostics": [
+    {
+      "error_type": "nonzero_exit_without_parsed_failures",
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "parsed",
+        "outcome": "parsed"
+      },
+      "frames": [],
+      "kind": "parse_error",
+      "message": "nonzero exit without parsed failures",
+      "origin": "harness",
+      "raw_span": null,
+      "site": null,
+      "test": null
+    }
+  ],
   "doctests_complete": true,
   "exit_agreement": "contradicts:nonzero_exit_without_parsed_failures",
   "framework": "clippy",

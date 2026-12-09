@@ -4,12 +4,13 @@
 use std::io::Cursor;
 
 use fasttest_core::adapters::cargo::CargoParser;
+use fasttest_core::adapters::clippy::ClippyParser;
 use fasttest_core::adapters::igl::IglParser;
 use fasttest_core::adapters::junit::{JunitCtx, parse_junit};
 use fasttest_core::adapters::nextest::NextestParser;
 use fasttest_core::{
-    ArtifactInput, Ecosystem, ExitAgreement, ExitInfo, ExitPolicy, InvocationKind, ParseCtx,
-    ParsedFacts, Parser, Verdict, merge_doctest_results,
+    ArtifactInput, Contradiction, DiagKind, Ecosystem, ExitAgreement, ExitInfo, ExitPolicy,
+    InvocationKind, Origin, ParseCtx, ParsedFacts, Parser, Verdict, merge_doctest_results,
 };
 
 fn assess(
@@ -351,6 +352,88 @@ fn merge_doctest_failure_fails_overall() {
     let merged = merge_doctest_results(base, doctest);
     assert_eq!(merged.candidate_verdict, Verdict::Failed);
     assert_eq!(merged.totals.failed, 1);
+}
+
+/// Regression (P4 follow-up): the shared cargo parser never called
+/// `synthesize_contradictions`, so a nonzero exit with no parsed
+/// failures (malformed clippy/cargo output) reported a Contradicts
+/// agreement with zero diagnostics, unlike the Tier-2 parsers.
+/// Both the cargo Test path and the clippy Lint path (delegating to
+/// the cargo parser) must emit the harness parse_error diagnostic
+/// carrying the stderr tail.
+#[test]
+fn cargo_clippy_nonzero_without_failures_synthesizes_contradiction() {
+    let stderr: &[u8] = b"fatal: something exploded\ntail-marker-line\n";
+    // Cargo Test path: empty stdout, unparseable stderr, exit 101.
+    let ctx = ParseCtx::new(ExitInfo::Code(101), InvocationKind::Test);
+    let mut so = Cursor::new(Vec::new());
+    let mut se = Cursor::new(stderr.to_vec());
+    let res = CargoParser.parse(&mut so, &mut se, &ctx);
+    assert_eq!(res.candidate_verdict, Verdict::Failed);
+    assert!(matches!(
+        res.exit_agreement,
+        ExitAgreement::Contradicts(Contradiction::NonZeroExitWithoutParsedFailures)
+    ));
+    assert_eq!(res.totals.recorded(), 0);
+    let synth = match res
+        .diagnostics
+        .iter()
+        .find(|d| d.error_type.as_deref() == Some("nonzero_exit_without_parsed_failures"))
+    {
+        Some(d) => d,
+        None => panic!("cargo nonzero-without-failures must synthesize a harness diagnostic"),
+    };
+    assert_eq!(synth.origin, Origin::Harness);
+    assert_eq!(synth.kind, DiagKind::ParseError);
+    assert!(
+        synth.message.contains("tail-marker-line"),
+        "synth diagnostic must carry the stderr tail: {}",
+        synth.message
+    );
+
+    // Clippy Lint path (delegates to the cargo parser): truncated
+    // JSON on stdout, exit 101.
+    let ctx = ParseCtx::new(ExitInfo::Code(101), InvocationKind::Lint);
+    let mut so = Cursor::new(b"{\"reason\":\"compiler-message\",\"message\":{".to_vec());
+    let mut se = Cursor::new(stderr.to_vec());
+    let res = ClippyParser.parse(&mut so, &mut se, &ctx);
+    assert_eq!(res.candidate_verdict, Verdict::Failed);
+    assert!(matches!(
+        res.exit_agreement,
+        ExitAgreement::Contradicts(Contradiction::NonZeroExitWithoutParsedFailures)
+    ));
+    let synth = match res
+        .diagnostics
+        .iter()
+        .find(|d| d.error_type.as_deref() == Some("nonzero_exit_without_parsed_failures"))
+    {
+        Some(d) => d,
+        None => panic!("clippy nonzero-without-failures must synthesize a harness diagnostic"),
+    };
+    assert_eq!(synth.origin, Origin::Harness);
+    assert_eq!(synth.kind, DiagKind::ParseError);
+    assert!(synth.message.contains("tail-marker-line"));
+
+    // Signal path through the same synthesis: killed by a signal
+    // fasttest did not send gets a crash diagnostic.
+    let ctx = ParseCtx::new(ExitInfo::Signal(9), InvocationKind::Test);
+    let mut so = Cursor::new(Vec::new());
+    let mut se = Cursor::new(stderr.to_vec());
+    let res = CargoParser.parse(&mut so, &mut se, &ctx);
+    assert!(matches!(
+        res.exit_agreement,
+        ExitAgreement::Contradicts(Contradiction::KilledByUnsentSignal { signal: 9 })
+    ));
+    let crash = match res
+        .diagnostics
+        .iter()
+        .find(|d| d.error_type.as_deref() == Some("crash"))
+    {
+        Some(d) => d,
+        None => panic!("signal kill must synthesize a crash diagnostic"),
+    };
+    assert_eq!(crash.origin, Origin::Crash);
+    assert_eq!(crash.kind, DiagKind::Crash);
 }
 
 /// Fuzz smoke: parsers never panic on arbitrary bytes (VAL-ADAPT1-008
