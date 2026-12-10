@@ -17,6 +17,17 @@ throughout so far; every change below is additive.
   *reading* process environment, so a secret present only in the
   producing shell leaked in plaintext and `meta.json` kept it
   durably (VAL-SEC-003, T3).
+- Every write path applies that same write-time redaction. `rerun`
+  (CLI, MCP and the `--strategy failed-first` rerun phase) forwards
+  the configured `[redact] extra_patterns`/`env_allowlist` and merges
+  the parent run's recorded secrets and patterns, so it no longer
+  stores plaintext the producing `run` stored redacted, no longer
+  over-redacts an allowlisted value, and keeps `env_fp` stable across
+  the rerun. MCP `run_tests`/`rerun_failed` now carry the same inputs
+  through `SuperviseSpec` into the detached supervisor. The producing
+  run's `extra_patterns` are recorded in `runs/<ulid>/secrets.json`
+  alongside its secret values, so a later session with a different
+  config still redacts `raw` windows and `fingerprint_inputs`.
 - `export` is a lossless projection of `meta.json` for a run the
   output cap ended: the JSONL record now carries the additive,
   optional `raw{limit{reason,cap_bytes,overshoot_bytes,truncated,

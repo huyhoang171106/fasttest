@@ -16,11 +16,19 @@ use serde::{Deserialize, Serialize};
 use crate::error::Result;
 use fasttest_core::RunId;
 
-/// Secret values collected from the producing process environment.
+/// Redaction inputs collected from the producing process.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunSecrets {
     /// Values of env names matching the secret-name rule, ≥ 8 chars.
+    #[serde(default)]
     pub secrets: Vec<String>,
+    /// `[redact] extra_patterns` in force for the producing run. A
+    /// later session does not necessarily carry the same config, so
+    /// raw windows (`raw`, freshly-read snippet lines) could not be
+    /// redacted from its own environment alone. Additive: an older
+    /// `secrets.json` deserializes with an empty list.
+    #[serde(default)]
+    pub patterns: Vec<String>,
 }
 
 /// File name inside `runs/<ulid>/`.
@@ -30,20 +38,21 @@ fn path_for(dir: &Path, id: &RunId) -> std::path::PathBuf {
     dir.join("runs").join(id.as_str()).join(RUN_SECRETS_FILE)
 }
 
-/// Record the producing run's secret values (0600, atomic). An empty
-/// set writes nothing: `read_run_secrets` then answers `None` and
-/// readers fall back to their own environment.
+/// Record the producing run's redaction inputs (0600, atomic). An
+/// empty set writes nothing: `read_run_secrets` then answers `None`
+/// and readers fall back to their own environment/config.
 pub fn write_run_secrets(dir: &Path, id: &RunId, secrets: &RunSecrets) -> Result<()> {
-    if secrets.secrets.is_empty() {
+    if secrets.secrets.is_empty() && secrets.patterns.is_empty() {
         return Ok(());
     }
     let bytes = serde_json::to_vec(secrets)?;
     crate::layout::write_file_0600_atomic(&path_for(dir, id), &bytes)
 }
 
-/// The recorded secret values for a run, when the producing process
-/// had any. A missing/unreadable file is simply `None`: redaction
-/// then uses the reader's environment (never a hard failure).
+/// The recorded redaction inputs for a run, when the producing
+/// process had any. A missing/unreadable file is simply `None`:
+/// redaction then uses the reader's environment (never a hard
+/// failure).
 pub fn read_run_secrets(dir: &Path, id: &RunId) -> Option<RunSecrets> {
     let bytes = std::fs::read(path_for(dir, id)).ok()?;
     serde_json::from_slice(&bytes).ok()

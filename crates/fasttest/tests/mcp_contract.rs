@@ -1408,6 +1408,138 @@ fn mcp_reads_redact_secrets_from_a_prior_session() {
     fx.cleanup();
 }
 
+/// Scrutiny round 1 (persistence invariants): the MCP supervision
+/// write path dropped the configured redaction inputs. `detached.rs`
+/// set `req.redact_patterns` for the spawner, but `SuperviseSpec`
+/// had no field for it and `supervise_main` rebuilt the request
+/// without it, so every MCP-produced run stored pattern matches in
+/// plaintext (meta.json + state.db) while an identical CLI run stored
+/// none, and a later session without the pattern leaked them on
+/// `get_failures`/`get_failure_detail`/`read_raw`.
+#[test]
+fn mcp_run_tests_applies_configured_redaction_patterns() {
+    const PATTERN_ENV: &str = "FASTTEST_REDACT_EXTRA_PATTERNS";
+    const PATTERN: &str = "zzqr-[0-9]{4}";
+    const HIT: &str = "zzqr-7788";
+    let fx = Fixture::new("mcppattern");
+    fx.write("pyproject.toml", PYPROJECT);
+    fx.write(
+        "test_pattern.py",
+        "def test_leak():\n    \
+         print('proof zzqr-7788')\n    \
+         assert False, 'call sim failed with zzqr-7788'\n",
+    );
+    let mut mcp = Mcp::start(&fx, &[(PATTERN_ENV, PATTERN)]);
+    mcp.initialize("2025-06-18");
+    let res = mcp.call("run_tests", serde_json::json!({"runner": "pytest"}));
+    let sc = structured(&res);
+    assert_eq!(sc["status"]["exit_code"], 1, "run must fail: {sc}");
+    assert!(
+        !sc.to_string().contains(HIT),
+        "run_tests envelope leaked the pattern hit: {sc}"
+    );
+    let run_id = sc["run_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("run id: {sc}"))
+        .to_owned();
+
+    // The stored record (the reindex basis) must be redacted.
+    let meta_path = fx.state.join("runs").join(&run_id).join("meta.json");
+    let meta = std::fs::read_to_string(&meta_path)
+        .unwrap_or_else(|e| panic!("read {}: {e}", meta_path.display()));
+    assert!(
+        !meta.contains(HIT),
+        "MCP meta.json persisted the plaintext pattern hit"
+    );
+    let mut db = String::new();
+    for name in ["state.db", "state.db-wal", "state.db-shm"] {
+        if let Ok(bytes) = std::fs::read(fx.state.join(name)) {
+            db.push_str(&String::from_utf8_lossy(&bytes));
+        }
+    }
+    assert!(
+        !db.contains(HIT),
+        "MCP state.db persisted the plaintext pattern hit"
+    );
+
+    // A later MCP session that no longer has the pattern must still
+    // render clean read surfaces.
+    mcp.shutdown();
+    let mut later = Mcp::start_without(&fx, &[PATTERN_ENV]);
+    later.initialize("2025-06-18");
+    let failures = later.call("get_failures", serde_json::json!({"run_id": run_id}));
+    let failures_sc = structured(&failures);
+    assert!(
+        !failures_sc.to_string().contains(HIT),
+        "get_failures leaked the pattern hit: {failures_sc}"
+    );
+    let group_ref = failures_sc["data"]["groups"][0]["ref"]
+        .as_str()
+        .unwrap_or_else(|| panic!("group ref: {failures_sc}"))
+        .to_owned();
+    let detail = later.call("get_failure_detail", serde_json::json!({"ref": group_ref}));
+    assert!(
+        !structured(&detail).to_string().contains(HIT),
+        "get_failure_detail leaked the pattern hit: {}",
+        structured(&detail)
+    );
+    let raw = later.call(
+        "read_raw",
+        serde_json::json!({"run_id": run_id, "stream": "stdout", "len": 65536}),
+    );
+    assert!(
+        !structured(&raw).to_string().contains(HIT),
+        "read_raw leaked the pattern hit: {}",
+        structured(&raw)
+    );
+    later.shutdown();
+    fx.cleanup();
+}
+
+/// The MCP rerun path carries the same inputs (`spawn_rerun` used to
+/// hardcode an empty `extra_env` and had no pattern field at all).
+#[test]
+fn mcp_rerun_failed_applies_configured_redaction_patterns() {
+    const PATTERN_ENV: &str = "FASTTEST_REDACT_EXTRA_PATTERNS";
+    const PATTERN: &str = "zzqr-[0-9]{4}";
+    const HIT: &str = "zzqr-7788";
+    let fx = Fixture::new("mcprerunpattern");
+    fx.write("pyproject.toml", PYPROJECT);
+    fx.write(
+        "test_pattern.py",
+        "def test_leak():\n    \
+         print('proof zzqr-7788')\n    \
+         assert False, 'call sim failed with zzqr-7788'\n",
+    );
+    let mut mcp = Mcp::start(&fx, &[(PATTERN_ENV, PATTERN)]);
+    mcp.initialize("2025-06-18");
+    let run = mcp.call("run_tests", serde_json::json!({"runner": "pytest"}));
+    let parent = structured(&run)["run_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("parent run: {run}"))
+        .to_owned();
+    let rerun = mcp.call("rerun_failed", serde_json::json!({"run_id": parent}));
+    let sc = structured(&rerun);
+    assert_eq!(sc["status"]["exit_code"], 1, "rerun: {sc}");
+    let rerun_id = sc["run_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("rerun id: {sc}"))
+        .to_owned();
+    let meta_path = fx.state.join("runs").join(&rerun_id).join("meta.json");
+    let meta = std::fs::read_to_string(&meta_path)
+        .unwrap_or_else(|e| panic!("read {}: {e}", meta_path.display()));
+    assert!(
+        !meta.contains(HIT),
+        "MCP rerun meta.json persisted the plaintext pattern hit"
+    );
+    assert!(
+        !sc.to_string().contains(HIT),
+        "rerun_failed envelope leaked the pattern hit: {sc}"
+    );
+    mcp.shutdown();
+    fx.cleanup();
+}
+
 #[test]
 fn rerun_failed_mcp_parity_and_soft_deadline() {
     // rerun_failed: MCP spawn-detach-poll matches CLI rerun scope.

@@ -77,6 +77,46 @@ fn patterns(cfg: &Config) -> Vec<&str> {
         .collect()
 }
 
+/// Copy of `cfg` whose `redact_extra_patterns` are `patterns`.
+fn with_patterns(cfg: &Config, patterns: Vec<String>) -> Config {
+    let mut out = cfg.clone();
+    out.redact_extra_patterns = patterns;
+    out
+}
+
+/// Configured patterns plus the ones the producing run recorded.
+/// A reader in a later session does not necessarily carry the
+/// producing `[redact] extra_patterns` (env or file), so stored text
+/// alone is not enough for surfaces that re-read raw bytes or fresh
+/// snippet source (T3/VAL-SEC-003).
+pub(crate) fn patterns_for_run(dir: &Path, run_id: &RunId, cfg: &Config) -> Vec<String> {
+    let mut out = cfg.redact_extra_patterns.clone();
+    if let Some(recorded) = fasttest_store::read_run_secrets(dir, run_id) {
+        for pattern in recorded.patterns {
+            if !out.contains(&pattern) {
+                out.push(pattern);
+            }
+        }
+    }
+    out
+}
+
+/// Union of every retained run's recorded patterns (aggregated
+/// surfaces span many runs), paired with the running config.
+pub(crate) fn patterns_for_dir(dir: &Path, cfg: &Config) -> Vec<String> {
+    let mut out = cfg.redact_extra_patterns.clone();
+    for meta in load_metas(dir) {
+        if let Some(recorded) = fasttest_store::read_run_secrets(dir, &meta.run_id) {
+            for pattern in recorded.patterns {
+                if !out.contains(&pattern) {
+                    out.push(pattern);
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Attach this open's abandoned-run recovery to a read envelope
 /// (VAL-STORE-003): a writer command that reclaimed stale runs
 /// carries the `store_recovered` warning with their ids.
@@ -401,9 +441,11 @@ pub fn failures(
     }
     let (dir, store, run_id) = resolve_run(root, state_dir, reference.unwrap_or("last"))?;
     let reference_id = run_id.clone();
-    // Redaction must include the producing run's recorded secrets:
-    // this reader may be a different session (VAL-SEC-003).
+    // Redaction must include the producing run's recorded secrets and
+    // patterns: this reader may be a different session (VAL-SEC-003).
     let secrets = &secrets_for_run(&dir, &run_id, secrets);
+    let cfg_owned = with_patterns(cfg, patterns_for_run(&dir, &run_id, cfg));
+    let cfg = &cfg_owned;
     let meta = store.meta(&run_id)?;
     let metas = load_metas(&dir);
     let budget = cfg.summary_max_bytes.max(1024);
@@ -531,6 +573,8 @@ pub fn detail(
     let (run_id, fp_strict) = store.resolve_group_ref(group_ref)?;
     // The reader may not share the producing run's environment.
     let secrets = &secrets_for_run(&dir, &run_id, secrets);
+    let cfg_owned = with_patterns(cfg, patterns_for_run(&dir, &run_id, cfg));
+    let cfg = &cfg_owned;
     let meta = store.meta(&run_id)?.ok_or_else(|| {
         ServiceError::coded(
             "internal",
@@ -748,8 +792,11 @@ pub fn raw(
         )
     })?;
     // Raw streams stay verbatim on disk (VAL-EXEC-009); redaction of
-    // the returned window needs the producing run's secrets too.
+    // the returned window needs the producing run's secrets and
+    // patterns too.
     let secrets = &secrets_for_run(store.dir(), &run_id, secrets);
+    let cfg_owned = with_patterns(cfg, patterns_for_run(store.dir(), &run_id, cfg));
+    let cfg = &cfg_owned;
     if row.raw_pruned {
         return Err(ServiceError::coded(
             "raw_pruned",
@@ -964,6 +1011,8 @@ pub fn history(
     // Aggregated surfaces span many runs: redact anything any of
     // them recorded, not just this session's environment (T3).
     let secrets = &secrets_for_dir(&dir, secrets);
+    let cfg_owned = with_patterns(cfg, patterns_for_dir(&dir, cfg));
+    let cfg = &cfg_owned;
     let mut entries: Vec<serde_json::Value> = Vec::new();
     if let Some(want) = test {
         // Match against redacted labels, as before; merge the
@@ -1059,6 +1108,8 @@ pub fn flaky(
     let mut entries: Vec<serde_json::Value> = Vec::new();
     // Flaky spans many runs: use every recorded secret (T3).
     let secrets = &secrets_for_dir(&dir, secrets);
+    let cfg_owned = with_patterns(cfg, patterns_for_dir(&dir, cfg));
+    let cfg = &cfg_owned;
     for entry in store.flaky_tests()? {
         let label = redact_text(&test_label(&entry.test), cfg, secrets);
         let stats = &entry.stats;
@@ -1505,8 +1556,11 @@ pub fn export_jsonl(
         }
     };
     let mut payload = String::new();
-    // The sink spans many runs: redact every recorded secret (T3).
+    // The sink spans many runs: redact every recorded secret (T3)
+    // and every recorded pattern (a reader may lack the config).
     let secrets = &secrets_for_dir(&dir, secrets);
+    let cfg_owned = with_patterns(cfg, patterns_for_dir(&dir, cfg));
+    let cfg = &cfg_owned;
     for meta in &selected {
         let record = export_record(meta, cfg, secrets);
         payload.push_str(&serde_json::to_string(&record).unwrap_or_default());
@@ -1635,6 +1689,14 @@ pub struct RerunRequest {
     pub flaky_pass: bool,
     pub idle_timeout: Option<std::time::Duration>,
     pub sweep_orphans: bool,
+    /// `[redact] extra_patterns` (`FASTTEST_REDACT_EXTRA_PATTERNS`):
+    /// the rerun is a write path, so it must apply the same
+    /// write-time redaction as `run` (ADR-027).
+    pub redact_patterns: Vec<String>,
+    /// `[redact] env_allowlist`: forwarded so the rerun's
+    /// `env_fp`/scope key match the run semantics and allowlisted
+    /// values are not over-redacted.
+    pub extra_env: Vec<String>,
     /// Preallocated run id (MCP detached spawning; see
     /// `detached::spawn_rerun`). `None` allocates inside [`rerun`].
     pub predetermined_run_id: Option<RunId>,
@@ -1729,7 +1791,7 @@ pub fn rerun(req: &RerunRequest) -> Result<RunOutcome, ServiceError> {
     run_req.state_dir = req.state_dir.clone();
     run_req.kind = "rerun".to_owned();
     run_req.scope = Scope::Rerun { of: parent.clone() };
-    run_req.parent_run_id = Some(parent);
+    run_req.parent_run_id = Some(parent.clone());
     run_req.timeout = req.timeout;
     run_req.max_raw_bytes = req.max_raw_bytes;
     run_req.grace = req.grace;
@@ -1737,6 +1799,23 @@ pub fn rerun(req: &RerunRequest) -> Result<RunOutcome, ServiceError> {
     run_req.flaky_pass = req.flaky_pass;
     run_req.idle_timeout = req.idle_timeout;
     run_req.sweep_orphans = req.sweep_orphans;
+    // A rerun is a write path: without the configured redaction
+    // inputs the new run would persist raw pattern/env-secret hits
+    // that `run` stores redacted, and the `env_fp` would disagree
+    // with the parent (Persistence invariants, ADR-027). The parent's
+    // recorded inputs are merged in too, so a rerun from a session
+    // that no longer has the producing config still redacts.
+    run_req.redact_patterns = req.redact_patterns.clone();
+    run_req.extra_env = req.extra_env.clone();
+    let parent_recorded = fasttest_store::read_run_secrets(&prepared.dir, &parent);
+    if let Some(recorded) = &parent_recorded {
+        run_req.inherited_secrets = recorded.secrets.clone();
+        for pattern in &recorded.patterns {
+            if !run_req.redact_patterns.contains(pattern) {
+                run_req.redact_patterns.push(pattern.clone());
+            }
+        }
+    }
     run_req.extra_warnings = extra_warnings;
     apply_spec_overrides(&mut spec, &run_req);
     execute_core(&run_req, &store, &prepared, &root, &run_dir, &run_id, &spec)

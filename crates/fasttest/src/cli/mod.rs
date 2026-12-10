@@ -84,18 +84,13 @@ fn print_run_text(
     command: &str,
     outcome: &RunOutcome,
     parsed: &Parsed,
-    cfg: &Config,
     secrets: &[String],
+    patterns: &[&str],
 ) {
     if parsed.quiet && !parsed.json {
         return;
     }
-    let patterns: Vec<&str> = cfg
-        .redact_extra_patterns
-        .iter()
-        .map(String::as_str)
-        .collect();
-    let text = crate::service::render::render_run_text(command, outcome, secrets, &patterns);
+    let text = crate::service::render::render_run_text(command, outcome, secrets, patterns);
     if !text.is_empty() {
         print_stdout(&text);
     }
@@ -111,31 +106,30 @@ fn emit_outcome(
     secrets: &[String],
 ) -> i32 {
     let code = i32::from(outcome.status.exit_code());
-    // Merge the producing run's recorded secrets: a `rerun` (or a
-    // detached read) renders from a process that may not carry the
-    // parent run's environment (T3).
+    // Merge the producing run's recorded secrets and patterns: a
+    // `rerun` (or a detached read) renders from a process that may
+    // not carry the parent run's environment or config (T3).
     let dir = crate::service::read::resolve_dir(root, parsed.state_dir.clone());
-    let secrets: Vec<String> = match dir {
-        Ok(dir) => crate::service::read::secrets_for_run(&dir, &outcome.run_id, secrets),
+    let secrets: Vec<String> = match &dir {
+        Ok(dir) => crate::service::read::secrets_for_run(dir, &outcome.run_id, secrets),
         Err(_) => secrets.to_vec(),
     };
-    let secrets = &secrets;
+    let patterns_owned: Vec<String> = match &dir {
+        Ok(dir) => crate::service::read::patterns_for_run(dir, &outcome.run_id, cfg),
+        Err(_) => cfg.redact_extra_patterns.clone(),
+    };
+    let patterns: Vec<&str> = patterns_owned.iter().map(String::as_str).collect();
     if parsed.json {
-        let patterns: Vec<&str> = cfg
-            .redact_extra_patterns
-            .iter()
-            .map(String::as_str)
-            .collect();
         print_stdout(&render_json(
             outcome,
             root,
             cfg.summary_max_bytes,
             command,
-            secrets,
+            &secrets,
             &patterns,
         ));
     } else {
-        print_run_text(command, outcome, parsed, cfg, secrets);
+        print_run_text(command, outcome, parsed, &secrets, &patterns);
     }
     code
 }
@@ -430,6 +424,12 @@ fn dispatch_rerun(
         flaky_pass: cfg.flaky_pass,
         idle_timeout: None,
         sweep_orphans: cfg.sweep_orphans,
+        // Rerun is a write path: the same redaction inputs as `run`
+        // (config `[redact]` incl. `FASTTEST_REDACT_*`), so the new
+        // run redacts what it stores and keeps the allowlist
+        // semantics (Persistence invariants, ADR-027).
+        redact_patterns: cfg.redact_extra_patterns.clone(),
+        extra_env: cfg.redact_env_allowlist.clone(),
         predetermined_run_id: None,
     };
     let outcome = read::rerun(&req)?;

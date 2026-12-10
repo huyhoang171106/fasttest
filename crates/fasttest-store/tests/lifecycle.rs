@@ -602,3 +602,70 @@ fn group_refs_format_parse_and_resolve_stably() {
         "got {err:?}"
     );
 }
+
+/// ADR-027 (round 2): the per-run redaction record now also carries
+/// the producing run's `[redact] extra_patterns`, so a reader with a
+/// different config can still redact raw windows. The field is
+/// additive: a `secrets.json` written before this change (only
+/// `secrets`) must still deserialize, and a run with neither input
+/// writes no file at all.
+#[test]
+fn run_secrets_record_patterns_and_stay_backward_compatible() {
+    use fasttest_store::{RunSecrets, read_run_secrets, write_run_secrets};
+
+    let tmp = TempDir::new("run-secrets");
+    let dir = tmp.join("state");
+    let id = new_run_id();
+    let run_dir = |id: &fasttest_core::RunId| dir.join("runs").join(id.as_str());
+    must(std::fs::create_dir_all(run_dir(&id)), "mkdir run dir");
+
+    // Neither input: nothing is written, readers fall back to their
+    // own environment/config.
+    must(
+        write_run_secrets(&dir, &id, &RunSecrets::default()),
+        "write empty",
+    );
+    assert!(
+        read_run_secrets(&dir, &id).is_none(),
+        "an empty record writes no secrets.json"
+    );
+
+    // Round trip both inputs.
+    let id2 = new_run_id();
+    must(std::fs::create_dir_all(run_dir(&id2)), "mkdir run dir 2");
+    must(
+        write_run_secrets(
+            &dir,
+            &id2,
+            &RunSecrets {
+                secrets: vec!["Xk9token_live_ABC12345".to_owned()],
+                patterns: vec!["zzqr-[0-9]{4}".to_owned()],
+            },
+        ),
+        "write both",
+    );
+    let read = read_run_secrets(&dir, &id2).unwrap_or_else(|| panic!("record missing"));
+    assert_eq!(read.secrets, vec!["Xk9token_live_ABC12345"]);
+    assert_eq!(read.patterns, vec!["zzqr-[0-9]{4}"]);
+    assert_eq!(
+        mode_of(&run_dir(&id2).join(fasttest_store::RUN_SECRETS_FILE)),
+        0o600,
+        "secrets.json stays 0600"
+    );
+
+    // A pre-change file (only `secrets`, no `patterns`) still reads,
+    // with an empty pattern list.
+    let legacy = new_run_id();
+    let legacy_path = run_dir(&legacy).join(fasttest_store::RUN_SECRETS_FILE);
+    must(
+        std::fs::create_dir_all(legacy_path.parent().unwrap_or(&dir)),
+        "mkdir run dir",
+    );
+    must(
+        std::fs::write(&legacy_path, br#"{"secrets":["legacy_secret_value"]}"#),
+        "write legacy",
+    );
+    let read = read_run_secrets(&dir, &legacy).unwrap_or_else(|| panic!("legacy unreadable"));
+    assert_eq!(read.secrets, vec!["legacy_secret_value"]);
+    assert!(read.patterns.is_empty(), "legacy file reads empty patterns");
+}

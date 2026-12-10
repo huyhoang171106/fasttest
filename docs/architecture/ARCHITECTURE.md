@@ -251,7 +251,7 @@ Location (ADR-010): `${XDG_STATE_HOME:-~/.local/state}/fasttest/workspaces/<sha2
   .trash/
   runs/<ulid>/
     meta.json
-    secrets.json        (producing run's redaction values, 0600, ADR-027)
+    secrets.json        (producing run's secrets + redact patterns, 0600, ADR-027)
     stdout
     stderr
     artifacts/

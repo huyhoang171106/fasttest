@@ -356,8 +356,17 @@ struct SuperviseSpec {
     always_full_globs: Vec<String>,
     #[serde(default = "default_changed_ratio")]
     max_changed_ratio: f64,
+    /// `[redact] env_allowlist` names: forwarded so the supervisor
+    /// computes the same `env_fp`/scope key and excludes the same
+    /// names from its collected secrets (ADR-027).
     #[serde(default)]
     extra_env: Vec<String>,
+    /// `[redact] extra_patterns` (`FASTTEST_REDACT_EXTRA_PATTERNS`):
+    /// the supervisor is the write path, so without this field an
+    /// MCP-produced run stores pattern matches in plaintext while an
+    /// identical CLI run stores none (Persistence invariants).
+    #[serde(default)]
+    redact_patterns: Vec<String>,
 }
 
 fn default_changed_ratio() -> f64 {
@@ -530,6 +539,7 @@ pub fn spawn_run(req: &RunRequest) -> Result<SpawnedRun, ServiceError> {
         always_full_globs: req.select_cfg.always_full_globs.clone(),
         max_changed_ratio: req.select_cfg.max_changed_ratio,
         extra_env: req.extra_env.clone(),
+        redact_patterns: req.redact_patterns.clone(),
     };
     finish_spawn(&req.root, req.state_dir.clone(), spec)
 }
@@ -545,6 +555,8 @@ pub fn spawn_rerun(
     grace: Duration,
     flaky_pass: bool,
     sweep_orphans: bool,
+    redact_patterns: Vec<String>,
+    extra_env: Vec<String>,
 ) -> Result<SpawnedRun, ServiceError> {
     let run_id = new_run_id();
     let spec = SuperviseSpec {
@@ -574,7 +586,8 @@ pub fn spawn_rerun(
         base_ref: None,
         always_full_globs: Vec::new(),
         max_changed_ratio: 0.30,
-        extra_env: Vec::new(),
+        extra_env,
+        redact_patterns,
     };
     finish_spawn(root, state_dir, spec)
 }
@@ -622,6 +635,8 @@ pub fn supervise_main(spec_path: &Path) -> i32 {
             flaky_pass: spec.flaky_pass,
             idle_timeout: None,
             sweep_orphans: spec.sweep_orphans,
+            redact_patterns: spec.redact_patterns.clone(),
+            extra_env: spec.extra_env.clone(),
             predetermined_run_id: Some(run_id),
         };
         read::rerun(&req)
@@ -665,6 +680,10 @@ pub fn supervise_main(spec_path: &Path) -> i32 {
             max_changed_ratio: spec.max_changed_ratio,
         };
         req.extra_env = spec.extra_env.clone();
+        // The write-time redaction inputs must survive the
+        // spawner->supervisor hand-off, exactly as in the spawner's
+        // own request (Persistence invariants, ADR-027).
+        req.redact_patterns = spec.redact_patterns.clone();
         req.grace = Duration::from_secs(spec.grace_s);
         req.predetermined_run_id = Some(run_id);
         super::run(&req)
@@ -1396,13 +1415,11 @@ pub fn run_status_snapshot(
             }
             let metas = read::load_metas(&dir);
             let outcome = outcome_from_meta(&dir, &meta, &metas, derive_input);
-            let patterns: Vec<&str> = cfg
-                .redact_extra_patterns
-                .iter()
-                .map(String::as_str)
-                .collect();
             // Self-contained redaction (T3/VAL-SEC-003): a later MCP
-            // session does not carry the producing run's secrets.
+            // session carries neither the producing run's secrets nor
+            // its configured patterns.
+            let patterns_owned = read::patterns_for_run(&dir, &run_id, cfg);
+            let patterns: Vec<&str> = patterns_owned.iter().map(String::as_str).collect();
             let secrets = &read::secrets_for_run(&dir, &run_id, secrets);
             let envelope = render_json(
                 &outcome,

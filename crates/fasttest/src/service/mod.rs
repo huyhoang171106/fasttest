@@ -293,6 +293,12 @@ pub struct RunRequest {
     pub sidecar: Option<PathBuf>,
     /// `[redact] extra_patterns` for sidecar-input redaction.
     pub redact_patterns: Vec<String>,
+    /// Secret values recorded by the parent run (rerun paths),
+    /// merged into this run's write-time redaction set. A rerun in a
+    /// session that no longer holds the producing environment must
+    /// still redact every derived string and record the values it
+    /// inherited (T3/ADR-027, persistence invariants).
+    pub inherited_secrets: Vec<String>,
     /// Extra warning codes prepended to the outcome.
     pub extra_warnings: Vec<String>,
     /// Preallocated run id (MCP detached spawning: the server must
@@ -338,6 +344,7 @@ impl RunRequest {
             extra_env: Vec::new(),
             sidecar: None,
             redact_patterns: Vec::new(),
+            inherited_secrets: Vec::new(),
             extra_warnings: Vec::new(),
             predetermined_run_id: None,
         }
@@ -611,6 +618,9 @@ fn rerun_phase(req: &RunRequest) -> Option<(RunOutcome, String)> {
         flaky_pass: req.flaky_pass,
         idle_timeout: req.idle_timeout,
         sweep_orphans: req.sweep_orphans,
+        // The composite rerun phase is a write path too.
+        redact_patterns: req.redact_patterns.clone(),
+        extra_env: req.extra_env.clone(),
         predetermined_run_id: None,
     };
     read::rerun(&rr).ok().map(|o| (o, parent_id))
@@ -1066,13 +1076,21 @@ fn execute_core(
     // environment (VAL-SEC-003). Raw streams stay verbatim on disk
     // (VAL-EXEC-009); `runs/<ulid>/secrets.json` (0600) lets read
     // paths redact those and any freshly-read snippet source lines.
-    let run_secrets = redact::env_secrets(&req.extra_env);
+    // Values inherited from the parent run (rerun) are part of the
+    // producing set: the rerun is the session that stores this run's
+    // text, so it must apply the same secrets the parent did (a
+    // rerun from a scrubbed shell would otherwise persist plaintext).
+    let run_secrets = redact::merge(&redact::env_secrets(&req.extra_env), &req.inherited_secrets);
     let run_patterns: Vec<&str> = req.redact_patterns.iter().map(String::as_str).collect();
     fasttest_store::write_run_secrets(
         &prepared.dir,
         run_id,
         &fasttest_store::RunSecrets {
             secrets: run_secrets.clone(),
+            // Record the patterns too: a reader in a later session
+            // that lacks the producing config must still redact raw
+            // windows and fresh snippet source (VAL-SEC-003).
+            patterns: req.redact_patterns.clone(),
         },
     )?;
     for (idx, g) in groups.iter().enumerate() {

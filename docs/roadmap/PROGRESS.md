@@ -994,6 +994,59 @@ surfaces show it redacted (`test_param[[redacted]]`). The reported
 defect — secrets in diagnostic messages leaking across sessions — is
 fixed on every surface.
 
+## E2E defect fix: redaction on every write path (rerun, MCP supervise) (2026-12-10)
+
+From scrutiny round 1 of `e2e-defect-fixes` (blocking findings 1–2 on
+`fix-secret-redaction-cross-session`).
+
+**Defect 1 (rerun).** `read::rerun` built `RunRequest::new` and never
+set `redact_patterns` or `extra_env`, and never merged the parent
+run's recorded secrets. Measured: a rerun with
+`FASTTEST_REDACT_EXTRA_PATTERNS` stored 4 plaintext pattern hits in
+`meta.json` (the producing `run` stored 0) and leaked 1 hit each on
+`failures`/`detail` when read without the pattern; an allowlisted
+value kept by `run` became `[redacted]` after the rerun and `env_fp`
+changed (irreversible over-redaction).
+
+**Defect 2 (MCP).** `detached.rs` set `req.redact_patterns` for the
+spawner, but `SuperviseSpec` had no such field and `supervise_main`
+rebuilt the request without it (`spawn_rerun` also hardcoded an empty
+`extra_env`). Measured: MCP `run_tests` stored 3 plaintext pattern
+hits in `meta.json` plus 1 row in `state.db` and leaked 1 on
+`get_failures`, while an identical CLI run stored 0.
+
+**Fix (ADR-027 amendments).** Every write path forwards the same
+`[redact]` inputs. `RerunRequest` carries `redact_patterns`/
+`extra_env` (populated in the CLI, MCP and `--strategy failed-first`
+rerun phase), `read::rerun` copies them onto the new request and
+merges the parent's recorded secrets/patterns into the write-time
+set (`RunRequest::inherited_secrets`), and `SuperviseSpec` gained
+`#[serde(default)] redact_patterns`, populated in both `spawn_run`
+and `spawn_rerun` and applied in `supervise_main` beside `extra_env`.
+The producing run's `extra_patterns` are now recorded in
+`runs/<ulid>/secrets.json` (additive field) so pattern redaction is
+self-contained too: a reader with a different config still redacts
+`raw` windows and fresh snippet source
+(`read::patterns_for_run`/`patterns_for_dir`, applied in
+`failures`/`detail`/`raw`/`history`/`flaky`/`export`, MCP
+`get_run_status` and MCP text mode).
+
+**Tests (fail before the fix).**
+`cli_contract::rerun_persists_redacted_pattern_hits` (rerun with the
+pattern env set; 0 plaintext in `meta.json`/`state.db`, then 0 on
+`failures`/`detail` read without it),
+`cli_contract::rerun_inherits_parent_secrets_from_a_scrubbed_session`
+(rerun from a shell without the variable; 0 plaintext anywhere and
+still clean reads later),
+`cli_contract::rerun_preserves_env_allowlist_semantics` (allowlisted
+value stays literal, `env_fp` unchanged),
+`mcp_contract::mcp_run_tests_applies_configured_redaction_patterns`
+(0 plaintext in the MCP `meta.json`/`state.db` and on
+`get_failures`/`get_failure_detail`/`read_raw` from a later session)
+and `mcp_contract::mcp_rerun_failed_applies_configured_redaction_patterns`.
+Measured pre-fix failures: rerun meta.json kept the pattern hit;
+allowlist value read `[redacted]`; MCP meta.json kept the hit.
+
 ## E2E defect fix: abandoned recovery warning and mid-file DB corruption (2026-12-10)
 
 From the `e2e-verify-core-engine` round-1 report (VAL-STORE-003 and

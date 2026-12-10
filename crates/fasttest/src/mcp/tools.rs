@@ -93,16 +93,17 @@ fn run_text(
     cfg: &Config,
     secrets: &[String],
 ) -> String {
-    let patterns: Vec<&str> = cfg
-        .redact_extra_patterns
-        .iter()
-        .map(String::as_str)
-        .collect();
-    let merged = read::resolve_dir(&shared.root, shared.state_dir.clone())
-        .map(|dir| {
-            read::secrets_for_run(&dir, &fasttest_core::RunId::new(run_id.to_owned()), secrets)
-        })
+    let id = fasttest_core::RunId::new(run_id.to_owned());
+    let dir = read::resolve_dir(&shared.root, shared.state_dir.clone());
+    let merged = dir
+        .as_ref()
+        .map(|dir| read::secrets_for_run(dir, &id, secrets))
         .unwrap_or_else(|_| secrets.to_vec());
+    let patterns_owned = dir
+        .as_ref()
+        .map(|dir| read::patterns_for_run(dir, &id, cfg))
+        .unwrap_or_else(|_| cfg.redact_extra_patterns.clone());
+    let patterns: Vec<&str> = patterns_owned.iter().map(String::as_str).collect();
     render_run_text(kind, outcome, &merged, &patterns)
 }
 
@@ -566,6 +567,8 @@ fn rerun_failed(
             cfg.grace,
             cfg.flaky_pass,
             cfg.sweep_orphans,
+            cfg.redact_extra_patterns.clone(),
+            cfg.redact_env_allowlist.clone(),
         ) {
             Ok(s) => s,
             Err(e) => return CallOutcome::Result(error_result("rerun", &e)),

@@ -238,3 +238,305 @@ fn rerun_vitest_exact_live() {
 }
 
 use std::path::Path;
+
+// ---------------------------------------------------------------------------
+// Write-path redaction parity (scrutiny round 1, persistence
+// invariants): a rerun is a write path, so it must apply the same
+// write-time redaction inputs as `run` (config `[redact]`, incl.
+// `FASTTEST_REDACT_*`) and merge the parent run's recorded secrets.
+
+const PATTERN_ENV: &str = "FASTTEST_REDACT_EXTRA_PATTERNS";
+const PATTERN: &str = "zzqr-[0-9]{4}";
+const PATTERN_HIT: &str = "zzqr-7788";
+const ALLOW_ENV: &str = "FASTTEST_REDACT_ENV_ALLOWLIST";
+
+fn state_arg(fx: &Fixture) -> String {
+    fx.state.to_string_lossy().into_owned()
+}
+
+fn meta_text(fx: &Fixture, run_id: &str) -> String {
+    let path = fx.state.join("runs").join(run_id).join("meta.json");
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
+}
+
+fn meta_json(fx: &Fixture, run_id: &str) -> serde_json::Value {
+    serde_json::from_str(&meta_text(fx, run_id)).unwrap_or_else(|e| panic!("parse meta: {e}"))
+}
+
+/// Every byte persisted in the store (DB pages + WAL included: the
+/// rows must not carry the plaintext even before a checkpoint).
+fn db_text(fx: &Fixture) -> String {
+    let mut out = String::new();
+    for name in ["state.db", "state.db-wal", "state.db-shm"] {
+        if let Ok(bytes) = std::fs::read(fx.state.join(name)) {
+            out.push_str(&String::from_utf8_lossy(&bytes));
+        }
+    }
+    out
+}
+
+fn pattern_leak_fixture(tag: &str) -> Fixture {
+    let fx = Fixture::new(tag);
+    fx.write(
+        "pyproject.toml",
+        "[project]\nname = \"leak\"\nversion = \"0.1.0\"\n",
+    );
+    fx.write(
+        "test_leak.py",
+        "def test_leak():\n    \
+         print('proof zzqr-7788')\n    \
+         assert False, 'call sim failed with zzqr-7788'\n",
+    );
+    fx
+}
+
+/// Rerun with the configured extra pattern must store no plaintext
+/// pattern hit: `meta.json` and `state.db` are the durable reindex
+/// basis, and a reader in a later session (which no longer has
+/// `FASTTEST_REDACT_EXTRA_PATTERNS`) cannot redact them. Before the
+/// fix `run_rerun` built `RunRequest::new` and never set
+/// `redact_patterns`, so the rerun stored the raw hits while the
+/// producing `run` (same session) stored none.
+#[test]
+fn rerun_persists_redacted_pattern_hits() {
+    let fx = pattern_leak_fixture("rerunpattern");
+    let state = state_arg(&fx);
+    let envs = [(PATTERN_ENV, PATTERN)];
+    let produce = fx.run(
+        &["run", "--json", "--state-dir", &state, "--runner", "pytest"],
+        &fx.dir,
+        &envs,
+    );
+    assert_eq!(produce.exit, 1, "producing run: {}", produce.stdout);
+    let parent = get_str(&produce.json(), "run_id").to_owned();
+    assert!(
+        !meta_text(&fx, &parent).contains(PATTERN_HIT),
+        "the run itself wrote redacted text (control)"
+    );
+
+    let rerun = fx.run(
+        &["rerun", "last", "--json", "--state-dir", &state],
+        &fx.dir,
+        &envs,
+    );
+    assert_eq!(rerun.exit, 1, "rerun: {}", rerun.stdout);
+    let rerun_id = get_str(&rerun.json(), "run_id").to_owned();
+    assert!(!rerun.stdout.contains(PATTERN_HIT), "rerun envelope leaked");
+    assert!(
+        !meta_text(&fx, &rerun_id).contains(PATTERN_HIT),
+        "rerun meta.json persisted the plaintext pattern hit"
+    );
+    assert!(
+        !db_text(&fx).contains(PATTERN_HIT),
+        "rerun state.db persisted the plaintext pattern hit"
+    );
+
+    // Read back from a later session that no longer has the
+    // producing pattern: the stored text must already be redacted.
+    let fail = fx.run_env(
+        &["failures", &rerun_id, "--json", "--state-dir", &state],
+        &fx.dir,
+        &[],
+        &[PATTERN_ENV],
+    );
+    assert_eq!(fail.exit, 0, "failures: {}", fail.stdout);
+    assert!(
+        !fail.stdout.contains(PATTERN_HIT),
+        "failures from a scrubbed session leaked: {}",
+        fail.stdout
+    );
+    let group_ref = get_str(&get(&fail.json(), "data")["groups"][0], "ref").to_owned();
+    let det = fx.run_env(
+        &["detail", &group_ref, "--json", "--state-dir", &state],
+        &fx.dir,
+        &[],
+        &[PATTERN_ENV],
+    );
+    assert_eq!(det.exit, 0, "detail: {}", det.stdout);
+    assert!(
+        !det.stdout.contains(PATTERN_HIT),
+        "detail from a scrubbed session leaked: {}",
+        det.stdout
+    );
+    let raw = fx.run_env(
+        &[
+            "raw",
+            &rerun_id,
+            "--stream",
+            "stdout",
+            "--json",
+            "--state-dir",
+            &state,
+        ],
+        &fx.dir,
+        &[],
+        &[PATTERN_ENV],
+    );
+    assert_eq!(raw.exit, 0, "raw: {}", raw.stdout);
+    assert!(
+        !raw.stdout.contains(PATTERN_HIT),
+        "raw from a scrubbed session leaked: {}",
+        raw.stdout
+    );
+    fx.cleanup();
+}
+
+/// The parent run recorded its producing env secret; a rerun from a
+/// session that no longer exports it must still redact (and record)
+/// that value, so its stored text and later reads stay clean. Before
+/// the fix `run_rerun` merged nothing, so the rerun persisted the
+/// plaintext value the test prints.
+#[test]
+fn rerun_inherits_parent_secrets_from_a_scrubbed_session() {
+    const VAR: &str = "MY_API_TOKEN";
+    const SECRET: &str = "Xk9token_live_ABC12345";
+    let fx = Fixture::new("reruninherit");
+    fx.write(
+        "pyproject.toml",
+        "[project]\nname = \"leak\"\nversion = \"0.1.0\"\n",
+    );
+    // The value is in the source, so the test prints it even when the
+    // rerun's own environment no longer exports the variable.
+    fx.write(
+        "test_secret.py",
+        "def test_leak():\n    \
+         token = 'Xk9token_live_ABC12345'\n    \
+         print('using token', token)\n    \
+         assert False, 'auth failed for token ' + token\n",
+    );
+    let state = state_arg(&fx);
+    let produce = fx.run(
+        &["run", "--json", "--state-dir", &state, "--runner", "pytest"],
+        &fx.dir,
+        &[(VAR, SECRET)],
+    );
+    assert_eq!(produce.exit, 1, "producing run: {}", produce.stdout);
+    let parent = get_str(&produce.json(), "run_id").to_owned();
+    assert!(!meta_text(&fx, &parent).contains(SECRET), "run leaked");
+
+    // Rerun from a shell that no longer has the variable.
+    let rerun = fx.run_env(
+        &["rerun", "last", "--json", "--state-dir", &state],
+        &fx.dir,
+        &[],
+        &[VAR],
+    );
+    assert_eq!(rerun.exit, 1, "rerun: {}", rerun.stdout);
+    let rerun_id = get_str(&rerun.json(), "run_id").to_owned();
+    assert!(
+        !rerun.stdout.contains(SECRET),
+        "rerun envelope leaked the inherited secret"
+    );
+    assert!(
+        !meta_text(&fx, &rerun_id).contains(SECRET),
+        "rerun meta.json persisted the inherited plaintext secret"
+    );
+    assert!(
+        !db_text(&fx).contains(SECRET),
+        "rerun state.db persisted the inherited plaintext secret"
+    );
+    // The rerun records the inherited values, so a still later
+    // scrubbed session keeps redacting them.
+    let fail = fx.run_env(
+        &["failures", &rerun_id, "--json", "--state-dir", &state],
+        &fx.dir,
+        &[],
+        &[VAR],
+    );
+    assert_eq!(fail.exit, 0, "failures: {}", fail.stdout);
+    assert!(
+        !fail.stdout.contains(SECRET),
+        "failures from a scrubbed session leaked the inherited secret: {}",
+        fail.stdout
+    );
+    let group_ref = get_str(&get(&fail.json(), "data")["groups"][0], "ref").to_owned();
+    let det = fx.run_env(
+        &["detail", &group_ref, "--json", "--state-dir", &state],
+        &fx.dir,
+        &[],
+        &[VAR],
+    );
+    assert_eq!(det.exit, 0, "detail: {}", det.stdout);
+    assert!(
+        !det.stdout.contains(SECRET),
+        "detail from a scrubbed session leaked the inherited secret: {}",
+        det.stdout
+    );
+    let raw = fx.run_env(
+        &[
+            "raw",
+            &rerun_id,
+            "--stream",
+            "stdout",
+            "--json",
+            "--state-dir",
+            &state,
+        ],
+        &fx.dir,
+        &[],
+        &[VAR],
+    );
+    assert_eq!(raw.exit, 0, "raw: {}", raw.stdout);
+    assert!(
+        !raw.stdout.contains(SECRET),
+        "raw from a scrubbed session leaked the inherited secret: {}",
+        raw.stdout
+    );
+    fx.cleanup();
+}
+
+/// Rerun must keep `[redact] env_allowlist` semantics: a value the
+/// producing `run` deliberately kept unredacted stays literal after
+/// the rerun, and `env_fp` (which folds the allowlisted names) does
+/// not change. Before the fix the rerun dropped the allowlist, so
+/// `env_secrets` collected the token-named variable and replaced the
+/// kept value with `[redacted]` — irreversible over-redaction — while
+/// `env_fp` disagreed with the parent.
+#[test]
+fn rerun_preserves_env_allowlist_semantics() {
+    const VAR: &str = "MY_API_TOKEN";
+    const VALUE: &str = "Xk9token_live_ABC12345";
+    let fx = Fixture::new("rerunallow");
+    fx.write(
+        "pyproject.toml",
+        "[project]\nname = \"allow\"\nversion = \"0.1.0\"\n",
+    );
+    fx.write(
+        "test_allow.py",
+        "import os\n\n\
+         def test_keep():\n    \
+         assert False, 'build tag ' + os.environ.get('MY_API_TOKEN', '')\n",
+    );
+    let state = state_arg(&fx);
+    let envs = [(ALLOW_ENV, VAR), (VAR, VALUE)];
+    let produce = fx.run(
+        &["run", "--json", "--state-dir", &state, "--runner", "pytest"],
+        &fx.dir,
+        &envs,
+    );
+    assert_eq!(produce.exit, 1, "producing run: {}", produce.stdout);
+    let parent = get_str(&produce.json(), "run_id").to_owned();
+    let parent_meta = meta_json(&fx, &parent);
+    assert!(
+        meta_text(&fx, &parent).contains(VALUE),
+        "control: the allowlisted value is kept by run"
+    );
+
+    let rerun = fx.run(
+        &["rerun", "last", "--json", "--state-dir", &state],
+        &fx.dir,
+        &envs,
+    );
+    assert_eq!(rerun.exit, 1, "rerun: {}", rerun.stdout);
+    let rerun_id = get_str(&rerun.json(), "run_id").to_owned();
+    assert!(
+        meta_text(&fx, &rerun_id).contains(VALUE),
+        "rerun over-redacted a value the allowlist keeps"
+    );
+    let rerun_meta = meta_json(&fx, &rerun_id);
+    assert_eq!(
+        parent_meta["env_fp"], rerun_meta["env_fp"],
+        "the allowlist must keep env_fp stable across rerun"
+    );
+    fx.cleanup();
+}

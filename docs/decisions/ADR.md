@@ -661,6 +661,35 @@ secrets costs one `vars_os` pass per run, and `shape_patterns` is
 compiled once (`OnceLock`) because redaction now runs per group and
 per occurrence.
 
+**Every write path (amended 2026-12-10).** Decision 1 above is only
+true if *every* path that persists derived text applies the same
+inputs. Three paths build a `RunRequest` independently: CLI `run`,
+CLI/MCP `rerun` (`read::rerun`) and the detached supervisor
+(`SuperviseSpec` → `supervise_main`). The initial implementation
+threaded the inputs through the first only, so `rerun` and MCP
+`run_tests` persisted raw pattern matches (and a rerun from a session
+without the producing variables persisted their values) while an
+identical `run` stored `[redacted]`; rerun also dropped the
+`env_allowlist`, over-redacting an allowlisted value and changing
+`env_fp`. All paths now forward `redact_patterns`/`extra_env`, and
+rerun merges the parent's recorded secrets and patterns (the
+composite `--strategy failed-first` rerun phase included). Adding a
+new persistence input requires threading it through `RerunRequest`
+and `SuperviseSpec`, not just `RunRequest`.
+
+**Patterns are recorded too (amended 2026-12-10).** Decision 2
+recorded only env-secret *values*. A reader in a later session may
+also lack the producing `[redact] extra_patterns` (they can come from
+`FASTTEST_REDACT_EXTRA_PATTERNS`), and surfaces that re-read raw
+bytes (`raw`, fresh snippet source, `fingerprint_inputs`) could then
+not redact config patterns. `secrets.json` therefore carries the
+producing `patterns` as well (additive field, older files deserialize
+empty), and read paths merge them with their own config
+(`read::patterns_for_run`/`patterns_for_dir`). Read-time pattern
+*values* are never user input from a repo; they are the operator's own
+config, so recording them is no wider an exposure than the secrets
+already stored in the same 0600 file.
+
 **Known residual (deliberate).** Test identity is persisted verbatim,
 so a secret that a runner embeds *in a test id* — e.g. a pytest
 parameter value `test_param[Xk9token_live_ABC12345]` — is still
