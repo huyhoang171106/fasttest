@@ -3,6 +3,8 @@ target/
 .fasttest/
 .env
 openkodo.txt
+AGENTS.md
+SEAPP_2026_dang_ky.md
 
 Igel.lock.bin
 
