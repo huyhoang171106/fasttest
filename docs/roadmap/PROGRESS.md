@@ -1235,6 +1235,53 @@ overshoot_bytes: 197902848, truncated: true, after_exit: true}` with
 `schema_version: 1`, identical to `meta.json`; under-cap export has no
 `raw` key and its `meta.json` has no `raw_limit`.
 
+## E2E defect fix: output-cap evidence preservation and never-silent cuts (2026-12-10)
+
+From scrutiny round 1 of `e2e-defect-fixes` (blocking finding 3 on
+`fix-output-cap-fast-writer`).
+
+**Defect.** Post-exit truncation kept only stream prefixes, budgeted
+stdout first (zeroing a 31 KiB stderr diagnosis under a 3 MB stdout
+flood), dropped SIGINT flush tails (colliding with VAL-EXEC-004), and
+left `raw_limit: null` with no warning whenever a non-`MaxRawBytes`
+reason (`Timeout`, `Cancelled`, `LowDisk`) ended an over-cap run.
+
+**Fix (ADR-004 amendment).** `allocate_stream_budgets` reserves a 25%
+stderr floor (`(cap / 4).max(1)` for `cap >= 2`, two-pass
+water-filling). `truncate_stream_head_tail` keeps `keep / 2` head +
+`keep - head` tail in-place in 64 KiB chunks (0600 and non-UTF-8
+intact). Pre-truncation `overshoot_bytes` is recorded across all
+truncated exit reasons; `service/mod.rs` persists `raw_limit` and
+emits deduplicated `output_truncated` whenever
+`limit_reason.is_some() || raw_truncated` (and `detached.rs`
+reconstructs `output_truncated` from `meta.raw_limit.truncated`).
+
+**Tests (fail before the fix).** 2 unit tests (`supervisor.rs`), 4
+supervised tests (`supervised.rs`), and 3 CLI contract tests
+(`output_limit.rs`) covering timeout, cancel, low-disk, fast burst,
+SIGINT flush survival, and 31 KiB stderr + 3 MB stdout floor.
+
+## E2E defect fix: store_recovered warning budget (2026-12-10)
+
+From scrutiny round 1 of `e2e-defect-fixes` (blocking finding 4 on
+`fix-store-recovered-warning-budget`).
+
+**Defect.** `store_recovered.ids` serialized an unbounded id list
+outside the `summary_max_bytes` check, breaching CONTRACTS §2 (4,699 B
+at 4096 with 145 ids; 1,654 B at 1024 with 40 ids) and causing
+`render_minimal` to drop `data.totals`, `duration_ms`, and `tree_hash`.
+
+**Fix (ADR-028 item 3).** `warning_objects_bounded` caps inline `ids`
+at `STORE_RECOVERED_MAX_IDS = 5` with exact `count` and `truncated`
+(`ids.len() + truncated == count`), measured inside `render_json`'s
+budget check (shrinking down to 0 if needed before `apply_budget`).
+`render_minimal` retains `data.totals`, `duration_ms`, `tree_hash`,
+`invocation`, `evidence`, and exact `truncated.tests`.
+
+**Tests (fail before the fix).** 2 unit tests (`render.rs`) and
+`cli_contract::recovery::store_recovered_warning_respects_summary_max_bytes_and_preserves_totals`
+(145 ids @ 4096, 40 @ 1024, 145 @ 1024).
+
 ## Open defaults in use (OPEN.md)
 
 - U1 exit 7 kept, `--allow-unverified` for `run`/`rerun` only.

@@ -164,8 +164,11 @@ Warning codes:
 }
 ```
 
-When the supervisor's combined output cap ended the run, `data.raw`
-carries an additive `limit` object (omitted entirely otherwise):
+When the supervisor's combined output cap ended the run or truncated
+over-cap raw output (including on timeout, cancel, or low-disk ends),
+`data.raw` carries an additive `limit` object (omitted entirely
+otherwise) and `warnings` carries `output_truncated` whenever
+`truncated` is true:
 ```json
 "raw": { "stdout_bytes": 2097152, "stderr_bytes": 0, "retained": true,
          "limit": { "reason": "max_raw_bytes", "cap_bytes": 2097152,
@@ -175,11 +178,12 @@ carries an additive `limit` object (omitted entirely otherwise):
 `reason` is `max_raw_bytes` or `low_disk`; `cap_bytes` is the
 configured cap at run time; `overshoot_bytes` is what the child
 actually produced past the cap (measured before the artifact was cut
-back); `truncated` means the raw files were cut back to the cap, so
-the retained artifact is bounded; `after_exit` means only the
-post-exit combined-size check caught the overrun (a fast writer that
-finished inside one 250 ms size poll). The recorded limit is persisted
-in `meta.json` and re-rendered by later reads.
+back); `truncated` means the raw files were cut back to the cap
+(preserving head + tail per stream and a 25% stderr floor so neither
+flush markers nor stderr-only diagnoses are starved); `after_exit`
+means only the post-exit combined-size check caught the overrun (a
+fast writer that finished inside one 250 ms size poll). The recorded
+limit is persisted in `meta.json` and re-rendered by later reads.
 
 Invariants (golden + property tests):
 - `groups` is ordered by rank.

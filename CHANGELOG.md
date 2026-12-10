@@ -34,6 +34,17 @@ throughout so far; every change below is additive.
   after_exit}}` object (the same shape as the envelope's
   `data.raw.limit`). Uncapped runs omit `raw` exactly as `meta.json`
   omits `raw_limit`; `schema_version` stays 1 (VAL-ECO-001).
+- Over-cap raw truncation now preserves head + tail per stream and a
+  25% stderr floor (so SIGINT flush markers and stderr-only diagnoses
+  survive stdout floods), and records `raw.limit` / `meta.raw_limit`
+  plus the `output_truncated` warning for every truncated exit reason
+  (`MaxRawBytes`, `Timeout`, `Cancelled`, `LowDisk`) so no cut is
+  ever silent (ADR-004, VAL-EXEC-004/008).
+- `store_recovered` warnings now emit exact `count`, a bounded sample
+  of `ids` (at most 5 by default, shrunk down to 0 if needed), and
+  `truncated` when omitted, and are measured inside `summary_max_bytes`
+  so large recovery bursts stay strictly within budget and never drop
+  `data.totals` (ADR-028, CONTRACTS §2).
 
 ### Added
 - `fasttest export [<run>|last] [--format jsonl] [--out <file>]`
