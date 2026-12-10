@@ -81,10 +81,17 @@ struct Mcp {
 
 impl Mcp {
     fn start(fx: &Fixture, envs: &[(&str, &str)]) -> Self {
-        Self::start_in(&fx.dir, &fx.state, envs)
+        Self::spawn(&fx.dir, &fx.state, envs, &[])
     }
 
-    fn start_in(root: &Path, state: &Path, envs: &[(&str, &str)]) -> Self {
+    /// Start the server in an environment where `removed` names are
+    /// absent (the cross-session reader: it never saw the producing
+    /// run's secret).
+    fn start_without(fx: &Fixture, removed: &[&str]) -> Self {
+        Self::spawn(&fx.dir, &fx.state, &[], removed)
+    }
+
+    fn spawn(root: &Path, state: &Path, envs: &[(&str, &str)], removed: &[&str]) -> Self {
         let mut cmd = Command::new(bin_path());
         cmd.arg("mcp")
             .arg("--state-dir")
@@ -93,6 +100,9 @@ impl Mcp {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
+        for name in removed {
+            cmd.env_remove(name);
+        }
         for (k, v) in envs {
             cmd.env(k, v);
         }
@@ -1320,6 +1330,80 @@ fn read_raw_redacts_split_secrets() {
         );
         off += 37;
     }
+    mcp.shutdown();
+    fx.cleanup();
+}
+
+/// VAL-SEC-003 (T3) MCP cross-session regression: the producing run
+/// exports the secret, then the MCP server is started with that
+/// variable **absent** from its environment. Every read tool must
+/// still redact it (redaction is stored at write time, not derived
+/// from the reader's environment).
+#[test]
+fn mcp_reads_redact_secrets_from_a_prior_session() {
+    const SECRET: &str = "Xk9token_live_ABC12345";
+    const VAR: &str = "MY_API_TOKEN";
+    let fx = Fixture::new("mcpcrosssession");
+    fx.write("pyproject.toml", PYPROJECT);
+    fx.write(
+        "test_secret.py",
+        "import os\n\n\
+         def test_leak():\n    \
+         token = os.environ.get('MY_API_TOKEN', 'MISSING')\n    \
+         print('using token', token)\n    \
+         assert False, 'auth failed for token ' + token\n",
+    );
+    // Produce in a separate process with the secret exported.
+    let produced = {
+        let mut cmd = Command::new(bin_path());
+        cmd.args(["run", "--runner", "pytest", "--json"])
+            .current_dir(&fx.dir)
+            .arg("--state-dir")
+            .arg(&fx.state)
+            .env(VAR, SECRET);
+        cmd.output()
+            .unwrap_or_else(|e| panic!("spawn produce: {e}"))
+    };
+    assert_eq!(
+        produced.status.code(),
+        Some(1),
+        "producing run: {}",
+        String::from_utf8_lossy(&produced.stdout)
+    );
+    let run_id = serde_json::from_slice::<serde_json::Value>(&produced.stdout)
+        .unwrap_or_else(|e| panic!("produce JSON: {e}"))["run_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("produce run_id"))
+        .to_owned();
+
+    // MCP server reads from an environment without the variable.
+    let mut mcp = Mcp::start_without(&fx, &[VAR]);
+    mcp.initialize("2025-06-18");
+    let failures = mcp.call("get_failures", serde_json::json!({"run_id": run_id}));
+    let failures_sc = structured(&failures);
+    assert!(
+        !failures_sc.to_string().contains(SECRET),
+        "get_failures leaked the secret: {failures_sc}"
+    );
+    let group_ref = failures_sc["data"]["groups"][0]["ref"]
+        .as_str()
+        .unwrap_or_else(|| panic!("group ref: {failures_sc}"))
+        .to_owned();
+    let detail = mcp.call("get_failure_detail", serde_json::json!({"ref": group_ref}));
+    assert!(
+        !structured(&detail).to_string().contains(SECRET),
+        "get_failure_detail leaked the secret: {}",
+        structured(&detail)
+    );
+    let raw = mcp.call(
+        "read_raw",
+        serde_json::json!({"run_id": run_id, "stream": "stdout", "len": 65536}),
+    );
+    assert!(
+        !structured(&raw).to_string().contains(SECRET),
+        "read_raw leaked the secret: {}",
+        structured(&raw)
+    );
     mcp.shutdown();
     fx.cleanup();
 }

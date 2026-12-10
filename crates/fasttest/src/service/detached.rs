@@ -947,6 +947,10 @@ pub fn prepare_mcp_run(
         max_changed_ratio: cfg.max_changed_ratio,
     };
     req.extra_env = cfg.redact_env_allowlist.clone();
+    // Same write-time redaction inputs as the CLI path (ADR-027):
+    // without this an MCP-produced run would not apply the
+    // configured `redact_extra_patterns` to its stored text.
+    req.redact_patterns = cfg.redact_extra_patterns.clone();
     req.extra_warnings = extra_warnings;
     req.predetermined_run_id = Some(new_run_id());
     Ok(req)
@@ -1383,6 +1387,9 @@ pub fn run_status_snapshot(
                 .iter()
                 .map(String::as_str)
                 .collect();
+            // Self-contained redaction (T3/VAL-SEC-003): a later MCP
+            // session does not carry the producing run's secrets.
+            let secrets = &read::secrets_for_run(&dir, &run_id, secrets);
             let envelope = render_json(
                 &outcome,
                 root,

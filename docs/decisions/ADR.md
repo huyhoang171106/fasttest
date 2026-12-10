@@ -596,6 +596,75 @@ Reviewer A ran these probes on this host. The lead re-verifies each one in P1 fi
   this host — recorded as a known gap, not skipped silently.
   `fasttest verify` on this repo exits 0 (dogfood).
 
+## ADR-027: Self-contained redaction — write-time redaction + per-run secret record
+
+**Problem (VAL-SEC-003, T3).** Redaction was derived from the
+*reading* process environment (`service::collect_secrets`), so a
+secret that existed only in the producing run's environment was
+printed in plaintext by every later read: `failures`, `detail`,
+`raw`, text mode, and MCP `get_failures`/`get_failure_detail`/
+`read_raw`. `meta.json` stored the raw message, so the leak was
+durable and survived reindex. Same-session reads were clean, which is
+why the earlier tests passed.
+
+**Decision.** Redaction is self-contained at write time; the reading
+environment is only a supplement.
+
+1. **Redact before persisting.** In `service::execute_core` the run's
+   secrets (`redact::env_secrets`, `[redact] env_allowlist` excluded)
+   and configured `redact_extra_patterns` are applied to every derived
+   string *before* the record is written: group representative
+   message/`error_type`/site symbol, occurrence diagnostics, frame
+   function names, `fp_inputs` JSON (keys included), and the stored
+   snippet lines. `meta.json`, `state.db` and reindexed views
+   therefore hold only `[redacted]` text.
+2. **Record the producing run's secrets** in
+   `runs/<ulid>/secrets.json` (mode 0600, written only when
+   non-empty). Read paths merge it with their own environment
+   (`service::read::secrets_for_run`, `secrets_for_dir` for
+   run-spanning surfaces `history`/`flaky`/`export`). This is what
+   lets a later session still redact the raw stream window
+   (`raw`, ADR-012 widening) and any freshly-read snippet source line.
+3. **Structural identity is untouched.** Fingerprints
+   (`fp_strict`/`fp_stable`), cluster ids, test ids, site file+line
+   and frame file/line are persisted verbatim; rerun, history,
+   grouping and `changed_since_run` keep working. `changed_since_run`
+   redacts the freshly read lines before comparing, so redacted
+   storage alone never reports an edit.
+4. **Raw bytes stay verbatim on disk** (VAL-EXEC-009). Only derived
+   surfaces are redacted; `--unredacted` (CLI-only) still returns the
+   raw window unchanged.
+5. **Text mode redacts too.** `render::render_run_text` now applies
+   the same redaction+sanitize as the JSON path, so CLI text output
+   and MCP `content[0].text` never leak what `--json` hides.
+
+**On-disk layout.** `runs/<ulid>/secrets.json` is additive;
+`schema_version` stays 1. A missing or unparsable file is treated as
+"no recorded secrets" (fail-open on availability, fail-closed on
+redaction for anything the reader's own environment still holds).
+Deleting it degrades a later session to the old behaviour for that
+run; it never changes grouping, fingerprints or verdicts.
+
+**Consequences.** `secrets.json` itself contains secret values by
+design, so it is 0600 and lives inside the 0700 state directory.
+`depth`/GC treat it as part of the run directory. Collecting the run's
+secrets costs one `vars_os` pass per run, and `shape_patterns` is
+compiled once (`OnceLock`) because redaction now runs per group and
+per occurrence.
+
+**Known residual (deliberate).** Test identity is persisted verbatim,
+so a secret that a runner embeds *in a test id* — e.g. a pytest
+parameter value `test_param[Xk9token_live_ABC12345]` — is still
+stored in `meta.json` (`tests[].test.params`), the `results` rows and
+the rerun `argv`. Redacting it would change `fp_stable`/test identity
+and break rerun (the node id is reconstructed from the stored id) and
+history attribution, which VAL-SEC-003 does not require and VAL-CROSS-002
+demands keeps working. Rendered surfaces still redact it
+(`failures`/`detail` show `test_param[[redacted]]`), so the leak is
+confined to the 0600 state files, not any read surface. The
+primary defect this ADR fixes — secrets in diagnostic messages — is
+closed at every surface.
+
 ## Index of superseded drafts
 | Old | Status |
 |---|---|

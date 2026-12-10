@@ -13,7 +13,7 @@ mod rerun;
 mod selection;
 mod tier2;
 
-use common::{Fixture, get, get_bool, get_str, get_u64, golden_path, run_pytest_fixture};
+use common::{Fixture, Out, get, get_bool, get_str, get_u64, golden_path, run_pytest_fixture};
 use std::collections::BTreeSet;
 
 fn mask_value(value: &mut serde_json::Value, key: Option<&str>) {
@@ -965,6 +965,167 @@ fn equals_forms_and_plugin_value() {
         !warnings
             .iter()
             .any(|w| w["code"].as_str() == Some("plugin_failed"))
+    );
+    fx.cleanup();
+}
+
+/// VAL-SEC-003 (T3) cross-session regression: redaction must be
+/// self-contained at write time. A secret present only in the
+/// *producing* run's environment was printed in plaintext by every
+/// later read (failures, detail, raw, text output, MCP) whenever the
+/// reader did not also export it, and `meta.json` stored it, so the
+/// leak was durable. Reproduce: export a token, let the failing test
+/// echo it, then read every surface back from a process where the
+/// variable is **unset**, and scan the stored meta.json.
+#[test]
+fn env_secret_redaction_survives_a_different_session() {
+    const SECRET: &str = "Xk9token_live_ABC12345";
+    const VAR: &str = "MY_API_TOKEN";
+    let fx = Fixture::new("crosssession");
+    fx.write("pyproject.toml", "[project]\nname = \"x\"\n");
+    fx.write(
+        "test_secret.py",
+        "import os\n\n\
+         def test_leak():\n    \
+         token = os.environ.get('MY_API_TOKEN', 'MISSING')\n    \
+         print('using token', token)\n    \
+         assert False, 'auth failed for token ' + token\n",
+    );
+    // Produce with the secret exported (the temp env, like a real
+    // operator's shell).
+    let produce = fx.run(
+        &["run", "--json", "--state-dir", &fx.state.to_string_lossy()],
+        &fx.dir,
+        &[(VAR, SECRET)],
+    );
+    assert_eq!(
+        produce.exit, 1,
+        "producing run must fail: {}",
+        produce.stdout
+    );
+    assert!(
+        !produce.stdout.contains(SECRET),
+        "summary leaked the secret in-session: {}",
+        produce.stdout
+    );
+    let run_id = get_str(&produce.json(), "run_id").to_owned();
+
+    // Every later read happens in a NEW process with VAR unset.
+    let state_arg = fx.state.to_string_lossy().into_owned();
+    let read = |args: &[&str]| -> Out {
+        let mut full: Vec<&str> = vec![args[0], "--state-dir", &state_arg];
+        full.extend(args[1..].iter().copied());
+        fx.run_env(&full, &fx.dir, &[], &[VAR])
+    };
+    let fail = read(&["failures", &run_id, "--json"]);
+    assert_eq!(fail.exit, 0, "failures: {}", fail.stdout);
+    assert!(
+        !fail.stdout.contains(SECRET),
+        "failures leaked: {}",
+        fail.stdout
+    );
+    let group_ref = get_str(&get(&fail.json(), "data")["groups"][0], "ref").to_owned();
+
+    let det = read(&["detail", &group_ref, "--json"]);
+    assert_eq!(det.exit, 0, "detail: {}", det.stdout);
+    assert!(
+        !det.stdout.contains(SECRET),
+        "detail leaked: {}",
+        det.stdout
+    );
+
+    let raw = read(&["raw", &run_id, "--stream", "stdout", "--json"]);
+    assert_eq!(raw.exit, 0, "raw: {}", raw.stdout);
+    assert!(!raw.stdout.contains(SECRET), "raw leaked: {}", raw.stdout);
+
+    // CLI text mode renders the same derived strings (no JSON path).
+    let text = read(&["run"]);
+    assert_eq!(text.exit, 1, "text run: {}", text.stdout);
+    assert!(
+        !format!("{}{}", text.stdout, text.stderr).contains(SECRET),
+        "text output leaked the secret"
+    );
+
+    // The stored record must be redacted too: meta.json is the
+    // durable, reindex basis of every surface.
+    let meta_path = fx.state.join("runs").join(&run_id).join("meta.json");
+    let meta = std::fs::read_to_string(&meta_path)
+        .unwrap_or_else(|e| panic!("read {}: {e}", meta_path.display()));
+    assert!(
+        !meta.contains(SECRET),
+        "meta.json persisted the plaintext secret"
+    );
+    // ...and the DB rows behind failures/detail as well.
+    let db_path = fx.state.join("state.db");
+    let db = std::fs::read(&db_path).unwrap_or_else(|e| panic!("read state.db: {e}"));
+    assert!(
+        !String::from_utf8_lossy(&db).contains(SECRET),
+        "state.db persisted the plaintext secret"
+    );
+    fx.cleanup();
+}
+
+/// Companion to the cross-session test: storing the snippet redacted
+/// must not make unmodified source read as edited. `changed_since_run`
+/// compares stored lines against the file as it is now, so the fresh
+/// read is redacted before comparing (a plaintext side would differ
+/// from the stored `[redacted]` line forever).
+#[test]
+fn redacted_snippet_does_not_report_a_spurious_change() {
+    const SECRET: &str = "Xk9token_live_ABC12345";
+    const VAR: &str = "MY_API_TOKEN";
+    let fx = Fixture::new("crosssessionsnip");
+    fx.write("pyproject.toml", "[project]\nname = \"xs\"\n");
+    fx.write(
+        "test_secret.py",
+        "import os\n\nMY_KEY = \"Xk9token_live_ABC12345\"\n\n\
+         def test_bad():\n    \
+         assert MY_KEY == 'other', 'mismatch with ' + MY_KEY\n",
+    );
+    let produce = fx.run(
+        &["run", "--json", "--state-dir", &fx.state.to_string_lossy()],
+        &fx.dir,
+        &[(VAR, SECRET)],
+    );
+    assert_eq!(produce.exit, 1, "producing run: {}", produce.stdout);
+    let run_id = get_str(&produce.json(), "run_id").to_owned();
+    let state_arg = fx.state.to_string_lossy().into_owned();
+    let read = |args: &[&str]| -> Out {
+        let mut full: Vec<&str> = vec![args[0], "--state-dir", &state_arg];
+        full.extend(args[1..].iter().copied());
+        fx.run_env(&full, &fx.dir, &[], &[VAR])
+    };
+    let fail = read(&["failures", &run_id, "--json"]);
+    let group_ref = get_str(&get(&fail.json(), "data")["groups"][0], "ref").to_owned();
+
+    let unchanged = read(&["detail", &group_ref, "--json"]);
+    assert_eq!(unchanged.exit, 0, "detail: {}", unchanged.stdout);
+    assert!(
+        !get_bool(
+            &get(&unchanged.json(), "data")["snippet"],
+            "changed_since_run"
+        ),
+        "unmodified source reported changed_since_run: {}",
+        unchanged.stdout
+    );
+
+    // A real edit still reports the change.
+    fx.write(
+        "test_secret.py",
+        "import os\n\nMY_KEY = \"Xk9token_live_ABC12345\"\n\n\
+         def test_bad():\n    \
+         assert MY_KEY == 'zzz', 'mismatch with ' + MY_KEY\n",
+    );
+    let edited = read(&["detail", &group_ref, "--json"]);
+    assert!(
+        get_bool(&get(&edited.json(), "data")["snippet"], "changed_since_run"),
+        "edited source must report changed_since_run: {}",
+        edited.stdout
+    );
+    assert!(
+        !edited.stdout.contains(SECRET),
+        "detail leaked: {}",
+        edited.stdout
     );
     fx.cleanup();
 }

@@ -6,6 +6,18 @@ throughout so far; every change below is additive.
 
 ## Unreleased (P9 ecosystem + final audit, ADR-026)
 
+### Fixed
+- Env-secret redaction is now self-contained at write time
+  (ADR-027): the producing run's secrets are applied to every
+  derived string before it is stored, and recorded in
+  `runs/<ulid>/secrets.json` (0600) so a reader in a later session
+  that never exported the variable still redacts `failures`,
+  `detail`, `raw`, `history`, `flaky`, `export`, CLI text mode and
+  every MCP read surface. Previously redaction was derived from the
+  *reading* process environment, so a secret present only in the
+  producing shell leaked in plaintext and `meta.json` kept it
+  durably (VAL-SEC-003, T3).
+
 ### Added
 - `fasttest export [<run>|last] [--format jsonl] [--out <file>]`
   — JSONL export sink: one self-contained, redacted,

@@ -80,11 +80,22 @@ fn print_read_result(command: &str, parsed: &Parsed, result: &ReadResult) {
     print_stdout(&crate::service::render::render_read_text(command, result));
 }
 
-fn print_run_text(command: &str, outcome: &RunOutcome, parsed: &Parsed) {
+fn print_run_text(
+    command: &str,
+    outcome: &RunOutcome,
+    parsed: &Parsed,
+    cfg: &Config,
+    secrets: &[String],
+) {
     if parsed.quiet && !parsed.json {
         return;
     }
-    let text = crate::service::render::render_run_text(command, outcome);
+    let patterns: Vec<&str> = cfg
+        .redact_extra_patterns
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let text = crate::service::render::render_run_text(command, outcome, secrets, &patterns);
     if !text.is_empty() {
         print_stdout(&text);
     }
@@ -100,6 +111,15 @@ fn emit_outcome(
     secrets: &[String],
 ) -> i32 {
     let code = i32::from(outcome.status.exit_code());
+    // Merge the producing run's recorded secrets: a `rerun` (or a
+    // detached read) renders from a process that may not carry the
+    // parent run's environment (T3).
+    let dir = crate::service::read::resolve_dir(root, parsed.state_dir.clone());
+    let secrets: Vec<String> = match dir {
+        Ok(dir) => crate::service::read::secrets_for_run(&dir, &outcome.run_id, secrets),
+        Err(_) => secrets.to_vec(),
+    };
+    let secrets = &secrets;
     if parsed.json {
         let patterns: Vec<&str> = cfg
             .redact_extra_patterns
@@ -115,7 +135,7 @@ fn emit_outcome(
             &patterns,
         ));
     } else {
-        print_run_text(command, outcome, parsed);
+        print_run_text(command, outcome, parsed, cfg, secrets);
     }
     code
 }

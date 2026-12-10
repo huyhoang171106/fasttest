@@ -10,6 +10,7 @@ pub mod detached;
 pub mod history;
 pub mod plugin;
 pub mod read;
+pub mod redact;
 pub mod render;
 pub mod sidecar;
 
@@ -387,6 +388,19 @@ pub struct RunOutcome {
     /// `--strategy failed-first` phase records (P6), rendered as
     /// `data.strategy.phases` when non-empty. Empty for plain runs.
     pub strategy_phases: Vec<serde_json::Value>,
+}
+
+/// Redact one group's free-text fields in place before it is
+/// persisted: representative message/`error_type`/symbol, every
+/// occurrence diagnostic, and frame function names. Fingerprints,
+/// sites and test identities stay untouched (structural identity:
+/// grouping, rerun and history depend on them), and read surfaces
+/// redact their rendered forms regardless.
+fn redact_group(group: &mut AmbGroup, secrets: &[String], patterns: &[&str]) {
+    group.group = redact::group(group.group.clone(), secrets, patterns);
+    for occ in &mut group.occurrences {
+        *occ = redact::diagnostic(occ, secrets, patterns);
+    }
 }
 
 fn exit_info(kind: &ExitKind) -> ExitInfo {
@@ -975,21 +989,44 @@ fn execute_core(
     }
     let mut group_records = Vec::new();
     let mut occurrence_records = Vec::new();
+    // T3 self-contained redaction: the producing process still has
+    // its secret values, so redact every derived string **before**
+    // persisting. A later session (no such env var) then renders the
+    // stored `[redacted]` text without needing the producing
+    // environment (VAL-SEC-003). Raw streams stay verbatim on disk
+    // (VAL-EXEC-009); `runs/<ulid>/secrets.json` (0600) lets read
+    // paths redact those and any freshly-read snippet source lines.
+    let run_secrets = redact::env_secrets(&req.extra_env);
+    let run_patterns: Vec<&str> = req.redact_patterns.iter().map(String::as_str).collect();
+    fasttest_store::write_run_secrets(
+        &prepared.dir,
+        run_id,
+        &fasttest_store::RunSecrets {
+            secrets: run_secrets.clone(),
+        },
+    )?;
     for (idx, g) in groups.iter().enumerate() {
         let rep = &g.group.representative;
+        // Fingerprint inputs are derived from the true (pre-redaction)
+        // message so `reindex`/collision views stay faithful, then the
+        // JSON itself is redacted: the stored record never holds a
+        // plaintext secret.
         let fp_inputs = rep.site.as_ref().map(|site| {
             let out = fasttest_core::fingerprint(rep, site, Some(&root_str));
-            serde_json::to_value(&out.inputs).unwrap_or(serde_json::Value::Null)
+            let inputs = serde_json::to_value(&out.inputs).unwrap_or(serde_json::Value::Null);
+            redact::json_value(&inputs, &run_secrets, &run_patterns)
         });
         let snippet = rep.site.as_ref().and_then(|site| {
-            render::snippet_for_site(root, &site.file, site.line)
-                .and_then(|s| serde_json::to_value(&s).ok())
+            render::snippet_for_site(root, &site.file, site.line).map(|mut s| {
+                redact::snippet(&mut s, &run_secrets, &run_patterns);
+                s
+            })
         });
         group_records.push(RecordGroup {
             group: g.group.clone(),
             rank: i64::try_from(idx + 1).unwrap_or(i64::MAX),
             fp_inputs: fp_inputs.unwrap_or(serde_json::Value::Null),
-            snippet,
+            snippet: snippet.and_then(|s| serde_json::to_value(&s).ok()),
         });
         for (seq, occ) in g.occurrences.iter().enumerate() {
             occurrence_records.push(OccurrenceRecord {
@@ -1000,6 +1037,17 @@ fn execute_core(
                 frames: occ.frames.clone(),
             });
         }
+    }
+    // The persisted group/occurrence diagnostics carry only redacted
+    // free text (messages, error types, symbols, frame functions).
+    for record in &mut group_records {
+        record.group = redact::group(record.group.clone(), &run_secrets, &run_patterns);
+    }
+    for record in &mut occurrence_records {
+        redact::frames(&mut record.frames, &run_secrets, &run_patterns);
+    }
+    for g in &mut groups {
+        redact_group(g, &run_secrets, &run_patterns);
     }
     store.record_groups(run_id, &group_records)?;
     store.record_occurrences(run_id, &occurrence_records)?;
@@ -1185,23 +1233,13 @@ pub fn explain(req: &RunRequest) -> Result<String, ServiceError> {
     Ok(out)
 }
 
-/// Secrets collected from the environment for redaction surfaces
-/// (config `[redact] env_allowlist` names are excluded).
+/// Secrets collected from the current environment for redaction
+/// surfaces (`[redact] env_allowlist` names are excluded). Read
+/// surfaces merge these with the values recorded by the producing
+/// run ([`redact::RunSecrets`]), so a reader in a different session
+/// still redacts (T3).
 pub fn collect_secrets(cfg: &Config) -> Vec<String> {
-    let env: Vec<(String, String)> = std::env::vars_os()
-        .filter(|(name, _)| {
-            !cfg.redact_env_allowlist
-                .iter()
-                .any(|allow| allow == &name.to_string_lossy())
-        })
-        .map(|(k, v)| {
-            (
-                k.to_string_lossy().into_owned(),
-                v.to_string_lossy().into_owned(),
-            )
-        })
-        .collect();
-    fasttest_core::secrets_from_env(&env)
+    redact::env_secrets(&cfg.redact_env_allowlist)
 }
 
 /// Execute one spec into `run_dir` and parse with `parser`.

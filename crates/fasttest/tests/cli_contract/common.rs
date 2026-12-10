@@ -76,6 +76,20 @@ impl Fixture {
     /// Run the binary with explicit argv (no state injection), cwd,
     /// and extra env vars.
     pub fn run(&self, args: &[&str], cwd: &Path, envs: &[(&str, &str)]) -> Out {
+        self.run_env(args, cwd, envs, &[])
+    }
+
+    /// Like [`Fixture::run`], additionally removing `removed` names
+    /// from the child environment (cross-session redaction probes
+    /// read back from a process that never had the producing run's
+    /// secret).
+    pub fn run_env(
+        &self,
+        args: &[&str],
+        cwd: &Path,
+        envs: &[(&str, &str)],
+        removed: &[&str],
+    ) -> Out {
         let mut cmd = Command::new(bin_path());
         cmd.args(args).current_dir(cwd);
         for name in [
@@ -85,6 +99,9 @@ impl Fixture {
             "FASTTEST_RUN_MAX_RAW_BYTES",
             "FASTTEST_RUN_FLAKY",
         ] {
+            cmd.env_remove(name);
+        }
+        for name in removed {
             cmd.env_remove(name);
         }
         for (k, v) in envs {

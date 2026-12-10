@@ -401,11 +401,23 @@ pub fn render_read_text(command: &str, result: &ReadResult) -> String {
 }
 
 /// Text rendering of a run outcome (CLI text mode and MCP
-/// `content[0].text`). Moved verbatim from `cli` in P2.
-pub fn render_run_text(command: &str, outcome: &RunOutcome) -> String {
+/// `content[0].text`). Moved verbatim from `cli` in P2; the derived
+/// strings are redacted + sanitized like the JSON path (T3/ADR-022),
+/// so text mode never leaks what `--json` hides.
+pub fn render_run_text(
+    command: &str,
+    outcome: &RunOutcome,
+    secrets: &[String],
+    patterns: &[&str],
+) -> String {
     let verdict = outcome.status.verdict();
     let mut out = String::new();
-    out.push_str(&format!("argv: {}\n", outcome.argv.join(" ")));
+    let argv: Vec<String> = outcome
+        .argv
+        .iter()
+        .map(|a| derived_text(a, secrets, patterns))
+        .collect();
+    out.push_str(&format!("argv: {}\n", argv.join(" ")));
     out.push_str(&format!(
         "{} {} (run {}, exit {})\n",
         command,
@@ -418,7 +430,7 @@ pub fn render_run_text(command: &str, outcome: &RunOutcome) -> String {
         let site = rep
             .site
             .as_ref()
-            .map(|s| fasttest_core::sanitize(&format!("{}:{}", s.file, s.line)))
+            .map(|s| derived_text(&format!("{}:{}", s.file, s.line), secrets, patterns))
             .unwrap_or_default();
         out.push_str(&format!(
             "  {:?} {:?} x{} {} {}\n",
@@ -430,7 +442,11 @@ pub fn render_run_text(command: &str, outcome: &RunOutcome) -> String {
         ));
         out.push_str(&format!(
             "    {}\n",
-            fasttest_core::sanitize(rep.message.lines().next().unwrap_or_default())
+            derived_text(
+                rep.message.lines().next().unwrap_or_default(),
+                secrets,
+                patterns
+            )
         ));
     }
     for w in &outcome.warnings {

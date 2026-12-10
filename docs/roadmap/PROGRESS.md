@@ -888,6 +888,63 @@ nextest fixture: `verify --json` → `passed_with_flaky`,
 `verified: false`, exit 1; `--flaky pass` exit 0; `--flaky fail` exit 1;
 the same verdict/totals over MCP `run_tests` and `get_run_status`.
 
+## E2E defect fix: cross-session env-secret redaction (2026-12-10)
+
+From the `e2e-verify-core-engine` round-1 report (VAL-SEC-003 FAIL).
+
+**Defect.** Secret redaction was computed from the *reading* process
+environment (`service::collect_secrets` → `core::secrets_from_env`).
+A token that existed only in the producing run's shell was therefore
+dumped in plaintext by every later read: `failures`, `detail`, `raw`,
+CLI text mode, and MCP `get_failures`/`get_failure_detail`/`read_raw`.
+Because the raw message was persisted, the leak was durable — it
+survived reindex, and `meta.json` held 2 plaintext occurrences for a
+one-line failing assertion. Same-session reads were clean, which is
+exactly why the earlier redaction tests passed.
+
+**Fix (ADR-027).** Redaction is now self-contained at write time.
+`service::execute_core` applies the run's secrets and configured
+`redact_extra_patterns` to every derived string before persisting
+(representative message/`error_type`/symbol, occurrence diagnostics,
+frame functions, `fp_inputs` JSON, stored snippet lines), and records
+the producing values in `runs/<ulid>/secrets.json` (0600, additive
+layout, `schema_version` stays 1). Read paths merge that record with
+their own environment (`read::secrets_for_run`, and
+`read::secrets_for_dir` for the run-spanning `history`/`flaky`/
+`export`), so a later session still redacts the raw stream window and
+freshly-read snippet source lines. `render_run_text` gained the same
+redaction the JSON path already had (text mode previously had none).
+Fingerprints, cluster ids, test ids and site/frame file+line stay
+verbatim, so grouping, rerun, history and `changed_since_run` are
+unaffected — the snippet comparison redacts the current lines before
+comparing. Raw bytes on disk stay verbatim (VAL-EXEC-009) and
+`--unredacted` is unchanged.
+
+**Why `shape_patterns` is cached.** Redaction now runs per group and
+per occurrence (it ran once per surface before), and `collect_spans`
+compiled its nine shape regexes on every call. They are compiled once
+into a `OnceLock` so the write path does not recompile them per
+group. This is a correctness/overhead fix, not a benchmark result:
+no timing is claimed here, and `docs/verification/bench.md` carries no
+redaction measurement (AGENTS.md rule 12).
+
+**Tests (fail before the fix).**
+`cli_contract::env_secret_redaction_survives_a_different_session`
+(produce with `MY_API_TOKEN` exported, then read `failures`, `detail`,
+`raw` and text mode from a process with the variable removed; assert
+the stored `meta.json` and `state.db` carry no plaintext),
+`cli_contract::redacted_snippet_does_not_report_a_spurious_change`,
+and `mcp_contract::mcp_reads_redact_secrets_from_a_prior_session`
+(`get_failures`, `get_failure_detail`, `read_raw`).
+
+**Known residual (recorded, not fixed).** A secret that a runner puts
+in a *test id* (a pytest parameter value) still persists in
+`meta.json`/`results` and the rerun `argv`, because test identity
+must stay verbatim for rerun and history (ADR-027). Rendered read
+surfaces show it redacted (`test_param[[redacted]]`). The reported
+defect — secrets in diagnostic messages leaking across sessions — is
+fixed on every surface.
+
 ## Open defaults in use (OPEN.md)
 
 - U1 exit 7 kept, `--allow-unverified` for `run`/`rerun` only.

@@ -286,7 +286,8 @@ args = []
 ## 5. On-disk layout
 See ARCHITECTURE §7.
 - **Modes:** directories 0700, files 0600.
-- **`meta.json`** is self-contained: argv, env fingerprint, tree hash, status, totals, groups with fingerprint inputs, and `schema_version`. It is enough for `reindex`.
+- **`meta.json`** is self-contained: argv, env fingerprint, tree hash, status, totals, groups with fingerprint inputs, and `schema_version`. It is enough for `reindex`. Its derived text (messages, error types, symbols, frame functions, fingerprint inputs, snippet lines) is redacted at write time (ADR-027).
+- **`runs/<ulid>/secrets.json`** records the producing run's redacted secret values (0600, additive; absent when the run collected none) so a later session that never saw those environment variables can still redact raw windows and snippet source (ADR-027). It is not part of any JSON contract.
 
 ## 6. SQLite DDL (migration 0001; every table STRICT)
 ```sql

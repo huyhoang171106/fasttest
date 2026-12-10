@@ -71,6 +71,30 @@ fn patterns(cfg: &Config) -> Vec<&str> {
         .collect()
 }
 
+/// Reader-env secrets plus the values the producing run recorded.
+/// Redaction must be self-contained (T3/VAL-SEC-003): when a reader
+/// runs in a later session without the producing variables, only the
+/// per-run record can redact its stored surfaces.
+pub(crate) fn secrets_for_run(dir: &Path, run_id: &RunId, reader: &[String]) -> Vec<String> {
+    match fasttest_store::read_run_secrets(dir, run_id) {
+        Some(recorded) => super::redact::merge(reader, &recorded.secrets),
+        None => reader.to_vec(),
+    }
+}
+
+/// Union of every retained run's recorded secrets (history and
+/// flaky span many runs). Fail-closed: a value recorded by any run
+/// is redacted on those aggregated surfaces.
+pub(crate) fn secrets_for_dir(dir: &Path, reader: &[String]) -> Vec<String> {
+    let mut out = reader.to_vec();
+    for meta in load_metas(dir) {
+        if let Some(recorded) = fasttest_store::read_run_secrets(dir, &meta.run_id) {
+            out = super::redact::merge(&out, &recorded.secrets);
+        }
+    }
+    out
+}
+
 /// Redact (T3) then sanitize (ADR-022) one derived string. Every
 /// derived string reaching a read surface (message, site, tests,
 /// error_type, frame file/func, params, fingerprint inputs) goes
@@ -278,9 +302,10 @@ fn group_view(
 
 /// Snippet object for `detail`/group views: the stored snippet plus
 /// `changed_since_run` (current file content differs), falling back
-/// to a freshly extracted snippet when none was stored. Snippet
-/// lines are stored unredacted, so they are redacted+sanitized here
-/// on both the stored and freshly extracted branches (T3/ADR-022).
+/// to a freshly extracted snippet when none was stored. Stored
+/// snippet lines are redacted at record time (T3), so the freshly
+/// read lines are redacted before the comparison as well — otherwise
+/// source that merely contains a secret would read as edited.
 fn snippet_value(
     meta: &RunMeta,
     group: &fasttest_store::MetaGroup,
@@ -291,6 +316,7 @@ fn snippet_value(
     let current = rep.site.as_ref().and_then(|site| {
         snippet_for_site(Path::new(&meta.cwd), &site.file, site.line)
             .and_then(|s| serde_json::to_value(&s).ok())
+            .map(|v| redact_value(&v, cfg, secrets))
     });
     let base = group.snippet.clone().or(current.clone());
     let Some(serde_json::Value::Object(mut snippet)) = base else {
@@ -352,6 +378,9 @@ pub fn failures(
     }
     let (dir, store, run_id) = resolve_run(root, state_dir, reference.unwrap_or("last"))?;
     let reference_id = run_id.clone();
+    // Redaction must include the producing run's recorded secrets:
+    // this reader may be a different session (VAL-SEC-003).
+    let secrets = &secrets_for_run(&dir, &run_id, secrets);
     let meta = store.meta(&run_id)?;
     let metas = load_metas(&dir);
     let budget = cfg.summary_max_bytes.max(1024);
@@ -477,6 +506,8 @@ pub fn detail(
     let limit = limit.min(200);
     let (dir, store) = require_store(root, state_dir)?;
     let (run_id, fp_strict) = store.resolve_group_ref(group_ref)?;
+    // The reader may not share the producing run's environment.
+    let secrets = &secrets_for_run(&dir, &run_id, secrets);
     let meta = store.meta(&run_id)?.ok_or_else(|| {
         ServiceError::coded(
             "internal",
@@ -683,6 +714,9 @@ pub fn raw(
             "fasttest status --json lists verified runs; `last` selects the most recent run",
         )
     })?;
+    // Raw streams stay verbatim on disk (VAL-EXEC-009); redaction of
+    // the returned window needs the producing run's secrets too.
+    let secrets = &secrets_for_run(store.dir(), &run_id, secrets);
     if row.raw_pruned {
         return Err(ServiceError::coded(
             "raw_pruned",
@@ -894,6 +928,9 @@ pub fn history(
     };
     let aggregated = store.has_folded_results().unwrap_or(false);
     let history_depth = store.history_depth().unwrap_or(0);
+    // Aggregated surfaces span many runs: redact anything any of
+    // them recorded, not just this session's environment (T3).
+    let secrets = &secrets_for_dir(&dir, secrets);
     let mut entries: Vec<serde_json::Value> = Vec::new();
     if let Some(want) = test {
         // Match against redacted labels, as before; merge the
@@ -987,6 +1024,8 @@ pub fn flaky(
         })));
     };
     let mut entries: Vec<serde_json::Value> = Vec::new();
+    // Flaky spans many runs: use every recorded secret (T3).
+    let secrets = &secrets_for_dir(&dir, secrets);
     for entry in store.flaky_tests()? {
         let label = redact_text(&test_label(&entry.test), cfg, secrets);
         let stats = &entry.stats;
@@ -1409,6 +1448,8 @@ pub fn export_jsonl(
         }
     };
     let mut payload = String::new();
+    // The sink spans many runs: redact every recorded secret (T3).
+    let secrets = &secrets_for_dir(&dir, secrets);
     for meta in &selected {
         let record = export_record(meta, cfg, secrets);
         payload.push_str(&serde_json::to_string(&record).unwrap_or_default());

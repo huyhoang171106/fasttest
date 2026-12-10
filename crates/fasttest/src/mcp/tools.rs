@@ -82,6 +82,30 @@ fn read_result(command: &str, result: &read::ReadResult) -> Value {
     ok_result(&envelope, &text)
 }
 
+/// Text rendering of a terminal run outcome with the redaction every
+/// surface needs: reader-env secrets merged with the producing run's
+/// recorded values (T3/VAL-SEC-003).
+fn run_text(
+    shared: &Shared,
+    run_id: &str,
+    kind: &str,
+    outcome: &crate::service::RunOutcome,
+    cfg: &Config,
+    secrets: &[String],
+) -> String {
+    let patterns: Vec<&str> = cfg
+        .redact_extra_patterns
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let merged = read::resolve_dir(&shared.root, shared.state_dir.clone())
+        .map(|dir| {
+            read::secrets_for_run(&dir, &fasttest_core::RunId::new(run_id.to_owned()), secrets)
+        })
+        .unwrap_or_else(|_| secrets.to_vec());
+    render_run_text(kind, outcome, &merged, &patterns)
+}
+
 // -- argument extraction (type errors are usage, exit 2) ---------
 
 fn arg_obj(params: &Value) -> Result<&serde_json::Map<String, Value>, ServiceError> {
@@ -328,7 +352,7 @@ fn wait_for_run(
                 envelope, outcome, ..
             }) => {
                 forget_run(shared, run_id);
-                let text = render_run_text(command, &outcome);
+                let text = run_text(shared, run_id, command, &outcome, cfg, secrets);
                 return Some(ok_result(&envelope, &text));
             }
             Ok(RunStatusView::Abandoned { kind, .. }) => {
@@ -631,7 +655,7 @@ fn get_run_status(
                 ..
             }) => {
                 forget_run(shared, &run_id);
-                let text = render_run_text(&kind, &outcome);
+                let text = run_text(shared, &run_id, &kind, &outcome, &cfg, &secrets);
                 return CallOutcome::Result(ok_result(&envelope, &text));
             }
             Ok(RunStatusView::Abandoned { kind, .. }) => {

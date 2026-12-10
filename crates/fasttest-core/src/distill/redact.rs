@@ -37,21 +37,28 @@ pub fn secrets_from_env(env: &[(String, String)]) -> Vec<String> {
     out
 }
 
-fn shape_patterns() -> Vec<Regex> {
-    [
-        r"ghp_[A-Za-z0-9]{20,}",
-        r"github_pat_[A-Za-z0-9_]{20,}",
-        r"sk-[A-Za-z0-9_-]{8,}",
-        r"\bAKIA[0-9A-Z]{16}\b",
-        r"xox[abprs]-[A-Za-z0-9-]{10,}",
-        r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b",
-        r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----",
-        r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
-        r"(?i)\bBearer\s+\S+",
-    ]
-    .iter()
-    .map(|p| crate::distill::mask::static_regex(p))
-    .collect()
+/// Known secret shapes, compiled once. `collect_spans` runs on
+/// every derived string (now including each group/occurrence at
+/// record time), so compiling them per call dominated the write
+/// path.
+fn shape_patterns() -> &'static [Regex] {
+    static PATTERNS: std::sync::OnceLock<Vec<Regex>> = std::sync::OnceLock::new();
+    PATTERNS.get_or_init(|| {
+        [
+            r"ghp_[A-Za-z0-9]{20,}",
+            r"github_pat_[A-Za-z0-9_]{20,}",
+            r"sk-[A-Za-z0-9_-]{8,}",
+            r"\bAKIA[0-9A-Z]{16}\b",
+            r"xox[abprs]-[A-Za-z0-9-]{10,}",
+            r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b",
+            r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----",
+            r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+            r"(?i)\bBearer\s+\S+",
+        ]
+        .iter()
+        .map(|p| crate::distill::mask::static_regex(p))
+        .collect()
+    })
 }
 
 /// One redaction span in original-text coordinates.
