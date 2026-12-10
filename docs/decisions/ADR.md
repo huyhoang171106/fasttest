@@ -549,6 +549,14 @@ Reviewer A ran these probes on this host. The lead re-verifies each one in P1 fi
   Redaction uses the same collector as every read surface
   (invoking-process env secrets + configured patterns, T3).
   Additive command; `schema_version` unchanged; no MCP tool.
+- **Export projects the output-cap detail (2026-12-10).** The sink is
+  the lossless projection of `meta.json` the contract promises, so a
+  run the output cap ended now carries
+  `raw{limit{reason,cap_bytes,overshoot_bytes,truncated,after_exit}}`
+  — the same object the run envelope shows as `data.raw.limit`
+  (ADR-004 item 10). Uncapped runs omit `raw` exactly as `meta.json`
+  omits `raw_limit`. Additive and optional; `schema_version` stays 1;
+  no new golden file (the P9 sink contract test pins the field).
 - **OTLP sink deferred (VAL-ECO-002).** No collector exists on
   the measurement host (`otelcol` absent — measured, bench.md
   P9 entry), so there is nothing to validate a payload against,

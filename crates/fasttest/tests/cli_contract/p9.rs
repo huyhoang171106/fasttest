@@ -321,6 +321,15 @@ fn export_jsonl_matches_run_and_redacts() {
         .as_array()
         .unwrap_or_else(|| panic!("groups"));
     assert!(!groups.is_empty());
+    // A run under the output cap carries no `raw` object: the
+    // optional `raw.limit` projection is omitted exactly like
+    // `meta.json` omits `raw_limit` (a capped run's record is
+    // covered by `output_limit::export_carries_raw_limit_for_capped_
+    // runs_only`). Additive field, `schema_version` stays 1.
+    assert!(
+        rec.get("raw").is_none(),
+        "uncapped export omits raw.limit: {rec}"
+    );
 
     // Export-all after a second run: two records, oldest first.
     let out2 = fx.ft(&["run", "--runner", "pytest", "--json"]);

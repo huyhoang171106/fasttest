@@ -199,9 +199,17 @@ tree_hash, git_head, started_at, ended_at, raw_bytes, argv, cwd,
 parent_run_id, tests[{test,attempt,outcome,duration_ms}],
 groups[{ref, fp_strict, fp_stable, rank, origin, kind, count,
 error_type, message, site, tests, cluster_size}]}`.
+A run the supervisor's output cap ended additionally carries
+`raw{limit{reason,cap_bytes,overshoot_bytes,truncated,after_exit}}`
+— the same object as the run envelope's `data.raw.limit` (§2) and a
+lossless projection of the stored `meta.json` `raw_limit`. An
+uncapped run omits `raw` entirely, exactly as `meta.json` omits
+`raw_limit`; the field is additive and optional, so `schema_version`
+stays 1.
 Records match the `meta.json`/§2 shapes and are redacted exactly
 like the read surfaces (T3). Re-parsing each line and comparing
-`run_id`/`totals`/`groups[].fp_strict` against the run envelope
+`run_id`/`totals`/`groups[].fp_strict` against the run envelope,
+plus `raw.limit` against `meta.json` `raw_limit` for a capped run,
 is the contract test (VAL-ECO-001).
 
 ### `detail`

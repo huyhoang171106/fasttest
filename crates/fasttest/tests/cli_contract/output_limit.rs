@@ -211,6 +211,84 @@ fn capped_run_limit_is_stored_and_readable_later() {
     fx.cleanup();
 }
 
+/// VAL-ECO-001 lossless projection: `export` renders the stored
+/// `raw_limit` as `raw.limit` on the JSONL record, field for field,
+/// so a capped run's sink line is a lossless projection of
+/// `meta.json` (the same shape the run envelope shows as
+/// `data.raw.limit`). An uncapped run omits the object entirely,
+/// exactly like `meta.json`; `schema_version` stays 1 because the
+/// field is additive and optional.
+#[test]
+fn export_carries_raw_limit_for_capped_runs_only() {
+    let fx = Fixture::new("capexport");
+    let capped = fx.ft(&[
+        "wrap",
+        "--max-raw-bytes",
+        "2MiB",
+        "--json",
+        "--",
+        "sh",
+        "-c",
+        "exec head -c 200000000 /dev/zero",
+    ]);
+    assert_eq!(capped.exit, 4, "{}", capped.stdout);
+    let capped_id = get_str(&capped.json(), "run_id").to_owned();
+    let under = fx.ft(&[
+        "wrap",
+        "--json",
+        "--",
+        "sh",
+        "-c",
+        "exec head -c 1000 /dev/zero",
+    ]);
+    assert_eq!(under.exit, 7, "wrap is never verified: {}", under.stdout);
+    let under_id = get_str(&under.json(), "run_id").to_owned();
+
+    // meta.json is the source record: the export must project it
+    // without dropping the cap detail.
+    let meta_path = fx.state.join("runs").join(&capped_id).join("meta.json");
+    let meta: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(&meta_path).unwrap_or_else(|e| panic!("read meta: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("parse meta: {e}"));
+    let stored_limit = get(&meta, "raw_limit");
+
+    let out = fx.ft(&["export", &capped_id]);
+    assert_eq!(out.exit, 0, "export: {} {}", out.stdout, out.stderr);
+    let rec: serde_json::Value = serde_json::from_str(out.stdout.trim())
+        .unwrap_or_else(|e| panic!("export line parses: {e}\n{}", out.stdout));
+    assert_eq!(get_u64(&rec, "schema_version"), 1);
+    let limit = get(get(&rec, "raw"), "limit");
+    assert_eq!(
+        limit, stored_limit,
+        "export raw.limit is a lossless projection of meta raw_limit: {rec}"
+    );
+    for key in [
+        "reason",
+        "cap_bytes",
+        "overshoot_bytes",
+        "truncated",
+        "after_exit",
+    ] {
+        assert_eq!(
+            get(limit, key),
+            get(stored_limit, key),
+            "export raw.limit.{key} matches meta: {rec}"
+        );
+    }
+    assert_eq!(get_str(limit, "reason"), "max_raw_bytes");
+
+    let out = fx.ft(&["export", &under_id]);
+    assert_eq!(out.exit, 0, "export: {} {}", out.stdout, out.stderr);
+    let rec: serde_json::Value = serde_json::from_str(out.stdout.trim())
+        .unwrap_or_else(|e| panic!("export line parses: {e}\n{}", out.stdout));
+    assert!(
+        rec.get("raw").is_none(),
+        "an uncapped run's export omits raw.limit entirely: {rec}"
+    );
+    fx.cleanup();
+}
+
 /// `raw` still serves the retained prefix: the truncated artifact is
 /// the head of the stream, never empty.
 #[test]

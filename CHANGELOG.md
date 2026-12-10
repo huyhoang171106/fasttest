@@ -17,6 +17,12 @@ throughout so far; every change below is additive.
   *reading* process environment, so a secret present only in the
   producing shell leaked in plaintext and `meta.json` kept it
   durably (VAL-SEC-003, T3).
+- `export` is a lossless projection of `meta.json` for a run the
+  output cap ended: the JSONL record now carries the additive,
+  optional `raw{limit{reason,cap_bytes,overshoot_bytes,truncated,
+  after_exit}}` object (the same shape as the envelope's
+  `data.raw.limit`). Uncapped runs omit `raw` exactly as `meta.json`
+  omits `raw_limit`; `schema_version` stays 1 (VAL-ECO-001).
 
 ### Added
 - `fasttest export [<run>|last] [--format jsonl] [--out <file>]`

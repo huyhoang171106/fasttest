@@ -1142,6 +1142,46 @@ package_scope` plus `adapters_unit::every_runner_synthesizes_
 contradiction_groups` / `…_not_duplicated_when_parse_found_failures`.
 `schema_version` stays 1 (additive `detail` keys).
 
+## E2E defect fix: export projects the output-cap detail (2026-12-10)
+
+From the `fix-output-cap-fast-writer` handoff suggestion.
+
+**Defect.** The JSONL export sink rendered `status.verdict=output_limit`
+and `raw_bytes`, but not the `raw_limit` object that commit 1f2660d
+persists in `meta.json`, so a capped run's sink line was not a lossless
+projection of its stored record (VAL-ECO-001: "fields equal source
+records").
+
+**Choice (recorded as required by the feature).** Export is made
+lossless: the additive optional object ships (`raw.limit`), not the
+documented-omission branch. `schema_version` stays 1 because the field
+is additive and optional.
+
+**Fix.** `read::export_record` projects `meta.raw_limit` as
+`raw{limit{reason, cap_bytes, overshoot_bytes, truncated, after_exit}}`,
+built from the stored record field by field, so the sink matches the
+run envelope's `data.raw.limit` (§2) and `meta.json` `raw_limit`
+exactly. An uncapped run omits `raw` entirely, exactly as `meta.json`
+omits `raw_limit`. Redaction still runs over the whole record (T3).
+CONTRACTS §export documents the field; ADR-004 item 10's note is
+unchanged in substance.
+
+**Golden.** There is no separate export golden file; the P9 contract
+test is the sink golden. It now also asserts `raw` is absent for an
+uncapped run, and the new capped/uncapped case pins the exact object.
+
+**Tests (fail before the fix).**
+`cli_contract::output_limit::export_carries_raw_limit_for_capped_runs_
+only` — a 200 MB burst at a 2 MiB cap exports `raw.limit` equal to
+`meta.json` `raw_limit` key for key, while an under-cap run's record has
+no `raw` key (before: `missing key raw`); plus the extended
+`p9::export_jsonl_matches_run_and_redacts`. Verified live on the built
+binary: capped (`head -c 200000000` at 2 MiB) export →
+`raw.limit{reason: max_raw_bytes, cap_bytes: 2097152,
+overshoot_bytes: 197902848, truncated: true, after_exit: true}` with
+`schema_version: 1`, identical to `meta.json`; under-cap export has no
+`raw` key and its `meta.json` has no `raw_limit`.
+
 ## Open defaults in use (OPEN.md)
 
 - U1 exit 7 kept, `--allow-unverified` for `run`/`rerun` only.

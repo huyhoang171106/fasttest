@@ -1441,6 +1441,25 @@ fn export_record(meta: &RunMeta, cfg: &Config, secrets: &[String]) -> serde_json
         "tests": tests,
         "groups": groups,
     });
+    let mut record = record;
+    if let Some(limit) = &meta.raw_limit {
+        // VAL-EXEC-008 / VAL-ECO-001: the sink is a lossless
+        // projection of `meta.json`, so a capped run's cap detail
+        // (`raw_limit`) travels with it as `raw.limit`, the same
+        // object the run envelope shows as `data.raw.limit`.
+        // Additive and optional: `schema_version` stays 1 and an
+        // uncapped run omits the key entirely, exactly like
+        // `meta.json` omits `raw_limit`.
+        record["raw"] = serde_json::json!({
+            "limit": {
+                "reason": limit.reason,
+                "cap_bytes": limit.cap_bytes,
+                "overshoot_bytes": limit.overshoot_bytes,
+                "truncated": limit.truncated,
+                "after_exit": limit.after_exit,
+            },
+        });
+    }
     redact_value(&record, cfg, secrets)
 }
 
