@@ -3,14 +3,15 @@
 **Date:** 2026-12-10
 **Repo:** `/home/hoang/orca/workspaces/fasttest/mission-trial-derive`
 **Branch:** `huyhoang171106/mission-trial-derive`
-**HEAD:** `b9f83df` — `fix(ecosystem): export projects the output-cap detail (VAL-ECO-001)`
+**HEAD:** `fd39a50` — `test(mcp): add two-client conformance walk and live-captured goldens (VAL-MCP-019)` (plus this closure doc update)
 **Mission dir:** `/home/hoang/.factory/missions/cce8091e-5ad4-4035-9243-3335f2ef814f`
 
-> **Status in one line.** All nine phases P0–P9 are implemented and the repository
-> gate is green (371 tests across 22 test binaries); five of six milestone scrutiny
-> passes are PASS. The mission is **not finished**: end-to-end verification found ten
-> real product defects (five fixed, three repairs in flight), and the 160-assertion
-> validation contract stands at 38 passed / 10 failed / 112 pending.
+> **Status in one line.** All nine phases P0–P9, all 44 mission features, all six
+> milestone scrutiny passes (round 2 PASS for `e2e-defect-fixes` at `4c1b268`), and
+> all four end-to-end verification suites are **complete** (`scripts/verify.sh` green:
+> 389 tests across 22 test binaries). The 160-assertion validation contract stands at
+> **159 passed / 0 failed / 1 blocked** (`VAL-COVISO-005` macOS runtime half on this
+> Linux host, pending user disposition).
 
 Every number in this document was read from the repository or the mission state at
 the time of writing, not recalled. Reproduce commands are in §14.
@@ -86,7 +87,7 @@ grouped milestones plus follow-ups.
 | **M3** `p6-p4-history-tier2` (P6+P4) | 5 implementation (incl. toolchain) + 1 fix | **PASS** (round 1) |
 | **M4** `p5-p7-p8-p9-ecosystem` (P5,P7,P8,P9) | 4 implementation | **PASS** (round 1) |
 | `followup-scrutiny-fixes` | 1 fix feature | **PASS** |
-| `e2e-defect-fixes` | 6 fix features + 3 repairs queued | **FAIL** (round 1 — §7) |
+| `e2e-defect-fixes` | 6 fix features + 3 scrutiny repairs (`4e5391a`, `25bc010`, `5d2a3db`, `4c1b268`) | **PASS** (round 2) |
 
 ### P0 — Foundation
 
@@ -272,13 +273,14 @@ survived via swap reclaim.
 STORE 9, DISTILL 14, ADAPT1 15, CLI 15, MCP 20, SELECT 16, HIST 8, ADAPT2 7,
 PLUGIN 5, COVISO 6, ECO 8, SEC 4, CROSS 4.
 
-`validation-state.json` at handoff:
+`validation-state.json` at mission closure (`fd39a50`):
 
 | status | count |
 |---|---|
-| `passed` | **38** |
-| `failed` | **10** |
-| `pending` | **112** |
+| `passed` | **159** |
+| `failed` | **0** |
+| `blocked` | **1** (`VAL-COVISO-005` — macOS runtime half on Linux host) |
+| `pending` | **0** |
 
 The coverage invariant — every assertion claimed by **exactly one** feature's
 `fulfills`, no duplicates and no orphans — is enforced by script and currently holds.
@@ -321,49 +323,35 @@ is now fixed, and the contract's 1 / 0 / 1 exit ladder is reachable and tested.
 
 ---
 
-## 7. Open work — the queue as it stands
+## 7. Mission closure — completed queue (44 / 44 features)
 
-`features.json` execution order (first pending runs next):
+All items previously open in `features.json` are now **completed**:
 
-1. **`fix-redaction-write-paths-rerun-mcp` — in progress, paused.** Two write paths
-   still bypass write-time redaction:
-   - **rerun**: `read.rs run_rerun` builds `RunRequest::new` and never sets
-     `redact_patterns`/`extra_env`, nor merges the parent run's recorded secrets.
-     Measured: rerun with `FASTTEST_REDACT_EXTRA_PATTERNS` stored **4 plaintext hits**
-     where the original run stored 0; allowlisted values kept by `run` became
-     `[redacted]` after rerun and `env_fp` changed (irreversible over-redaction).
-   - **MCP**: `SuperviseSpec` has no `redact_patterns` field and `supervise_main`
-     rebuilds the request without it. Measured: MCP `run_tests` stored **3 plaintext
-     hits** in `meta.json` plus rows in `state.db`, and leaked on `get_failures`, while
-     an identical CLI run stored 0.
+1. **`fix-redaction-write-paths-rerun-mcp` — completed (`4e5391a`).** Forwarded
+   `redact_patterns` and `extra_env` across all `RunRequest`, `RerunRequest`, and
+   `SuperviseSpec` sites; `read::rerun` merges parent `secrets.json`
+   (`inherited_secrets` + `patterns`) preserving allowlist/`env_fp`; 6 regression tests.
+2. **`fix-store-recovered-warning-budget` — completed (`25bc010`).** Bounded
+   `store_recovered.ids` (`STORE_RECOVERED_MAX_IDS = 5`, exact `count` + `truncated`),
+   measured inside `summary_max_bytes`, hardened `render_minimal` to preserve
+   `data.totals`; 3 regression tests.
+3. **`fix-output-cap-evidence-preservation` — completed (`5d2a3db`, docs `4c1b268`).**
+   Reserved 25% stderr floor, head+tail in-place truncation, and `output_truncated` +
+   `raw_limit` reporting across all truncated exit reasons; 9 regression tests.
+4. **`scrutiny-validator-e2e-defect-fixes` — completed (round 2 PASS at `4c1b268`).**
+   `scripts/verify.sh` green (389 passed across 22 test binaries).
+5. **`e2e-verify-core-engine` — completed (48/48 passed at `4c1b268`).**
+6. **`e2e-verify-cli-adapters` — completed (50/50 passed at `4c1b268`).**
+7. **`e2e-verify-mcp-selection-history` — completed (44/44 passed at `fd39a50`).**
+   Round 1 found 1 gap (`VAL-MCP-019`); `fd39a50` expanded `tests/contract/mcp_raw_client.py`,
+   added independent Node.js client `tests/contract/mcp_node_client.mjs`, and captured
+   byte-identical normalized goldens (`mcp-conformance-raw.json`, `mcp-conformance-node.json`,
+   35/35 checks each).
+8. **`e2e-verify-ecosystem-crossflows` — completed (17 passed / 0 failed / 1 blocked at `4c1b268`).**
 
-   In-flight diff at handoff (uncommitted, 7 files, +444/−3): `cli/mod.rs` (+6),
-   `mcp/tools.rs` (+2), `service/detached.rs` (+21), `service/mod.rs` (+16),
-   `service/read.rs` (+21), `tests/cli_contract/rerun.rs` (+249),
-   `tests/mcp_contract.rs` (+132).
-
-2. **`fix-output-cap-evidence-preservation`** — truncation destroys evidence and goes
-   unrecorded unless the reason was `MaxRawBytes`: a timeout run under a 2 MiB cap left
-   2,097,152 B with `raw_limit: null` and no warning; head-only truncation deletes a
-   SIGINT **flush tail** (colliding with VAL-EXEC-004); stdout-first budgeting zeroed
-   31 KB of stderr holding the only diagnosis.
-3. **`fix-store-recovered-warning-budget`** — `store_recovered.ids` breaches the
-   CONTRACTS §2 `summary_max_bytes` invariant: **4,699 B** at the 4096 default with 145
-   ids, **1,654 B** at a 1024 cap with 40 ids — and `render_minimal` dropped
-   `data.totals`, `duration_ms` and `tree_hash` while still over budget.
-4. **`scrutiny-validator-e2e-defect-fixes`** — re-run once 1–3 land (round 1 = FAIL).
-5. **`e2e-verify-core-engine`** — re-verify the 48 core assertions (round 1: 38/10/0).
-6. **`e2e-verify-cli-adapters`** — 50 assertions (VAL-CLI, VAL-ADAPT1, VAL-ADAPT2,
-   VAL-PLUGIN, VAL-DOC). Never run.
-7. **`e2e-verify-mcp-selection-history`** — 44 assertions (VAL-MCP, VAL-SELECT,
-   VAL-HIST). Never run.
-8. **`e2e-verify-ecosystem-crossflows`** — 18 assertions (VAL-COVISO, VAL-ECO,
-   VAL-CROSS). Never run.
-
-Then the end-of-mission gate: **all 160 `passed`**, and README current (it already is).
-
-Expect `VAL-COVISO-005`'s macOS half to come back `blocked`: it is code-pathed and
-doctor-surfaced but cannot execute on this Linux host. Record blocked — never passed.
+**Single remaining disposition:** `VAL-COVISO-005` macOS runtime half is honestly
+recorded as `blocked` (code-pathed and doctor-surfaced, cannot execute on this Linux
+host) pending user disposition. Zero false-green stop-rule triggers occurred.
 
 ---
 

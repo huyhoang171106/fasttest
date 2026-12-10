@@ -1282,6 +1282,30 @@ budget check (shrinking down to 0 if needed before `apply_budget`).
 `cli_contract::recovery::store_recovered_warning_respects_summary_max_bytes_and_preserves_totals`
 (145 ids @ 4096, 40 @ 1024, 145 @ 1024).
 
+## E2E verification completion & VAL-MCP-019 two-client conformance (2026-12-10)
+
+All 44 mission features are complete and `scrutiny-validator-e2e-defect-fixes`
+passed round 2 at `4c1b268` (`scripts/verify.sh`: 389 passed across 22 test
+binaries).
+
+**VAL-MCP-019 fix (`fd39a50`).** Expanded `tests/contract/mcp_raw_client.py`
+to cover the full 11-step MCP conformance matrix (unsupported version,
+`initialize`, `tools/list`, `plan_tests`, passing/failing `run_tests` +
+`get_failures`/`get_failure_detail`/`read_raw`, `detach` + `run_limit` +
+long-poll `get_run_status`, `cancel_run`, `command_not_allowed`,
+`config_untrusted`, unknown method), added an independent Node.js client
+(`tests/contract/mcp_node_client.mjs`), and live-captured byte-identical
+normalized goldens (`tests/contract/mcp-conformance-raw.json` and
+`tests/contract/mcp-conformance-node.json`, 35/35 checks each).
+
+**End-to-end validation contract (`validation-state.json`, 160 assertions):**
+- `e2e-verify-core-engine`: 48 / 48 `passed` (`4c1b268`)
+- `e2e-verify-cli-adapters`: 50 / 50 `passed` (`4c1b268`)
+- `e2e-verify-mcp-selection-history`: 44 / 44 `passed` (`fd39a50`)
+- `e2e-verify-ecosystem-crossflows`: 17 `passed` / 0 `failed` / 1 `blocked` (`4c1b268`)
+- **Total:** **159 passed / 0 failed / 1 blocked** (`VAL-COVISO-005` macOS
+  runtime half on Linux host, pending user disposition). Zero false greens.
+
 ## Open defaults in use (OPEN.md)
 
 - U1 exit 7 kept, `--allow-unverified` for `run`/`rerun` only.
