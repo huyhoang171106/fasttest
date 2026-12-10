@@ -602,6 +602,121 @@ fn cargo_clippy_nonzero_without_failures_synthesizes_contradiction() {
     assert_eq!(crash.kind, DiagKind::Crash);
 }
 
+/// Unit coverage for the shared contradiction synthesizer the service
+/// now runs for every parser (the end-to-end regression is
+/// `cli_contract::defects::contradiction_group_for_every_runner`):
+/// the runners that never called it themselves (pytest, vitest, tsc,
+/// nextest, generic) must get the same synthetic group cargo and the
+/// junit-family parsers always produced.
+#[test]
+fn every_runner_synthesizes_contradiction_groups() {
+    use fasttest_core::adapters::generic::GenericParser;
+    use fasttest_core::adapters::pytest::PytestParser;
+    use fasttest_core::adapters::tsc::TscParser;
+    use fasttest_core::adapters::vitest::VitestParser;
+
+    // pytest: a crash before pytest can write a report (os._exit).
+    let mut r = PytestParser.parse(
+        &mut Cursor::new(Vec::new()),
+        &mut Cursor::new(b"fatal thing exploded\n".to_vec()),
+        &ParseCtx::new(ExitInfo::Code(1), InvocationKind::Test),
+    );
+    assert!(matches!(
+        r.exit_agreement,
+        ExitAgreement::Contradicts(Contradiction::NonZeroExitWithoutParsedFailures)
+    ));
+    fasttest_core::adapters::synthesize_contradictions(&mut r, "fatal thing exploded\n");
+    let synth = must_diag(&r, "nonzero_exit_without_parsed_failures");
+    assert_eq!(synth.origin, Origin::Harness);
+    assert!(synth.message.contains("fatal thing exploded"));
+
+    // vitest: exit 1 with a truncated JSON report and no parsed case.
+    let mut r = VitestParser.parse(
+        &mut Cursor::new(b"{not json".to_vec()),
+        &mut Cursor::new(Vec::new()),
+        &ParseCtx::new(ExitInfo::Code(1), InvocationKind::Test),
+    );
+    fasttest_core::adapters::synthesize_contradictions(&mut r, "");
+    let synth = must_diag(&r, "nonzero_exit_without_parsed_failures");
+    assert_eq!(synth.kind, DiagKind::ParseError);
+
+    // tsc: exit 2 with nothing parseable.
+    let mut r = TscParser.parse(
+        &mut Cursor::new(b"<html>proxy error</html>\n".to_vec()),
+        &mut Cursor::new(Vec::new()),
+        &ParseCtx::new(ExitInfo::Code(2), InvocationKind::Build),
+    );
+    fasttest_core::adapters::synthesize_contradictions(&mut r, "");
+    must_diag(&r, "nonzero_exit_without_parsed_failures");
+
+    // generic/wrap: nonzero exit with no diagnostic line.
+    let mut r = GenericParser.parse(
+        &mut Cursor::new(Vec::new()),
+        &mut Cursor::new(b"boom\n".to_vec()),
+        &ParseCtx::new(ExitInfo::Code(3), InvocationKind::Build),
+    );
+    fasttest_core::adapters::synthesize_contradictions(&mut r, "boom\n");
+    let synth = must_diag(&r, "nonzero_exit_without_parsed_failures");
+    assert!(synth.message.contains("boom"));
+
+    // nextest: an unsent-signal kill still yields the crash group.
+    let mut r = NextestParser.parse(
+        &mut Cursor::new(Vec::new()),
+        &mut Cursor::new(b"killed\n".to_vec()),
+        &ParseCtx::new(ExitInfo::Signal(11), InvocationKind::Test),
+    );
+    fasttest_core::adapters::synthesize_contradictions(&mut r, "killed\n");
+    let crash = must_diag(&r, "crash");
+    assert_eq!(crash.origin, Origin::Crash);
+    assert!(crash.message.contains("possible OOM"));
+
+    // Idempotent: a second pass adds nothing (the parsers that call
+    // it themselves and the shared path cannot double-count).
+    let before = r.diagnostics.len();
+    fasttest_core::adapters::synthesize_contradictions(&mut r, "killed\n");
+    assert_eq!(r.diagnostics.len(), before);
+}
+
+/// Generic/wrap already parses its own failure lines: a nonzero exit
+/// with a parsed failure needs no synthetic group (it would
+/// double-count the same failure in `groups_total`).
+#[test]
+fn synthesized_group_not_duplicated_when_parse_found_failures() {
+    use fasttest_core::adapters::generic::GenericParser;
+    let mut r = GenericParser.parse(
+        &mut Cursor::new(Vec::new()),
+        &mut Cursor::new(b"real.py:2: error: bad\n".to_vec()),
+        &ParseCtx::new(ExitInfo::Code(1), InvocationKind::Build),
+    );
+    assert_eq!(r.diagnostics.len(), 1, "the parsed line is the failure");
+    fasttest_core::adapters::synthesize_contradictions(&mut r, "real.py:2: error: bad\n");
+    assert_eq!(
+        r.diagnostics.len(),
+        1,
+        "no synthetic group when a failure was already parsed"
+    );
+}
+
+fn must_diag<'a>(
+    r: &'a fasttest_core::ParseResult,
+    error_type: &str,
+) -> &'a fasttest_core::Diagnostic {
+    match r
+        .diagnostics
+        .iter()
+        .find(|d| d.error_type.as_deref() == Some(error_type))
+    {
+        Some(d) => d,
+        None => panic!(
+            "missing synthetic {error_type:?} diagnostic; got {:?}",
+            r.diagnostics
+                .iter()
+                .map(|d| d.error_type.clone())
+                .collect::<Vec<_>>()
+        ),
+    }
+}
+
 /// Fuzz smoke: parsers never panic on arbitrary bytes (VAL-ADAPT1-008
 /// release-gate style, deterministic pseudo-random inputs).
 #[test]

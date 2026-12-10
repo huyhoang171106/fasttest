@@ -99,7 +99,7 @@ fn group_inputs(
                     .map(|s| derived_text(&format!("{}:{}", s.file, s.line), secrets, patterns)),
                 tests,
                 snippet,
-                cluster_id: g.group.fp_stable.as_str().chars().take(12).collect(),
+                cluster_id: fasttest_core::cluster_id(&g.group.cluster),
                 cluster_size: g.group.cluster_size,
             }
         })

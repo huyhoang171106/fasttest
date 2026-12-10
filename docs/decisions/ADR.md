@@ -157,7 +157,7 @@ User-supplied args are checked against a per-adapter **output-flag list**, so ar
                  pytest "assert …" rewrites) the first non-boilerplate line is appended, capped at 200 B (A2 L-H4)
   ```
   `fp_stable` uses `discriminant` in place of `mask(first_line, LITERALS)`.
-- **Site fallback (A2 L-H4).** When there is neither a user frame nor a test, `site` is the non-empty scope (crate, package or target) plus the origin. It is never empty, so two frameless crashes in different packages never share a group.
+- **Site fallback (A2 L-H4).** When there is neither a user frame nor a test, `site` is the non-empty scope (crate, package or target) plus the origin. It is never empty, so two frameless crashes in different packages never share a group. A test whose own `file` is empty (nextest records a frameless abort with `classname` only) takes the same package-scope fallback *before* fingerprinting (ADR-029).
 - **Group = `fp_strict`.** It covers the *full* message up to 8 KiB, so `assert_eq!` left/right values on later lines keep failures apart.
 - **Cluster** is a presentation hint and **never merges**. JSON keeps a flat `groups[]`; each group carries `cluster_id` and `cluster_size`. Every `fp_strict` group stays addressable and counted. Text output may indent siblings under the first (A2 L-H4).
 - **`fp_stable`** carries no line number, so it is suitable for history. History lookups key on `(fp_stable, test_id)` (B L22).
@@ -717,6 +717,75 @@ header-valid corruption that also defeats `quick_check` still fails
 closed with an error rather than silently rewriting runs.
 Fabricating a verdict for an abandoned run remains forbidden
 (ADR-007); the warning only reports the lifecycle transition.
+
+## ADR-029: Core-engine defect fixes (`new`, snippet drift, frameless sites, contradiction synthesis)
+The core-engine verification round (e2e `e2e-verify-core-engine`) reported
+five defects in surfaces that were already shipped. Each was a violation
+of an existing settled rule, not a new decision, so the fixes below only
+make the code obey ADR-006/011/012 and the CONTRACTS they define.
+
+1. **`new` has one definition.** `new` is "the group's `fp_stable`
+   appears in no run started before this one" (ADR-011). `failures`
+   computed `seen_fp_stable_before(..)` without negating it, so it
+   reported the exact inverse of the run summary, and the first-ever run
+   said `new: false` on every surface. All three surfaces (summary,
+   `failures`, `detail`) now call `service::history::is_new_group`, which
+   is the negated store query; the surfaces cannot drift again because
+   there is no second derivation left to drift from.
+2. **`detail` carries `new`.** The read surface was missing the flag
+   entirely, so a reader could not tell a first-seen failure from a
+   recurring one. This is an additive field on `detail.data`:
+   `schema_version` stays 1 and the `detail` golden is unchanged (it
+   asserts presence, not an exact key set).
+3. **A deleted source file is a change.** `snippet.changed_since_run`
+   compared the stored snippet with the current file and mapped
+   `(stored, missing)` to `false` through a `_ => false` arm, so deleting
+   the file between `run` and `detail` reported no drift. A file that can
+   no longer be read is now `changed_since_run: true` (the stored lines
+   are still shown; the comparison is what changed, never the redaction
+   rule from ADR-027).
+4. **Frameless sites fall back to the package scope before
+   fingerprinting.** ADR-006 already says a site is never empty, but
+   `resolve_site` returned the *test's* location whenever a test id
+   existed, even with an empty `file`. nextest's frameless aborts are
+   exactly that case: the JUnit `testcase` has `classname` but no `file`,
+   so two packages' identical `SIGABRT` crashes hashed to one group with
+   site `":0"` and an empty `fingerprint_inputs.site_file`. The test
+   branch now substitutes the diagnostic's package/crate scope (test
+   suite first, then the test file's directory) when `file` is empty,
+   then the run scope, then the origin. The ADR-006 rule is unchanged;
+   this closes the gap between it and the code.
+5. **Contradiction groups are synthesized for every runner.** The
+   contract requires an addressable group for a non-zero exit with no
+   parsed failure and for a kill by an unsent signal, but
+   `synthesize_contradictions` was called by only some adapters
+   (cargo/junit-family/jest/eslint/ruff/go/dotnet). pytest, vitest, tsc
+   and `wrap` exited 1 with `groups_total: 0`. The service now runs it
+   once, after `Parser::parse`, for every parser — parsers stay pure
+   (no I/O, no exit knowledge outside `ParseCtx`). To avoid
+   double-counting, the synthetic group is skipped when the parse already
+   produced a failure-bearing diagnostic (a non-harness origin), which is
+   why the generic/wrap text heuristic keeps owning its own lines.
+6. **`cluster_id` renders from the cluster key.** `render.rs` and
+   `read.rs` emitted `fp_stable[..12]` as `cluster_id`, so sibling
+   parameterized cases (same cluster, different params) showed different
+   cluster ids while the store had them in one cluster. Both surfaces now
+   call `fasttest_core::fingerprint::cluster_id(&group.cluster)` (6 hex).
+   The `fp_stable` prefix is not a cluster id and no longer pretends to
+   be one.
+
+**Consequences.** `detail` grows two additive keys (`new`, `cluster_id`);
+`cluster_id` values change for groups whose `fp_stable` differed (they
+were never stable ids — they are a presentation hint, ADR-006). Every
+consumer that read `cluster_id` as an opaque string keeps working.
+`cluster_id` is now derivable only from the cluster key, so two groups
+that share a DB cluster always render the same id.
+
+Regression coverage: `cli_contract/defects.rs` (all five defects through
+the built binary, including the captured
+`tests/fixtures/nextest/frameless-crash/`) plus core unit tests for
+`resolve_site` and the shared synthesizer. Each test was confirmed to
+fail before its fix.
 
 ## Index of superseded drafts
 | Old | Status |

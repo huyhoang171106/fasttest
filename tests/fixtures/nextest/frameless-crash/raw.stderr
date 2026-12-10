@@ -1,0 +1,28 @@
+   Compiling crate-a v0.1.0 (/tmp/fixture-frameless/crate-a)
+   Compiling crate-b v0.1.0 (/tmp/fixture-frameless/crate-b)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+────────────
+ Nextest run ID 3dbcdb11-2d4c-4064-ba4b-3cf6a54a32fc with nextest profile: default
+    Starting 4 tests across 2 binaries
+     SIGABRT [   0.003s] (1/4) crate-b tests::boom
+  stdout ───
+
+    running 1 test
+
+    (test aborted with signal 6: SIGABRT)
+
+  Cancelling due to test failure: 3 tests still running
+     SIGABRT [   0.004s] (2/4) crate-a tests::boom
+  stdout ───
+
+    running 1 test
+
+    (test aborted with signal 6: SIGABRT)
+
+        PASS [   0.004s] (3/4) crate-a tests::ok
+        PASS [   0.004s] (4/4) crate-b tests::ok
+────────────
+     Summary [   0.004s] 4 tests run: 2 passed, 2 failed, 0 skipped
+     SIGABRT [   0.003s] (1/4) crate-b tests::boom
+     SIGABRT [   0.004s] (2/4) crate-a tests::boom
+error: test run failed

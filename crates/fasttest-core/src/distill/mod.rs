@@ -17,7 +17,7 @@ pub use budget::{
     BudgetError, BudgetGroupInput, BudgetedSummary, DEFAULT_SUMMARY_MAX_BYTES,
     MIN_SUMMARY_MAX_BYTES, SummaryGroupView, Truncated, apply_budget, validate_summary_max,
 };
-pub use fingerprint::{FingerprintInputs, FingerprintOutcome, fingerprint};
+pub use fingerprint::{FingerprintInputs, FingerprintOutcome, cluster_id, fingerprint};
 pub use frames::{classify_frame_path, classify_frames, resolve_site};
 pub use group::{AmbGroup, group_diagnostics, rank_groups};
 pub use mask::{MaskKind, discriminant, is_boilerplate_line, mask_message, truncate_bytes};

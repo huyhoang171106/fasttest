@@ -1403,9 +1403,22 @@ fn execute_and_parse_inner(
         ctx.doctest_capable = Some(crate::adapters::nextest::target_has_doctests(root));
     }
     let plugin_loaded = fasttest_core::adapters::plugin_loaded_from_artifacts(&ctx.artifacts);
-    let mut so = std::io::Cursor::new(read_file(&outcome.stdout.path));
-    let mut se = std::io::Cursor::new(read_file(&outcome.stderr.path));
+    let stdout_bytes = read_file(&outcome.stdout.path);
+    let stderr_bytes = read_file(&outcome.stderr.path);
+    let mut so = std::io::Cursor::new(stdout_bytes);
+    let mut se = std::io::Cursor::new(stderr_bytes.clone());
     let mut result = parser.parse(&mut so, &mut se, &ctx);
+    // VAL-CORE-005 (T9): an exit/parse contradiction always carries its
+    // synthetic group, for every runner. Only cargo/junit_fw/jest/
+    // eslint/ruff/go/dotnet used to call this inside their parsers, so
+    // pytest/vitest/tsc/generic (and nextest) exited 1 with
+    // `groups_total=0`. The shared post-parse path makes the contract
+    // hold no matter which parser ran; every parser's own call is
+    // idempotent with this one (dedupe on origin+error_type).
+    fasttest_core::adapters::synthesize_contradictions(
+        &mut result,
+        &fasttest_core::adapters::stderr_tail(&stderr_bytes, 8192),
+    );
     // Orphan accounting is supervisor truth (ADR-004): surface it
     // in the envelope warnings instead of burying it in the
     // outcome struct. On platforms without pidfd/subreaper the

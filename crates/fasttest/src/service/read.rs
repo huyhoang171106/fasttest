@@ -278,9 +278,10 @@ fn group_view(
     let snippet = snippet_value(meta, group, cfg, secrets);
     // ADR-011 annotations from the store (includes pruned runs'
     // group rows; falls back to the meta scan when the store
-    // query fails). `seen_before` remains the fallback for `new`.
-    let is_new = store
-        .seen_fp_stable_before(group.group.fp_stable.as_str(), &meta.run_id)
+    // query fails). `new` comes from `history::is_new_group` — the
+    // same definition the run summary uses, so the two surfaces can
+    // never disagree (VAL-DISTILL-006).
+    let is_new = super::history::is_new_group(store, &meta.run_id, group.group.fp_stable.as_str())
         .unwrap_or_else(|_| !seen_before(metas, meta, group.group.fp_stable.as_str()));
     let mut is_flaky = false;
     let mut is_regression = false;
@@ -308,7 +309,10 @@ fn group_view(
             .map(|s| redact_text(&format!("{}:{}", s.file, s.line), cfg, secrets)),
         "tests": tests,
         "snippet": snippet,
-        "cluster_id": group.group.fp_stable.as_str().chars().take(12).collect::<String>(),
+        // Presentation cluster id over the ClusterKey (CONTRACTS §2):
+        // parametrized siblings share one cluster and must render the
+        // same id even though their `fp_stable` differs.
+        "cluster_id": fasttest_core::cluster_id(&group.group.cluster),
         "cluster_size": group.group.cluster_size,
     })
 }
@@ -337,6 +341,12 @@ fn snippet_value(
     };
     let changed = match (&group.snippet, &current) {
         (Some(stored), Some(now)) => stored.get("lines") != now.get("lines"),
+        // Stored snippet but no readable current region: the file was
+        // deleted, shortened below the highlight line, or moved
+        // outside the root. Core `render_snippet` treats a missing
+        // current source as changed; rendering `false` here was the
+        // VAL-DISTILL-011 defect.
+        (Some(_), None) => true,
         _ => false,
     };
     snippet.insert(
@@ -439,7 +449,7 @@ pub fn failures(
                         }),
                         "tests": [],
                         "snippet": serde_json::Value::Null,
-                        "cluster_id": r.fp_stable.chars().take(12).collect::<String>(),
+                        "cluster_id": fasttest_core::cluster_id(&r.cluster),
                         "cluster_size": r.cluster_size,
                     })
                 })
@@ -606,6 +616,14 @@ pub fn detail(
         }
     }
     let (phase, status) = meta_phase_status(&meta);
+    // Same `new` derivation as the run summary and `failures`
+    // (VAL-DISTILL-006): detail used to omit the flag entirely, so a
+    // reader could not tell a first-seen failure from a recurring one.
+    // It keys on `fp_stable` like every other surface — `fp_strict`
+    // carries the line/params and would read a repeat as new.
+    let fp_stable = group.group.fp_stable.as_str();
+    let is_new = super::history::is_new_group(&store, &run_id, fp_stable)
+        .unwrap_or_else(|_| !seen_before(&metas, &meta, fp_stable));
     let mut result = ReadResult::new(serde_json::json!({
         "ref": format_group_ref(&run_id, &fp_strict),
         "run_id": run_id.as_str(),
@@ -614,6 +632,8 @@ pub fn detail(
         "total": total,
         "next_offset": next_offset,
         "occurrences": slice,
+        "new": is_new,
+        "cluster_id": fasttest_core::cluster_id(&group.group.cluster),
         "cluster_siblings": siblings,
         "regression": is_regression,
         "history": history,

@@ -84,12 +84,41 @@ fn origin_str(o: Origin) -> &'static str {
     }
 }
 
+/// The non-empty package/crate/target attribution a diagnostic
+/// carries, used as the site-file fallback when no frame or test
+/// location exists. Rust and Go test ids put the crate/package in
+/// `suite`; a test `file` contributes its parent directory. `None`
+/// when the diagnostic says nothing about where it came from.
+fn package_scope(diag: &Diagnostic) -> Option<String> {
+    if let Some(test) = &diag.test {
+        if let Some(part) = test.suite.iter().find(|s| !s.is_empty()) {
+            return Some(part.clone());
+        }
+        if !test.file.is_empty() {
+            let parent = std::path::Path::new(&test.file)
+                .parent()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if !parent.is_empty() && parent != "." {
+                return Some(parent);
+            }
+            return Some(test.file.clone());
+        }
+    }
+    None
+}
+
 /// Resolve the fingerprint site for a diagnostic (ADR-006):
 /// 1. innermost `User` frame;
 /// 2. the parser-provided `diag.site`;
 /// 3. the test's own location (`file`, suite+name as symbol);
-/// 4. fallback: `(scope, origin)` — never empty, so two frameless
-///    crashes in different packages/scopes never share a group.
+/// 4. fallback: the diagnostic's package/crate scope, else the
+///    non-empty run scope, plus the origin — never empty.
+///
+/// The site file is what `fp_strict`/`fp_stable`/`cluster` key on, so
+/// it must never be the empty string: two frameless crashes in
+/// different packages would otherwise hash to one group (VAL-CORE-010,
+/// VAL-DISTILL-012).
 pub fn resolve_site(diag: &Diagnostic, fallback_scope: &str) -> Site {
     if let Some(frame) = diag
         .frames
@@ -118,18 +147,26 @@ pub fn resolve_site(diag: &Diagnostic, fallback_scope: &str) -> Site {
             symbol.push_str("::");
         }
         symbol.push_str(&test.name);
+        let file = if !test.file.is_empty() {
+            test.file.clone()
+        } else {
+            // Frameless (e.g. nextest `process aborted with signal`):
+            // fall back to the package/crate scope before the run
+            // scope, so packages never share a group.
+            package_scope(diag)
+                .or_else(|| (!fallback_scope.is_empty()).then(|| fallback_scope.to_owned()))
+                .unwrap_or_else(|| origin_str(diag.origin).to_owned())
+        };
         return Site {
-            file: test.file.clone(),
+            file,
             line: 0,
             col: None,
             symbol: Some(symbol),
         };
     }
-    let file = if fallback_scope.is_empty() {
-        origin_str(diag.origin).to_owned()
-    } else {
-        fallback_scope.to_owned()
-    };
+    let file = package_scope(diag)
+        .or_else(|| (!fallback_scope.is_empty()).then(|| fallback_scope.to_owned()))
+        .unwrap_or_else(|| origin_str(diag.origin).to_owned());
     Site {
         file,
         line: 0,

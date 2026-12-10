@@ -507,8 +507,19 @@ fn construction() -> [&'static dyn Parser; 17] {
 /// signal fasttest did not send gets a `crash` diagnostic with
 /// the possible-OOM hint. Zero-exit-with-failures needs no
 /// synthetic group (the parsed failures are the groups).
+///
+/// A parse that already produced a failure-bearing diagnostic
+/// (Test/Build/Lint/Collection origin, e.g. the generic/wrap
+/// heuristic lines) needs no synthetic group: the failure is already
+/// addressable, and inventing a second one would double-count it.
+/// Harness diagnostics (parse errors) are not failures, so a
+/// contradiction there still gets its group.
 pub fn synthesize_contradictions(result: &mut ParseResult, stderr_tail: &str) {
     use crate::model::{Contradiction, DiagKind, Origin};
+    let has_failure_diagnostic = result
+        .diagnostics
+        .iter()
+        .any(|d| !matches!(d.origin, Origin::Harness));
     let tail: String = {
         let t = stderr_tail.trim_end();
         let start = t.len().saturating_sub(2000);
@@ -519,7 +530,9 @@ pub fn synthesize_contradictions(result: &mut ParseResult, stderr_tail: &str) {
         t[s..].to_owned()
     };
     let synth = match &result.exit_agreement {
-        ExitAgreement::Contradicts(Contradiction::NonZeroExitWithoutParsedFailures) => {
+        ExitAgreement::Contradicts(Contradiction::NonZeroExitWithoutParsedFailures)
+            if !has_failure_diagnostic =>
+        {
             Some(Diagnostic {
                 origin: Origin::Harness,
                 kind: DiagKind::ParseError,

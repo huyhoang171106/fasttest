@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="4" skipped="0" failures="2" errors="0" uuid="3dbcdb11-2d4c-4064-ba4b-3cf6a54a32fc" timestamp="2026-12-10T11:24:26.258+07:00" time="0.004">
+    <testsuite name="crate-b" tests="2" skipped="0" errors="0" failures="1">
+        <testcase name="tests::boom" classname="crate-b" timestamp="2026-12-10T11:24:26.258+07:00" time="0.003">
+            <failure message="process aborted with signal 6 (SIGABRT)" type="test abort">process aborted with signal 6 (SIGABRT)</failure>
+            <system-out>
+running 1 test
+</system-out>
+            <system-err></system-err>
+        </testcase>
+        <testcase name="tests::ok" classname="crate-b" timestamp="2026-12-10T11:24:26.258+07:00" time="0.004"/>
+    </testsuite>
+    <testsuite name="crate-a" tests="2" skipped="0" errors="0" failures="1">
+        <testcase name="tests::boom" classname="crate-a" timestamp="2026-12-10T11:24:26.258+07:00" time="0.004">
+            <failure message="process aborted with signal 6 (SIGABRT)" type="test abort">process aborted with signal 6 (SIGABRT)</failure>
+            <system-out>
+running 1 test
+</system-out>
+            <system-err></system-err>
+        </testcase>
+        <testcase name="tests::ok" classname="crate-a" timestamp="2026-12-10T11:24:26.258+07:00" time="0.004"/>
+    </testsuite>
+</testsuites>

@@ -1065,6 +1065,83 @@ recovery_ids_recorded_on_the_recovering_run_survive_meta_and_reindex`.
 `schema_version` stays 1 (additive warning detail and optional meta
 field).
 
+## E2E defect fix: distillation `new`/snippet/site/cluster and contradiction groups (2026-12-10)
+
+From the `e2e-verify-core-engine` round-1 report (VAL-DISTILL-006,
+VAL-DISTILL-011, VAL-DISTILL-012, VAL-CORE-005 and VAL-CORE-010 FAIL;
+ADR-029).
+
+**Defect 1 (VAL-DISTILL-006).** `read.rs::group_view` set
+`is_new = store.seen_fp_stable_before(..)` without the negation
+`history::annotate_groups` applies, so `failures` reported the exact
+inverse of the run summary; a first-ever run said `new: false`
+everywhere; and `detail` had no `new` key at all.
+
+**Fix 1.** One definition, `service::history::is_new_group` (the
+negated store query), now backs the summary, `failures` and `detail`.
+`detail` gained the flag (additive). While wiring it, `detail` was
+keying the query on `fp_strict` (which carries line/params) instead of
+`fp_stable`; the regression test caught it, so a repeat failure no
+longer reads as new.
+
+**Defect 2 (VAL-DISTILL-011).** `snippet_value` matched
+`(stored, current)` with `_ => false`, swallowing the
+`(Some, None)` case, so deleting the source file between `run` and
+`detail` still reported `changed_since_run: false`.
+
+**Fix 2.** A file that can no longer be read is a change: the
+`(Some(_), None)` arm is `true`. Stored lines are still shown and
+redaction is unchanged.
+
+**Defect 3 (VAL-CORE-010/VAL-DISTILL-012).** Two frameless `SIGABRT`
+crashes from different crates merged into one group rendered `":0"`
+with `fingerprint_inputs.site_file: ""`. nextest's JUnit testcase for
+a frameless abort carries `classname` but no `file`, so `resolve_site`
+took the test branch with an empty file and both packages hashed
+identically.
+
+**Fix 3.** The test branch substitutes the diagnostic's package/crate
+scope (test suite, else the test file's directory) when `file` is
+empty, then the run scope, then the origin — before fingerprinting.
+ADR-006's rule is unchanged; the code now implements it. Captured a
+real fixture (`tests/fixtures/nextest/frameless-crash/`, nextest
+0.9.152, 2-crate workspace, each `tests::boom` aborts) and replay it
+through a fake `cargo` so the binary test needs no Rust build.
+
+**Defect 4 (VAL-CORE-005).** `synthesize_contradictions` was called by
+cargo/junit-family/jest/eslint/ruff/go/dotnet only, so pytest, vitest,
+tsc and `wrap` exited 1 with `groups_total: 0` — a failure with nothing
+to open.
+
+**Fix 4.** The service runs it once after `Parser::parse` for every
+parser (parsers stay pure). To avoid double-counting, the synthetic
+group is skipped when the parse already produced a non-harness
+failure diagnostic, which keeps the generic/wrap text heuristic owning
+its own lines. `wrap -- sh -c 'kill -SEGV $$'` now yields the `crash`
+group with the possible-OOM hint.
+
+**Defect 5 (cluster_id).** `render.rs` and `read.rs` emitted
+`fp_stable[..12]` as `cluster_id`, so sibling parameterized cases
+(same cluster, different params) showed different ids while the store
+had them in one cluster. Both surfaces now call
+`fasttest_core::fingerprint::cluster_id(&group.cluster)`.
+
+**Tests (all fail before the fix).** `cli_contract::defects::
+new_flag_agrees_across_summary_failures_detail` (two-run pytest: run 1
+all `new: true`, run 2 gamma true / alpha false, `detail` agrees;
+before: inverted on `failures`, absent on `detail`),
+`…::deleted_source_reports_changed_since_run` (before: `false`),
+`…::frameless_crashes_stay_distinct_groups_per_package` (before: one
+group, site `":0"`, empty `site_file`),
+`…::contradiction_group_for_every_runner` (pytest/vitest/tsc/generic
+plus the SEGV crash; before: `groups_total: 0`),
+`…::parametrized_siblings_share_cluster_id_and_keep_distinct_refs`
+(before: two different ids), and core
+`distill_frames_snippet::frameless_crash_test_site_falls_back_to_
+package_scope` plus `adapters_unit::every_runner_synthesizes_
+contradiction_groups` / `…_not_duplicated_when_parse_found_failures`.
+`schema_version` stays 1 (additive `detail` keys).
+
 ## Open defaults in use (OPEN.md)
 
 - U1 exit 7 kept, `--allow-unverified` for `run`/`rerun` only.

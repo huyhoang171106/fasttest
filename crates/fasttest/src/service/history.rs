@@ -88,6 +88,14 @@ pub fn is_regression_test(
     Ok(store.passed_in_verified_ancestor(tid, run_id, &predicate)?)
 }
 
+/// `new` annotation (ADR-011, VAL-DISTILL-006): the group's
+/// `fp_stable` appears in no run started before `run_id`. The single
+/// definition behind the summary, `failures` and `detail` surfaces —
+/// a surface that negates this itself is how the flag got inverted.
+pub fn is_new_group(store: &Store, run_id: &RunId, fp_stable: &str) -> Result<bool, ServiceError> {
+    Ok(!store.seen_fp_stable_before(fp_stable, run_id)?)
+}
+
 /// Annotate every group in place: `is_new`, `is_flaky`,
 /// `is_regression` from the store (the current run must already
 /// be persisted `done` for its observations to count).
@@ -99,7 +107,7 @@ pub fn annotate_groups(
 ) -> Result<(), ServiceError> {
     for group in groups.iter_mut() {
         let fp_stable = group.group.fp_stable.as_str().to_owned();
-        group.is_new = !store.seen_fp_stable_before(&fp_stable, run_id)?;
+        group.is_new = is_new_group(store, run_id, &fp_stable)?;
         // Distinct tests attached to this group.
         let mut tests: Vec<TestId> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();

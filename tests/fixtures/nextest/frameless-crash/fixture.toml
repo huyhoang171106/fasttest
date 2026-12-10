@@ -1,0 +1,10 @@
+framework = "nextest"
+case = "frameless-crash"
+runner = "nextest"
+runner_version = "cargo-nextest 0.9.152 (26ebeda79 2026-11-13)"
+command = "cargo nextest run --tool-config-file fasttest:<run>/nextest-tool-config.toml (2-crate workspace, each crate's test aborts)"
+captured_at = "2026-12-10"
+exit_kind = "code:100"
+invocation = "test"
+doctests_present = true
+notes = "Two frameless SIGABRT crashes in DIFFERENT packages; site must fall back to the package scope so they stay distinct groups with a non-empty site (VAL-CORE-010/VAL-DISTILL-012)"

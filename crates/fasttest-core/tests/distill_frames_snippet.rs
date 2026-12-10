@@ -142,6 +142,68 @@ fn site_fallback_never_empty_and_distinct_per_package() {
     assert!(!site3.file.is_empty());
 }
 
+/// Regression (VAL-CORE-010/VAL-DISTILL-012 through the real binary
+/// path): nextest reports a frameless crash as a testcase whose
+/// `TestId.file` is empty (the site is the `<failure>` body, not a
+/// source location). Substituting the package scope *before*
+/// fingerprinting is what keeps two packages' identical crashes apart.
+/// Before the fix `resolve_site` returned `file: ""` for both, so the
+/// fingerprint inputs' `site_file` was empty and the two merged into
+/// one group rendered as `":0"`.
+#[test]
+fn frameless_crash_test_site_falls_back_to_package_scope() {
+    let crash = |crate_name: &str| Diagnostic {
+        origin: Origin::Test,
+        kind: DiagKind::TestFailure,
+        test: Some(TestId {
+            ecosystem: Ecosystem::Rust,
+            file: String::new(),
+            suite: vec![crate_name.to_owned()],
+            name: "tests::boom".to_owned(),
+            params: String::new(),
+        }),
+        error_type: Some("test abort".to_owned()),
+        message: "process aborted with signal 6 (SIGABRT)".to_owned(),
+        site: None,
+        frames: Vec::new(),
+        raw_span: None,
+        evidence: ev(),
+    };
+    let a = crash("crate-a");
+    let b = crash("crate-b");
+    let site_a = resolve_site(&a, "nextest");
+    let site_b = resolve_site(&b, "nextest");
+    assert!(
+        !site_a.file.is_empty() && !site_b.file.is_empty(),
+        "frameless crash site must never be empty: {site_a:?} / {site_b:?}"
+    );
+    assert_eq!(site_a.file, "crate-a");
+    assert_eq!(site_b.file, "crate-b");
+
+    let groups = group_diagnostics(vec![a, b], None, "nextest");
+    assert_eq!(
+        groups.len(),
+        2,
+        "frameless crashes in different packages must not merge"
+    );
+    for g in &groups {
+        let rep_site = must_opt(g.group.representative.site.clone(), "rep site");
+        assert!(!rep_site.file.is_empty(), "rendered site file empty");
+        assert!(
+            !g.group.cluster.file.is_empty(),
+            "cluster key file empty: {:?}",
+            g.group.cluster
+        );
+        let out = fasttest_core::fingerprint(&g.group.representative, &rep_site, None);
+        assert!(
+            !out.inputs.site_file.is_empty(),
+            "stored fingerprint inputs must carry the non-empty site"
+        );
+    }
+    assert_ne!(groups[0].group.fp_strict, groups[1].group.fp_strict);
+    assert_ne!(groups[0].group.fp_stable, groups[1].group.fp_stable);
+}
+
 #[test]
 fn message_and_frame_caps() {
     let big = "x".repeat(20_000);

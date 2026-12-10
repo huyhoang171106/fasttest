@@ -208,9 +208,17 @@ is the contract test (VAL-ECO-001).
 - `occurrences[]` is paginated:
   - Paging fields: `offset`, `limit` (default 50), `total`, and `next_offset`.
   - Each occurrence has `test`, `params`, `raw_span{stream,start,end}`, and `frames[{file,line,col,func,origin}]`.
+- `new` — the group's `fp_stable` appears in no run started before this
+  one, the same definition the run summary and `failures` use (ADR-011;
+  additive, `schema_version` stays 1).
+- `cluster_id` — the group's cluster key rendered as 6 hex (ADR-006).
+  Sibling groups that share a cluster share this id while keeping
+  distinct `ref`s; it is not derived from `fp_stable`.
 - `cluster_siblings[]`
 - `history{first_seen_run, last_seen_run, seen_runs, aggregated}`
-- `snippet{…, changed_since_run}`
+- `snippet{…, changed_since_run}` — true when the current file content
+  differs from the stored snippet **or when the file can no longer be
+  read** (deleted between the run and the read).
 - `fingerprint_inputs`
 - A page is at most 64 KiB.
 

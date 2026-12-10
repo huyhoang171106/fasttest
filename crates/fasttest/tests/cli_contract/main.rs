@@ -5,6 +5,7 @@
 
 mod cgroup;
 mod common;
+mod defects;
 mod flaky;
 mod history;
 mod output_limit;
