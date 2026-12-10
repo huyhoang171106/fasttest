@@ -65,7 +65,11 @@ fn plan_data(fx: &Fixture, runner: &str) -> Value {
 
 fn baseline(fx: &Fixture, runner: &str) -> Value {
     let out = fx.ft(&["run", "--runner", runner, "--json"]);
-    assert_eq!(out.exit, 0, "baseline stderr: {}", out.stderr);
+    assert_eq!(
+        out.exit, 0,
+        "baseline stdout: {} stderr: {}",
+        out.stdout, out.stderr
+    );
     let value = out.json();
     assert_eq!(
         ptr(&value, "/status/verified"),
@@ -675,7 +679,11 @@ fn scope_key_env_change_forces_full_verbosity_does_not() {
         &fx.dir,
         &[("RUSTFLAGS", "-Copt-level=1")],
     );
-    assert_eq!(out.exit, 0, "baseline stderr: {}", out.stderr);
+    assert_eq!(
+        out.exit, 0,
+        "baseline stdout: {} stderr: {}",
+        out.stdout, out.stderr
+    );
 
     fx.write("core/src/lib.rs", CORE_COMMENT);
     // Different RUSTFLAGS -> different scope_key -> no baseline for it.
