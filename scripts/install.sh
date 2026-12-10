@@ -299,6 +299,12 @@ agents = [
         "instr": lambda: upsert_markdown(home / ".pi/agent/AGENTS.md"),
     },
     {
+        "name": "Oh My Pi (omp)",
+        "detected": has_cmd("omp") or (home / ".omp/agent").is_dir(),
+        "mcp": lambda: upsert_json_mcp(home / ".omp/agent/mcp.json"),
+        "instr": lambda: upsert_markdown(home / ".omp/agent/AGENTS.md"),
+    },
+    {
         "name": "Prime Agent",
         "detected": has_cmd("prime-agent") or (home / ".prime/agent").is_dir(),
         "mcp": lambda: upsert_json_mcp(home / ".prime/agent/mcp.json"),
