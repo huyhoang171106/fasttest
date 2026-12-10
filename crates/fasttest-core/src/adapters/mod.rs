@@ -542,9 +542,15 @@ pub fn synthesize_contradictions(result: &mut ParseResult, stderr_tail: &str) {
                 message: cap_message(if tail.is_empty() {
                     "nonzero exit without parsed failures".to_owned()
                 } else if tail.trim() == headline {
-                    format!("nonzero exit without parsed failures; stderr tail: {headline}")
+                    format!(
+                        "nonzero exit without parsed failures; stderr tail: {headline}{}",
+                        missing_tool_hint(&tail)
+                    )
                 } else {
-                    format!("nonzero exit without parsed failures; stderr tail: {headline}\n{tail}")
+                    format!(
+                        "nonzero exit without parsed failures; stderr tail: {headline}{}\n{tail}",
+                        missing_tool_hint(&tail)
+                    )
                 }),
                 site: None,
                 frames: Vec::new(),
@@ -600,6 +606,18 @@ pub fn stderr_tail(bytes: &[u8], max: usize) -> String {
 /// that display only the first line of `Diagnostic.message` still show
 /// the actionable error (preferring an `error:`/`fatal:`/`panic:` line,
 /// falling back to the last non-empty line).
+/// One plain-words line when the runner itself is not installed for
+/// the interpreter that launched it, so an agent stops debugging the
+/// repo (round-1 A/B: 6 calls spent on `No module named '_pytest'`).
+fn missing_tool_hint(tail: &str) -> &'static str {
+    if tail.contains("No module named '_pytest'") || tail.contains("No module named 'pytest'") {
+        " (pytest is not installed for this interpreter: the test run never started; \
+         run `fasttest <python-with-pytest> -m pytest`, e.g. `fasttest .venv/bin/python -m pytest`)"
+    } else {
+        ""
+    }
+}
+
 fn stderr_headline(tail: &str) -> &str {
     let mut last_non_empty = "";
     let mut preferred: Option<&str> = None;
@@ -830,5 +848,12 @@ mod tests {
             first_line.contains("error: failed to open"),
             "first line must contain actionable stderr headline, got: {first_line:?}"
         );
+    }
+
+    #[test]
+    fn missing_pytest_gets_a_plain_hint() {
+        let tail = "Traceback (most recent call last):\n  from _pytest.config import x\nModuleNotFoundError: No module named '_pytest'\n";
+        assert!(missing_tool_hint(tail).contains("pytest is not installed"));
+        assert_eq!(missing_tool_hint("AssertionError: 1 != 2"), "");
     }
 }

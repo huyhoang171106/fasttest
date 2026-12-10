@@ -48,6 +48,7 @@ fasttest mcp
   resolves a git ref: no `git rev-parse`, no `git diff`, nothing written in
   `.git/`. An unknown run reference is a usage error (exit 2). The MCP
   `base` inputs (`run_tests`, `plan_tests`) have the same meaning.
+- **Runner aliases** (ADR-030): `fasttest <runner word> ...` equals `fasttest run -- <runner word> ...`; on `run`/`verify` a first positional runner word starts the runner args. Additive: `schema_version` unchanged.
 - **`verify --suite`** combined with trailing `-- <runner args>` is a usage
   error (exit 2), matching MCP `run_tests{verify:true}` (R4-G3).
 - **`--select=coverage`** (`run`/`plan` only; rejected on `verify`, and with

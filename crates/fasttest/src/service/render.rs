@@ -526,7 +526,28 @@ pub fn render_read_text(command: &str, result: &ReadResult) -> String {
                         "  {}\n",
                         occ["test"].as_str().unwrap_or("(no test)")
                     ));
+                    // User frames are the call path an agent reads next.
+                    for f in occ["frames"].as_array().into_iter().flatten().take(6) {
+                        if f["origin"].as_str() != Some("user") {
+                            continue;
+                        }
+                        out.push_str(&format!(
+                            "    at {}:{}{}\n",
+                            f["file"].as_str().unwrap_or_default(),
+                            f["line"],
+                            f["func"]
+                                .as_str()
+                                .map(|x| format!(" {x}"))
+                                .unwrap_or_default(),
+                        ));
+                    }
                 }
+            }
+            out.push_str(&snippet_for_text(&data["snippet"]));
+            if let Some(run) = data["run_id"].as_str() {
+                out.push_str(&format!(
+                    "full output: fasttest raw {run} --stream stdout\n"
+                ));
             }
             out.push_str(&format!("history: {}\n", data["history"]));
         }
@@ -663,6 +684,128 @@ fn headline_for_text(msg: &str) -> String {
     first.to_owned()
 }
 
+/// Source lines around the failure site, `>` on the failing line.
+fn snippet_for_text(snippet: &serde_json::Value) -> String {
+    let (Some(start), Some(lines)) = (snippet["start"].as_u64(), snippet["lines"].as_array())
+    else {
+        return String::new();
+    };
+    let highlight = snippet["highlight"].as_u64();
+    let mut out = String::new();
+    for (i, line) in lines.iter().enumerate() {
+        let n = start + i as u64;
+        let mark = if Some(n) == highlight { '>' } else { ' ' };
+        out.push_str(&format!(
+            "  {mark}{n:>5} | {}\n",
+            line.as_str().unwrap_or_default()
+        ));
+    }
+    out
+}
+
+/// Stack frames and runtime chatter that carry no evidence: JS
+/// `at`/`❯` frames, Rust backtrace notes, Go goroutine stacks
+/// (`goroutine 7 [running]:`, `testing.tRunner(...)`,
+/// `\t/usr/lib/go/src/testing/testing.go:2123 +0x232`).
+fn is_frame_noise(line: &str) -> bool {
+    let t = line.trim();
+    t.starts_with("at ")
+        || t.starts_with("❯ ")
+        || t.starts_with("note: ")
+        || t.starts_with("stack backtrace")
+        || t.starts_with("thread '")
+        || t.starts_with("goroutine ")
+        || t.starts_with("created by ")
+        || t.starts_with("panic(")
+        || (t.contains(".go:") && t.contains(" +0x"))
+        || (t.ends_with(')')
+            && t.split_once('(').is_some_and(|(head, _)| {
+                head.contains('.') && !head.contains(' ') && !head.contains(':')
+            }))
+}
+
+/// Up to four lines after the headline that carry the actual
+/// evidence: pytest's other `E` lines (`+  where -1 = add(2, 3)`),
+/// a Rust panic's `left:`/`right:`, a JS `- Expected`/`+ Received`
+/// diff. Stack frames and source echo are dropped; each line is
+/// capped so one huge value cannot flood the summary.
+fn details_for_text(msg: &str, headline: &str) -> Vec<String> {
+    const MAX_LINES: usize = 4;
+    const MAX_CHARS: usize = 160;
+    let cap = |l: &str| -> String {
+        if l.chars().count() > MAX_CHARS {
+            format!("{}…", l.chars().take(MAX_CHARS).collect::<String>())
+        } else {
+            l.to_owned()
+        }
+    };
+    let e_lines: Vec<&str> = msg
+        .lines()
+        .filter_map(|l| l.trim_start().strip_prefix("E "))
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let candidates: Vec<&str> = if e_lines.is_empty() {
+        msg.lines()
+            .map(str::trim_end)
+            .filter(|l| !l.trim().is_empty())
+            .skip_while(|l| !headline.ends_with(l.trim()) && !l.trim().ends_with(headline))
+            .skip(1)
+            .filter(|l| !is_frame_noise(l))
+            .collect()
+    } else {
+        e_lines.into_iter().collect()
+    };
+    let mut seen: Vec<&str> = vec![headline.trim()];
+    let candidates: Vec<&str> = candidates
+        .into_iter()
+        .filter(|l| {
+            let t = l.trim();
+            let fresh = !seen.contains(&t);
+            seen.push(t);
+            fresh
+        })
+        .collect();
+    candidates.into_iter().take(MAX_LINES).map(cap).collect()
+}
+
+/// One trailing line telling an agent what a non-zero exit means and
+/// the exact next command. Exit 7 is a pass that is not full-suite
+/// verified; agents read any non-zero exit as a crash without it.
+fn next_for_text(outcome: &RunOutcome) -> Option<String> {
+    use fasttest_core::{ScopeKind, Verdict};
+    let status = &outcome.status;
+    match status.verdict() {
+        Verdict::Passed | Verdict::PassedWithFlaky if !status.verified() => {
+            let why = match status.scope_kind() {
+                ScopeKind::Filtered => "runner args selected part of the suite",
+                ScopeKind::Affected => "only affected tests ran",
+                ScopeKind::Rerun => "only previously failed tests ran",
+                ScopeKind::Wrap => "wrap is never verified",
+                ScopeKind::Full => "evidence below the verified bar (see warnings)",
+            };
+            let next = match status.scope_kind() {
+                ScopeKind::Wrap => String::new(),
+                ScopeKind::Full => " next: fasttest verify".to_owned(),
+                _ => " next: fasttest run (full suite)".to_owned(),
+            };
+            Some(format!(
+                "unverified pass (exit {}, not a crash): {why}.{next}",
+                status.exit_code()
+            ))
+        }
+        Verdict::Failed if !outcome.groups.is_empty() => Some(
+            if outcome.duration_ms < 5_000 {
+                "next: fix the sites above, then `fasttest run`"
+            } else {
+                "next: fix the sites above, `fasttest rerun` (failed tests only), then `fasttest run`"
+            }
+            .to_owned(),
+        ),
+        _ => None,
+    }
+}
+
 /// Text rendering of a run outcome (CLI text mode and MCP
 /// `content[0].text`). Moved verbatim from `cli` in P2; the derived
 /// strings are redacted + sanitized like the JSON path (T3/ADR-022),
@@ -680,10 +823,15 @@ pub fn render_run_text(
         && outcome.raw_limit.is_none()
     {
         let passed = outcome.result.totals.passed;
-        if passed > 0 {
-            return format!("ok {passed} passed ({}ms)", outcome.duration_ms);
-        }
-        return format!("ok ({}ms)", outcome.duration_ms);
+        let head = if passed > 0 {
+            format!("ok {passed} passed ({}ms)", outcome.duration_ms)
+        } else {
+            format!("ok ({}ms)", outcome.duration_ms)
+        };
+        return match next_for_text(outcome) {
+            Some(next) => format!("{head}\n{next}"),
+            None => head,
+        };
     }
 
     let mut out = String::new();
@@ -708,16 +856,24 @@ pub fn render_run_text(
             .as_ref()
             .map(|s| derived_text(&format!("{}:{}", s.file, s.line), secrets, patterns))
             .unwrap_or_default();
-        let fp = g.group.fp_strict.as_str();
-        let fp_short = &fp[..12.min(fp.len())];
+        // The full group ref, so `fasttest detail <ref>` works when
+        // copied straight from text output.
+        let reference = format_group_ref(&outcome.run_id, g.group.fp_strict.as_str());
         out.push_str(&format!(
             "  {:?} {:?} x{} {} {}\n",
-            rep.origin, rep.kind, g.group.count, site, fp_short
+            rep.origin, rep.kind, g.group.count, site, reference
         ));
+        let headline = headline_for_text(&rep.message);
         out.push_str(&format!(
             "    {}\n",
-            derived_text(&headline_for_text(&rep.message), secrets, patterns)
+            derived_text(&headline, secrets, patterns)
         ));
+        for detail in details_for_text(&rep.message, &headline) {
+            out.push_str(&format!(
+                "      {}\n",
+                derived_text(&detail, secrets, patterns)
+            ));
+        }
     }
     for w in &outcome.warnings {
         out.push_str(&format!("warning: {w}\n"));
@@ -727,6 +883,11 @@ pub fn render_run_text(
             "raw limit: {} cap={} overshoot={} truncated={} after_exit={}\n",
             limit.reason, limit.cap_bytes, limit.overshoot_bytes, limit.truncated, limit.after_exit,
         ));
+    }
+    if command != "status"
+        && let Some(next) = next_for_text(outcome)
+    {
+        out.push_str(&next);
     }
     out.trim_end().to_owned()
 }
@@ -914,11 +1075,39 @@ mod tests {
     fn headline_for_text_prefers_pytest_e_line_and_rust_panic_reason() {
         let py = "def test_env_fault_guard() -> None:\n>       assert False, 'env fault'\nE       AssertionError: env fault\nE       assert '1' != '1'\nE        +  where '1' = os.environ.get('X')\n";
         assert_eq!(headline_for_text(py), "AssertionError: env fault");
+        let go = "panic: runtime error: invalid memory address [recovered]\n\t[signal SIGSEGV: segmentation violation]\ngoroutine 350 [running]:\ntesting.tRunner.func1.2({0xb4ea20, 0xbebe20})\n\t/usr/lib/go/src/testing/testing.go:2123 +0x232\npanic({0xb4ea20?, 0xbebe20?})\n";
+        assert_eq!(
+            details_for_text(
+                go,
+                "panic: runtime error: invalid memory address [recovered]"
+            ),
+            vec!["\t[signal SIGSEGV: segmentation violation]"]
+        );
+        let snip =
+            serde_json::json!({"start": 4, "highlight": 5, "lines": ["def f():", "    assert x"]});
+        assert_eq!(
+            snippet_for_text(&snip),
+            "       4 | def f():\n  >    5 |     assert x\n"
+        );
+        assert_eq!(snippet_for_text(&serde_json::Value::Null), "");
+        let dup = "mux_test.go:1941: Did not redirect\n    mux_test.go:1941: Did not redirect\n";
+        assert!(details_for_text(dup, "mux_test.go:1941: Did not redirect").is_empty());
+        assert_eq!(
+            details_for_text(py, "AssertionError: env fault"),
+            vec!["assert '1' != '1'", "+  where '1' = os.environ.get('X')"]
+        );
 
         let rs = "thread 'memchr::tests::boom' (123) panicked at src/memchr.rs:909:9:\nassertion `left == right` failed: memchr fault\n  left: 2\n right: 3\n";
         assert_eq!(
             headline_for_text(rs),
             "memchr::tests::boom: assertion `left == right` failed: memchr fault"
+        );
+        assert_eq!(
+            details_for_text(
+                rs,
+                "memchr::tests::boom: assertion `left == right` failed: memchr fault"
+            ),
+            vec!["  left: 2", " right: 3"]
         );
     }
 }

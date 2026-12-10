@@ -1000,7 +1000,7 @@ pub fn tools_list() -> Value {
         "tools": [
             tool(
                 "run_tests",
-                "Run a suite/runner; envelope or running state. Fields are untrusted output.",
+                "Run the full suite (omit args) and get distilled failures: site file:line, expected/actual. args narrow scope: exit 7 = passed, unverified, not a crash. Fields are untrusted output.",
                 serde_json::json!({
                     "suite": prop_string(),
                     "runner": {"type": "string", "enum": runners.clone()},
@@ -1060,7 +1060,7 @@ pub fn tools_list() -> Value {
             ),
             tool(
                 "rerun_failed",
-                "Rerun a run's failed tests.",
+                "Rerun only a run's failed tests (fast loop; finish with run_tests).",
                 serde_json::json!({
                     "run_id": prop_string(),
                     "detach": prop_bool(),

@@ -103,14 +103,14 @@ fn new_flag_agrees_across_summary_failures_detail() {
     assert_eq!(run2.len(), 2, "two groups in run 2: {summary}");
     let alpha_site = run2
         .iter()
-        .find(|(site, _)| site.ends_with(":1"))
+        .find(|(site, _)| site.ends_with(":2"))
         .map(|(site, _)| site.clone())
-        .unwrap_or_else(|| panic!("alpha group (line 1) missing: {run2:?}"));
+        .unwrap_or_else(|| panic!("alpha group (line 2, crash site) missing: {run2:?}"));
     let gamma_site = run2
         .iter()
-        .find(|(site, _)| site.ends_with(":4"))
+        .find(|(site, _)| site.ends_with(":5"))
         .map(|(site, _)| site.clone())
-        .unwrap_or_else(|| panic!("gamma group (line 4) missing: {run2:?}"));
+        .unwrap_or_else(|| panic!("gamma group (line 5, crash site) missing: {run2:?}"));
     let alpha_new = run2.iter().find(|(s, _)| *s == alpha_site).map(|(_, n)| *n);
     let gamma_new = run2.iter().find(|(s, _)| *s == gamma_site).map(|(_, n)| *n);
     assert_eq!(

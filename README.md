@@ -10,6 +10,7 @@ A single Rust binary (`7.28 MiB` stripped) that wraps 15+ runners, caps summarie
 </p>
 
 <p>
+  <a href="#install--integrate">Install</a> &bull;
   <a href="#quickstart">Quickstart</a> &bull;
   <a href="#proof-measured">Proof</a> &bull;
   <a href="#what-it-does">What it does</a> &bull;
@@ -39,6 +40,22 @@ A single Rust binary (`7.28 MiB` stripped) that wraps 15+ runners, caps summarie
 <p align="center">
   <img src=".github/assets/demo.gif" alt="fasttest terminal demo: raw pytest vs fasttest run --runner pytest and fasttest failures" width="820">
 </p>
+
+---
+
+## Install & Integrate
+
+Run [scripts/install.sh](scripts/install.sh) to build/install `fasttest` into `~/.local/bin` and automatically wire both the MCP server (`fasttest mcp`) and [AGENTS.snippet.md](docs/integrations/AGENTS.snippet.md) into all coding agents installed on your machine (Claude Code, Codex, Factory Droid, Pi, Prime Agent, Antigravity/Gemini, OpenCode, Cursor):
+
+```sh
+# From a local clone
+./scripts/install.sh
+
+# Or directly via curl
+curl -fsSL https://raw.githubusercontent.com/huyhoang171106/fasttest/main/scripts/install.sh | bash
+```
+
+Flags: `--dry-run`, `--skip-build`, `--bin-dir <dir>`, `--no-mcp`, `--no-instructions`, `--uninstall`.
 
 ---
 

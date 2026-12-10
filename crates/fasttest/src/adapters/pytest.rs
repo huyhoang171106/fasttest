@@ -167,6 +167,60 @@ fn append_pythonpath_root(s: &mut CommandSpec, root: &Path) {
 }
 
 /// The pytest adapter.
+/// Launcher for a bare `fasttest run` (ADR-030): the project venv,
+/// then a `pytest` script that starts, then `python3 -m pytest`.
+/// A `pytest` script on PATH can belong to a different interpreter
+/// than the one with pytest installed (`No module named '_pytest'`).
+/// Probed once per process; falls back to `pytest`.
+fn probe_starts(root: &Path, c: &[OsString]) -> bool {
+    std::process::Command::new(&c[0])
+        .args(&c[1..])
+        .arg("--version")
+        .current_dir(root)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// Launcher for a bare `fasttest run` (ADR-030): the project venv
+/// (checked per-root so MCP servers switching repos don't reuse a
+/// stale `.venv`), then a cached PATH probe (`pytest`, `python3 -m pytest`,
+/// `python -m pytest`).
+fn default_launcher(root: &Path) -> Vec<OsString> {
+    for rel in [".venv/bin/python", "venv/bin/python"] {
+        let venv = root.join(rel);
+        if venv.is_file() {
+            let cmd = vec![venv.into_os_string(), os("-m"), os("pytest")];
+            if probe_starts(root, &cmd) {
+                return cmd;
+            }
+        }
+    }
+    static GLOBAL_CHOSEN: std::sync::OnceLock<Vec<OsString>> = std::sync::OnceLock::new();
+    GLOBAL_CHOSEN
+        .get_or_init(|| pick_launcher(root, |c| probe_starts(root, c)))
+        .clone()
+}
+
+fn pick_launcher(root: &Path, starts: impl Fn(&[OsString]) -> bool) -> Vec<OsString> {
+    let mut candidates: Vec<Vec<OsString>> = Vec::new();
+    for rel in [".venv/bin/python", "venv/bin/python"] {
+        let venv = root.join(rel);
+        if venv.is_file() {
+            candidates.push(vec![venv.into_os_string(), os("-m"), os("pytest")]);
+        }
+    }
+    candidates.push(vec![os("pytest")]);
+    candidates.push(vec![os("python3"), os("-m"), os("pytest")]);
+    candidates.push(vec![os("python"), os("-m"), os("pytest")]);
+    candidates
+        .into_iter()
+        .find(|c| starts(c))
+        .unwrap_or_else(|| vec![os("pytest")])
+}
+
 #[derive(Debug, Default)]
 pub struct PytestAdapter;
 
@@ -269,7 +323,7 @@ impl Adapter for PytestAdapter {
         let junit_run = run_dir.join("junit.xml");
         let xml_flag = format!("--junitxml={}", junit_run.to_string_lossy());
         let prefix = if d.prefix.is_empty() {
-            vec![os("pytest")]
+            default_launcher(root)
         } else {
             d.prefix.clone()
         };
@@ -374,7 +428,7 @@ impl Adapter for PytestAdapter {
             }
         }
         if !seen_pytest {
-            argv = vec![os("pytest")];
+            argv = default_launcher(&base.cwd);
         }
         argv.push(os(&format!(
             "--junitxml={}",
@@ -704,5 +758,23 @@ mod tests {
                 .any(|a| a.to_string_lossy() == "tests/test_x.py::a;rm")
         );
         assert!(PytestAdapter.rerun(&base, &[], &dir).is_err());
+    }
+
+    #[test]
+    fn launcher_skips_a_broken_pytest_script() {
+        let root = Path::new("/nonexistent-root");
+        let names = |c: &[OsString]| -> Vec<String> {
+            c.iter().map(|a| a.to_string_lossy().into_owned()).collect()
+        };
+        // `pytest` on PATH starts: use it.
+        assert_eq!(names(&pick_launcher(root, |_| true)), ["pytest"]);
+        // Broken `pytest` script, working `python3 -m pytest`.
+        let got = pick_launcher(root, |c| c.len() == 3);
+        assert_eq!(names(&got), ["python3", "-m", "pytest"]);
+        // Broken `pytest` and `python3`, working `python -m pytest`.
+        let got = pick_launcher(root, |c| c.first().is_some_and(|p| p == "python"));
+        assert_eq!(names(&got), ["python", "-m", "pytest"]);
+        // Nothing starts: keep `pytest` so the error names it.
+        assert_eq!(names(&pick_launcher(root, |_| false)), ["pytest"]);
     }
 }

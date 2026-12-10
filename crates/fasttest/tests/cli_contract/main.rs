@@ -3,6 +3,7 @@
 //! lifecycle (trust/reindex/doctor), config precedence. Driven
 //! through the real binary in isolated state dirs.
 
+mod agent;
 mod cgroup;
 mod common;
 mod defects;

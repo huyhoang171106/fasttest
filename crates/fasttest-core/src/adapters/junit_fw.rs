@@ -74,8 +74,8 @@ pub fn parse_junit_fw(
         parsed_xml = true;
         let jctx = JunitCtx {
             ecosystem,
-            line_zero_based: false,
             root: &ctx.root,
+            ..JunitCtx::new(ecosystem)
         };
         for xml in &xmls {
             let res = parse_junit(xml, &jctx);

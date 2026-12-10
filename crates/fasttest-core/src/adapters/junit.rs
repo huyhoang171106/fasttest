@@ -77,6 +77,11 @@ pub struct JunitOutcome {
     /// this into `TestTotals::flaky` so the exit policy yields
     /// `PassedWithFlaky` (VAL-CORE-007).
     pub flaky: u32,
+    /// The document closed cleanly and its only defect is a declared
+    /// count that disagrees with the parsed testcases. An adapter
+    /// with an independent count authority (pytest's terminal
+    /// summary, for subtests) may re-verify instead.
+    pub count_mismatch_only: bool,
 }
 
 #[derive(Default)]
@@ -442,7 +447,15 @@ pub fn parse_junit(bytes: &[u8], ctx: &JunitCtx<'_>) -> JunitOutcome {
                 match tag.as_str() {
                     "failure" => {
                         if let Some(c) = &mut case {
-                            c.failure_body = std::mem::take(&mut text_buf);
+                            // Several `<failure>` elements in one
+                            // testcase (pytest subtests): keep all,
+                            // the first holds the real assertion.
+                            let body = std::mem::take(&mut text_buf);
+                            if c.failure_body.trim().is_empty() {
+                                c.failure_body = body;
+                            } else if !body.trim().is_empty() {
+                                c.failure_body = format!("{}\n{}", c.failure_body, body);
+                            }
                         }
                         text_target = None;
                     }
@@ -602,6 +615,7 @@ pub fn parse_junit(bytes: &[u8], ctx: &JunitCtx<'_>) -> JunitOutcome {
                 out.error_offset = Some(bytes.len() as u64);
             }
             count_mismatch_detail = Some(mismatches.join(" "));
+            out.count_mismatch_only = true;
         }
     }
 
@@ -629,6 +643,29 @@ pub fn parse_junit(bytes: &[u8], ctx: &JunitCtx<'_>) -> JunitOutcome {
         });
     }
     out
+}
+
+/// Last repo-relative `path.py:N: ...` frame of a pytest traceback
+/// (the deepest frame outside site-packages/absolute paths).
+fn python_crash_site(body: &str) -> Option<Site> {
+    body.lines().rev().find_map(|line| {
+        let (file, rest) = line.trim().split_once(".py:")?;
+        let (num, _) = rest.split_once(':')?;
+        let line_no = num.parse::<u32>().ok()?;
+        if file.is_empty()
+            || file.starts_with('/')
+            || file.contains(' ')
+            || file.contains("site-packages")
+        {
+            return None;
+        }
+        Some(Site {
+            file: format!("{file}.py"),
+            line: line_no,
+            col: None,
+            symbol: None,
+        })
+    })
 }
 
 /// First user frame of a JVM stack trace:
@@ -769,7 +806,17 @@ fn emit_case(out: &mut JunitOutcome, c: &mut CaseBuilder, suite_name: &str, ctx:
         } else {
             case_line
         };
-        let site = if !c.file.is_empty() && case_line > 0 {
+        // pytest: the crash frame (`path.py:N: ErrType`, last in the
+        // traceback) is where the agent must look; the testcase
+        // line is only the `def`.
+        let py_crash = if ctx.ecosystem == Ecosystem::Python {
+            python_crash_site(&message_src)
+        } else {
+            None
+        };
+        let site = if let Some(site) = py_crash {
+            Some(site)
+        } else if !c.file.is_empty() && case_line > 0 {
             Some(Site {
                 file: c.file.clone(),
                 line: case_line,

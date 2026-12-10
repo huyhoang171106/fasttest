@@ -8,10 +8,10 @@ use std::path::Path;
 use fasttest_core::{Framework, InvocationKind, Parser, TestId};
 use fasttest_exec::CommandSpec;
 
+use crate::adapters::cargo::plan_cargo_rerun;
 use crate::adapters::{
     Adapter, Detection, DetectionKind, FlagRule, ManifestSnapshot, PlanError, PlanReq, flag,
-    has_flag, is_doctest_id, libtest_name, os, program_name, spec, validate_rerun_segment,
-    wrapper_token_index,
+    has_flag, os, program_name, spec, wrapper_token_index,
 };
 
 const SUBCOMMANDS: [&str; 4] = ["test", "build", "check", "clippy"];
@@ -94,33 +94,7 @@ impl Adapter for IglAdapter {
         ids: &[TestId],
         _run_dir: &Path,
     ) -> Result<CommandSpec, PlanError> {
-        if ids.is_empty() {
-            return Err(PlanError::Message("no ids to rerun".to_owned()));
-        }
-        let any_doctest = ids.iter().any(is_doctest_id);
-        let all_doctest = ids.iter().all(is_doctest_id);
-        if any_doctest && !all_doctest {
-            return Err(PlanError::RejectedId(
-                "mixed unit and doctest ids cannot rerun in one invocation".to_owned(),
-            ));
-        }
-        for id in ids {
-            validate_rerun_segment(&id.name, false)?;
-        }
-        let mut argv: Vec<OsString> = vec![os("igl"), os("test")];
-        if all_doctest {
-            argv.push(os("--doc"));
-        }
-        argv.push(os("--message-format=json"));
-        argv.push(os("--"));
-        argv.push(os("--exact"));
-        for id in ids {
-            argv.push(os(&libtest_name(id)));
-        }
-        let mut s = base.clone();
-        s.argv = argv;
-        s.artifacts.clear();
-        Ok(s)
+        plan_cargo_rerun(&["igl", "test"], base, ids, false)
     }
 
     fn allowed_flags(&self) -> &'static [FlagRule] {

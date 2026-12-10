@@ -828,6 +828,22 @@ the built binary, including the captured
 `resolve_site` and the shared synthesizer. Each test was confirmed to
 fail before its fix.
 
+## ADR-030: Agent ergonomics from real-repo A/B trials (runner aliases, JS detection, pytest subtests, crash sites, next-step line)
+- **Problem.** Trials with coding agents (prime-agent, pi, droid) on real repos showed avoidable friction: `fasttest cargo test` / `fasttest run pytest -x` were usage errors; a vitest repo that also lists `typescript` was `runner_ambiguous`; pytest >= 9 subtests inflate JUnit `tests=`/`failures=` without `<testcase>` elements, so a green suite was `unparsed` (exit 5); the pytest site was the `def` line, not the crash frame ADR-006 defines; text mode dropped expected/actual lines; a filtered pass printed `ok` with exit 7, which agents read as a crash.
+- **Decision.**
+  - `fasttest <runner word> ...` is `fasttest run -- <runner word> ...`, and on `run`/`verify` the first positional runner word starts the runner args. Runner words: cargo, igl, pytest, py.test, python, python3, uv, go, npx, pnpm, npm, yarn, bun, bunx, vitest, jest, tsc, eslint, ruff, mvn, gradle, gradlew, dotnet, playwright. Additive: `schema_version` unchanged; every previously valid argv parses identically.
+  - JS detection: a test runner (vitest/jest) outranks `typescript`; `scripts.test` breaks a vitest+jest tie; only a real tie is `runner_ambiguous`.
+  - pytest JUnit whose only defect is a declared-count mismatch is re-verified against pytest's terminal summary (test-level total minus `SUBFAILED` lines). Equal means nothing was lost; otherwise it stays `parse_error`. V1 is not weakened: completeness is still checked exactly, against an independent authority.
+  - pytest site = last repo-relative `path.py:N:` frame of the traceback (ADR-006 "innermost user frame"). Several `<failure>` bodies in one testcase are concatenated.
+  - Text mode prints up to 4 evidence lines under each headline and one trailing line for exit 7 (`unverified pass (exit 7, not a crash): <why>. next: <cmd>`) and for failed runs. Text is not a contract surface. Exit codes are unchanged (ADR-008).
+  - An explicit program that no adapter parses (`fasttest python3 -m unittest ...`, `run -- python3 -m unittest ...`) runs as `wrap`, without `--runner`/`--suite`/`--affected`/`--select`/`--strategy`. Before, it fell back to the root runner and became that runner's arguments (`pytest python3 -m unittest ...`).
+  - Full `cargo test` runs add `--no-fail-fast` unless the argv already has it. Plain `cargo test` stops at the first failing test binary, and an agent then fixes one bug per run.
+  - `spawn_failed` names the program that failed to start. When pytest cannot be imported (`No module named '_pytest'`), the harness parse error says so in plain words: the run never started, so the repo is not at fault.
+  - Bare pytest runs use the first launcher that starts (`--version` succeeds): `.venv/bin/python -m pytest`, `pytest`, then `python3 -m pytest`. A `pytest` script on PATH can belong to an interpreter without pytest. It is probed once per process.
+  - Text group lines print the full ref (`<run_prefix>:<fp12>`) that `fasttest detail` takes. Text `detail` prints user frames, the site snippet, and the `fasttest raw` command. Go goroutine/runtime frames and repeated lines are dropped from evidence lines.
+  - MCP: `initialize` returns `instructions`; `run_tests`/`rerun_failed` descriptions state the loop and the exit-7 meaning. Golden updated; tools/list stays under 5 KB.
+- **Rejected.** Exiting 0 on filtered passes (breaks ADR-008/V1); treating trailing fasttest flags after a runner word as fasttest flags (ambiguous with runner flags).
+
 ## Index of superseded drafts
 | Old | Status |
 |---|---|

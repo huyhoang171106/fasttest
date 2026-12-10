@@ -112,6 +112,43 @@ pub fn nodeid_of(id: &TestId) -> String {
     parts.join("::")
 }
 
+/// pytest's own test-level total from the final terminal summary
+/// (`== 4 failed, 1 passed, 2 subtests passed in 0.02s ==`), minus
+/// one per `SUBFAILED` line (a failing subtest is also counted in
+/// `failed`). Subtest counts are excluded. `None` without a summary.
+pub fn terminal_test_total<'a>(lines: impl Iterator<Item = &'a str>) -> Option<u64> {
+    let mut subfailed = 0u64;
+    let mut summary: Option<&str> = None;
+    for line in lines {
+        let t = line.trim();
+        if t.starts_with("SUBFAILED") {
+            subfailed += 1;
+        }
+        if t.starts_with('=') && t.ends_with('=') && t.contains(" in ") {
+            summary = Some(t);
+        }
+    }
+    let words: Vec<&str> = summary?
+        .split(|c: char| c == ',' || c == '=' || c.is_whitespace())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let mut total = 0u64;
+    let mut seen = false;
+    // `2 subtests passed` never matches: the word after the number
+    // is `subtests`, not an outcome.
+    for w in words.windows(2) {
+        let counted = matches!(
+            w[1],
+            "passed" | "failed" | "error" | "errors" | "skipped" | "xfailed" | "xpassed"
+        );
+        if counted && let Ok(n) = w[0].parse::<u64>() {
+            total += n;
+            seen = true;
+        }
+    }
+    seen.then(|| total.saturating_sub(subfailed))
+}
+
 /// Files with an `ERROR collecting <file>` text line.
 fn collection_files(lines: &[(String, u64, u64)], out: &mut Vec<String>) {
     for (line, _, _) in lines {
@@ -195,7 +232,19 @@ impl crate::adapters::Parser for PytestParser {
             let mut jctx = JunitCtx::new(Ecosystem::Python);
             jctx.line_zero_based = true;
             jctx.root = &ctx.root;
-            let res = parse_junit(&art.bytes, &jctx);
+            let mut res = parse_junit(&art.bytes, &jctx);
+            // pytest >= 9 subtests inflate the declared totals with
+            // no testcase elements. The terminal summary's
+            // test-level total is an independent exact authority:
+            // when it equals the parsed testcases, nothing was lost.
+            if res.count_mismatch_only
+                && terminal_test_total(out_lines.iter().map(|(l, _, _)| l.as_str()))
+                    == Some(res.records.len() as u64)
+            {
+                res.incomplete = false;
+                res.diagnostics
+                    .retain(|d| d.error_type.as_deref() != Some("junit_parse_error"));
+            }
             outcomes = res.records;
             diagnostics = res.diagnostics;
             nameless_ignored = res.nameless_ignored;

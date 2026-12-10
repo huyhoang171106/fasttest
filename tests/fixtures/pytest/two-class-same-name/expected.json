@@ -17,7 +17,7 @@
       "site": {
         "col": null,
         "file": "test_two_class.py",
-        "line": 5,
+        "line": 7,
         "symbol": null
       },
       "test": {
@@ -46,7 +46,7 @@
       "site": {
         "col": null,
         "file": "test_two_class.py",
-        "line": 11,
+        "line": 13,
         "symbol": null
       },
       "test": {

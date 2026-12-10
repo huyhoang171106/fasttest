@@ -1595,13 +1595,15 @@ fn execute_and_parse(
     execute_and_parse_inner(parser, spec, run_dir, root, invocation, idle_timeout)
 }
 
-fn map_exec_error(e: ExecError) -> ServiceError {
+fn map_exec_error(e: ExecError, program: &str) -> ServiceError {
     match e {
+        // Name the program: "No such file or directory" alone left
+        // agents guessing which of `python`/`pytest` was missing.
         ExecError::SpawnFailed(inner) => ServiceError::coded(
             "spawn_failed",
             3,
-            format!("failed to spawn runner: {inner}"),
-            "check the runner is installed and on PATH",
+            format!("failed to spawn runner `{program}`: {inner}"),
+            format!("`{program}` is not installed or not on PATH"),
         ),
         ExecError::IsolationUnavailable(why) => ServiceError::coded(
             "spawn_failed",
@@ -1646,7 +1648,14 @@ fn execute_and_parse_inner(
             }
         }
     };
-    let outcome = execute(spec, run_dir, &token, &progress).map_err(map_exec_error)?;
+    let outcome = execute(spec, run_dir, &token, &progress).map_err(|e| {
+        let program = spec
+            .argv
+            .first()
+            .map(|a| a.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        map_exec_error(e, &program)
+    })?;
 
     // Read artifacts the supervisor collected (stored copies).
     let mut artifacts = Vec::new();
@@ -2185,19 +2194,24 @@ pub fn detect_framework_from_root(root: &Path, cfg: &Config) -> Result<Framework
         let has_vitest = text.contains("\"vitest\"");
         let has_jest = text.contains("\"jest\"");
         let has_tsc = text.contains("\"typescript\"");
-        let declared = [has_vitest, has_jest, has_tsc]
-            .iter()
-            .filter(|b| **b)
-            .count();
+        // A test runner outranks `typescript` (a typecheck dep in
+        // nearly every TS repo); `scripts.test` breaks a vitest/jest
+        // tie. Only a genuine tie stays ambiguous.
+        let test_script = serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .and_then(|v| v["scripts"]["test"].as_str().map(str::to_owned))
+            .unwrap_or_default();
         return match (has_vitest, has_jest, has_tsc) {
-            (true, false, false) => Ok(Framework::Vitest),
-            (false, true, false) => Ok(Framework::Jest),
-            (false, false, true) => Ok(Framework::Tsc),
-            _ if declared > 1 => Err(ServiceError::usage(
+            (true, false, _) => Ok(Framework::Vitest),
+            (false, true, _) => Ok(Framework::Jest),
+            (true, true, _) if test_script.contains("vitest") => Ok(Framework::Vitest),
+            (true, true, _) if test_script.contains("jest") => Ok(Framework::Jest),
+            (true, true, _) => Err(ServiceError::usage(
                 "runner_ambiguous",
-                "package.json declares multiple JS runners",
-                "pass --runner vitest|jest|tsc",
+                "package.json declares both vitest and jest and scripts.test names neither",
+                "pass --runner vitest|jest",
             )),
+            (false, false, true) => Ok(Framework::Tsc),
             _ => Err(ServiceError::usage(
                 "runner_not_detected",
                 "package.json declares no known JS runner",

@@ -759,3 +759,72 @@ fn parsers_never_panic_on_garbage() {
         assert!(res.records.len() <= 250_000);
     }
 }
+
+/// pytest >= 9 subtests count in the JUnit `tests`/`failures` totals
+/// with no `<testcase>` of their own. A clean pass with subtests was
+/// reported `unparsed` (exit 5). The terminal summary's test-level
+/// total must re-verify the document; a real loss must still fail.
+#[test]
+fn pytest_subtests_do_not_trip_the_junit_count_check() {
+    use fasttest_core::adapters::pytest::PytestParser;
+    let xml = br#"<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="5"><testcase classname="test_s" name="test_a" file="test_s.py" line="0"><failure message="assert 1 != 1">    def test_a(subtests):
+&gt;               assert i != 1
+E               assert 1 != 1
+
+test_s.py:4: AssertionError</failure><failure message="contains 1 failed subtest">contains 1 failed subtest</failure></testcase><testcase classname="test_s" name="test_b" file="test_s.py" line="4" /></testsuite></testsuites>"#;
+    let parse = |stdout: &str| {
+        let mut ctx = ParseCtx::new(ExitInfo::Code(1), InvocationKind::Test);
+        ctx.artifacts.push(ArtifactInput {
+            name: "junit.xml".to_owned(),
+            bytes: xml.to_vec(),
+        });
+        PytestParser.parse(
+            &mut Cursor::new(stdout.as_bytes().to_vec()),
+            &mut Cursor::new(Vec::new()),
+            &ctx,
+        )
+    };
+    let ok = parse(
+        "SUBFAILED(i=1) test_s.py::test_a - assert 1 != 1\nFAILED test_s.py::test_a - contains 1 failed subtest\n===== 2 failed, 1 passed, 2 subtests passed in 0.01s =====\n",
+    );
+    assert!(!ok.incomplete, "subtest-inflated totals re-verified");
+    assert!(ok.warnings.iter().all(|w| w != "parse_error"));
+    let fail = ok
+        .diagnostics
+        .iter()
+        .find(|d| d.kind == DiagKind::TestFailure)
+        .unwrap_or_else(|| panic!("failure diag"));
+    let site = fail.site.as_ref().unwrap_or_else(|| panic!("site"));
+    assert_eq!((site.file.as_str(), site.line), ("test_s.py", 4));
+    assert!(fail.message.contains("assert 1 != 1"), "{}", fail.message);
+
+    // Terminal total disagrees (a testcase really was lost): stays
+    // incomplete, never trusted whole.
+    let lost = parse("===== 3 failed, 1 passed in 0.01s =====\n");
+    assert!(lost.incomplete);
+}
+
+/// The pytest failure site is the crash frame (`helper.py:2`), not
+/// the testcase's `def` line the JUnit `line` attribute names.
+#[test]
+fn pytest_site_is_the_crash_frame() {
+    let xml = br#"<testsuite tests="1" failures="1"><testcase classname="test_e" name="test_raise" file="test_e.py" line="1"><failure message="TypeError">def test_raise():
+&gt;       add(None, 1)
+
+test_e.py:3:
+_ _ _ _
+
+    def add(a, b):
+&gt;       return a - b
+E       TypeError: unsupported operand type(s)
+
+helper.py:2: TypeError</failure></testcase></testsuite>"#;
+    let mut ctx = JunitCtx::new(Ecosystem::Python);
+    ctx.line_zero_based = true;
+    let res = parse_junit(xml, &ctx);
+    let site = res.diagnostics[0]
+        .site
+        .as_ref()
+        .unwrap_or_else(|| panic!("site"));
+    assert_eq!((site.file.as_str(), site.line), ("helper.py", 2));
+}

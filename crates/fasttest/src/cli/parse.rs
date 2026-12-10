@@ -482,6 +482,39 @@ fn validate_positionals(parsed: &Parsed) -> Result<(), ParseError> {
     Ok(())
 }
 
+/// Executables agents type when they mean `run -- <cmd>`:
+/// `fasttest cargo test`, `fasttest run pytest -x` (ADR-030).
+fn is_runner_word(token: &str) -> bool {
+    let base = token.rsplit('/').next().unwrap_or(token);
+    matches!(
+        base,
+        "cargo"
+            | "igl"
+            | "pytest"
+            | "py.test"
+            | "python"
+            | "python3"
+            | "uv"
+            | "go"
+            | "npx"
+            | "pnpm"
+            | "npm"
+            | "yarn"
+            | "bun"
+            | "bunx"
+            | "vitest"
+            | "jest"
+            | "tsc"
+            | "eslint"
+            | "ruff"
+            | "mvn"
+            | "gradle"
+            | "gradlew"
+            | "dotnet"
+            | "playwright"
+    )
+}
+
 /// Parse `args` (argv including program name at index 0).
 pub fn parse(args: &[OsString]) -> Result<ParseOutcome, ParseError> {
     let tokens: Vec<String> = args
@@ -535,6 +568,14 @@ pub fn parse(args: &[OsString]) -> Result<ParseOutcome, ParseError> {
             "run `fasttest --help` for the command list",
         ));
     };
+    if is_runner_word(&command) {
+        // `fasttest <runner> ...` == `fasttest run -- <runner> ...`.
+        let mut rewritten: Vec<OsString> = args[..=command_idx].to_vec();
+        rewritten.push(OsString::from("run"));
+        rewritten.push(OsString::from("--"));
+        rewritten.extend(args[command_idx + 1..].iter().cloned());
+        return parse(&rewritten);
+    }
     if !super::help::COMMANDS.contains(&command.as_str()) {
         return Err(ParseError::new(
             &command,
@@ -597,6 +638,15 @@ pub fn parse(args: &[OsString]) -> Result<ParseOutcome, ParseError> {
         if token == "--help" || token == "-h" {
             return Ok(ParseOutcome::Help(Some(command.clone())));
         }
+        if matches!(command.as_str(), "run" | "verify")
+            && parsed.positionals.is_empty()
+            && is_runner_word(&token)
+        {
+            // `fasttest run cargo test ...`: the runner command and
+            // everything after it are runner args, as after `--`.
+            after_dd = true;
+            continue;
+        }
         if !token.starts_with('-') || token == "-" {
             parsed.positionals.push(token);
             i += 1;
@@ -643,5 +693,28 @@ pub fn parse(args: &[OsString]) -> Result<ParseOutcome, ParseError> {
         i += 1;
     }
     validate_positionals(&parsed)?;
+    route_unknown_program_to_wrap(&mut parsed);
     Ok(ParseOutcome::Cmd(Box::new(parsed)))
+}
+
+/// `run -- python3 -m unittest ...`: the user named a program no
+/// adapter parses. Falling back to the root runner would hand that
+/// argv to it as arguments (`pytest python3 -m unittest`), so run
+/// the command as given under `wrap` (ADR-030).
+fn route_unknown_program_to_wrap(parsed: &mut Parsed) {
+    let names_program = parsed
+        .runner_args
+        .first()
+        .is_some_and(|a| is_runner_word(&a.to_string_lossy()));
+    if matches!(parsed.command.as_str(), "run" | "verify")
+        && names_program
+        && parsed.runner.is_none()
+        && parsed.suite.is_none()
+        && !parsed.affected
+        && parsed.select.is_none()
+        && parsed.strategy.is_none()
+        && crate::service::infer_framework_from_args(&parsed.runner_args).is_none()
+    {
+        parsed.command = "wrap".to_owned();
+    }
 }
