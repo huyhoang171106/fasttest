@@ -104,7 +104,7 @@ fn run_text(
         .map(|dir| read::patterns_for_run(dir, &id, cfg))
         .unwrap_or_else(|_| cfg.redact_extra_patterns.clone());
     let patterns: Vec<&str> = patterns_owned.iter().map(String::as_str).collect();
-    render_run_text(kind, outcome, &merged, &patterns)
+    render_run_text(kind, outcome, Some(&shared.root), &merged, &patterns)
 }
 
 // -- argument extraction (type errors are usage, exit 2) ---------

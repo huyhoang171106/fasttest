@@ -84,6 +84,7 @@ fn print_read_result(command: &str, parsed: &Parsed, result: &ReadResult) {
 fn print_run_text(
     command: &str,
     outcome: &RunOutcome,
+    root: &Path,
     parsed: &Parsed,
     secrets: &[String],
     patterns: &[&str],
@@ -91,7 +92,8 @@ fn print_run_text(
     if parsed.quiet && !parsed.json {
         return;
     }
-    let text = crate::service::render::render_run_text(command, outcome, secrets, patterns);
+    let text =
+        crate::service::render::render_run_text(command, outcome, Some(root), secrets, patterns);
     if !text.is_empty() {
         print_stdout(&text);
     }
@@ -130,7 +132,7 @@ fn emit_outcome(
             &patterns,
         ));
     } else {
-        print_run_text(command, outcome, parsed, &secrets, &patterns);
+        print_run_text(command, outcome, root, parsed, &secrets, &patterns);
     }
     code
 }

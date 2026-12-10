@@ -724,6 +724,73 @@ fn is_frame_noise(line: &str) -> bool {
             }))
 }
 
+fn is_detail_noise(line: &str) -> bool {
+    let t = line.trim();
+    t == "Use -v to get more diff" || t.starts_with("Error Trace:") || t.starts_with("Full diff:")
+}
+
+/// Extract the first in-repo non-test `file:line` causal frame from `msg`
+/// that differs from `site_file` and resolves inside `root` (T4 confined).
+fn causal_src_frame(
+    root: &Path,
+    cache: &mut SnippetCache,
+    msg: &str,
+    site_file: &str,
+) -> Option<(String, Option<String>)> {
+    let is_test_path = |p: &str| {
+        let low = p.to_ascii_lowercase();
+        low.starts_with("tests/")
+            || low.starts_with("test/")
+            || low.contains("/tests/")
+            || low.contains("/test/")
+            || low.ends_with("_test.go")
+            || low.contains(".test.")
+            || low.contains(".spec.")
+            || Path::new(&low)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("test_") || n == "conftest.py")
+    };
+    for line in msg.lines() {
+        for raw_tok in line.split(|c: char| {
+            c.is_whitespace() || matches!(c, '(' | ')' | '[' | ']' | ',' | '"' | '\'')
+        }) {
+            let tok = raw_tok.trim_start_matches("./");
+            if tok.is_empty() || !tok.contains(':') {
+                continue;
+            }
+            // Strip absolute root prefix if present
+            let rel = if let Some(stripped) = tok.strip_prefix(&format!("{}/", root.display())) {
+                stripped
+            } else {
+                tok
+            };
+            let Some((file, rest)) = rel.split_once(':') else {
+                continue;
+            };
+            let line_str = rest.split(':').next().unwrap_or("");
+            let Ok(line_no) = line_str.parse::<u32>() else {
+                continue;
+            };
+            if line_no == 0 || file == site_file || is_test_path(file) {
+                continue;
+            }
+            if !matches!(
+                Path::new(file).extension().and_then(|e| e.to_str()),
+                Some("rs" | "go" | "py" | "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs")
+            ) {
+                continue;
+            }
+            if let Some(snip) = cache.snippet_for_site(root, file, line_no) {
+                let idx = snip.highlight_line.saturating_sub(snip.start_line) as usize;
+                let src_line = snip.lines.get(idx).map(|s| s.trim().to_owned());
+                return Some((format!("{file}:{line_no}"), src_line));
+            }
+        }
+    }
+    None
+}
+
 /// Up to four lines after the headline that carry the actual
 /// evidence: pytest's other `E` lines (`+  where -1 = add(2, 3)`),
 /// a Rust panic's `left:`/`right:`, a JS `- Expected`/`+ Received`
@@ -743,7 +810,7 @@ fn details_for_text(msg: &str, headline: &str) -> Vec<String> {
         .lines()
         .filter_map(|l| l.trim_start().strip_prefix("E "))
         .map(str::trim)
-        .filter(|l| !l.is_empty())
+        .filter(|l| !l.is_empty() && !is_detail_noise(l))
         .collect();
     let candidates: Vec<&str> = if e_lines.is_empty() {
         msg.lines()
@@ -751,7 +818,7 @@ fn details_for_text(msg: &str, headline: &str) -> Vec<String> {
             .filter(|l| !l.trim().is_empty())
             .skip_while(|l| !headline.ends_with(l.trim()) && !l.trim().ends_with(headline))
             .skip(1)
-            .filter(|l| !is_frame_noise(l))
+            .filter(|l| !is_frame_noise(l) && !is_detail_noise(l))
             .collect()
     } else {
         e_lines.into_iter().collect()
@@ -795,7 +862,7 @@ fn next_for_text(outcome: &RunOutcome) -> Option<String> {
             ))
         }
         Verdict::Failed if !outcome.groups.is_empty() => Some(
-            if outcome.duration_ms < 5_000 {
+            if outcome.duration_ms < 15_000 {
                 "next: fix the sites above, then `fasttest run`"
             } else {
                 "next: fix the sites above, `fasttest rerun` (failed tests only), then `fasttest run`"
@@ -813,9 +880,11 @@ fn next_for_text(outcome: &RunOutcome) -> Option<String> {
 pub fn render_run_text(
     command: &str,
     outcome: &RunOutcome,
+    root: Option<&Path>,
     secrets: &[String],
     patterns: &[&str],
 ) -> String {
+    const MAX_TEXT_GROUPS: usize = 8;
     let verdict = outcome.status.verdict();
     if verdict == fasttest_core::Verdict::Passed
         && outcome.groups.is_empty()
@@ -842,27 +911,92 @@ pub fn render_run_text(
             .collect();
         out.push_str(&format!("argv: {}\n", argv.join(" ")));
     }
+    let t = &outcome.result.totals;
+    let counts = if t.failed + t.errored + t.passed > 0 {
+        format!(
+            ", {} failed/{} passed, {}ms",
+            t.failed + t.errored,
+            t.passed,
+            outcome.duration_ms
+        )
+    } else {
+        String::new()
+    };
     out.push_str(&format!(
-        "{} {} (run {}, exit {})\n",
+        "{} {} (run {}, exit {}{})\n",
         command,
         serde_json::to_string(&verdict).unwrap_or_default(),
         outcome.run_id.as_str(),
         outcome.status.exit_code(),
+        counts,
     ));
-    for g in &outcome.groups {
+    let mut cache = root.map(SnippetCache::new);
+    let total_groups = outcome.groups.len();
+    for g in outcome.groups.iter().take(MAX_TEXT_GROUPS) {
         let rep = &g.group.representative;
         let site = rep
             .site
             .as_ref()
             .map(|s| derived_text(&format!("{}:{}", s.file, s.line), secrets, patterns))
             .unwrap_or_default();
+        let test_tag = g
+            .occurrences
+            .iter()
+            .find_map(|o| o.test.as_ref())
+            .map(|t| derived_text(&test_label(t), secrets, patterns))
+            .unwrap_or_default();
         // The full group ref, so `fasttest detail <ref>` works when
         // copied straight from text output.
         let reference = format_group_ref(&outcome.run_id, g.group.fp_strict.as_str());
-        out.push_str(&format!(
-            "  {:?} {:?} x{} {} {}\n",
-            rep.origin, rep.kind, g.group.count, site, reference
-        ));
+        if test_tag.is_empty() {
+            out.push_str(&format!(
+                "  {:?} {:?} x{} {} {}\n",
+                rep.origin, rep.kind, g.group.count, site, reference
+            ));
+        } else {
+            out.push_str(&format!(
+                "  {:?} {:?} x{} {} [{}] {}\n",
+                rep.origin, rep.kind, g.group.count, site, test_tag, reference
+            ));
+        }
+        if let (Some(r), Some(c), Some(s)) = (root, cache.as_mut(), rep.site.as_ref()) {
+            if let Some(snip) = c.snippet_for_site(r, &s.file, s.line) {
+                let idx = snip.highlight_line.saturating_sub(snip.start_line) as usize;
+                if let Some(src_line) = snip.lines.get(idx) {
+                    let trimmed = src_line.trim();
+                    if !trimmed.is_empty() {
+                        let clipped: String = if trimmed.chars().count() > 140 {
+                            format!("{}…", trimmed.chars().take(140).collect::<String>())
+                        } else {
+                            trimmed.to_owned()
+                        };
+                        out.push_str(&format!(
+                            "    > {}\n",
+                            derived_text(&clipped, secrets, patterns)
+                        ));
+                    }
+                }
+            }
+            if let Some((frame, frame_line)) = causal_src_frame(r, c, &rep.message, &s.file) {
+                if let Some(fl) = frame_line.filter(|l| !l.is_empty()) {
+                    let clipped: String = if fl.chars().count() > 120 {
+                        format!("{}…", fl.chars().take(120).collect::<String>())
+                    } else {
+                        fl
+                    };
+                    out.push_str(&format!(
+                        "    src: {} | {}\n",
+                        derived_text(&frame, secrets, patterns),
+                        derived_text(&clipped, secrets, patterns)
+                    ));
+                } else {
+                    out.push_str(&format!(
+                        "    src: {}\n",
+                        derived_text(&frame, secrets, patterns)
+                    ));
+                }
+            }
+        }
         let headline = headline_for_text(&rep.message);
         out.push_str(&format!(
             "    {}\n",
@@ -874,6 +1008,12 @@ pub fn render_run_text(
                 derived_text(&detail, secrets, patterns)
             ));
         }
+    }
+    if total_groups > MAX_TEXT_GROUPS {
+        out.push_str(&format!(
+            "  ... +{} more groups (run `fasttest failures`)\n",
+            total_groups - MAX_TEXT_GROUPS
+        ));
     }
     for w in &outcome.warnings {
         out.push_str(&format!("warning: {w}\n"));
@@ -1067,8 +1207,21 @@ mod tests {
             passed: 12,
             ..TestTotals::default()
         };
-        let text = render_run_text("run", &outcome, &[], &[]);
+        let text = render_run_text("run", &outcome, None, &[], &[]);
         assert_eq!(text, "ok 12 passed (42ms)");
+    }
+
+    #[test]
+    fn details_for_text_drops_pytest_and_testify_noise() {
+        let py = "E   AssertionError: bad\nE   At index 1 diff: 'a' != 'b'\nE   Use -v to get more diff\n";
+        assert_eq!(
+            details_for_text(py, "AssertionError: bad"),
+            vec!["At index 1 diff: 'a' != 'b'"]
+        );
+        let go = "path_test.go:74:\n\tError Trace:\t/tmp/repo/path_test.go:74\n\tError:\tNot equal:\n\texpected: \"/a/\"\n\tactual: \"/a\"\n";
+        let details = details_for_text(go, "path_test.go:74:");
+        assert!(details.iter().all(|l| !l.contains("Error Trace:")));
+        assert!(details.iter().any(|l| l.contains("expected:")));
     }
 
     #[test]
