@@ -28,30 +28,11 @@ A single Rust binary (`7.28 MiB` stripped) that wraps 15+ runners, caps summarie
 - **Bounded output:** Summaries stay within `--summary-max-bytes` (default `4,096 B`), reaching **12.8–24.2×** raw-vs-summary compression at 100 injected failures ([Proof](#proof-measured)).
 - **Nothing lost:** Drill into failure groups (`fasttest failures`, `fasttest detail`) or read raw stdout/stderr slices (`fasttest raw`).
 
-<table>
-<tr>
-<th width="50%">Raw runner output</th>
-<th width="50%">fasttest summary</th>
-</tr>
-<tr>
-<td valign="top">
+<p align="center">
+  <img src=".github/assets/bytes.svg" alt="Bar chart: at 100 failures, raw output is 98,146 B (cargo), 57,777 B (vitest), 52,551 B (pytest); fasttest summaries are about 4,050-4,094 B, 12.8x to 24.2x smaller" width="820">
+</p>
 
-- `cargo test`: **98,146 B** across 100 failures
-- `vitest run`: **57,777 B** across 100 failures
-- `pytest`: **52,551 B** across 100 failures
-- Agents burn context window re-reading passing noise and repeated stack traces.
-
-</td>
-<td valign="top">
-
-- `cargo-self`: **4,049 B** (`1,609` tokens) — **24.2×** smaller
-- `vitest`: **4,094 B** (`1,619` tokens) — **14.1×** smaller
-- `pytest`: **4,091 B** (`1,661` tokens) — **12.8×** smaller
-- Grouped by failure fingerprint; raw streams stay recoverable on disk.
-
-</td>
-</tr>
-</table>
+> Your agent reads **~4 KB instead of ~100 KB** of passing noise and repeated stack traces. Failures are grouped by fingerprint, and every raw byte stays on disk for `fasttest raw`.
 
 > **Honest caveat:** At 1 short failure, the structured JSON envelope can exceed raw output (`1,330 B` raw vs `1,430 B` summary = `0.9×` on 1 `pytest` failure). The compression win grows with failure count and output verbosity.
 
@@ -117,6 +98,10 @@ See [PLAN.md](PLAN.md) for the authoritative plan and [docs/](docs/) for archite
 ## Proof (measured)
 
 Every number below is recorded in [docs/verification/bench.md](docs/verification/bench.md) and [docs/roadmap/PROGRESS.md](docs/roadmap/PROGRESS.md):
+
+<p align="center">
+  <img src=".github/assets/ratio.svg" alt="Bar chart: raw/summary ratio at 1 failure is 39.6x cargo, 1.9x vitest, 0.9x pytest; at 100 failures 24.2x, 14.1x, 12.8x" width="820">
+</p>
 
 | Corpus | Failures | Raw bytes | Summary bytes | Summary tokens | Raw / Summary |
 |---|---:|---:|---:|---:|---:|
