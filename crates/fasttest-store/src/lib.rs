@@ -36,7 +36,7 @@ pub use layout::{
     prepare_state_dir, resolve_state_dir, resolve_state_dir_from_env, workspace_dir_name,
 };
 pub use meta::{
-    ManifestEntry, MetaGroup, MetaOccurrence, MetaStatus, OccurrenceRecord, RecordGroup,
+    ManifestEntry, MetaGroup, MetaOccurrence, MetaStatus, OccurrenceRecord, RawLimit, RecordGroup,
     ResultRecord, RunMeta, Totals,
 };
 pub use migrate::{CURRENT_USER_VERSION, MIGRATION_0001_SQL, MIGRATIONS};

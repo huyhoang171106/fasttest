@@ -888,6 +888,55 @@ nextest fixture: `verify --json` → `passed_with_flaky`,
 `verified: false`, exit 1; `--flaky pass` exit 0; `--flaky fail` exit 1;
 the same verdict/totals over MCP `run_tests` and `get_run_status`.
 
+## E2E defect fix: output cap bypass for fast writers (2026-12-10)
+
+From the `e2e-verify-core-engine` round-1 report (VAL-EXEC-008 FAIL).
+
+**Defect.** `--max-raw-bytes` was enforced only by the 250 ms size
+poll inside the wait loop, so a child that wrote its whole output and
+exited inside one poll window was never capped: a 200 MB unbuffered
+writer recorded as a clean pass with 200000000 bytes on disk (2.98x the
+64 MiB default, reproducible twice), a 100 MB burst likewise, and
+`--max-raw-bytes 2MiB` reached 188696508 bytes (90x). A child that
+outlived the poll had the cap fire, but it kept writing through the
+escalation grace, so the on-disk artifact was still unbounded, and the
+overshoot lived only on `ExecOutcome::overshoot_bytes` — never on the
+CLI/MCP envelope.
+
+**Fix (V1 and the exit table untouched).** The supervisor re-checks
+the combined size once after the child is gone and before the service
+parses. If the cap was crossed and no escalation had fired, it
+synthesises `OutputLimit` (no signal — the child already exited) so a
+fast flood cannot post-date the poll; in both shapes it records the
+true overshoot measured against the dead child's files and truncates
+the raw files back to the cap, keeping the stream prefixes. Artifacts
+the tests write are untouched. The service surfaces the detail as an
+additive `data.raw.limit {reason, cap_bytes, overshoot_bytes,
+truncated, after_exit}` object on the run envelope (CLI `--json`, MCP
+`structuredContent`, and text mode), stores it in `meta.json` as
+`raw_limit`, and re-renders it from the stored record on later reads;
+`schema_version` stays 1 (additive fields only).
+
+**Consequence for the existing flood test.** `flood_capped_combined_
+artifact_intact` asserted `overshoot_bytes == on-disk - cap`. With a
+bounded artifact the on-disk size stops at the cap while the recorded
+overshoot is the true byte count, so that assertion became a
+non-zero-overshoot plus `<= cap` check.
+
+**Tests (all fail before the fix).**
+`fasttest-exec` `supervised::fast_writer_flood_capped_after_exit`
+(no-sleep 200 MB burst at the 64 MiB default and at a 2 MiB override;
+artifact intact) and `supervised::low_disk_limit_is_not_a_byte_overshoot`,
+`fasttest-store` `lifecycle::raw_limit_round_trips_through_meta_and_reindex`,
+`cli_contract::output_limit::*` (fast python write loop and `head`
+burst at both caps → exit 4 `output_limit`, bounded envelope and
+on-disk raw, stored limit + reindex, retained prefix), and
+`mcp_contract::capped_run_surfaces_limit_on_mcp_envelopes`
+(`run_tests` + `get_run_status`). Verified live on the built binary:
+the 200 MB python burst and the `head` burst both exit 4 with
+`raw.limit.reason=max_raw_bytes`, on-disk 2097152 B at a 2 MiB cap;
+a paced writer records a ~1 MiB overshoot and `truncated: false`.
+
 ## E2E defect fix: cross-session env-secret redaction (2026-12-10)
 
 From the `e2e-verify-core-engine` round-1 report (VAL-SEC-003 FAIL).

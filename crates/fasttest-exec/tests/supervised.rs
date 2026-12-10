@@ -395,24 +395,127 @@ fn flood_capped_combined_artifact_intact() {
     assert_eq!(out.exit, ExitKind::OutputLimit);
     assert_eq!(out.limit_reason, Some(LimitReason::MaxRawBytes));
     let combined = out.stdout.bytes + out.stderr.bytes;
-    // Overshoot is at most ~one 250 ms poll interval of output; the
-    // generating loop is fork-bound, so this bound is generous but
-    // proves the flood did not run to completion.
+    // The raw artifact stays bounded at the cap (VAL-EXEC-008 "stops
+    // near cap", "disk not filled"): whatever the child wrote during
+    // escalation is cut back, keeping the stream prefix. Before the
+    // post-exit check this was only bounded for a slow writer.
     assert!(
-        combined <= spec.max_raw_bytes + 64 * 1024 * 1024,
-        "combined {combined} far past cap {}",
+        combined <= spec.max_raw_bytes,
+        "combined {combined} past cap {}",
         spec.max_raw_bytes
     );
-    assert!(combined < 300 * 1024 * 1024, "flood ran to completion");
-    assert_eq!(
-        out.overshoot_bytes,
-        combined.saturating_sub(spec.max_raw_bytes)
+    assert!(
+        combined >= spec.max_raw_bytes - 64 * 1024,
+        "raw truncated far below the cap ({combined})"
     );
+    // The recorded overshoot is what the child actually produced past
+    // the cap (measured before truncation): non-zero for a flood that
+    // was still writing when the cap fired.
+    assert!(
+        out.overshoot_bytes > 0,
+        "a flood that outlived the poll recorded no overshoot"
+    );
+    assert!(combined < 300 * 1024 * 1024, "flood ran to completion");
     assert!(elapsed < Duration::from_secs(60), "flood ran {elapsed:?}");
     assert_eq!(out.artifacts.len(), 1);
     let art = &out.artifacts[0];
     assert!(art.present);
     assert_eq!(art.bytes, 1024 * 1024, "artifact was capped or truncated");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// VAL-EXEC-008 regression (fast writer): a child that writes its whole
+/// burst and exits inside one 250 ms poll window must still be capped.
+/// The poll-only enforcement missed exactly this shape, recording a
+/// 200 MB unbuffered burst as a clean pass.
+#[test]
+fn fast_writer_flood_capped_after_exit() {
+    let _g = serial();
+    for (tag, cap) in [("default", 64 * 1024 * 1024), ("tiny", 2 * 1024 * 1024)] {
+        let dir = tempdir(&format!("fastflood-{tag}"));
+        // One unbuffered write loop, no sleeps: the whole burst lands
+        // and the child exits before the first 250 ms size check.
+        let script = "head -c 1048576 /dev/zero > artifact.bin; \
+                      head -c 200000000 /dev/zero";
+        let mut spec = sh_spec(script, &dir);
+        spec.wall = Duration::from_secs(120);
+        spec.max_raw_bytes = cap;
+        spec.artifacts = vec![ArtifactSpec {
+            source: PathBuf::from("artifact.bin"),
+            name: "artifact.bin".to_string(),
+        }];
+        let start = Instant::now();
+        let out = run(&spec, &dir);
+        let elapsed = start.elapsed();
+        assert_eq!(
+            out.exit,
+            ExitKind::OutputLimit,
+            "{tag}: fast flood must be an output limit, not a pass"
+        );
+        assert_eq!(out.limit_reason, Some(LimitReason::MaxRawBytes), "{tag}");
+        assert!(
+            out.raw_truncated,
+            "{tag}: the burst is cut back so the artifact is bounded"
+        );
+        let combined = out.stdout.bytes + out.stderr.bytes;
+        assert!(
+            combined <= cap,
+            "{tag}: on-disk raw {combined} exceeds cap {cap}"
+        );
+        assert!(
+            combined >= cap - 64 * 1024,
+            "{tag}: raw truncated far below the cap ({combined} vs {cap})"
+        );
+        assert!(
+            out.overshoot_bytes > 0,
+            "{tag}: the over-cap bytes the child produced are recorded"
+        );
+        // When the child finished inside one poll window the post-exit
+        // check is what caught it, and it measured the whole burst.
+        // A slow machine can let the 250 ms poll fire first; the cap
+        // still held (asserted above), and the synthesis decision
+        // itself is unit-tested in the crate.
+        if out.output_limit_after_exit {
+            assert_eq!(
+                out.overshoot_bytes,
+                200_000_000 - cap,
+                "{tag}: overshoot is the whole burst past the cap"
+            );
+        }
+        assert!(
+            elapsed < Duration::from_secs(60),
+            "{tag}: flood ran {elapsed:?}"
+        );
+        assert_eq!(out.artifacts.len(), 1, "{tag}");
+        assert!(out.artifacts[0].present, "{tag}");
+        assert_eq!(
+            out.artifacts[0].bytes,
+            1024 * 1024,
+            "{tag}: artifacts are never capped"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// VAL-EXEC-008: a `statvfs`-driven limit stays attributable to
+/// `LowDisk` and is never reported as a byte-cap overshoot.
+#[test]
+fn low_disk_limit_is_not_a_byte_overshoot() {
+    let _g = serial();
+    let dir = tempdir("lowdiskflag");
+    let mut spec = sh_spec("sleep 60", &dir);
+    spec.wall = Duration::from_secs(60);
+    spec.min_free_bytes = u64::MAX;
+    spec.grace = Grace::new(Duration::from_millis(200));
+    let out = run(&spec, &dir);
+    assert_eq!(out.exit, ExitKind::OutputLimit);
+    assert_eq!(out.limit_reason, Some(LimitReason::LowDisk));
+    assert!(!out.output_limit_after_exit);
+    assert!(
+        !out.raw_truncated,
+        "a disk-floor limit is not a byte overrun"
+    );
+    assert_eq!(out.overshoot_bytes, 0);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -1580,3 +1580,82 @@ fn mcp_verify_never_loads_plugins() {
     mcp.shutdown();
     fx.cleanup();
 }
+
+/// VAL-EXEC-008 over MCP: a fast-writer flood must stop at the cap and
+/// the limit detail must be observable in `structuredContent` (the
+/// same additive `data.raw.limit` object CLI `--json` carries), on
+/// both the `run_tests` response and a later `get_run_status` read
+/// reconstructed from `meta.json`.
+#[test]
+fn capped_run_surfaces_limit_on_mcp_envelopes() {
+    let fx = Fixture::new("mcpoutputlimit");
+    fx.write("pyproject.toml", PYPROJECT);
+    // Pytest wrapper shape: a test that writes a 200 MB unbuffered
+    // burst from the child's stdout and then passes. The runner is a
+    // fake `pytest` on PATH, so the flood is deterministic and cheap;
+    // small unbuffered writes finish in well under one 250 ms size
+    // poll, which is exactly the shape the poll-only cap missed.
+    let bin_dir = fx.dir.join("fakebin");
+    std::fs::create_dir_all(&bin_dir).unwrap_or_else(|e| panic!("mkdir fakebin: {e}"));
+    let fake = bin_dir.join("pytest");
+    std::fs::write(
+        &fake,
+        "#!/bin/sh\nexec python3 -c 'import os\n\
+         chunk=b\"x\"*1048576\n\
+         n=200000000\n\
+         while n>0:\n k=min(n,len(chunk)); os.write(1,chunk[:k]); n-=k'\n",
+    )
+    .unwrap_or_else(|e| panic!("write fake pytest: {e}"));
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(&fake, mode).unwrap_or_else(|e| panic!("chmod: {e}"));
+    let path = format!(
+        "{}:{}",
+        bin_dir.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+
+    let mut mcp = Mcp::spawn(&fx.dir, &fx.state, &[("PATH", &path)], &[]);
+    mcp.initialize("2025-06-18");
+    let res = mcp.call("run_tests", serde_json::json!({"runner": "pytest"}));
+    let sc = structured(&res);
+    assert_eq!(
+        sc["status"]["exit_code"], 4,
+        "fast flood is output_limit over MCP: {sc}"
+    );
+    assert_eq!(sc["status"]["verdict"], "output_limit");
+    assert_eq!(sc["status"]["verified"], false);
+    let limit = &sc["data"]["raw"]["limit"];
+    assert_eq!(limit["reason"], "max_raw_bytes", "limit reason: {sc}");
+    assert_eq!(limit["cap_bytes"], 64 * 1024 * 1024);
+    assert!(
+        limit["overshoot_bytes"].as_u64().unwrap_or(0) > 0,
+        "over-cap bytes recorded: {sc}"
+    );
+    assert_eq!(limit["truncated"], true);
+    let stdout_bytes = sc["data"]["raw"]["stdout_bytes"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("stdout_bytes: {sc}"));
+    assert!(
+        stdout_bytes <= 64 * 1024 * 1024,
+        "MCP envelope raw {stdout_bytes} exceeds the cap"
+    );
+
+    // A later read rebuilds the envelope from meta.json; the limit must
+    // still be there (it is not only a live-process detail).
+    let run_id = sc["run_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("run_id: {sc}"))
+        .to_owned();
+    let again = mcp.call(
+        "get_run_status",
+        serde_json::json!({"run_id": run_id, "wait_s": 50}),
+    );
+    let sc2 = structured(&again);
+    assert_eq!(sc2["status"]["exit_code"], 4, "re-read terminal: {sc2}");
+    assert_eq!(
+        sc2["data"]["raw"]["limit"]["reason"], "max_raw_bytes",
+        "limit survives the meta round-trip: {sc2}"
+    );
+    mcp.shutdown();
+    fx.cleanup();
+}

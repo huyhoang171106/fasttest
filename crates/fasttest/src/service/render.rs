@@ -114,6 +114,24 @@ pub(crate) fn warning_objects(warnings: &[String]) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// `data.raw.limit` payload for a run the supervisor's output cap
+/// ended (VAL-EXEC-008). `reason` and `cap_bytes` say what fired and
+/// at what size; `overshoot_bytes` is the recorded overrun;
+/// `truncated` means the raw files were cut back to the cap, so the
+/// retained artifact is bounded; `after_exit` means only the
+/// post-exit combined-size check caught it (a fast writer that
+/// outran the 250 ms size poll).
+fn raw_limit_value(outcome: &RunOutcome) -> Option<serde_json::Value> {
+    let limit = outcome.raw_limit.as_ref()?;
+    Some(serde_json::json!({
+        "reason": limit.reason,
+        "cap_bytes": limit.cap_bytes,
+        "overshoot_bytes": limit.overshoot_bytes,
+        "truncated": limit.truncated,
+        "after_exit": limit.after_exit,
+    }))
+}
+
 fn value<T: serde::Serialize>(v: &T) -> serde_json::Value {
     serde_json::to_value(v).unwrap_or(serde_json::Value::Null)
 }
@@ -187,6 +205,13 @@ pub fn render_json(
                 ],
             });
             let mut env = env;
+            if let Some(limit) = raw_limit_value(outcome) {
+                // VAL-EXEC-008: the cap detail is observable on the
+                // envelope, so "overshoot recorded" is verifiable
+                // instead of living only on `ExecOutcome` (additive;
+                // omitted entirely for runs that ended on their own).
+                env["data"]["raw"]["limit"] = limit;
+            }
             if !outcome.strategy_phases.is_empty() {
                 // --strategy failed-first phase records (P6): the
                 // final phase's envelope carries the whole chain.
@@ -235,6 +260,9 @@ fn render_minimal(outcome: &RunOutcome, command: &str) -> String {
         "next": [{"command": "failures", "args": {"run_id": outcome.run_id.as_str()}}],
     });
     let mut env = env;
+    if let Some(limit) = raw_limit_value(outcome) {
+        env["data"]["raw"]["limit"] = limit;
+    }
     if !outcome.strategy_phases.is_empty() {
         env["data"]["strategy"] = serde_json::json!({
             "phases": outcome.strategy_phases,
@@ -451,6 +479,12 @@ pub fn render_run_text(
     }
     for w in &outcome.warnings {
         out.push_str(&format!("warning: {w}\n"));
+    }
+    if let Some(limit) = &outcome.raw_limit {
+        out.push_str(&format!(
+            "raw limit: {} cap={} overshoot={} truncated={} after_exit={}\n",
+            limit.reason, limit.cap_bytes, limit.overshoot_bytes, limit.truncated, limit.after_exit,
+        ));
     }
     out.trim_end().to_owned()
 }

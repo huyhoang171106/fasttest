@@ -31,6 +31,17 @@ pub enum LimitReason {
     LowDisk,
 }
 
+impl LimitReason {
+    /// Machine-readable name used on the CLI/MCP envelope
+    /// (`data.raw.limit.reason`) and in `meta.json`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::MaxRawBytes => "max_raw_bytes",
+            Self::LowDisk => "low_disk",
+        }
+    }
+}
+
 /// Orphan outcome (ADR-004 item 6).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OrphanStatus {
@@ -69,10 +80,22 @@ pub struct ExecOutcome {
     pub orphans_killed: u32,
     pub orphans_remaining: u32,
     pub orphans: OrphanStatus,
-    /// Bytes past the cap at the moment the run ended (at most one
-    /// 250 ms poll interval of output, ADR-004 item 10).
+    /// Bytes past the cap the run actually produced, measured
+    /// against the dead child's raw files before any truncation:
+    /// the whole burst for a fast writer, at most one 250 ms poll
+    /// interval of output otherwise (VAL-EXEC-008, ADR-004 item 10).
     pub overshoot_bytes: u64,
     pub limit_reason: Option<LimitReason>,
+    /// The output cap was applied by the final combined-size check
+    /// after the child had already exited, so no escalation signal
+    /// could reach it (a fast writer cannot post-date the poll).
+    /// `false` when the limit fired while the child was alive.
+    pub output_limit_after_exit: bool,
+    /// The raw files were cut back to the cap after the child exited,
+    /// so the persisted artifact is bounded at the cap instead of
+    /// holding the whole burst. `false` whenever nothing was over the
+    /// cap (every non-capped run, and a `LowDisk` limit).
+    pub raw_truncated: bool,
     pub child_pid: u32,
     /// The systemd scope cgroup the child ran in (`--isolate=cgroup`
     /// runs where the path was captured before the child exited).

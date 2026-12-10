@@ -25,7 +25,7 @@ use crate::signals::SignalSource;
 use crate::spec::{CommandSpec, Grace, Isolation, SweepPolicy};
 use crate::{FALLBACK_POLL_INTERVAL, SIZE_POLL_INTERVAL};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum EscalationReason {
     Timeout,
     Cancelled,
@@ -34,6 +34,62 @@ enum EscalationReason {
 
 fn file_len(path: &Path) -> u64 {
     std::fs::metadata(path).map_or(0, |m| m.len())
+}
+
+/// Bytes written into one raw stream by this run (the run dir may
+/// already hold a prefix from an earlier attempt, so only the delta
+/// counts against the cap).
+fn stream_delta(path: &Path, initial: u64) -> u64 {
+    let now = file_len(path);
+    now - initial.min(now)
+}
+
+/// Post-exit cap decision (VAL-EXEC-008). Returns
+/// `(synthesise_limit, truncate, after_exit)`:
+///
+/// - `synthesise_limit`: no escalation reason fired yet and the dead
+///   child's files are past the cap, so the run is an `OutputLimit`
+///   even though the 250 ms poll never saw it.
+/// - `truncate`: the files hold more than the cap, so cut them back
+///   to keep the persisted artifact bounded (always true past the cap,
+///   whatever ended the run — the cap bounds disk, not only verdicts).
+/// - `after_exit`: the deciding check ran after the child was gone.
+fn post_exit_cap_decision(
+    reason: Option<EscalationReason>,
+    measured_delta: u64,
+    cap: u64,
+) -> (bool, bool, bool) {
+    let over = measured_delta > cap;
+    let synthesise = reason.is_none() && over;
+    (synthesise, over, synthesise)
+}
+
+/// Final combined-size check (VAL-EXEC-008): the 250 ms poll can be
+/// outrun by a child that writes its whole output and exits inside one
+/// poll window, so the cap is applied again after the child is gone
+/// and before parsing. No signal is sent (the child already exited);
+/// the raw files are truncated back to the cap, keeping the prefixes
+/// the poll-based path would have kept, so the persisted artifact
+/// stays bounded instead of saving the whole burst.
+fn truncate_raw_to_cap(
+    stdout_path: &Path,
+    stderr_path: &Path,
+    initial: (u64, u64),
+    cap: u64,
+) -> Result<(), ExecError> {
+    let keep_stdout_delta = stream_delta(stdout_path, initial.0).min(cap);
+    let keep_stderr_delta = stream_delta(stderr_path, initial.1).min(cap - keep_stdout_delta);
+    for (path, keep) in [
+        (stdout_path, initial.0 + keep_stdout_delta),
+        (stderr_path, initial.1 + keep_stderr_delta),
+    ] {
+        let file = OpenOptions::new()
+            .write(true)
+            .open(path)
+            .map_err(ExecError::Io)?;
+        file.set_len(keep).map_err(ExecError::Io)?;
+    }
+    Ok(())
 }
 
 /// Free bytes on the volume holding `path` via `statvfs` (ADR-004.10).
@@ -836,6 +892,33 @@ pub fn execute(
     let duration = start.elapsed();
     guard.disarm();
 
+    // Combined-size check after the child is gone (VAL-EXEC-008).
+    //
+    // Two shapes reach this point: (a) the in-loop poll missed the cap
+    // entirely because the child wrote a whole burst and exited inside
+    // one 250 ms window — that is now a synthesised `OutputLimit`;
+    // (b) the poll fired while the child lived, and the child kept
+    // writing during escalation. Both are recorded with the true
+    // overshoot measured against the dead child's files, and both raw
+    // files are truncated back to the cap once every writer is gone, so
+    // the persisted artifact stays bounded (the poll alone bounded only
+    // how early the cap *fired*, not how much a fast writer had already
+    // produced). The overshoot recorded above is measured before that
+    // truncation, so it stays the honest byte count. Truncating keeps
+    // the stream prefixes, never rewrites bytes.
+    let out_now = file_len(&stdout_path);
+    let err_now = file_len(&stderr_path);
+    let measured_delta =
+        (out_now - initial_stdout.min(out_now)) + (err_now - initial_stderr.min(err_now));
+    let (synthesise_limit, over_cap, output_limit_after_exit) =
+        post_exit_cap_decision(reason, measured_delta, spec.max_raw_bytes);
+    if synthesise_limit {
+        // The poll missed the burst entirely: the child finished
+        // inside one window. There is nothing left to signal; the run
+        // is an output limit anyway.
+        reason = Some(EscalationReason::OutputLimit(LimitReason::MaxRawBytes));
+    }
+
     let exit = match reason {
         Some(EscalationReason::Timeout) => ExitKind::TimedOut,
         Some(EscalationReason::Cancelled) => ExitKind::Cancelled,
@@ -857,13 +940,13 @@ pub fn execute(
 
     let final_stdout = file_len(&stdout_path);
     let final_stderr = file_len(&stderr_path);
-    let combined_delta = (final_stdout - initial_stdout.min(final_stdout))
-        + (final_stderr - initial_stderr.min(final_stderr));
     let overshoot_bytes = if matches!(
         reason,
         Some(EscalationReason::OutputLimit(LimitReason::MaxRawBytes))
     ) {
-        combined_delta.saturating_sub(spec.max_raw_bytes)
+        // True overshoot the child produced, measured before the
+        // truncation above cut the files back to the cap.
+        measured_delta.saturating_sub(spec.max_raw_bytes)
     } else {
         0
     };
@@ -934,6 +1017,35 @@ pub fn execute(
     let mut artifacts = collect_artifacts(spec, run_dir, &artifact_before);
     artifacts.extend(collect_glob_artifacts(spec, run_dir, &artifact_before));
 
+    // Bounded artifact (VAL-EXEC-008): once every writer is gone (the
+    // sweep above killed leftover descendants on abnormal ends), cut
+    // the raw files back to the cap. This runs last so a straggler
+    // cannot re-append past the cap after the check. Truncation keeps
+    // the stream prefixes; the overshoot above is the measured truth.
+    // `over_cap` was measured before this point, so a straggler that
+    // grew the files after that still leaves a bounded artifact.
+    let raw_truncated = over_cap
+        || stream_delta(&stdout_path, initial_stdout) + stream_delta(&stderr_path, initial_stderr)
+            > spec.max_raw_bytes;
+    if raw_truncated {
+        truncate_raw_to_cap(
+            &stdout_path,
+            &stderr_path,
+            (initial_stdout, initial_stderr),
+            spec.max_raw_bytes,
+        )?;
+    }
+    let final_stdout = if raw_truncated {
+        file_len(&stdout_path)
+    } else {
+        final_stdout
+    };
+    let final_stderr = if raw_truncated {
+        file_len(&stderr_path)
+    } else {
+        final_stderr
+    };
+
     Ok(ExecOutcome {
         exit,
         duration,
@@ -951,6 +1063,8 @@ pub fn execute(
         orphans: orphans_status,
         overshoot_bytes,
         limit_reason,
+        output_limit_after_exit,
+        raw_truncated,
         child_pid,
         cgroup_path: cgroup_path.clone(),
         // Never silent (M4 scrutiny): an isolated run whose scope
@@ -969,5 +1083,49 @@ mod tests {
     fn free_space_of_existing_dir() {
         let free = free_space(Path::new("."));
         assert!(free.is_some_and(|f| f > 0), "statvfs free space: {free:?}");
+    }
+
+    /// VAL-EXEC-008: a burst the poll never saw becomes an output
+    /// limit decided after the child exited.
+    #[test]
+    fn post_exit_check_synthesises_limit_when_poll_missed() {
+        let cap = 2 * 1024 * 1024;
+        assert_eq!(
+            post_exit_cap_decision(None, 200_000_000, cap),
+            (true, true, true),
+            "a fast burst past the cap is an OutputLimit caught after exit"
+        );
+        assert_eq!(
+            post_exit_cap_decision(None, cap, cap),
+            (false, false, false),
+            "exactly at the cap is not over it"
+        );
+        assert_eq!(
+            post_exit_cap_decision(None, 100, cap),
+            (false, false, false),
+            "under the cap is untouched"
+        );
+    }
+
+    /// VAL-EXEC-008: when the poll already fired (`Timeout`,
+    /// `Cancelled`, or a byte/disk `OutputLimit`) the run keeps that
+    /// reason; the check never reclassifies it and `after_exit` stays
+    /// false.
+    #[test]
+    fn post_exit_check_never_reclassifies_an_existing_reason() {
+        let cap = 1024;
+        for reason in [
+            EscalationReason::Timeout,
+            EscalationReason::Cancelled,
+            EscalationReason::OutputLimit(LimitReason::LowDisk),
+            EscalationReason::OutputLimit(LimitReason::MaxRawBytes),
+        ] {
+            let (synthesise, over, after_exit) = post_exit_cap_decision(Some(reason), 4096, cap);
+            assert!(!synthesise, "{reason:?} must not be synthesised again");
+            assert!(!after_exit, "{reason:?} was decided while the child lived");
+            // Truncation still happens: the cap bounds disk, not
+            // only verdicts.
+            assert!(over, "{reason:?}: files past the cap are cut back");
+        }
     }
 }

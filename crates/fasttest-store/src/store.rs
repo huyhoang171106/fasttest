@@ -34,7 +34,7 @@ use crate::layout::{
     ensure_layout, now_ms, secure_dir, tighten_file_0600, write_file_0600_atomic,
 };
 use crate::meta::{
-    ManifestEntry, MetaGroup, MetaOccurrence, MetaStatus, OccurrenceRecord, RecordGroup,
+    ManifestEntry, MetaGroup, MetaOccurrence, MetaStatus, OccurrenceRecord, RawLimit, RecordGroup,
     ResultRecord, RunMeta, Totals,
 };
 use crate::migrate::{CURRENT_USER_VERSION, is_corruption_error, looks_corrupt_file, migrate};
@@ -86,6 +86,9 @@ pub struct Completion {
     pub ended_at: Option<i64>,
     /// Combined raw bytes, when known.
     pub raw_bytes: Option<i64>,
+    /// Output-cap detail, when the supervisor's cap ended the run
+    /// (additive; `None` for runs that ended on their own).
+    pub raw_limit: Option<RawLimit>,
 }
 
 /// One `runs` row, typed.
@@ -519,6 +522,7 @@ impl Store {
             started_at: new_run.started_at.unwrap_or_else(now_ms),
             ended_at: None,
             raw_bytes: None,
+            raw_limit: None,
             status: MetaStatus::Running,
             totals: None,
             tests: Vec::new(),
@@ -626,6 +630,9 @@ impl Store {
         meta.ended_at = Some(ended_at);
         if completion.raw_bytes.is_some() {
             meta.raw_bytes = completion.raw_bytes;
+        }
+        if completion.raw_limit.is_some() {
+            meta.raw_limit = completion.raw_limit;
         }
         self.save_meta(&meta)?;
         tighten_db_files(&self.dir);

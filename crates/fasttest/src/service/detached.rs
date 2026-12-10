@@ -1181,6 +1181,7 @@ fn outcome_from_meta(
         scope: meta.scope.clone(),
         tree_hash: meta.tree_hash.clone(),
         strategy_phases: Vec::new(),
+        raw_limit: meta.raw_limit.clone(),
     }
 }
 
@@ -1645,6 +1646,7 @@ mod tests {
                         }),
                         ended_at: None,
                         raw_bytes: Some(0),
+                        raw_limit: None,
                     },
                 )
                 .unwrap_or_else(|e| panic!("complete run: {e}"));

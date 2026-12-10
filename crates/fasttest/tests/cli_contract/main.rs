@@ -7,6 +7,7 @@ mod cgroup;
 mod common;
 mod flaky;
 mod history;
+mod output_limit;
 mod p9;
 mod plugin;
 mod rerun;

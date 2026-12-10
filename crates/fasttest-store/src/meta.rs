@@ -152,6 +152,30 @@ pub struct RecordGroup {
     pub snippet: Option<Value>,
 }
 
+/// How the supervisor's output cap ended a run (VAL-EXEC-008,
+/// ADR-004 item 10). Stored so a reader in a later session renders
+/// the same limit detail the producing run reported: the cap is
+/// applied either while the child was alive or, for a burst that
+/// finished inside one 250 ms poll window, by the post-exit
+/// combined-size check.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RawLimit {
+    /// `max_raw_bytes` (combined stdout+stderr past the cap) or
+    /// `low_disk` (the `statvfs` free-space floor fired).
+    pub reason: String,
+    /// The configured combined cap at run time.
+    pub cap_bytes: u64,
+    /// Bytes past the cap when the run ended.
+    pub overshoot_bytes: u64,
+    /// The raw files were cut back to the cap, so the persisted
+    /// artifact is bounded rather than holding the whole burst.
+    pub truncated: bool,
+    /// The cap was applied by the post-exit combined-size check
+    /// because the child had already exited (a fast writer that
+    /// outran the 250 ms size poll, so no escalation could reach it).
+    pub after_exit: bool,
+}
+
 /// The self-contained per-run record stored at
 /// `runs/<ulid>/meta.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -192,6 +216,10 @@ pub struct RunMeta {
     pub ended_at: Option<i64>,
     /// Combined raw byte count, when finalized.
     pub raw_bytes: Option<i64>,
+    /// Output-cap detail, when the supervisor's cap ended the run
+    /// (VAL-EXEC-008; additive, `schema_version` stays 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_limit: Option<RawLimit>,
     /// Lifecycle status (see [`MetaStatus`]).
     pub status: MetaStatus,
     /// Outcome tallies, when finalized.

@@ -69,6 +69,7 @@ fn seed(store: &Store, dir: &std::path::Path, s: Seed) -> RunId {
                 totals: Some(Totals::default()),
                 ended_at: Some(s.started_at + 10),
                 raw_bytes: s.raw_bytes,
+                raw_limit: None,
             },
         ),
         "seed complete",

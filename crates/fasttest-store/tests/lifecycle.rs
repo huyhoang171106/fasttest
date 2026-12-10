@@ -22,7 +22,75 @@ fn completion(scope_kind: ScopeKind) -> Completion {
         }),
         ended_at: None,
         raw_bytes: Some(42),
+        raw_limit: None,
     }
+}
+
+/// VAL-EXEC-008 (additive `meta.json` field): the output-cap detail a
+/// capped run recorded must survive `complete_run` -> `meta.json` ->
+/// read and `reindex`, so a later session (MCP `get_run_status`,
+/// `export`) renders the same limit the producing run reported.
+#[test]
+fn raw_limit_round_trips_through_meta_and_reindex() {
+    let tmp = TempDir::new("rawlimit");
+    let dir = tmp.join("state");
+    let store = must(Store::open_writer(&dir), "open");
+    let run_id = must(store.begin_run(new_run()), "begin run");
+    let limit = fasttest_store::RawLimit {
+        reason: "max_raw_bytes".to_owned(),
+        cap_bytes: 2 * 1024 * 1024,
+        overshoot_bytes: 197_902_848,
+        truncated: true,
+        after_exit: true,
+    };
+    must(
+        store.complete_run(
+            &run_id,
+            Completion {
+                raw_limit: Some(limit.clone()),
+                ..completion(ScopeKind::Full)
+            },
+        ),
+        "complete",
+    );
+    let meta = must(store.meta(&run_id), "meta").unwrap_or_else(|| panic!("meta missing"));
+    assert_eq!(
+        meta.raw_limit.as_ref(),
+        Some(&limit),
+        "meta.json carries the limit"
+    );
+
+    // Reindex rebuilds every row from meta.json alone; the limit
+    // survives because it lives in the self-contained record.
+    must(Store::reindex(&dir), "reindex");
+    let reopened = must(Store::open_writer(&dir), "reopen");
+    let meta = must(reopened.meta(&run_id), "meta after reindex")
+        .unwrap_or_else(|| panic!("meta missing after reindex"));
+    assert_eq!(
+        meta.raw_limit.as_ref(),
+        Some(&limit),
+        "reindex keeps the recorded limit"
+    );
+
+    // A run that ended on its own records no limit at all (the field
+    // is omitted, so existing meta.json readers see no change).
+    let plain_id = must(reopened.begin_run(new_run()), "begin plain");
+    must(
+        reopened.complete_run(&plain_id, completion(ScopeKind::Full)),
+        "complete plain",
+    );
+    let plain_meta = must(reopened.meta(&plain_id), "plain meta")
+        .unwrap_or_else(|| panic!("plain meta missing"));
+    assert_eq!(plain_meta.raw_limit, None);
+    let raw_json = must(
+        std::fs::read(dir.join("runs").join(plain_id.as_str()).join("meta.json")),
+        "read plain meta json",
+    );
+    let text = String::from_utf8_lossy(&raw_json);
+    assert!(
+        !text.contains("raw_limit"),
+        "an uncapped run's meta.json omits raw_limit (additive field)"
+    );
 }
 
 #[test]

@@ -89,6 +89,7 @@ fn seed(dir: &std::path::Path) -> (fasttest_core::RunId, Vec<u8>) {
                 }),
                 ended_at: Some(1_700_000_000_000),
                 raw_bytes: Some(10),
+                raw_limit: None,
             },
         ),
         "complete",

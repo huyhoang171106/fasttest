@@ -31,7 +31,7 @@ use fasttest_exec::{
     execute,
 };
 use fasttest_store::{
-    Completion, NewRun, OccurrenceRecord, PreparedStateDir, RecordGroup, ResultRecord,
+    Completion, NewRun, OccurrenceRecord, PreparedStateDir, RawLimit, RecordGroup, ResultRecord,
     StateDirRequest, Store, StoreError, Totals, new_run_id, prepare_state_dir,
 };
 
@@ -388,6 +388,11 @@ pub struct RunOutcome {
     /// `--strategy failed-first` phase records (P6), rendered as
     /// `data.strategy.phases` when non-empty. Empty for plain runs.
     pub strategy_phases: Vec<serde_json::Value>,
+    /// Output-cap detail when the supervisor's `max_raw_bytes` (or
+    /// `statvfs` floor) ended the run (VAL-EXEC-008; additive,
+    /// `schema_version` stays 1). `None` for runs that ended on
+    /// their own.
+    pub raw_limit: Option<RawLimit>,
 }
 
 /// Redact one group's free-text fields in place before it is
@@ -771,7 +776,7 @@ fn execute_core(
         store.record_manifest(run_id, &entries)?;
     }
 
-    let (mut result, mut plugin_loaded) = execute_and_parse(
+    let (mut result, mut plugin_loaded, mut raw_limit) = execute_and_parse(
         req.adapter.parser(),
         &effective_spec,
         run_dir,
@@ -796,7 +801,7 @@ fn execute_core(
         );
         if plugin::failure_signature(framework, files, &raw) {
             plugin::clean_run_outputs(run_dir);
-            let (r2, loaded2) = execute_and_parse(
+            let (r2, loaded2, limit2) = execute_and_parse(
                 req.adapter.parser(),
                 spec,
                 run_dir,
@@ -806,6 +811,7 @@ fn execute_core(
             )?;
             result = r2;
             plugin_loaded = loaded2;
+            raw_limit = limit2;
             plugin_failed_warn = true;
         }
     }
@@ -818,7 +824,7 @@ fn execute_core(
         let dspec = na.doctest_command(root, req.timeout, req.max_raw_bytes);
         static CARGO_PARSER: fasttest_core::adapters::cargo::CargoParser =
             fasttest_core::adapters::cargo::CargoParser;
-        let (dresult, _) = execute_and_parse_inner(
+        let (dresult, _, dlimit) = execute_and_parse_inner(
             &CARGO_PARSER,
             &dspec,
             &phase_dir,
@@ -826,6 +832,9 @@ fn execute_core(
             req.detection.invocation,
             req.idle_timeout,
         )?;
+        if raw_limit.is_none() {
+            raw_limit = dlimit;
+        }
         result = fasttest_core::merge_doctest_results(result, dresult);
     }
 
@@ -922,6 +931,7 @@ fn execute_core(
             totals: Some(totals),
             ended_at: None,
             raw_bytes: Some(raw_bytes),
+            raw_limit: raw_limit.clone(),
         },
     )?;
 
@@ -1089,6 +1099,7 @@ fn execute_core(
         scope: req.scope.clone(),
         tree_hash,
         strategy_phases: Vec::new(),
+        raw_limit,
     })
 }
 
@@ -1243,8 +1254,9 @@ pub fn collect_secrets(cfg: &Config) -> Vec<String> {
 }
 
 /// Execute one spec into `run_dir` and parse with `parser`.
-/// Returns the parse result plus whether a reporter plugin's
-/// `hello` record was seen (V1 `plugin_loaded`, ADR-017).
+/// Returns the parse result, whether a reporter plugin's `hello`
+/// record was seen (V1 `plugin_loaded`, ADR-017), and the output-cap
+/// detail when the supervisor's cap ended the run (VAL-EXEC-008).
 fn execute_and_parse(
     parser: &'static dyn fasttest_core::Parser,
     spec: &CommandSpec,
@@ -1252,7 +1264,7 @@ fn execute_and_parse(
     root: &Path,
     invocation: InvocationKind,
     idle_timeout: Option<Duration>,
-) -> Result<(ParseResult, bool), ServiceError> {
+) -> Result<(ParseResult, bool, Option<RawLimit>), ServiceError> {
     execute_and_parse_inner(parser, spec, run_dir, root, invocation, idle_timeout)
 }
 
@@ -1285,7 +1297,7 @@ fn execute_and_parse_inner(
     root: &Path,
     invocation: InvocationKind,
     idle_timeout: Option<Duration>,
-) -> Result<(ParseResult, bool), ServiceError> {
+) -> Result<(ParseResult, bool, Option<RawLimit>), ServiceError> {
     let token = CancelToken::new();
     // Idle timeout (ADR-021): the supervisor reports byte growth on
     // its poll cadence; when neither stream grows for the idle
@@ -1352,7 +1364,14 @@ fn execute_and_parse_inner(
         // scrutiny follow-up to VAL-COVISO-006).
         result.warnings.push("cgroup_capture_failed".to_owned());
     }
-    Ok((result, plugin_loaded))
+    let raw_limit = outcome.limit_reason.map(|reason| RawLimit {
+        reason: reason.as_str().to_owned(),
+        cap_bytes: spec.max_raw_bytes,
+        overshoot_bytes: outcome.overshoot_bytes,
+        truncated: outcome.raw_truncated,
+        after_exit: outcome.output_limit_after_exit,
+    });
+    Ok((result, plugin_loaded, raw_limit))
 }
 
 // ---------------------------------------------------------------------------
