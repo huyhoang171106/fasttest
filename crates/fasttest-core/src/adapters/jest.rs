@@ -133,7 +133,7 @@ impl crate::adapters::Parser for JestParser {
         };
         let (mut candidate, mut agreement) =
             ExitPolicy::Vitest.assess(ctx.exit, ctx.invocation, facts);
-        if zero_tests && matches!(ctx.exit, ExitInfo::Code(_)) {
+        if zero_tests && !incomplete && matches!(ctx.exit, ExitInfo::Code(0 | 1)) {
             candidate = Verdict::NoTests;
             agreement = ExitAgreement::Agrees;
         }

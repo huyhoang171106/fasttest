@@ -1284,3 +1284,58 @@ fn rerun_rejects_dash_leading_test_ids() {
     );
     fx.cleanup();
 }
+
+/// Perf regression: one `run` spawns the tool version probe once.
+/// `scope_key` and `env_fp` both need the tool identity; computing
+/// it per use spawned `cargo --version` (or `vitest --version`,
+/// ~60 ms of node startup) twice per run.
+#[test]
+fn run_spawns_tool_version_probe_once() {
+    for (tag, extra) in [("probe-full", None), ("probe-affected", Some("--affected"))] {
+        let fx = Fixture::new(tag);
+        fx.write(
+            "bin/cargo",
+            "#!/bin/sh\nif [ \"$1\" = --version ]; then echo probe >> \"$PROBE_LOG\"; echo 'cargo 1.0.0'; exit 0; fi\nexit 101\n",
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(
+                fx.dir.join("bin/cargo"),
+                std::fs::Permissions::from_mode(0o755),
+            )
+            .ex("chmod fake cargo");
+        }
+        let log = fx.dir.join("probe.log");
+        let path_env = format!(
+            "{}:{}",
+            fx.dir.join("bin").display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let state = fx.state.to_string_lossy().into_owned();
+        let root = fx.dir.to_string_lossy().into_owned();
+        let mut args = vec![
+            "run",
+            "--state-dir",
+            &state,
+            "--root",
+            &root,
+            "--runner",
+            "cargo",
+            "--json",
+        ];
+        args.extend(extra);
+        let log_str = log.to_string_lossy().into_owned();
+        fx.run(
+            &args,
+            &fx.dir,
+            &[("PATH", &path_env), ("PROBE_LOG", &log_str)],
+        );
+        let probes = std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .count();
+        assert_eq!(probes, 1, "{tag}: version probe spawned {probes} times");
+        fx.cleanup();
+    }
+}

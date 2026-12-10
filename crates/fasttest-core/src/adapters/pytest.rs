@@ -842,6 +842,79 @@ fn text_fallback(
                 i = j;
                 continue;
             }
+            if let Some(rest) = line
+                .trim()
+                .strip_prefix("ImportError while loading conftest ")
+            {
+                let conftest = rest
+                    .trim()
+                    .trim_end_matches('.')
+                    .trim_matches('\'')
+                    .trim_matches('"')
+                    .to_owned();
+                let mut body: Vec<String> = vec![line.trim().to_owned()];
+                let mut j = i + 1;
+                let body_start = *start;
+                let mut body_end = *end;
+                let mut last_site: Option<Site> = None;
+                let mut root_err: Option<String> = None;
+                while j < lines.len() && body.len() < 40 {
+                    let l = lines[j].0.trim_end();
+                    if l.starts_with("====") || l.starts_with("ERROR ") {
+                        break;
+                    }
+                    body_end = lines[j].2;
+                    let trimmed = l.trim();
+                    if let Some(e_msg) = trimmed
+                        .strip_prefix("E   ")
+                        .or_else(|| trimmed.strip_prefix("E\t"))
+                    {
+                        root_err = Some(e_msg.trim().to_owned());
+                    } else if let Some((f, rest_line)) = trimmed.split_once(':')
+                        && let Some(line_str) = rest_line.split(':').next()
+                        && let Ok(line_num) = line_str.parse::<u32>()
+                        && !f.is_empty()
+                        && !f.contains(' ')
+                    {
+                        last_site = Some(Site {
+                            file: f.to_owned(),
+                            line: line_num,
+                            col: None,
+                            symbol: None,
+                        });
+                    }
+                    body.push(l.to_owned());
+                    j += 1;
+                }
+                let error_type = root_err
+                    .as_deref()
+                    .and_then(derive_error_type)
+                    .or_else(|| Some("ImportError".to_owned()));
+                let message = match &root_err {
+                    Some(e) => format!(
+                        "{e} (while loading conftest '{conftest}')\n{}",
+                        body.join("\n")
+                    ),
+                    None => body.join("\n"),
+                };
+                diagnostics.push(Diagnostic {
+                    origin: Origin::Collection,
+                    kind: DiagKind::CollectionError,
+                    test: None,
+                    error_type,
+                    message: cap_message(message),
+                    site: last_site,
+                    frames: Vec::new(),
+                    raw_span: Some(RawSpan {
+                        stream,
+                        start: body_start,
+                        end: body_end,
+                    }),
+                    evidence: parsed_evidence(),
+                });
+                i = j;
+                continue;
+            }
             i += 1;
         }
     }
@@ -1009,5 +1082,34 @@ mod tests {
         let r = p.parse(&mut so, &mut se, &ctx(ExitInfo::Cancelled));
         assert_eq!(r.candidate_verdict, Verdict::Interrupted);
         assert_eq!(r.min_evidence, Evidence::Parsed);
+    }
+
+    #[test]
+    fn conftest_import_error_emits_collection_diagnostic_with_site() {
+        let p = PytestParser;
+        let stderr = b"ImportError while loading conftest '/tmp/repo/tests/conftest.py'.\n\
+tests/conftest.py:5: in <module>\n\
+    from tests.base import Blog\n\
+tests/base.py:10: in <module>\n\
+    import simplejson\n\
+E   ModuleNotFoundError: No module named 'simplejson'\n";
+        let mut so = std::io::Cursor::new(Vec::new());
+        let mut se = std::io::Cursor::new(stderr.to_vec());
+        let r = p.parse(&mut so, &mut se, &ctx(ExitInfo::Code(4)));
+        assert_eq!(r.diagnostics.len(), 1, "{r:?}");
+        let d = &r.diagnostics[0];
+        assert_eq!(d.origin, Origin::Collection);
+        assert_eq!(d.kind, DiagKind::CollectionError);
+        assert_eq!(d.error_type.as_deref(), Some("ModuleNotFoundError"));
+        assert!(
+            d.message.contains("No module named 'simplejson'"),
+            "{}",
+            d.message
+        );
+        let Some(site) = d.site.as_ref() else {
+            panic!("site extracted");
+        };
+        assert_eq!(site.file, "tests/base.py");
+        assert_eq!(site.line, 10);
     }
 }

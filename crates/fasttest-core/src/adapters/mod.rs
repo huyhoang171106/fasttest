@@ -529,6 +529,7 @@ pub fn synthesize_contradictions(result: &mut ParseResult, stderr_tail: &str) {
         }
         t[s..].to_owned()
     };
+    let headline = stderr_headline(&tail);
     let synth = match &result.exit_agreement {
         ExitAgreement::Contradicts(Contradiction::NonZeroExitWithoutParsedFailures)
             if !has_failure_diagnostic =>
@@ -540,8 +541,10 @@ pub fn synthesize_contradictions(result: &mut ParseResult, stderr_tail: &str) {
                 error_type: Some("nonzero_exit_without_parsed_failures".to_owned()),
                 message: cap_message(if tail.is_empty() {
                     "nonzero exit without parsed failures".to_owned()
+                } else if tail.trim() == headline {
+                    format!("nonzero exit without parsed failures; stderr tail: {headline}")
                 } else {
-                    format!("nonzero exit without parsed failures; stderr tail:\n{tail}")
+                    format!("nonzero exit without parsed failures; stderr tail: {headline}\n{tail}")
                 }),
                 site: None,
                 frames: Vec::new(),
@@ -557,9 +560,13 @@ pub fn synthesize_contradictions(result: &mut ParseResult, stderr_tail: &str) {
                 error_type: Some("crash".to_owned()),
                 message: cap_message(if tail.is_empty() {
                     format!("killed by signal {signal} not sent by fasttest (possible OOM)")
+                } else if tail.trim() == headline {
+                    format!(
+                        "killed by signal {signal} not sent by fasttest (possible OOM); stderr tail: {headline}"
+                    )
                 } else {
                     format!(
-                        "killed by signal {signal} not sent by fasttest (possible OOM); stderr tail:\n{tail}"
+                        "killed by signal {signal} not sent by fasttest (possible OOM); stderr tail: {headline}\n{tail}"
                     )
                 }),
                 site: None,
@@ -587,6 +594,31 @@ pub fn synthesize_contradictions(result: &mut ParseResult, stderr_tail: &str) {
 pub fn stderr_tail(bytes: &[u8], max: usize) -> String {
     let start = bytes.len().saturating_sub(max);
     String::from_utf8_lossy(&bytes[start..]).into_owned()
+}
+
+/// Extract a single-line headline from a stderr tail so CLI renderers
+/// that display only the first line of `Diagnostic.message` still show
+/// the actionable error (preferring an `error:`/`fatal:`/`panic:` line,
+/// falling back to the last non-empty line).
+fn stderr_headline(tail: &str) -> &str {
+    let mut last_non_empty = "";
+    let mut preferred: Option<&str> = None;
+    for line in tail.lines() {
+        let t = line.trim();
+        if t.is_empty() {
+            continue;
+        }
+        last_non_empty = t;
+        let lower = t.to_ascii_lowercase();
+        if lower.starts_with("error:")
+            || lower.starts_with("fatal:")
+            || lower.contains("panic:")
+            || lower.starts_with("go: ")
+        {
+            preferred = Some(t);
+        }
+    }
+    preferred.unwrap_or(last_non_empty)
 }
 
 /// Retried-then-passed guard (VAL-CORE-007, false-green stop rule).
@@ -767,4 +799,36 @@ pub fn min_evidence_of(diags: &[Diagnostic], fallback: Evidence) -> Evidence {
         m = m.min(d.evidence.minimum());
     }
     m
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Contradiction;
+
+    #[test]
+    fn synthesize_contradictions_puts_stderr_headline_on_first_line() {
+        let mut res = ParseResult {
+            diagnostics: Vec::new(),
+            outcomes: Vec::new(),
+            totals: TestTotals::default(),
+            candidate_verdict: Verdict::Failed,
+            exit_agreement: ExitAgreement::Contradicts(
+                Contradiction::NonZeroExitWithoutParsedFailures,
+            ),
+            min_evidence: Evidence::Structured,
+            doctests_complete: true,
+            incomplete: false,
+            warnings: Vec::new(),
+            lint_warnings: 0,
+        };
+        let stderr = "warning: failed to write cache\nerror: failed to open `/home/x/.cargo/a.crate`\nCaused by:\n  Read-only file system (os error 30)\n";
+        synthesize_contradictions(&mut res, stderr);
+        assert_eq!(res.diagnostics.len(), 1);
+        let first_line = res.diagnostics[0].message.lines().next().unwrap_or("");
+        assert!(
+            first_line.contains("error: failed to open"),
+            "first line must contain actionable stderr headline, got: {first_line:?}"
+        );
+    }
 }

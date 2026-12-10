@@ -209,10 +209,10 @@ impl crate::adapters::Parser for GenericParser {
         // (derive turns heuristic evidence + Wrap scope into
         // exit 7 — never verified).
         if ctx.exit == ExitInfo::Code(0) {
-            if diagnostics.is_empty() {
+            if diagnostics.is_empty() && !incomplete {
                 candidate = Verdict::Passed;
                 agreement = ExitAgreement::Agrees;
-            } else {
+            } else if !diagnostics.is_empty() {
                 candidate = Verdict::Failed;
                 agreement = ExitAgreement::Contradicts(Contradiction::ZeroExitWithParsedFailures);
             }

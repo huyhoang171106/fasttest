@@ -91,21 +91,48 @@ fn patterns() -> &'static Patterns {
     })
 }
 
+fn strip_root_prefix(text: &str, root: &str) -> String {
+    let root = root.trim_end_matches('/');
+    if root.is_empty() {
+        return text.to_owned();
+    }
+    let with_slash = format!("{root}/");
+    let mut out = text.replace(&with_slash, "");
+    // Only strip bare `root` when followed by a path/token boundary
+    // (never turn `/apple` into `le` when `root == "/app"`).
+    let mut result = String::with_capacity(out.len());
+    let bytes = out.as_bytes();
+    let mut i = 0;
+    while let Some(pos) = out[i..].find(root) {
+        let abs = i + pos;
+        let after = abs + root.len();
+        let next_is_boundary = bytes.get(after).is_none_or(|&b| {
+            b.is_ascii_whitespace() || matches!(b, b':' | b'\'' | b'"' | b')' | b']' | b',' | b';')
+        });
+        result.push_str(&out[i..abs]);
+        if !next_is_boundary {
+            result.push_str(root);
+        }
+        i = after;
+    }
+    result.push_str(&out[i..]);
+    out = result;
+    out
+}
+
 fn apply_volatile(text: &str, root_prefix: Option<&str>) -> String {
     let p = patterns();
     let mut out = text.to_owned();
-    // Repo-absolute prefix first: relativize before other patterns
-    // can see (and partially mask) the path.
-    if let Some(root) = root_prefix
-        && !root.is_empty()
-    {
-        let with_slash = format!("{root}/");
-        out = out.replace(&with_slash, "");
-        out = out.replace(root, "");
-    }
+    // Strip ANSI escapes first so colored paths relativize cleanly.
     out = p.ansi_osc.replace_all(&out, "").into_owned();
     out = p.ansi_csi.replace_all(&out, "").into_owned();
     out = p.ansi_esc_other.replace_all(&out, "").into_owned();
+    // Repo-absolute prefix before other patterns can partially mask it.
+    if let Some(root) = root_prefix
+        && !root.is_empty()
+    {
+        out = strip_root_prefix(&out, root);
+    }
     out = p.uuid.replace_all(&out, VOLATILE_TOKEN).into_owned();
     out = p.iso_ts.replace_all(&out, VOLATILE_TOKEN).into_owned();
     out = p.epoch.replace_all(&out, VOLATILE_TOKEN).into_owned();

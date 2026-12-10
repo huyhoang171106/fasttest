@@ -520,7 +520,7 @@ pub fn failures(
     if page_size == 0 {
         page_size = 1;
     }
-    let start = (page - 1) * page_size;
+    let start = page.saturating_sub(1).saturating_mul(page_size);
     let page_views: Vec<serde_json::Value> = if start >= total {
         Vec::new()
     } else {
@@ -1195,6 +1195,7 @@ pub fn plan(
             max_changed_ratio: cfg.max_changed_ratio,
         },
         extra_env: cfg.redact_env_allowlist.clone(),
+        tool: crate::select::tool_identity(&canonical, framework),
     };
     let outcome = crate::select::compute_selection(&input, &metas);
     let scope = outcome.selection.scope_json();
@@ -1818,7 +1819,10 @@ pub fn rerun(req: &RerunRequest) -> Result<RunOutcome, ServiceError> {
     }
     run_req.extra_warnings = extra_warnings;
     apply_spec_overrides(&mut spec, &run_req);
-    execute_core(&run_req, &store, &prepared, &root, &run_dir, &run_id, &spec)
+    let mut prof = super::profile::Profiler::from_env();
+    execute_core(
+        &run_req, &store, &prepared, &root, &run_dir, &run_id, &spec, &mut prof,
+    )
 }
 
 #[cfg(test)]

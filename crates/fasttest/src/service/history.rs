@@ -105,11 +105,23 @@ pub fn annotate_groups(
     run_id: &RunId,
     groups: &mut [AmbGroup],
 ) -> Result<(), ServiceError> {
+    if groups.is_empty() {
+        return Ok(());
+    }
+    let mut flaky_cache: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
+    let mut reg_cache: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
+    let mut fp_cache: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
     for group in groups.iter_mut() {
         let fp_stable = group.group.fp_stable.as_str().to_owned();
-        group.is_new = is_new_group(store, run_id, &fp_stable)?;
+        group.is_new = if let Some(&v) = fp_cache.get(&fp_stable) {
+            v
+        } else {
+            let v = is_new_group(store, run_id, &fp_stable)?;
+            fp_cache.insert(fp_stable, v);
+            v
+        };
         // Distinct tests attached to this group.
-        let mut tests: Vec<TestId> = Vec::new();
+        let mut tests: Vec<(String, TestId)> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
         let mut collect = |t: &TestId| {
             let key = format!(
@@ -120,8 +132,8 @@ pub fn annotate_groups(
                 t.name,
                 t.params
             );
-            if seen.insert(key) {
-                tests.push(t.clone());
+            if seen.insert(key.clone()) {
+                tests.push((key, t.clone()));
             }
         };
         for occ in &group.occurrences {
@@ -134,12 +146,28 @@ pub fn annotate_groups(
         }
         group.is_flaky = false;
         group.is_regression = false;
-        for test in &tests {
-            if is_flaky_test_at(store, test, run_id)? {
+        for (key, test) in &tests {
+            let flaky = if let Some(&v) = flaky_cache.get(key) {
+                v
+            } else {
+                let v = is_flaky_test_at(store, test, run_id)?;
+                flaky_cache.insert(key.clone(), v);
+                v
+            };
+            if flaky {
                 group.is_flaky = true;
             }
-            if !group.is_regression && is_regression_test(store, root, run_id, test)? {
-                group.is_regression = true;
+            if !group.is_regression {
+                let reg = if let Some(&v) = reg_cache.get(key) {
+                    v
+                } else {
+                    let v = is_regression_test(store, root, run_id, test)?;
+                    reg_cache.insert(key.clone(), v);
+                    v
+                };
+                if reg {
+                    group.is_regression = true;
+                }
             }
         }
     }

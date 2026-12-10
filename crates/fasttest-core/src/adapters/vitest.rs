@@ -77,7 +77,11 @@ pub fn parse_stack_frames(message: &str, root: &str) -> Vec<Frame> {
 /// `path:line:col` or `path:line` at the start of a stack-frame
 /// tail (the tail may continue with `)` etc.).
 fn parse_stack_location(rest: &str) -> Option<(String, u32, Option<u32>)> {
-    let rest = rest.trim_end_matches(')');
+    let rest = if let Some((_, inner)) = rest.rsplit_once('(') {
+        inner.trim_end_matches(')')
+    } else {
+        rest.trim_end_matches(')')
+    };
     // Last two colon segments must be numbers (line, col).
     let mut segs: Vec<&str> = rest.rsplitn(3, ':').collect();
     segs.reverse();
@@ -205,7 +209,7 @@ impl crate::adapters::Parser for VitestParser {
             flaky: totals.flaky,
         };
         let (mut candidate, mut agreement) = POLICY.assess(ctx.exit, ctx.invocation, facts);
-        if zero_tests && matches!(ctx.exit, ExitInfo::Code(_)) {
+        if zero_tests && !incomplete && matches!(ctx.exit, ExitInfo::Code(0 | 1)) {
             candidate = Verdict::NoTests;
             agreement = ExitAgreement::Agrees;
         }

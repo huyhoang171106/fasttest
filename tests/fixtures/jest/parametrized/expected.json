@@ -4,17 +4,30 @@
     {
       "error_type": null,
       "evidence": {
-        "frames": "parsed",
-        "location": "parsed",
+        "frames": "structured",
+        "location": "structured",
         "message": "structured",
         "outcome": "structured"
       },
-      "frames": [],
+      "frames": [
+        {
+          "col": 52,
+          "file": "$PROJ/js/probe.test.js",
+          "func": null,
+          "line": 6,
+          "origin": "unknown"
+        }
+      ],
       "kind": "test_failure",
       "message": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 7\nReceived: 6\n    at toBe ($PROJ/js/probe.test.js:6:52)\n    at Object.<anonymous> (/tmp/fasttest-t2/js1/node_modules/jest-each/build/bind.js:81:13)\n    at Promise.then.completed (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:316:40)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at _runTest (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:252:3)\n    at _runTestsForDescribeBlock (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:126:9)\n    at run (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (/tmp/fasttest-t2/js1/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (/tmp/fasttest-t2/js1/node_modules/jest-runner/build/runTest.js:444:34)",
       "origin": "test",
       "raw_span": null,
-      "site": null,
+      "site": {
+        "col": 52,
+        "file": "$PROJ/js/probe.test.js",
+        "line": 6,
+        "symbol": null
+      },
       "test": {
         "ecosystem": "js",
         "file": "$PROJ/js/probe.test.js",
@@ -30,7 +43,7 @@
   "incomplete": false,
   "invocation": "test",
   "lint_warnings": 0,
-  "min_evidence": "parsed",
+  "min_evidence": "structured",
   "outcomes": [
     {
       "outcome": "passed",

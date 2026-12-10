@@ -479,7 +479,12 @@ impl crate::adapters::Parser for CargoParser {
         // no parsed failures (or an unsent-signal kill) gets a
         // synthetic harness/crash diagnostic carrying the stderr
         // tail. Clippy delegates here, so both paths are covered.
-        synthesize_contradictions(&mut result, &stderr_tail(&err_bytes, 8192));
+        let tail = if err_bytes.is_empty() {
+            stderr_tail(&out_bytes, 8192)
+        } else {
+            stderr_tail(&err_bytes, 8192)
+        };
+        synthesize_contradictions(&mut result, &tail);
         result
     }
 }

@@ -18,10 +18,21 @@ pub const MIN_SECRET_LEN: usize = 8;
 fn is_secret_name(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     [
-        "token", "secret", "key", "passw", "auth", "cred", "session", "cookie",
+        "token",
+        "secret",
+        "key",
+        "passw",
+        "auth",
+        "cred",
+        "session",
+        "cookie",
+        "dsn",
+        "database_url",
     ]
     .iter()
     .any(|m| n.contains(m))
+        || n.ends_with("_pass")
+        || n.ends_with("_pwd")
 }
 
 /// Collect env secret values: names matching
@@ -45,15 +56,22 @@ fn shape_patterns() -> &'static [Regex] {
     static PATTERNS: std::sync::OnceLock<Vec<Regex>> = std::sync::OnceLock::new();
     PATTERNS.get_or_init(|| {
         [
-            r"ghp_[A-Za-z0-9]{20,}",
+            r"gh[opusr]_[A-Za-z0-9]{20,}",
             r"github_pat_[A-Za-z0-9_]{20,}",
+            r"(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}",
             r"sk-[A-Za-z0-9_-]{8,}",
-            r"\bAKIA[0-9A-Z]{16}\b",
+            r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b",
+            r"\bAIza[0-9A-Za-z_-]{35}\b",
+            r"\bglpat-[A-Za-z0-9_-]{20,}\b",
+            r"\bnpm_[A-Za-z0-9]{20,}\b",
+            r"\bpypi-[A-Za-z0-9_-]{20,}\b",
             r"xox[abprs]-[A-Za-z0-9-]{10,}",
             r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b",
-            r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----",
-            r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
-            r"(?i)\bBearer\s+\S+",
+            r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----",
+            r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----",
+            r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+",
+            r"(?i)\bBasic\s+[A-Za-z0-9+/]{8,}={0,2}",
+            r"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s/:@]+:[^\s/@]+@",
         ]
         .iter()
         .map(|p| crate::distill::mask::static_regex(p))
@@ -95,18 +113,28 @@ fn collect_spans(text: &str, secrets: &[String], extra_patterns: &[&str]) -> Vec
             });
         }
     }
+    thread_local! {
+        static EXTRA_RE_CACHE: std::cell::RefCell<std::collections::HashMap<String, Option<Regex>>> =
+            std::cell::RefCell::new(std::collections::HashMap::new());
+    }
     for pat in extra_patterns {
         // Invalid config patterns are skipped, never a panic.
-        if let Ok(re) = Regex::new(pat) {
-            for m in re.find_iter(text) {
-                if m.start() < m.end() {
-                    spans.push(Span {
-                        start: m.start(),
-                        end: m.end(),
-                    });
+        EXTRA_RE_CACHE.with(|cache| {
+            let mut map = cache.borrow_mut();
+            let entry = map
+                .entry((*pat).to_owned())
+                .or_insert_with(|| Regex::new(pat).ok());
+            if let Some(re) = entry {
+                for m in re.find_iter(text) {
+                    if m.start() < m.end() {
+                        spans.push(Span {
+                            start: m.start(),
+                            end: m.end(),
+                        });
+                    }
                 }
             }
-        }
+        });
     }
     spans.sort_by_key(|s| (s.start, std::cmp::Reverse(s.end)));
     // Merge overlaps, keeping the longest span at each start.
@@ -144,7 +172,7 @@ pub fn redact_text(text: &str, secrets: &[String], extra_patterns: &[&str]) -> S
 }
 
 /// Bytes of padding widened on each side of a raw read (ADR-012).
-const WIDEN_PAD: usize = 512;
+const WIDEN_PAD: usize = 4096;
 
 fn line_start(bytes: &[u8], mut idx: usize) -> usize {
     if idx > bytes.len() {
@@ -198,9 +226,10 @@ pub fn redact_range(
     }
     redacted.push_str(&window[cursor..]);
 
-    // Map an original-window cut to a redacted-window cut.
-    let cut_start_orig = start - win_start;
-    let cut_end_orig = end - win_start;
+    // Map raw byte offsets into `window` (lossy UTF-8) coordinates so
+    // invalid UTF-8 bytes in the prefix never shift the slice.
+    let cut_start_orig = String::from_utf8_lossy(&raw[win_start..start]).len();
+    let cut_end_orig = String::from_utf8_lossy(&raw[win_start..end]).len();
     let map_cut = |orig: usize, is_start: bool| -> usize {
         let mut delta: isize = 0;
         for &(os, oe, rs, re) in &placed {
@@ -213,8 +242,17 @@ pub fn redact_range(
             }
             delta += re as isize - rs as isize - (oe - os) as isize;
         }
-        let mapped = orig as isize + delta;
-        mapped.clamp(0, redacted.len() as isize) as usize
+        let mut mapped = (orig as isize + delta).clamp(0, redacted.len() as isize) as usize;
+        if is_start {
+            while mapped < redacted.len() && !redacted.is_char_boundary(mapped) {
+                mapped += 1;
+            }
+        } else {
+            while mapped > 0 && !redacted.is_char_boundary(mapped) {
+                mapped -= 1;
+            }
+        }
+        mapped
     };
     let rs = map_cut(cut_start_orig, true);
     let re = map_cut(cut_end_orig, false);

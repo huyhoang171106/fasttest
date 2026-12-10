@@ -1,0 +1,371 @@
+{
+  "n": 52,
+  "false_greens": 0,
+  "upper_bound_95": 0.0577,
+  "results": [
+    {
+      "mutation": "leaf_0_edit",
+      "eco": "cargo",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "leaf_1_edit",
+      "eco": "cargo",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "leaf_2_edit",
+      "eco": "cargo",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "core_edit",
+      "eco": "cargo",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "core_panic",
+      "eco": "cargo",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "syntax_error",
+      "eco": "cargo",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "new_failing_test",
+      "eco": "cargo",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "env_rustflags",
+      "eco": "cargo",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "cli_flag_bad",
+      "eco": "cargo",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "cargo_toml_edit",
+      "eco": "cargo",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "build_rs_panic",
+      "eco": "cargo",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "lockfile_corrupt",
+      "eco": "cargo",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "fixture_edit",
+      "eco": "cargo",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "hidden_test_file",
+      "eco": "cargo",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "core_return_zero",
+      "eco": "cargo",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "core_return_neg",
+      "eco": "cargo",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "leaf_0_assert_false",
+      "eco": "cargo",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "leaf_1_assert_false",
+      "eco": "cargo",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "leaf_0_edit",
+      "eco": "pytest",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "leaf_1_edit",
+      "eco": "pytest",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "leaf_2_edit",
+      "eco": "pytest",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "core_edit",
+      "eco": "pytest",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "syntax_error",
+      "eco": "pytest",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "new_failing_test",
+      "eco": "pytest",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "conftest_error",
+      "eco": "pytest",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "env_addopts",
+      "eco": "pytest",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "cli_flag_k",
+      "eco": "pytest",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "clock_fail",
+      "eco": "pytest",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "core_zero",
+      "eco": "pytest",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "core_raise",
+      "eco": "pytest",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "test_0_fail",
+      "eco": "pytest",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "test_1_fail",
+      "eco": "pytest",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "test_2_fail",
+      "eco": "pytest",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "pytest_ini_bad",
+      "eco": "pytest",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "pyproject_bad",
+      "eco": "pytest",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "fixture_json_fail",
+      "eco": "pytest",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "leaf_0_edit",
+      "eco": "go",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "leaf_1_edit",
+      "eco": "go",
+      "gt_failed": false,
+      "ft_green": true,
+      "false_green": false
+    },
+    {
+      "mutation": "leaf_2_edit",
+      "eco": "go",
+      "gt_failed": false,
+      "ft_green": true,
+      "false_green": false
+    },
+    {
+      "mutation": "core_edit",
+      "eco": "go",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "syntax_error",
+      "eco": "go",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "new_failing_test",
+      "eco": "go",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "cli_flag_bad",
+      "eco": "go",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "env_goflags",
+      "eco": "go",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "core_zero",
+      "eco": "go",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "core_panic",
+      "eco": "go",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "pkg0_fail",
+      "eco": "go",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "pkg1_fail",
+      "eco": "go",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "pkg2_fail",
+      "eco": "go",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "go_mod_bad",
+      "eco": "go",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "clock_fail",
+      "eco": "go",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    },
+    {
+      "mutation": "random_fail",
+      "eco": "go",
+      "gt_failed": true,
+      "ft_green": false,
+      "false_green": false
+    }
+  ]
+}

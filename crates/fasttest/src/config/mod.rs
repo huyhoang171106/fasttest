@@ -147,7 +147,13 @@ pub fn parse_duration(s: &str) -> Option<Duration> {
         return None;
     }
     let secs: u64 = num.parse().ok()?;
-    Some(Duration::from_secs(secs.checked_mul(mult)?))
+    let total = secs.checked_mul(mult)?;
+    // Cap at 1 year so `Instant::now() + duration` can never overflow.
+    const MAX_DURATION_SECS: u64 = 365 * 86_400;
+    if total > MAX_DURATION_SECS {
+        return None;
+    }
+    Some(Duration::from_secs(total))
 }
 
 /// Parse a size: plain bytes, or `64KiB` / `64MiB` / `1GiB` /
@@ -569,6 +575,12 @@ fn apply_file(
             cfg.redact_extra_patterns = list;
         }
         if let Some(list) = get_strings(t, "env_allowlist", "redact")? {
+            if !trusted {
+                return Err(err_code(
+                    "config_untrusted",
+                    "redact.env_allowlist is not allowed in repo fasttest.toml",
+                ));
+            }
             cfg.redact_env_allowlist = list;
         }
     }
@@ -581,6 +593,12 @@ fn apply_file(
             let rt = as_table(runner, &format!("runner.{name}"))?;
             check_keys(rt, &["args"], &format!("runner.{name}"))?;
             if let Some(args) = get_strings(rt, "args", &format!("runner.{name}"))? {
+                if !trusted {
+                    return Err(err_code(
+                        "config_untrusted",
+                        format!("runner.{name}.args is not allowed in repo fasttest.toml"),
+                    ));
+                }
                 cfg.runner_args.insert(name.clone(), args);
             }
         }

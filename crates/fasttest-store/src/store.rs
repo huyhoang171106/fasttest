@@ -497,7 +497,7 @@ impl Store {
             ..ReindexReport::default()
         };
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         for table in [
             "occurrences",
             "groups",
@@ -531,7 +531,7 @@ impl Store {
         use rusqlite::ffi::ErrorCode;
         let conn = self.lock()?;
         for attempt in 0..3 {
-            match conn.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0)) {
+            match conn.query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0)) {
                 Ok(value) => return Ok(value == "ok"),
                 Err(rusqlite::Error::SqliteFailure(ffi, _))
                     if matches!(
@@ -681,7 +681,7 @@ impl Store {
         };
         {
             let mut conn = self.lock()?;
-            let tx = conn.transaction()?;
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             insert_run_row(&tx, &meta)?;
             tx.commit()?;
         }
@@ -732,7 +732,7 @@ impl Store {
         let ended_at = completion.ended_at.unwrap_or_else(now_ms);
         {
             let mut conn = self.lock()?;
-            let tx = conn.transaction()?;
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             let updated = tx.execute(
                 "UPDATE runs SET status = 'done', verdict = ?2, verified = ?3, \
                  exit_code = ?4, ended_at = ?5, raw_bytes = ?6 \
@@ -822,7 +822,7 @@ impl Store {
         let now = now_ms();
         {
             let mut conn = self.lock()?;
-            let tx = conn.transaction()?;
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             for id in &stale {
                 tx.execute(
                     "UPDATE runs SET status = 'abandoned', ended_at = ?2 \
@@ -887,50 +887,70 @@ impl Store {
     pub fn record_results(&self, id: &RunId, records: &[ResultRecord]) -> Result<()> {
         self.ensure_writable()?;
         let mut meta = self.require_meta(id)?;
+        let run_is_done = matches!(meta.status, MetaStatus::Done { .. });
         {
             let mut conn = self.lock()?;
-            let tx = conn.transaction()?;
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             let mut resolved: Vec<(i64, &ResultRecord)> = Vec::with_capacity(records.len());
             for record in records {
                 let test_id = upsert_test(&tx, &record.test)?;
                 resolved.push((test_id, record));
             }
-            let mut affected: Vec<i64> = Vec::new();
-            for (test_id, _) in &resolved {
-                if !affected.contains(test_id) {
-                    affected.push(*test_id);
+            let (affected, bases) = if run_is_done {
+                let mut seen = std::collections::HashSet::with_capacity(resolved.len());
+                let mut affected: Vec<i64> = Vec::with_capacity(resolved.len());
+                for (test_id, _) in &resolved {
+                    if seen.insert(*test_id) {
+                        affected.push(*test_id);
+                    }
                 }
-            }
-            let bases: Vec<(i64, (i64, i64, i64))> = affected
-                .iter()
-                .map(|tid| Ok((*tid, crate::history::stats_base(&tx, *tid)?)))
-                .collect::<Result<Vec<_>>>()?;
-            for (test_id, record) in &resolved {
-                tx.execute(
+                let mut bases = std::collections::HashMap::with_capacity(affected.len());
+                for &tid in &affected {
+                    bases.insert(tid, crate::history::stats_base(&tx, tid)?);
+                }
+                (affected, bases)
+            } else {
+                (Vec::new(), std::collections::HashMap::new())
+            };
+            {
+                let mut stmt = tx.prepare_cached(
                     "INSERT INTO results(run_id, test_id, attempt, outcome, duration_ms) \
                      VALUES(?1, ?2, ?3, ?4, ?5) \
                      ON CONFLICT(run_id, test_id, attempt) DO UPDATE SET \
                      outcome = excluded.outcome, duration_ms = excluded.duration_ms",
-                    params![
+                )?;
+                for (test_id, record) in &resolved {
+                    stmt.execute(params![
                         id.as_str(),
                         test_id,
                         record.attempt,
                         enum_str(&record.outcome),
                         record.duration_ms,
-                    ],
-                )?;
+                    ])?;
+                }
             }
-            crate::history::refresh_test_stats(&tx, &affected, &bases)?;
+            if run_is_done {
+                crate::history::refresh_test_stats(&tx, &affected, &bases)?;
+            }
             tx.commit()?;
         }
-        for record in records {
-            match meta
+        if meta.tests.is_empty() {
+            meta.tests.extend_from_slice(records);
+        } else {
+            let mut idx_map: std::collections::HashMap<(TestId, i64), usize> = meta
                 .tests
-                .iter_mut()
-                .find(|r| r.test == record.test && r.attempt == record.attempt)
-            {
-                Some(existing) => *existing = record.clone(),
-                None => meta.tests.push(record.clone()),
+                .iter()
+                .enumerate()
+                .map(|(i, r)| ((r.test.clone(), r.attempt), i))
+                .collect();
+            for record in records {
+                if let Some(&idx) = idx_map.get(&(record.test.clone(), record.attempt)) {
+                    meta.tests[idx] = record.clone();
+                } else {
+                    let idx = meta.tests.len();
+                    idx_map.insert((record.test.clone(), record.attempt), idx);
+                    meta.tests.push(record.clone());
+                }
             }
         }
         self.save_meta(&meta)
@@ -951,7 +971,7 @@ impl Store {
             .collect();
         {
             let mut conn = self.lock()?;
-            let tx = conn.transaction()?;
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             for group in &meta_groups {
                 insert_group(&tx, id, group)?;
             }
@@ -987,7 +1007,7 @@ impl Store {
             .collect();
         {
             let mut conn = self.lock()?;
-            let tx = conn.transaction()?;
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             for occ in &meta_occs {
                 insert_occurrence(&tx, id, occ)?;
             }
@@ -1012,7 +1032,7 @@ impl Store {
         let mut meta = self.require_meta(id)?;
         {
             let mut conn = self.lock()?;
-            let tx = conn.transaction()?;
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             for entry in entries {
                 insert_manifest(&tx, id, entry)?;
             }
@@ -1373,6 +1393,18 @@ fn open_readonly(db_path: &Path) -> Result<Connection> {
 }
 
 fn peek_user_version(db_path: &Path) -> Result<i32> {
+    // Fast path: read the 4-byte big-endian user_version directly from
+    // offset 60..64 of the 100-byte SQLite3 header (avoids opening a
+    // second SQLite connection on every store open). Fall back to
+    // SQLite on short/non-SQLite files so corruption handling is exact.
+    if let Ok(mut f) = std::fs::File::open(db_path) {
+        use std::io::Read;
+        let mut hdr = [0u8; 100];
+        if f.read_exact(&mut hdr).is_ok() && &hdr[0..16] == b"SQLite format 3\0" {
+            let v = i32::from_be_bytes([hdr[60], hdr[61], hdr[62], hdr[63]]);
+            return Ok(v);
+        }
+    }
     let conn = open_readonly(db_path)?;
     crate::migrate::user_version(&conn)
 }
@@ -1380,10 +1412,13 @@ fn peek_user_version(db_path: &Path) -> Result<i32> {
 fn set_writer_pragmas(conn: &Connection) -> Result<()> {
     // busy_timeout first: a concurrent opener may already hold a
     // write transaction (migration), and journal_mode needs it.
+    conn.busy_timeout(std::time::Duration::from_millis(5000))?;
+    let mode: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
+    if !mode.eq_ignore_ascii_case("wal") {
+        let _: String = conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
+    }
     conn.execute_batch(
-        "PRAGMA busy_timeout = 5000;\
-         PRAGMA journal_mode = WAL;\
-         PRAGMA synchronous = NORMAL;\
+        "PRAGMA synchronous = NORMAL;\
          PRAGMA foreign_keys = ON;",
     )?;
     Ok(())
@@ -1444,7 +1479,14 @@ fn pid_alive(pid: i64) -> bool {
     }
     #[cfg(target_os = "linux")]
     {
-        Path::new(&format!("/proc/{pid}")).exists()
+        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+            return false;
+        };
+        let Some(close) = stat.rfind(')') else {
+            return false;
+        };
+        let mut it = stat[close + 2..].split_whitespace();
+        matches!(it.next(), Some("R" | "S" | "D" | "T" | "I"))
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -1517,27 +1559,20 @@ fn insert_run_row(conn: &Connection, meta: &RunMeta) -> Result<()> {
 
 fn upsert_test(conn: &Connection, test: &TestId) -> Result<i64> {
     let suite_json = serde_json::to_string(&test.suite)?;
-    conn.execute(
-        "INSERT INTO tests(ecosystem, file, suite, name, params) VALUES(?1, ?2, ?3, ?4, ?5) \
-         ON CONFLICT(ecosystem, file, suite, name, params) DO NOTHING",
-        params![
-            enum_str(&test.ecosystem),
-            test.file,
-            suite_json,
-            test.name,
-            test.params,
-        ],
-    )?;
-    let id: i64 = conn.query_row(
+    let eco = enum_str(&test.ecosystem);
+    {
+        let mut stmt = conn.prepare_cached(
+            "INSERT INTO tests(ecosystem, file, suite, name, params) VALUES(?1, ?2, ?3, ?4, ?5) \
+             ON CONFLICT(ecosystem, file, suite, name, params) DO NOTHING",
+        )?;
+        stmt.execute(params![eco, test.file, suite_json, test.name, test.params])?;
+    }
+    let mut stmt = conn.prepare_cached(
         "SELECT id FROM tests WHERE ecosystem = ?1 AND file = ?2 AND suite = ?3 \
          AND name = ?4 AND params = ?5",
-        params![
-            enum_str(&test.ecosystem),
-            test.file,
-            serde_json::to_string(&test.suite)?,
-            test.name,
-            test.params,
-        ],
+    )?;
+    let id: i64 = stmt.query_row(
+        params![eco, test.file, suite_json, test.name, test.params],
         |r| r.get(0),
     )?;
     Ok(id)
@@ -1766,4 +1801,63 @@ fn parse_group_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<GroupRow> {
         snippet,
         cluster_size: row.get(16)?,
     })
+}
+
+/// Content-addressed hermetic cache entry (ADR-030).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CacheEntry {
+    pub key: String,
+    pub unit: String,
+    pub run_id: RunId,
+    pub outcome: String,
+    pub evidence: String,
+    pub created_at: i64,
+}
+
+impl Store {
+    /// Insert or replace a verified passing cache entry for `key`.
+    pub fn insert_cache_entry(&self, entry: &CacheEntry) -> Result<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| crate::error::StoreError::Io(std::io::Error::other(e.to_string())))?;
+        conn.execute(
+            "INSERT OR REPLACE INTO cache_entries(key, unit, run_id, outcome, evidence, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                entry.key,
+                entry.unit,
+                entry.run_id.as_str(),
+                entry.outcome,
+                entry.evidence,
+                entry.created_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Look up a cached passing entry by content-addressed `key`.
+    pub fn lookup_cache_entry(&self, key: &str) -> Result<Option<CacheEntry>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| crate::error::StoreError::Io(std::io::Error::other(e.to_string())))?;
+        let mut stmt = conn.prepare_cached(
+            "SELECT key, unit, run_id, outcome, evidence, created_at
+             FROM cache_entries WHERE key = ?1",
+        )?;
+        let mut rows = stmt.query(params![key])?;
+        if let Some(row) = rows.next()? {
+            Ok(Some(CacheEntry {
+                key: row.get(0)?,
+                unit: row.get(1)?,
+                run_id: RunId::new(row.get::<_, String>(2)?),
+                outcome: row.get(3)?,
+                evidence: row.get(4)?,
+                created_at: row.get(5)?,
+            }))
+        } else {
+            Ok(None)
+        }
+    }
 }

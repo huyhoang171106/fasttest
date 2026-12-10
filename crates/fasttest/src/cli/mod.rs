@@ -18,7 +18,8 @@ use crate::config::{self, CliOverrides, Config};
 use crate::service::render::render_json;
 use crate::service::{
     ReadResult, RerunRequest, RunOutcome, RunRequest, ServiceError, build_detection,
-    detect_framework_from_root, explain, explain_plan, framework_of_runner, read, user_filtered,
+    detect_framework_from_root, explain, explain_plan, framework_of_runner,
+    infer_framework_from_args, read, user_filtered,
 };
 use parse::{ParseOutcome, Parsed};
 
@@ -231,7 +232,10 @@ fn build_run_request(
                     )
                 })?
             }
-            None => detect_framework_from_root(&root, cfg)?,
+            None => match infer_framework_from_args(&parsed.runner_args) {
+                Some(fw) => fw,
+                None => detect_framework_from_root(&root, cfg)?,
+            },
         };
         let Some(adapter) = by_framework(framework) else {
             return Err(ServiceError::usage(
@@ -371,7 +375,18 @@ fn dispatch_run_family(
                     "rank_hint": cfg.sidecar.as_ref().map(|p| p.display().to_string()),
                     "selector_args": explained.selector_args,
                     "selection_scope": explained.selection_scope,
-                    "env": explained.env,
+                    "env": explained
+                        .env
+                        .iter()
+                        .map(|(k, v)| {
+                            (
+                                k.clone(),
+                                fasttest_core::sanitize(&fasttest_core::redact_text(
+                                    v, secrets, &patterns,
+                                )),
+                            )
+                        })
+                        .collect::<Vec<_>>(),
                     "artifacts": explained.artifacts,
                 },
                 "warnings": [],

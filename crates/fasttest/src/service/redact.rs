@@ -75,7 +75,7 @@ pub fn diagnostic(d: &Diagnostic, secrets: &[String], patterns: &[&str]) -> Diag
 }
 
 /// Redact a core [`fasttest_core::Group`]'s representative diagnostic
-/// (fingerprints and the cluster key stay untouched).
+/// and free-text cluster discriminant (fingerprints stay untouched).
 pub fn group(
     group: fasttest_core::Group,
     secrets: &[String],
@@ -83,6 +83,7 @@ pub fn group(
 ) -> fasttest_core::Group {
     let mut out = group;
     out.representative = diagnostic(&out.representative, secrets, patterns);
+    out.cluster.discriminant = text(&out.cluster.discriminant, secrets, patterns);
     out
 }
 
@@ -110,4 +111,55 @@ pub fn merge(base: &[String], extra: &[String]) -> Vec<String> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fasttest_core::{ClusterKey, DiagKind, Evidence, FieldEvidence, Fp, Group, Origin};
+
+    #[test]
+    fn group_redacts_cluster_discriminant() {
+        let secret = "Xk9token_live_ABC12345".to_owned();
+        let g = Group {
+            fp_strict: Fp::new("a".repeat(64)),
+            fp_stable: Fp::new("b".repeat(64)),
+            representative: Diagnostic {
+                origin: Origin::Test,
+                kind: DiagKind::TestFailure,
+                test: None,
+                error_type: Some("AssertionError".to_owned()),
+                message: format!("failed for {secret}"),
+                site: None,
+                frames: Vec::new(),
+                raw_span: None,
+                evidence: FieldEvidence {
+                    outcome: Evidence::Structured,
+                    message: Evidence::Structured,
+                    frames: Evidence::Structured,
+                    location: Evidence::Structured,
+                },
+            },
+            count: 1,
+            cluster: ClusterKey {
+                origin: Origin::Test,
+                kind: DiagKind::TestFailure,
+                file: "test_a.py".to_owned(),
+                line: 10,
+                discriminant: format!("AssertionError: bad {secret}"),
+            },
+            cluster_size: 1,
+        };
+        let redacted = group(g, std::slice::from_ref(&secret), &[]);
+        assert!(
+            !redacted.cluster.discriminant.contains(&secret),
+            "discriminant leaked secret: {}",
+            redacted.cluster.discriminant
+        );
+        assert!(
+            !redacted.representative.message.contains(&secret),
+            "message leaked secret: {}",
+            redacted.representative.message
+        );
+    }
 }

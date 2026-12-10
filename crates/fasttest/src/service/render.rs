@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use fasttest_core::{
-    AmbGroup, BudgetGroupInput, Snippet, Truncated, apply_budget, confine_path, extract_snippet,
+    BudgetGroupInput, Snippet, Truncated, apply_budget, confine_path, extract_snippet,
 };
 use fasttest_store::format_group_ref;
 
@@ -23,6 +23,48 @@ fn derived_text(text: &str, secrets: &[String], patterns: &[&str]) -> String {
 /// candidate are canonicalized first (missing file -> no snippet),
 /// so a root-internal symlink to outside the root resolves outside
 /// and is refused by `confine_path`.
+pub(crate) struct SnippetCache {
+    canon_root: Option<PathBuf>,
+    files: std::collections::HashMap<String, Option<Vec<u8>>>,
+}
+
+impl SnippetCache {
+    pub(crate) fn new(root: &Path) -> Self {
+        Self {
+            canon_root: std::fs::canonicalize(root).ok(),
+            files: std::collections::HashMap::new(),
+        }
+    }
+
+    pub(crate) fn snippet_for_site(
+        &mut self,
+        root: &Path,
+        file: &str,
+        line: u32,
+    ) -> Option<Snippet> {
+        if file.is_empty() || line == 0 {
+            return None;
+        }
+        let canon_root = self.canon_root.as_ref()?;
+        let bytes = if let Some(cached) = self.files.get(file) {
+            cached.as_ref()?
+        } else {
+            let joined: PathBuf = if Path::new(file).is_absolute() {
+                PathBuf::from(file)
+            } else {
+                root.join(file)
+            };
+            let loaded = std::fs::canonicalize(&joined)
+                .ok()
+                .and_then(|canon_cand| confine_path(canon_root, &canon_cand).ok())
+                .and_then(|confined| std::fs::read(confined).ok());
+            self.files.insert(file.to_owned(), loaded);
+            self.files.get(file).and_then(|v| v.as_ref())?
+        };
+        extract_snippet(bytes, line).ok()
+    }
+}
+
 pub(crate) fn snippet_for_site(root: &Path, file: &str, line: u32) -> Option<Snippet> {
     if file.is_empty() || line == 0 {
         return None;
@@ -37,11 +79,6 @@ pub(crate) fn snippet_for_site(root: &Path, file: &str, line: u32) -> Option<Sni
     let confined = confine_path(&canon_root, &canon_candidate).ok()?;
     let bytes = std::fs::read(confined).ok()?;
     extract_snippet(&bytes, line).ok()
-}
-
-fn snippet_for(root: &Path, group: &AmbGroup) -> Option<Snippet> {
-    let site = group.group.representative.site.as_ref()?;
-    snippet_for_site(root, &site.file, site.line)
 }
 
 pub(crate) fn test_label(test: &fasttest_core::TestId) -> String {
@@ -63,6 +100,7 @@ fn group_inputs(
     secrets: &[String],
     patterns: &[&str],
 ) -> Vec<BudgetGroupInput> {
+    let mut cache = SnippetCache::new(root);
     outcome
         .groups
         .iter()
@@ -74,12 +112,16 @@ fn group_inputs(
                     tests.push(derived_text(&test_label(t), secrets, patterns));
                 }
             }
-            let snippet = snippet_for(root, g).map(|mut s| {
-                for line in &mut s.lines {
-                    *line = derived_text(line, secrets, patterns);
-                }
-                s
-            });
+            let snippet = rep
+                .site
+                .as_ref()
+                .and_then(|site| cache.snippet_for_site(root, &site.file, site.line))
+                .map(|mut s| {
+                    for line in &mut s.lines {
+                        *line = derived_text(line, secrets, patterns);
+                    }
+                    s
+                });
             BudgetGroupInput {
                 reference: format_group_ref(&outcome.run_id, g.group.fp_strict.as_str()),
                 origin: rep.origin,
@@ -566,6 +608,61 @@ pub fn render_read_text(command: &str, result: &ReadResult) -> String {
     out.trim_end().to_owned()
 }
 
+/// Compact argv for human text output by stripping fasttest's own
+/// injected internal artifact/timeout flags (e.g. `--junitxml=.../runs/.../junit.xml`,
+/// `-o junit_family=xunit1`, `-o faulthandler_timeout=...`).
+fn compact_argv_for_text(argv: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(argv.len());
+    let mut i = 0;
+    while i < argv.len() {
+        let a = &argv[i];
+        if a.starts_with("--junitxml=") && a.contains("/runs/") && a.ends_with("/junit.xml") {
+            i += 1;
+            continue;
+        }
+        if a == "-o" && i + 1 < argv.len() {
+            let next = &argv[i + 1];
+            if next == "junit_family=xunit1" || next.starts_with("faulthandler_timeout=") {
+                i += 2;
+                continue;
+            }
+        }
+        out.push(a.clone());
+        i += 1;
+    }
+    out
+}
+
+/// Pick the most actionable single headline line for human text output.
+/// Prefers pytest's `E   ...` root-cause line over a leading `def test_...`
+/// signature, and appends the panic reason line when Rust emits a two-line
+/// `thread '...' panicked at ...:` header. Does not affect JSON envelopes
+/// or fingerprints.
+fn headline_for_text(msg: &str) -> String {
+    if let Some(e_line) = msg
+        .lines()
+        .filter_map(|l| l.trim_start().strip_prefix("E   "))
+        .map(str::trim)
+        .find(|s| !s.is_empty() && !s.starts_with('+'))
+    {
+        return e_line.to_owned();
+    }
+    let mut lines = msg.lines().map(str::trim).filter(|l| !l.is_empty());
+    let first = lines.next().unwrap_or_default();
+    if first.starts_with("thread '")
+        && first.contains("panicked at ")
+        && let Some(second) = lines.next()
+    {
+        if let Some(rest) = first.strip_prefix("thread '")
+            && let Some((test_name, _)) = rest.split_once('\'')
+        {
+            return format!("{test_name}: {second}");
+        }
+        return format!("{first} {second}");
+    }
+    first.to_owned()
+}
+
 /// Text rendering of a run outcome (CLI text mode and MCP
 /// `content[0].text`). Moved verbatim from `cli` in P2; the derived
 /// strings are redacted + sanitized like the JSON path (T3/ADR-022),
@@ -577,13 +674,26 @@ pub fn render_run_text(
     patterns: &[&str],
 ) -> String {
     let verdict = outcome.status.verdict();
+    if verdict == fasttest_core::Verdict::Passed
+        && outcome.groups.is_empty()
+        && outcome.warnings.is_empty()
+        && outcome.raw_limit.is_none()
+    {
+        let passed = outcome.result.totals.passed;
+        if passed > 0 {
+            return format!("ok {passed} passed ({}ms)", outcome.duration_ms);
+        }
+        return format!("ok ({}ms)", outcome.duration_ms);
+    }
+
     let mut out = String::new();
-    let argv: Vec<String> = outcome
-        .argv
-        .iter()
-        .map(|a| derived_text(a, secrets, patterns))
-        .collect();
-    out.push_str(&format!("argv: {}\n", argv.join(" ")));
+    if outcome.groups.is_empty() {
+        let argv: Vec<String> = compact_argv_for_text(&outcome.argv)
+            .iter()
+            .map(|a| derived_text(a, secrets, patterns))
+            .collect();
+        out.push_str(&format!("argv: {}\n", argv.join(" ")));
+    }
     out.push_str(&format!(
         "{} {} (run {}, exit {})\n",
         command,
@@ -598,21 +708,15 @@ pub fn render_run_text(
             .as_ref()
             .map(|s| derived_text(&format!("{}:{}", s.file, s.line), secrets, patterns))
             .unwrap_or_default();
+        let fp = g.group.fp_strict.as_str();
+        let fp_short = &fp[..12.min(fp.len())];
         out.push_str(&format!(
             "  {:?} {:?} x{} {} {}\n",
-            rep.origin,
-            rep.kind,
-            g.group.count,
-            site,
-            g.group.fp_strict.as_str()
+            rep.origin, rep.kind, g.group.count, site, fp_short
         ));
         out.push_str(&format!(
             "    {}\n",
-            derived_text(
-                rep.message.lines().next().unwrap_or_default(),
-                secrets,
-                patterns
-            )
+            derived_text(&headline_for_text(&rep.message), secrets, patterns)
         ));
     }
     for w in &outcome.warnings {
@@ -757,5 +861,64 @@ mod tests {
             serde_json::from_str(&min_rendered).unwrap_or_else(|e| panic!("valid json: {e}"));
         assert_eq!(min_env["data"]["totals"]["passed"], 12);
         assert_eq!(min_env["data"]["totals"]["failed"], 1);
+    }
+
+    #[test]
+    fn compact_argv_strips_internal_junit_and_timeout_flags() {
+        let argv: Vec<String> = [
+            ".venv/bin/pytest",
+            "--junitxml=/tmp/state/workspaces/abc/runs/01M9/junit.xml",
+            "-o",
+            "junit_family=xunit1",
+            "-rfExX",
+            "-o",
+            "faulthandler_timeout=1785",
+            "tests/test_fields.py",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        let compact = compact_argv_for_text(&argv);
+        assert_eq!(
+            compact,
+            vec![".venv/bin/pytest", "-rfExX", "tests/test_fields.py"]
+        );
+    }
+
+    #[test]
+    fn render_run_text_is_ultra_compact_on_clean_pass() {
+        let mut outcome = sample_outcome(0, Vec::new());
+        outcome.status = RunStatus::derive(DeriveInput {
+            scope_kind: ScopeKind::Full,
+            candidate_verdict: Verdict::Passed,
+            min_evidence: Evidence::Structured,
+            exit_agreement: ExitAgreement::Agrees,
+            invocation: InvocationKind::Test,
+            tests_run: 12,
+            error_diagnostics: 0,
+            doctests_complete: true,
+            plugin_loaded: false,
+            allow_unverified: false,
+            flaky_pass: false,
+            allow_empty: false,
+        });
+        outcome.result.totals = TestTotals {
+            passed: 12,
+            ..TestTotals::default()
+        };
+        let text = render_run_text("run", &outcome, &[], &[]);
+        assert_eq!(text, "ok 12 passed (42ms)");
+    }
+
+    #[test]
+    fn headline_for_text_prefers_pytest_e_line_and_rust_panic_reason() {
+        let py = "def test_env_fault_guard() -> None:\n>       assert False, 'env fault'\nE       AssertionError: env fault\nE       assert '1' != '1'\nE        +  where '1' = os.environ.get('X')\n";
+        assert_eq!(headline_for_text(py), "AssertionError: env fault");
+
+        let rs = "thread 'memchr::tests::boom' (123) panicked at src/memchr.rs:909:9:\nassertion `left == right` failed: memchr fault\n  left: 2\n right: 3\n";
+        assert_eq!(
+            headline_for_text(rs),
+            "memchr::tests::boom: assertion `left == right` failed: memchr fault"
+        );
     }
 }

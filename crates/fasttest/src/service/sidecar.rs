@@ -52,7 +52,14 @@ pub fn invoke(
     // inline here would let a sidecar that never reads block us
     // past the bound once the pipe fills (~64 KiB).
     let deadline = Instant::now() + SIDECAR_TIMEOUT;
-    let mut child = Command::new(path)
+    let mut cmd = Command::new(path);
+    cmd.env_clear();
+    for key in ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "TZ"] {
+        if let Some(val) = std::env::var_os(key) {
+            cmd.env(key, val);
+        }
+    }
+    let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::from(out_file))
         .stderr(Stdio::from(err_file))
@@ -76,7 +83,10 @@ pub fn invoke(
             Ok(None) => {
                 let oversize = std::fs::metadata(&out_path)
                     .map(|m| m.len() > SIDECAR_MAX_OUTPUT)
-                    .unwrap_or(false);
+                    .unwrap_or(false)
+                    || std::fs::metadata(&err_path)
+                        .map(|m| m.len() > SIDECAR_MAX_OUTPUT)
+                        .unwrap_or(false);
                 if oversize || Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
@@ -97,6 +107,12 @@ pub fn invoke(
             }
         }
     };
+    let out_len = std::fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
+    if out_len > SIDECAR_MAX_OUTPUT {
+        let _ = std::fs::remove_file(&out_path);
+        let _ = std::fs::remove_file(&err_path);
+        return Err("sidecar output exceeded 1 MiB cap".to_owned());
+    }
     let bytes = std::fs::read(&out_path).unwrap_or_default();
     let _ = std::fs::remove_file(&out_path);
     let _ = std::fs::remove_file(&err_path);

@@ -47,6 +47,15 @@ fn toml_escape(s: &str) -> String {
 /// Write the generated tool-config: JUnit on the active profile,
 /// output into the run dir (never the repo). Returns (config, junit).
 pub fn write_tool_config(run_dir: &Path, profile: &str) -> Result<(PathBuf, PathBuf), PlanError> {
+    if profile.is_empty()
+        || !profile
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(PlanError::Message(format!(
+            "invalid nextest profile name {profile:?}"
+        )));
+    }
     std::fs::create_dir_all(run_dir)?;
     let junit = run_dir.join("junit.xml");
     let config = run_dir.join("nextest-tool-config.toml");

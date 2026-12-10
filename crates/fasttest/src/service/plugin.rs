@@ -325,7 +325,7 @@ mod tests {
         s
     }
 
-    fn env_of<'a>(s: &'a CommandSpec, key: &str) -> Option<String> {
+    fn env_of(s: &CommandSpec, key: &str) -> Option<String> {
         s.env
             .set
             .iter()

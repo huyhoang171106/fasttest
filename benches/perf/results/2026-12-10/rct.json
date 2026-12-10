@@ -1,0 +1,7 @@
+{
+  "status": "dry_run_ok",
+  "arms": [
+    "bare",
+    "fasttest-mcp"
+  ]
+}

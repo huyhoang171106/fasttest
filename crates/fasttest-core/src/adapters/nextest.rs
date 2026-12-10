@@ -204,6 +204,7 @@ impl crate::adapters::Parser for NextestParser {
             flaky: totals.flaky,
         };
         let (candidate, agreement) = POLICY.assess(ctx.exit, ctx.invocation, facts);
+        let min_evidence = min_evidence_of(&diagnostics, source);
 
         ParseResult {
             diagnostics,
@@ -211,7 +212,7 @@ impl crate::adapters::Parser for NextestParser {
             totals,
             candidate_verdict: candidate,
             exit_agreement: agreement,
-            min_evidence: min_evidence_of(&[], source),
+            min_evidence,
             doctests_complete,
             incomplete,
             warnings,

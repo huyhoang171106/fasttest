@@ -1046,42 +1046,21 @@ impl crate::Store {
 
     /// Delete result rows of all but the newest `keep_runs` runs.
     fn fold_results(&self, keep_runs: usize) -> Result<usize> {
-        let total: i64 = {
-            let conn = self.lock()?;
-            conn.query_row("SELECT COUNT(*) FROM runs", [], |r| r.get(0))?
-        };
-        if i64::try_from(keep_runs).unwrap_or(i64::MAX) >= total {
+        let conn = self.lock()?;
+        let total: i64 = conn.query_row("SELECT COUNT(*) FROM runs", [], |r| r.get(0))?;
+        let keep_i64 = i64::try_from(keep_runs).unwrap_or(i64::MAX);
+        if keep_i64 >= total {
             return Ok(0);
         }
-        let keep: Vec<String> = {
-            let conn = self.lock()?;
-            let mut stmt =
-                conn.prepare("SELECT id FROM runs ORDER BY started_at DESC, id DESC LIMIT ?1")?;
-            let rows = stmt
-                .query_map(params![i64::try_from(keep_runs).unwrap_or(i64::MAX)], |r| {
-                    r.get::<_, String>(0)
-                })?;
-            let mut out = Vec::new();
-            for row in rows {
-                out.push(row?);
-            }
-            out
-        };
-        let conn = self.lock()?;
-        let mut deleted = 0usize;
-        if keep.is_empty() {
-            deleted = conn.execute("DELETE FROM results", [])?;
+        let deleted = if keep_runs == 0 {
+            conn.execute("DELETE FROM results", [])?
         } else {
-            // Chunked NOT IN to stay within SQLite variable limits.
-            for chunk in keep.chunks(400) {
-                let placeholders = chunk.iter().map(|_| "?").collect::<Vec<_>>().join(",");
-                let sql = format!("DELETE FROM results WHERE run_id NOT IN ({placeholders})");
-                let mut stmt = conn.prepare(&sql)?;
-                let params: Vec<&dyn rusqlite::ToSql> =
-                    chunk.iter().map(|s| s as &dyn rusqlite::ToSql).collect();
-                deleted += stmt.execute(rusqlite::params_from_iter(params))?;
-            }
-        }
+            conn.execute(
+                "DELETE FROM results WHERE run_id NOT IN \
+                 (SELECT id FROM runs ORDER BY started_at DESC, id DESC LIMIT ?1)",
+                params![keep_i64],
+            )?
+        };
         Ok(deleted)
     }
 }
@@ -1103,19 +1082,213 @@ fn acquire_gc_lock(dir: &Path) -> Result<std::fs::File> {
 /// caller's transaction, so the done-only present recompute now
 /// includes it; the base is snapshotted against present rows
 /// excluding this run (what the record-time refresh stored).
+///
+/// Bulk-loads existing `test_stats` and all `done` result rows for the
+/// affected tests in two queries instead of O(T) per-test queries.
 pub(crate) fn refresh_test_stats_at_completion(conn: &Connection, run_id: &str) -> Result<()> {
-    let mut stmt =
-        conn.prepare("SELECT DISTINCT test_id FROM results WHERE run_id = ?1 ORDER BY test_id")?;
-    let rows = stmt.query_map(params![run_id], |r| r.get::<_, i64>(0))?;
-    let mut test_ids: Vec<i64> = Vec::new();
-    for row in rows {
-        test_ids.push(row?);
+    type StoredStats = (
+        Option<i64>,
+        Option<i64>,
+        Option<i64>,
+        Option<f64>,
+        Option<f64>,
+    );
+    let mut stored_map: std::collections::HashMap<i64, StoredStats> =
+        std::collections::HashMap::new();
+    {
+        let mut stmt = conn.prepare_cached(
+            "SELECT ts.test_id, ts.runs, ts.fails, ts.flips, ts.ewma_duration_ms, ts.flaky_score \
+             FROM test_stats ts \
+             WHERE ts.test_id IN (SELECT DISTINCT test_id FROM results WHERE run_id = ?1)",
+        )?;
+        let rows = stmt.query_map(params![run_id], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                (
+                    r.get::<_, Option<i64>>(1)?,
+                    r.get::<_, Option<i64>>(2)?,
+                    r.get::<_, Option<i64>>(3)?,
+                    r.get::<_, Option<f64>>(4)?,
+                    r.get::<_, Option<f64>>(5)?,
+                ),
+            ))
+        })?;
+        for row in rows {
+            let (tid, val) = row?;
+            stored_map.insert(tid, val);
+        }
     }
-    drop(stmt);
-    for test_id in &test_ids {
-        let base = stats_base_ex(conn, *test_id, Some(run_id))?;
-        let present = present_stats_ex(conn, *test_id, None)?;
-        write_test_stats(conn, *test_id, base, &present)?;
+
+    let sql = format!(
+        "SELECT r.test_id, {OBS_COLS} FROM results r JOIN runs ON runs.id = r.run_id \
+         WHERE r.test_id IN (SELECT DISTINCT test_id FROM results WHERE run_id = ?1) \
+           AND runs.status = 'done' \
+         ORDER BY r.test_id ASC, runs.started_at ASC, runs.id ASC, r.attempt ASC"
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let mut upsert = conn.prepare_cached(
+        "INSERT INTO test_stats(test_id, runs, fails, flips, last_outcome, last_run_id, \
+         ewma_duration_ms, flaky_score) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) \
+         ON CONFLICT(test_id) DO UPDATE SET runs = excluded.runs, fails = excluded.fails, \
+         flips = excluded.flips, last_outcome = excluded.last_outcome, \
+         last_run_id = excluded.last_run_id, ewma_duration_ms = excluded.ewma_duration_ms, \
+         flaky_score = excluded.flaky_score",
+    )?;
+
+    let flush_test = |upsert: &mut rusqlite::CachedStatement<'_>,
+                      test_id: i64,
+                      runs_rows: i64,
+                      fails_rows: i64,
+                      runs_rows_ex: i64,
+                      fails_rows_ex: i64,
+                      last_outcome: Option<String>,
+                      last_run_id: Option<String>,
+                      obs_all: &[Obs],
+                      obs_ex: &[Obs]|
+     -> Result<()> {
+        let stats_all = flaky_stats(obs_all);
+        let mut ewma: Option<f64> = None;
+        let mut durations: Vec<f64> = obs_all
+            .iter()
+            .filter(|o| outcome_eligible(o.outcome))
+            .filter_map(|o| o.duration_ms.map(|d| d as f64))
+            .collect();
+        if durations.len() > FLAKY_WINDOW {
+            durations.drain(..durations.len() - FLAKY_WINDOW);
+        }
+        for d in durations {
+            ewma = Some(match ewma {
+                None => d,
+                Some(s) => s + FLAKY_ALPHA * (d - s),
+            });
+        }
+        let stored = stored_map.get(&test_id).copied();
+        let base = if let Some((s_runs, s_fails, s_flips, _, _)) = stored {
+            let ex_flips = flaky_stats(obs_ex).flips_total;
+            (
+                (s_runs.unwrap_or(0) - runs_rows_ex).max(0),
+                (s_fails.unwrap_or(0) - fails_rows_ex).max(0),
+                (s_flips.unwrap_or(0) - ex_flips).max(0),
+            )
+        } else {
+            (0, 0, 0)
+        };
+        let (stored_ewma, stored_score) =
+            stored.map(|(_, _, _, e, s)| (e, s)).unwrap_or((None, None));
+        let final_ewma = ewma.or(stored_ewma);
+        let final_score = if stats_all.eligible > 0 {
+            Some(stats_all.flaky_score)
+        } else {
+            stored_score
+        };
+        upsert.execute(params![
+            test_id,
+            base.0 + runs_rows,
+            base.1 + fails_rows,
+            base.2 + stats_all.flips_total,
+            last_outcome,
+            last_run_id,
+            final_ewma,
+            final_score,
+        ])?;
+        Ok(())
+    };
+
+    let mut cur_tid: Option<i64> = None;
+    let mut runs_rows: i64 = 0;
+    let mut fails_rows: i64 = 0;
+    let mut runs_rows_ex: i64 = 0;
+    let mut fails_rows_ex: i64 = 0;
+    let mut last_outcome: Option<String> = None;
+    let mut last_run_id: Option<String> = None;
+    let mut obs_all: Vec<Obs> = Vec::new();
+    let mut obs_ex: Vec<Obs> = Vec::new();
+
+    let rows = stmt.query_map(params![run_id], |row| {
+        let tid: i64 = row.get(0)?;
+        let r_id: String = row.get(1)?;
+        let started_at: i64 = row.get(2)?;
+        let outcome_s: String = row.get(3)?;
+        let outcome: Outcome = serde_json::from_str(&format!("{outcome_s:?}")).map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(3, rusqlite::types::Type::Text, Box::new(e))
+        })?;
+        let obs = Obs {
+            run_id: RunId::new(r_id.clone()),
+            started_at,
+            outcome,
+            duration_ms: row.get(4)?,
+            tree_hash: row.get(5)?,
+            env_fp: row.get(6)?,
+            kind: row.get(7)?,
+            parent_run_id: row.get::<_, Option<String>>(8)?.map(RunId::new),
+            verified: row.get::<_, i64>(9)? != 0,
+            git_head: row.get(10)?,
+        };
+        Ok((tid, outcome_s, r_id, obs))
+    })?;
+
+    for row in rows {
+        let (tid, outcome_s, r_id, obs) = row?;
+        if cur_tid != Some(tid) {
+            if let Some(prev_tid) = cur_tid {
+                flush_test(
+                    &mut upsert,
+                    prev_tid,
+                    runs_rows,
+                    fails_rows,
+                    runs_rows_ex,
+                    fails_rows_ex,
+                    last_outcome.take(),
+                    last_run_id.take(),
+                    &obs_all,
+                    &obs_ex,
+                )?;
+            }
+            cur_tid = Some(tid);
+            runs_rows = 0;
+            fails_rows = 0;
+            runs_rows_ex = 0;
+            fails_rows_ex = 0;
+            obs_all.clear();
+            obs_ex.clear();
+        }
+        let is_fail = matches!(obs.outcome, Outcome::Failed | Outcome::Errored);
+        runs_rows += 1;
+        if is_fail {
+            fails_rows += 1;
+        }
+        last_outcome = Some(outcome_s);
+        last_run_id = Some(r_id.clone());
+
+        let is_excluded = r_id == run_id;
+        if !is_excluded {
+            runs_rows_ex += 1;
+            if is_fail {
+                fails_rows_ex += 1;
+            }
+            match obs_ex.last_mut() {
+                Some(last) if last.run_id == obs.run_id => *last = obs.clone(),
+                _ => obs_ex.push(obs.clone()),
+            }
+        }
+        match obs_all.last_mut() {
+            Some(last) if last.run_id == obs.run_id => *last = obs,
+            _ => obs_all.push(obs),
+        }
+    }
+    if let Some(prev_tid) = cur_tid {
+        flush_test(
+            &mut upsert,
+            prev_tid,
+            runs_rows,
+            fails_rows,
+            runs_rows_ex,
+            fails_rows_ex,
+            last_outcome,
+            last_run_id,
+            &obs_all,
+            &obs_ex,
+        )?;
     }
     Ok(())
 }
@@ -1126,14 +1299,10 @@ pub(crate) fn refresh_test_stats_at_completion(conn: &Connection, run_id: &str) 
 pub(crate) fn refresh_test_stats(
     conn: &Connection,
     test_ids: &[i64],
-    bases: &[(i64, (i64, i64, i64))],
+    bases: &std::collections::HashMap<i64, (i64, i64, i64)>,
 ) -> Result<()> {
     for test_id in test_ids {
-        let base = bases
-            .iter()
-            .find(|(id, _)| id == test_id)
-            .map(|(_, b)| *b)
-            .unwrap_or((0, 0, 0));
+        let base = bases.get(test_id).copied().unwrap_or((0, 0, 0));
         let present = present_stats(conn, *test_id)?;
         write_test_stats(conn, *test_id, base, &present)?;
     }

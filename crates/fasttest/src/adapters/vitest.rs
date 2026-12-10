@@ -46,6 +46,18 @@ impl Adapter for VitestAdapter {
                 prefix: vec![argv[0].clone()],
             });
         }
+        if prog == "npx" && a1.as_deref() == Some("vitest") {
+            let a2 = argv.get(2).map(|a| a.to_string_lossy().into_owned());
+            let args_from = if a2.as_deref() == Some("run") { 3 } else { 2 };
+            return Some(Detection {
+                kind: DetectionKind::Exact,
+                framework: Framework::Vitest,
+                invocation: InvocationKind::Test,
+                subcommand: "run".to_owned(),
+                args_from,
+                prefix: vec![argv[0].clone(), argv[1].clone()],
+            });
+        }
         if wrapper_token_index(argv, "vitest").is_some() {
             return Some(Detection {
                 kind: DetectionKind::Wrapper,
@@ -379,5 +391,18 @@ mod tests {
             .rerun(&base, &[tid("tests/x.test.ts", &[], "a;rm")], &dir)
             .unwrap_or_else(|e| panic!("rerun: {e}"));
         assert!(s.argv.iter().any(|a| a.to_string_lossy().contains("a;rm")));
+    }
+
+    #[test]
+    fn npx_vitest_detects_exact() {
+        let m = ManifestSnapshot {
+            root: std::env::temp_dir(),
+        };
+        let d = VitestAdapter
+            .detect(&[os("npx"), os("vitest"), os("run")], &m)
+            .unwrap_or_else(|| panic!("npx vitest run should detect"));
+        assert_eq!(d.kind, DetectionKind::Exact);
+        assert_eq!(d.framework, Framework::Vitest);
+        assert_eq!(d.args_from, 3);
     }
 }

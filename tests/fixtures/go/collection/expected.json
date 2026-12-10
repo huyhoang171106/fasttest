@@ -30,7 +30,12 @@
       "message": "# example.com/t2 [example.com/t2.test]\n./a_test.go:5:33: undefined: thisSymbolDoesNotExist",
       "origin": "build",
       "raw_span": null,
-      "site": null,
+      "site": {
+        "col": null,
+        "file": "./a_test.go",
+        "line": 5,
+        "symbol": null
+      },
       "test": null
     }
   ],

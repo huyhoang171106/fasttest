@@ -264,18 +264,25 @@ pub fn validate_mcp_args(
         // as `-r` (VAL-MCP-010); only tokens that match no rule
         // in full fall through to the attached-short assumption.
         if let Some(rule) = rule_for(rules, &name_part) {
-            if rule.takes_value && inline.is_none() {
-                let Some(value) = args.get(i + 1) else {
-                    return Err(ServiceError::usage(
-                        "usage",
-                        format!("flag {name_part} needs a value"),
-                        "pass a value after the flag, or --flag=value",
-                    ));
+            if rule.takes_value {
+                let value = if let Some(ref v) = inline {
+                    v.as_str()
+                } else {
+                    let Some(v) = args.get(i + 1) else {
+                        return Err(ServiceError::usage(
+                            "usage",
+                            format!("flag {name_part} needs a value"),
+                            "pass a value after the flag, or --flag=value",
+                        ));
+                    };
+                    v.as_str()
                 };
-                if name_part == "--dir" {
+                if name_part == "--dir"
+                    || (runner == "tsc" && (name_part == "-p" || name_part == "--project"))
+                {
                     check_inside_root(root, value)?;
                 }
-                i += 2;
+                i += if inline.is_none() { 2 } else { 1 };
             } else {
                 i += 1;
             }
@@ -907,7 +914,13 @@ pub fn prepare_mcp_run(
                     ));
                 }
             },
-            None => detect_framework_from_root(root, cfg)?,
+            None => {
+                let args_os: Vec<OsString> = params.args.iter().map(OsString::from).collect();
+                match super::infer_framework_from_args(&args_os) {
+                    Some(fw) => fw,
+                    None => detect_framework_from_root(root, cfg)?,
+                }
+            }
         };
         let Some(adapter) = by_framework(framework) else {
             return Err(ServiceError::usage(
@@ -918,6 +931,25 @@ pub fn prepare_mcp_run(
         };
         let args_os: Vec<OsString> = params.args.iter().map(OsString::from).collect();
         let (detection, effective) = build_detection(framework, &args_os);
+        let stripped_count = args_os.len().saturating_sub(effective.len());
+        if stripped_count > 0 {
+            let stripped = &args_os[..stripped_count];
+            let has_path_or_exec = framework == Framework::Pytest
+                || stripped.iter().any(|tok| {
+                    let s = tok.to_string_lossy();
+                    s.contains('/') || s.contains('\\') || s == "uv" || s.starts_with("python")
+                });
+            if has_path_or_exec {
+                return Err(ServiceError::usage(
+                    "command_not_allowed",
+                    format!(
+                        "runner prefix {:?} is not allowed in MCP args",
+                        stripped[0].to_string_lossy()
+                    ),
+                    "pass runner flags only; the runner binary is selected by the `runner` field",
+                ));
+            }
+        }
         let effective_strings: Vec<String> = effective
             .iter()
             .map(|a| a.to_string_lossy().into_owned())
@@ -986,7 +1018,14 @@ pub fn pid_alive(pid: i64) -> bool {
     }
     #[cfg(target_os = "linux")]
     {
-        Path::new(&format!("/proc/{pid}")).exists()
+        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+            return false;
+        };
+        let Some(close) = stat.rfind(')') else {
+            return false;
+        };
+        let mut it = stat[close + 2..].split_whitespace();
+        matches!(it.next(), Some("R" | "S" | "D" | "T" | "I"))
     }
     #[cfg(not(target_os = "linux"))]
     {

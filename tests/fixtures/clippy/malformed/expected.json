@@ -11,7 +11,7 @@
       },
       "frames": [],
       "kind": "parse_error",
-      "message": "nonzero exit without parsed failures",
+      "message": "nonzero exit without parsed failures; stderr tail: {\"reason\":\"compiler-message\",\"message\":{\"rendered\":\"warning: x\n{not json at all\n{\"reason\":\"compiler-message\",\"message\":{\"rendered\":\"warning: x",
       "origin": "harness",
       "raw_span": null,
       "site": null,

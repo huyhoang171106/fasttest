@@ -276,14 +276,27 @@ impl crate::adapters::Parser for GoParser {
         if saw_event {
             // Keys whose outcome is shadowed by a subtest outcome
             // (go reports a final parent pass/fail after subtests).
+            // Precompute shadowed parents and direct children in O(N)
+            // instead of O(N^2) scanning over all keys.
             let keys: Vec<(String, String)> = outcomes.keys().cloned().collect();
+            let mut shadowed: BTreeSet<(String, String)> = BTreeSet::new();
+            let mut direct_children: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+            for (pkg, test) in &keys {
+                if let Some(last_slash) = test.rfind('/') {
+                    let parent = &test[..last_slash];
+                    direct_children
+                        .entry((pkg.clone(), parent.to_owned()))
+                        .or_default()
+                        .push(test.clone());
+                }
+                for (idx, b) in test.bytes().enumerate() {
+                    if b == b'/' {
+                        shadowed.insert((pkg.clone(), test[..idx].to_owned()));
+                    }
+                }
+            }
             let is_shadowed = |pkg: &str, test: &str| -> bool {
-                keys.iter().any(|(p, t)| {
-                    p == pkg
-                        && t.len() > test.len()
-                        && t.starts_with(test)
-                        && t.as_bytes().get(test.len()) == Some(&b'/')
-                })
+                shadowed.contains(&(pkg.to_owned(), test.to_owned()))
             };
             // Panic segments printed under a parent are re-attached
             // to the first failing direct child (ADR-021).
@@ -298,18 +311,14 @@ impl crate::adapters::Parser for GoParser {
                 if !is_shadowed(pkg, test) {
                     continue;
                 }
-                let children: Vec<&String> = keys
-                    .iter()
-                    .filter(|(p, t)| {
-                        p == pkg
-                            && t.starts_with(&format!("{test}/"))
-                            && !t[test.len() + 1..].contains('/')
-                    })
-                    .map(|(_, t)| t)
-                    .collect();
-                let child = children
-                    .into_iter()
-                    .find(|t| outcomes[&(pkg.clone(), (*t).clone())].0 == Outcome::Failed);
+                let child =
+                    direct_children
+                        .get(&(pkg.clone(), test.clone()))
+                        .and_then(|children| {
+                            children.iter().find(|t| {
+                                outcomes[&(pkg.clone(), (*t).clone())].0 == Outcome::Failed
+                            })
+                        });
                 if let Some(child) = child {
                     attached_panic.insert((pkg.clone(), child.clone()), segment);
                 }
@@ -396,7 +405,7 @@ impl crate::adapters::Parser for GoParser {
                 if pkg_seen_test.contains(pkg) {
                     continue;
                 }
-                push_build_diagnostic(&mut diagnostics, pkg, &pkg_outputs);
+                push_build_diagnostic(&mut diagnostics, pkg, &pkg_outputs, &ctx.root);
             }
         } else {
             // Text fallback (`--- FAIL` blocks, parsed evidence).
@@ -457,8 +466,13 @@ impl crate::adapters::Parser for GoParser {
 
 fn push_capped(slot: &mut String, text: &str) {
     slot.push_str(text);
-    if slot.len() > 64 * 1024 {
-        let excess = slot.len() - 64 * 1024;
+    const MAX_CAP: usize = 64 * 1024;
+    const HIGH_WATER: usize = 128 * 1024;
+    if slot.len() > HIGH_WATER {
+        let mut excess = slot.len() - MAX_CAP;
+        while excess < slot.len() && !slot.is_char_boundary(excess) {
+            excess += 1;
+        }
         slot.drain(..excess);
     }
 }
@@ -467,6 +481,7 @@ fn push_build_diagnostic(
     diagnostics: &mut Vec<Diagnostic>,
     pkg: &str,
     pkg_outputs: &BTreeMap<String, String>,
+    root: &str,
 ) {
     let raw = pkg_outputs.get(pkg).cloned().unwrap_or_default();
     let tail: Vec<&str> = raw
@@ -487,7 +502,7 @@ fn push_build_diagnostic(
         } else {
             tail.join("\n")
         }),
-        site: None,
+        site: find_go_site(&raw, root),
         frames: Vec::new(),
         raw_span: None,
         evidence: structured_evidence(),
@@ -657,5 +672,22 @@ mod tests {
         let r = parse(stdout, 0);
         assert_eq!(r.candidate_verdict, crate::model::Verdict::NoTests);
         assert_eq!(r.tests_run(), 0);
+    }
+
+    #[test]
+    fn build_error_extracts_file_and_line_site() {
+        let stdout = concat!(
+            "{\"Action\":\"build-output\",\"ImportPath\":\"ex/a\",\"Output\":\"# ex/a\\n\"}\n",
+            "{\"Action\":\"build-output\",\"ImportPath\":\"ex/a\",\"Output\":\"gjson.go:23:2: undefined: foo\\n\"}\n",
+            "{\"Action\":\"build-fail\",\"ImportPath\":\"ex/a\"}\n",
+        );
+        let r = parse(stdout, 1);
+        assert_eq!(r.diagnostics.len(), 1);
+        let d = &r.diagnostics[0];
+        assert_eq!(d.kind, DiagKind::CompileError);
+        assert_eq!(
+            d.site.as_ref().map(|s| (s.file.as_str(), s.line)),
+            Some(("gjson.go", 23))
+        );
     }
 }

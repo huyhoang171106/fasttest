@@ -52,7 +52,7 @@ fn migration_0001_creates_exact_contract_schema() {
         conn.query_row("PRAGMA user_version", [], |r| r.get(0)),
         "user_version",
     );
-    assert_eq!(version, 1);
+    assert_eq!(version, 2);
 
     // Exactly the §6 tables (plus SQLite internals, which STRICT
     // rowid tables do not create beyond sqlite_sequence absence:
@@ -64,6 +64,7 @@ fn migration_0001_creates_exact_contract_schema() {
     assert_eq!(
         tables,
         vec![
+            "cache_entries",
             "groups",
             "leases",
             "manifests",
@@ -138,6 +139,14 @@ fn migration_0001_creates_exact_contract_schema() {
         (
             "results_test",
             "CREATE INDEX results_test ON results(test_id, run_id)",
+        ),
+        (
+            "cache_entries",
+            "CREATE TABLE cache_entries(key TEXT PRIMARY KEY, unit TEXT NOT NULL, run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, outcome TEXT NOT NULL, evidence TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT",
+        ),
+        (
+            "cache_entries_run",
+            "CREATE INDEX cache_entries_run ON cache_entries(run_id)",
         ),
     ];
     assert_eq!(objects.len(), expected_sql.len(), "object inventory");
@@ -249,7 +258,7 @@ fn upgrade_from_version_zero_reaches_one() {
         conn.query_row("PRAGMA user_version", [], |r| r.get(0)),
         "user_version after",
     );
-    assert_eq!(version, 1);
+    assert_eq!(version, 2);
     let tables = query_strings(
         &conn,
         "SELECT name FROM sqlite_master WHERE type='table' AND name='runs'",

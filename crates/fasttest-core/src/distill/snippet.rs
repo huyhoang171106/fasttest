@@ -195,15 +195,11 @@ pub fn render_snippet(stored: Option<Snippet>, current: Option<&[u8]>) -> Option
                     if bytes.len() > MAX_SNIPPET_SOURCE_BYTES {
                         true
                     } else {
-                        let text = String::from_utf8_lossy(bytes);
-                        let all: Vec<&str> = text.lines().collect();
-                        let start = (snip.start_line.saturating_sub(1)) as usize;
-                        let end = start + snip.lines.len();
-                        if end > all.len() {
-                            true
-                        } else {
-                            let region = all[start..end].join("\n");
-                            sha256_hex(region.as_bytes()) != snip.sha256
+                        match extract_snippet(bytes, snip.highlight_line) {
+                            Ok(fresh) => {
+                                fresh.start_line != snip.start_line || fresh.sha256 != snip.sha256
+                            }
+                            Err(_) => true,
                         }
                     }
                 }

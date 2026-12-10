@@ -740,6 +740,20 @@ fn emit_case(out: &mut JunitOutcome, c: &mut CaseBuilder, suite_name: &str, ctx:
         };
         let mut message_src = if body.trim().is_empty() {
             msg_attr.clone()
+        } else if ctx.ecosystem == Ecosystem::Python
+            && msg_attr.trim().eq_ignore_ascii_case("collection failure")
+        {
+            let root_cause = body
+                .lines()
+                .rev()
+                .find_map(|l| l.trim_start().strip_prefix("E   "))
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            if let Some(rc) = root_cause {
+                format!("{rc}\n{}", body.trim())
+            } else {
+                body.trim().to_owned()
+            }
         } else {
             body.trim().to_owned()
         };
@@ -884,5 +898,35 @@ impl crate::adapters::Parser for JunitParser {
 
     fn exit_policy(&self) -> crate::adapters::ExitPolicy {
         crate::adapters::ExitPolicy::Junit
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pytest_junit_collection_failure_surfaces_root_cause_error_line() {
+        let xml = br#"<?xml version="1.0" encoding="utf-8"?>
+<testsuite name="pytest" tests="1" errors="1" failures="0" skipped="0">
+  <testcase classname="" name="tests.test_itsdangerous.test_timed" file="tests/test_itsdangerous/test_timed.py" line="0" time="0.00">
+    <error message="collection failure">ImportError while importing test module '/tmp/test_timed.py'.
+tests/test_itsdangerous/test_timed.py:7: in &lt;module&gt;
+    from freezegun import freeze_time
+E   ModuleNotFoundError: No module named 'freezegun'</error>
+  </testcase>
+</testsuite>"#;
+        let ctx = JunitCtx {
+            ecosystem: Ecosystem::Python,
+            root: "",
+            line_zero_based: true,
+        };
+        let out = parse_junit(xml, &ctx);
+        assert_eq!(out.diagnostics.len(), 1);
+        let first_line = out.diagnostics[0].message.lines().next().unwrap_or("");
+        assert_eq!(
+            first_line,
+            "ModuleNotFoundError: No module named 'freezegun'"
+        );
     }
 }

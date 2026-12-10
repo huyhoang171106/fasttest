@@ -765,7 +765,17 @@ pub fn handle_call(
                 Err(e) => return CallOutcome::Result(error_result("failures", &e)),
             };
             let page = match opt_u64(&args, "page") {
-                Ok(Some(p)) => p as usize,
+                Ok(Some(p)) if (1..=86400).contains(&p) => p as usize,
+                Ok(Some(p)) => {
+                    return CallOutcome::Result(error_result(
+                        "failures",
+                        &ServiceError::usage(
+                            "usage",
+                            format!("page {p} out of range (must be 1..=86400)"),
+                            "pass a page between 1 and 86400",
+                        ),
+                    ));
+                }
                 Ok(None) => 1,
                 Err(e) => return CallOutcome::Result(error_result("failures", &e)),
             };

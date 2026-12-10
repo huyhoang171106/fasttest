@@ -597,3 +597,123 @@ measured). `cargo deny` is absent on this host (recorded as a
 known G4 gap in PROGRESS/CHANGELOG, not silently skipped);
 `Cargo.lock` is committed and now gate-checked in verify.sh.
 
+
+## 2026-12-10 — Wrapper overhead: bare runner vs `fasttest run`, same scope
+
+Why: section A compared wrapped *full* (whole workspace) against a
+bare *subset*, so its 41.61 s vs 27.00 s gap is a scope difference,
+not wrapper cost. This entry measures the wrapper cost directly.
+
+Host: as section C (i5-12450HX, 12 CPUs, Linux 7.0.0-44-generic).
+Base: commit 7a96262. Fixtures: `benches/selection/fixtures/{cargo-ws,vitest-app}`
+copied to a temp dir and `git init`ed; cargo 1.98.1, node v24.21.0,
+vitest 5.1.2.
+
+Method: `benches/overhead/ab.py`. 16 rounds; each round runs every
+binary once, interleaved, so host load drifts hit all series
+equally. Round 1 is warmup; statistic is the median of 15. Wall clock
+around the whole process. Command: `fasttest run --state-dir <fresh>
+--runner <cargo|vitest> --json` vs bare `cargo test --workspace` /
+`vitest run`. Overhead = series median minus bare median.
+
+Root cause (strace -f -e execve): `scope_key()` and `env_fingerprint()`
+each spawned the tool's version probe, so every run paid it twice
+(`cargo --version` ~16 ms, `vitest --version` ~60 ms of node
+startup). The tree hash (`git ls-files` + sha256) then ran serially
+after the probe.
+
+Fix: compute the tool identity once per run (`RunRequest.tool_identity`,
+same pattern as `manifest_snapshot`) and overlap the probe with the
+tree hash. Scope-key and `env_fp` strings are byte-identical to before,
+so stored baselines and flaky history stay valid. Regression test:
+`selection::run_spawns_tool_version_probe_once` (fails with "spawned 2
+times" on 7a96262).
+
+| series | cargo-ws overhead | vitest-app overhead |
+|---|---|---|
+| debug, before (7a96262) | +55.5 ms | +111.7 ms |
+| debug, probe once | +47.2 ms | +74.7 ms |
+| release, probe once | +29.5 ms | +61.7 ms |
+| release, probe once + overlap | +26.0 ms | +53.5 ms |
+
+Bare medians in that pass: cargo 68.7 ms, vitest 335.7 ms. Earlier
+passes on a more loaded host gave the same ordering (debug before vs
+after: vitest +161.5 vs +90.5 ms, cargo +65.3 vs +57.6 ms).
+
+Remaining overhead (release, vitest): the one version probe (~45 ms
+of node startup) is most of it. The post-run orphan count reads every
+`/proc/<pid>/stat` (669 processes on this host, ~5-9 ms). Both are
+fixed per-run costs; they do not grow with suite size.
+
+
+## 2026-12-10 — Round FINAL interleaved A/B: bare vs fasttest vs rtk vs headroom vs caveman (N=10)
+
+Host: Linux 7.0.0-44-generic x86_64, Intel Core i5-12450HX (12th Gen, 12 CPUs), 27 GiB RAM, NVMe.
+Binary: `.igel/target/release/fasttest` (release build, `igl build --release --bin fasttest`).
+Competitors: `rtk` (`rtk test <cmd>`), `headroom` (`/tmp/ab-competitors/headroom_run.py`), `caveman` (`caveman shrink -- <cmd>`), `bare` (direct runner).
+Harness: `/tmp/ab-competitors/ab_bench.py`, N=10 interleaved runs per scenario, token estimate `ceil(len(stdout+stderr)/4)`, cost = `med_tokens × p50_ms`.
+Targets (fresh `--depth 1` clones in `/tmp/fasttest-wild`, isolated `XDG_STATE_HOME`):
+- `tidwall/gjson` (`go test ./...`)
+- `gorilla/mux` (`go test ./...`, + assertion fault in `mux_test.go`)
+- `pytest-dev/pluggy` (`.venv/bin/pytest -q`, 229 tests, + env-var fault `PLUGGY_FAULT=1`)
+- `BurntSushi/memchr` (`cargo test --lib memchr::`, + assertion fault in `src/memchr.rs`)
+
+### Interleaved A/B Results (N=10)
+
+| Scenario | Tool | p50 (ms) | p95 (ms) | Med Tokens | Compression vs bare | Cost (tok×ms) | False-Green |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `gjson_full_pass` (`go test ./...`) | bare | 107.59 | 117.42 | 10 | 1.00× | 1,075.9 | 0 |
+| | fasttest | 131.00 | 179.98 | **6** | **1.67×** | **786.0** | 0 |
+| | rtk | 112.81 | 188.40 | 10 | 1.00× | 1,128.1 | 0 |
+| | headroom | 603.11 | 648.86 | 10 | 1.00× | 6,031.1 | 0 |
+| | caveman | 220.81 | 243.62 | 42 | 0.24× | 9,274.1 | 0 |
+| `gjson_warm_cache` (`FASTTEST_CACHE=1`) | bare | 90.16 | 107.09 | 10 | 1.00× | 901.6 | 0 |
+| | fasttest | **6.78** | **7.93** | **5** | **2.00×** | **33.9** | 0 |
+| | rtk | 101.41 | 117.00 | 10 | 1.00× | 1,014.1 | 0 |
+| | headroom | 496.21 | 559.92 | 10 | 1.00× | 4,962.1 | 0 |
+| | caveman | 187.58 | 207.08 | 42 | 0.24× | 7,878.4 | 0 |
+| `mux_full_pass` (`go test ./...`) | bare | 138.24 | 151.31 | 10 | 1.00× | 1,382.4 | 0 |
+| | fasttest | 157.99 | 405.27 | **6** | **1.67×** | **948.0** | 0 |
+| | rtk | 151.67 | 161.57 | 10 | 1.00× | 1,516.7 | 0 |
+| | headroom | 591.74 | 809.50 | 10 | 1.00× | 5,917.4 | 0 |
+| | caveman | 248.40 | 348.80 | 41 | 0.24× | 10,184.5 | 0 |
+| `mux_warm_cache` (`FASTTEST_CACHE=1`) | bare | 140.51 | 183.32 | 10 | 1.00× | 1,405.1 | 0 |
+| | fasttest | **7.34** | **8.62** | **5** | **2.00×** | **36.7** | 0 |
+| | rtk | 154.60 | 197.46 | 10 | 1.00× | 1,546.0 | 0 |
+| | headroom | 624.88 | 719.57 | 10 | 1.00× | 6,248.8 | 0 |
+| | caveman | 260.77 | 307.22 | 41 | 0.24× | 10,691.4 | 0 |
+| `pluggy_full_pass` (`.venv/bin/pytest -q`, 229 tests) | bare | 439.29 | 534.35 | 85 | 1.00× | 37,339.4 | 0 |
+| | fasttest | 524.78 | 613.69 | **6** | **14.17×** | **3,148.7** | 0 |
+| | rtk | 464.02 | 486.03 | 8 | 10.62× | 3,712.2 | 0 |
+| | headroom | 949.42 | 1134.24 | 85 | 1.00× | 80,700.8 | 0 |
+| | caveman | 586.95 | 623.23 | 117 | 0.73× | 68,673.6 | 0 |
+| `pluggy_warm_cache` (`FASTTEST_CACHE=1`) | bare | 382.18 | 487.90 | 85 | 1.00× | 32,485.4 | 0 |
+| | fasttest | **9.88** | **11.20** | **5** | **17.00×** | **49.4** | 0 |
+| | rtk | 403.29 | 487.32 | 8 | 10.62× | 3,226.3 | 0 |
+| | headroom | 804.32 | 928.06 | 85 | 1.00× | 68,367.0 | 0 |
+| | caveman | 496.40 | 557.76 | 117 | 0.73× | 58,078.6 | 0 |
+| `memchr_filtered_pass` (`cargo test --lib memchr::`, exit 7 `doctests_not_run` per ADR-007) | bare | 87.58 | 99.70 | 1381 | 1.00× | 120,950.4 | 0 |
+| | fasttest | 151.53 | 165.33 | 34 | 40.62× | 5,151.9 | 0 |
+| | rtk | 104.27 | 120.70 | **27** | **51.15×** | **2,815.4** | 0 |
+| | headroom | 571.92 | 734.18 | 1381 | 1.00× | 789,823.6 | 0 |
+| | caveman | 237.77 | 251.43 | 1422 | 0.97× | 338,103.6 | 0 |
+| `memchr_warm_cache` (`FASTTEST_CACHE=1`, exit 7 `doctests_not_run` per ADR-007) | bare | 100.54 | 114.46 | 1381 | 1.00× | 138,839.7 | 0 |
+| | fasttest | **43.92** | **54.90** | **5** | **276.20×** | **219.6** | 0 |
+| | rtk | 104.12 | 121.62 | 27 | 51.15× | 2,811.3 | 0 |
+| | headroom | 608.12 | 757.66 | 1381 | 1.00× | 839,817.3 | 0 |
+| | caveman | 255.09 | 268.73 | 1422 | 0.97× | 362,741.4 | 0 |
+| `mux_fault_fail` (`go test ./...`, `--expect-fail`) | bare | 314.87 | 622.41 | 39 | 1.00× | 12,279.8 | 0 |
+| | fasttest | 344.48 | 640.68 | 44 | 0.89× | 15,157.1 | 0 |
+| | rtk | 342.31 | 527.09 | 39 | 1.00× | 13,350.0 | 0 |
+| | headroom | 740.60 | 1003.43 | 39 | 1.00× | 28,883.3 | 0 |
+| | caveman | 401.64 | 524.15 | 71 | 0.55× | 28,516.1 | 0 |
+| `pluggy_fault_fail` (`PLUGGY_FAULT=1 .venv/bin/pytest -q`, `--expect-fail`) | bare | 473.09 | 511.84 | 386 | 1.00× | 182,613.2 | 0 |
+| | fasttest | 522.28 | 617.05 | **41** | **9.41×** | **21,413.5** | 0 |
+| | rtk | 465.83 | 626.95 | 47 | 8.21× | 21,893.8 | 0 |
+| | headroom | 917.73 | 1476.30 | 386 | 1.00× | 354,242.9 | 0 |
+| | caveman | 592.22 | 699.57 | 418 | 0.92× | 247,547.4 | 0 |
+
+### Fault-Injection & Zero False-Green Summary
+- `mux_fault_fail` (Go assertion): 0/10 false-green; reports `mux_test.go:3246` + `fault injection mismatch: got 404 want 200`.
+- `pluggy_fault_fail` (Python env-var fault under `FASTTEST_CACHE=1`): 0/10 false-green; setting `PLUGGY_FAULT=1` invalidated warm cache immediately, exited 1, and reported `testing/test_pluginmanager.py:1464` + `AssertionError: env fault triggered`.
+- `memchr_fault` (Rust assertion edit under `FASTTEST_CACHE=1`): 0 false-green; editing `src/memchr.rs` invalidated warm cache immediately, exited 1, and reported `src/memchr.rs:909` + `memchr::fault_inject_tests::memchr_fault_assertion: assertion \`left == right\` failed: memchr fault injection`.

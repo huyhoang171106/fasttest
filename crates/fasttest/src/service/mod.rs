@@ -6,9 +6,11 @@
 //! `failures`/`detail`/`raw`/`status`/`history`/`flaky`/`plan`/
 //! `trust`/`cancel`/`gc`/`reindex`/`doctor` (see `read`).
 
+pub mod cache;
 pub mod detached;
 pub mod history;
-pub mod plugin;
+mod plugin;
+pub mod profile;
 pub mod read;
 pub mod redact;
 pub mod render;
@@ -280,6 +282,9 @@ pub struct RunRequest {
     /// Precomputed tree snapshot from selection (avoids hashing
     /// twice on the affected path).
     pub manifest_snapshot: Option<crate::select::TreeSnapshot>,
+    /// Precomputed [`crate::select::tool_identity`] (avoids
+    /// spawning the tool's version probe twice per run).
+    pub tool_identity: Option<String>,
     /// `[select]` configuration for selection.
     pub select_cfg: crate::select::SelectCfg,
     /// Extra env-allowlist names for the scope key.
@@ -340,6 +345,7 @@ impl RunRequest {
             selector_args: Vec::new(),
             selection_key: String::new(),
             manifest_snapshot: None,
+            tool_identity: None,
             select_cfg: crate::select::SelectCfg::default(),
             extra_env: Vec::new(),
             sidecar: None,
@@ -526,6 +532,10 @@ fn apply_selection(
         coverage_opt_in: req.select_coverage,
         cfg: req.select_cfg.clone(),
         extra_env: req.extra_env.clone(),
+        tool: req
+            .tool_identity
+            .clone()
+            .unwrap_or_else(|| crate::select::tool_identity(root, req.adapter.framework())),
     };
     let outcome = crate::select::compute_selection(&input, metas);
     req.selection_key = outcome.scope_key.clone();
@@ -584,10 +594,10 @@ fn rerun_phase(req: &RunRequest) -> Option<(RunOutcome, String)> {
     let metas = read::load_metas(&dir);
     let key = req.scope_key.clone().unwrap_or_else(|| {
         crate::select::scope_key(
-            &req.root,
             req.adapter.framework(),
             &req.user_args,
             &req.extra_env,
+            &crate::select::tool_identity(&req.root, req.adapter.framework()),
         )
     });
     let parent = metas
@@ -708,9 +718,132 @@ fn dedupe_recovered(
     ids
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct CachedOutcomeEvidence {
+    passed: u32,
+    skipped: u32,
+    xfailed: u32,
+    duration_ms: u64,
+    argv: Vec<String>,
+    tree_hash: Option<String>,
+}
+
+fn try_hermetic_cache_hit(req: &RunRequest, prof: &mut profile::Profiler) -> Option<RunOutcome> {
+    if std::env::var_os("FASTTEST_CACHE").as_deref() != Some(std::ffi::OsStr::new("1")) {
+        return None;
+    }
+    let framework = req.adapter.framework();
+    if req.verify
+        || req.kind == "verify"
+        || req.affected
+        || req.select_coverage
+        || req.base_ref.is_some()
+        || !cache::is_input_complete(framework)
+    {
+        return None;
+    }
+    let t_cache = Instant::now();
+    let root = std::fs::canonicalize(&req.root).ok()?;
+    let request = StateDirRequest {
+        explicit: explicit_state_dir(req.state_dir.clone()),
+        xdg_state_home: std::env::var_os("XDG_STATE_HOME").map(PathBuf::from),
+        home: std::env::var_os("HOME").map(PathBuf::from),
+    };
+    let prepared = prepare_state_dir(&root, &request, None).ok()?;
+    if !prepared.dir.join("state.db").exists() {
+        return None;
+    }
+    let snapshot = crate::select::compute_manifest(&root, crate::select::TREE_HASH_BUDGET);
+    if snapshot.timed_out || snapshot.incomplete {
+        return None;
+    }
+    let tool = crate::select::tool_identity_cached(&root, framework, &prepared.dir);
+    let env_fp = crate::select::env_fingerprint(&tool, &req.extra_env);
+    let ignored = cache::collect_ignored_inputs(&root, framework);
+    let unit_tag = format!(
+        "{:?}:{:?}:{:?}:{}:{}",
+        framework,
+        req.detection.invocation,
+        req.detection.subcommand,
+        req.allow_empty,
+        req.flaky_pass
+    );
+    let unit_key = cache::compute_unit_key_full(
+        req.scope_key.as_deref().unwrap_or("default"),
+        &unit_tag,
+        &env_fp,
+        &req.user_args,
+        &snapshot.entries,
+        &ignored,
+    );
+    let store = Store::open_reader(&prepared.dir).ok()?;
+    let entry = store.lookup_cache_entry(&unit_key).ok()??;
+    if entry.outcome != "pass" {
+        return None;
+    }
+    let ev: CachedOutcomeEvidence = serde_json::from_str(&entry.evidence).ok()?;
+    prof.record_span("hermetic_cache_hit", t_cache);
+    let totals = fasttest_core::TestTotals {
+        passed: ev.passed,
+        skipped: ev.skipped,
+        xfailed: ev.xfailed,
+        ..Default::default()
+    };
+    let result = ParseResult {
+        totals,
+        outcomes: Vec::new(),
+        diagnostics: Vec::new(),
+        candidate_verdict: fasttest_core::Verdict::Passed,
+        min_evidence: fasttest_core::Evidence::Structured,
+        exit_agreement: fasttest_core::ExitAgreement::Agrees,
+        doctests_complete: true,
+        incomplete: false,
+        warnings: Vec::new(),
+        lint_warnings: 0,
+    };
+    let status = fasttest_core::RunStatus::derive(DeriveInput {
+        scope_kind: req.scope_kind(),
+        candidate_verdict: fasttest_core::Verdict::Passed,
+        min_evidence: fasttest_core::Evidence::Structured,
+        exit_agreement: fasttest_core::ExitAgreement::Agrees,
+        invocation: req.detection.invocation,
+        tests_run: ev.passed + ev.skipped + ev.xfailed,
+        error_diagnostics: 0,
+        doctests_complete: true,
+        plugin_loaded: false,
+        allow_unverified: false,
+        flaky_pass: req.flaky_pass,
+        allow_empty: req.allow_empty,
+    });
+    Some(RunOutcome {
+        run_id: entry.run_id,
+        status,
+        result,
+        groups: Vec::new(),
+        framework,
+        invocation: req.detection.invocation,
+        argv: ev.argv,
+        duration_ms: 0,
+        stdout_bytes: 0,
+        stderr_bytes: 0,
+        warnings: Vec::new(),
+        recovered_runs: Vec::new(),
+        scope: req.scope.clone(),
+        tree_hash: ev.tree_hash,
+        strategy_phases: Vec::new(),
+        raw_limit: None,
+    })
+}
+
 /// Execute, parse, group, persist, and derive one run.
 fn run_single(req: &RunRequest) -> Result<RunOutcome, ServiceError> {
+    let mut prof = profile::Profiler::from_env();
+    if let Some(hit) = try_hermetic_cache_hit(req, &mut prof) {
+        return Ok(hit);
+    }
+    let t_open = Instant::now();
     let (root, store, prepared) = open_writer_store(&req.root, req.state_dir.clone())?;
+    prof.record_span("open_writer_store", t_open);
     if let Some(base) = &req.base_ref {
         store.resolve_run_ref(base)?;
     }
@@ -720,15 +853,34 @@ fn run_single(req: &RunRequest) -> Result<RunOutcome, ServiceError> {
     // an explicit `--select=coverage`, which always resolves to
     // Full per ADR-024).
     let mut owned = req.clone();
-    if (owned.affected || owned.select_coverage) && !owned.verify {
+    let framework = owned.adapter.framework();
+    let selecting = (owned.affected || owned.select_coverage) && !owned.verify;
+    let t_manifest = Instant::now();
+    let tool = if selecting {
+        crate::select::tool_identity_cached(&root, framework, &prepared.dir)
+    } else {
+        // The version probe and the tree hash are independent;
+        // overlap them. A panicked hash thread leaves the snapshot
+        // unset and `execute_core` hashes.
+        std::thread::scope(|s| {
+            let hash =
+                s.spawn(|| crate::select::compute_manifest(&root, crate::select::TREE_HASH_BUDGET));
+            let tool = crate::select::tool_identity_cached(&root, framework, &prepared.dir);
+            owned.manifest_snapshot = hash.join().ok();
+            tool
+        })
+    };
+    prof.record_span("manifest_and_tool", t_manifest);
+    owned.tool_identity = Some(tool.clone());
+    if selecting {
         let metas = read::load_metas(&prepared.dir);
         apply_selection(&mut owned, &root, &metas);
     } else {
         owned.selection_key = crate::select::scope_key(
-            &root,
             owned.adapter.framework(),
             &owned.user_args,
             &owned.extra_env,
+            &tool,
         );
     }
     let req = &owned;
@@ -748,7 +900,9 @@ fn run_single(req: &RunRequest) -> Result<RunOutcome, ServiceError> {
         .plan(&req.detection, &plan_req, &run_dir)
         .map_err(|e| ServiceError::Plan(e.to_string()))?;
     apply_spec_overrides(&mut spec, req);
-    execute_core(req, &store, &prepared, &root, &run_dir, &run_id, &spec)
+    execute_core(
+        req, &store, &prepared, &root, &run_dir, &run_id, &spec, &mut prof,
+    )
 }
 
 /// Apply request-level supervisor overrides to a planned spec.
@@ -764,6 +918,7 @@ fn apply_spec_overrides(spec: &mut CommandSpec, req: &RunRequest) {
 
 /// Shared tail of `run`/`rerun`: begin row, execute+parse (plus the
 /// verify doctest phase), group/rank, persist, derive, complete.
+#[allow(clippy::too_many_arguments)]
 fn execute_core(
     req: &RunRequest,
     store: &Store,
@@ -772,6 +927,7 @@ fn execute_core(
     run_dir: &Path,
     run_id: &fasttest_core::RunId,
     spec: &CommandSpec,
+    prof: &mut profile::Profiler,
 ) -> Result<RunOutcome, ServiceError> {
     let started = Instant::now();
     // ADR-009 manifest: reuse the selection snapshot when present,
@@ -813,6 +969,7 @@ fn execute_core(
     // meta records it: a detached/MCP reconstruction of this run
     // later re-renders the same `store_recovered` warning.
     let recovered_runs: Vec<fasttest_core::RunId> = store.last_recovery();
+    let t_begin = Instant::now();
     store.begin_run_with_id(
         run_id,
         NewRun {
@@ -828,7 +985,12 @@ fn execute_core(
             // fingerprint (tool + env allowlist), NOT the scope
             // key — flaky detection keys on it. The scope key is
             // stored separately in `scope_key`.
-            env_fp: crate::select::env_fingerprint(root, req.adapter.framework(), &req.extra_env),
+            env_fp: crate::select::env_fingerprint(
+                &req.tool_identity.clone().unwrap_or_else(|| {
+                    crate::select::tool_identity_cached(root, framework, &prepared.dir)
+                }),
+                &req.extra_env,
+            ),
             tool_versions: None,
             tree_hash: tree_hash.clone(),
             git_head: crate::select::git_head(root),
@@ -840,12 +1002,16 @@ fn execute_core(
             started_at: None,
         },
     )?;
+    prof.record_span("begin_run", t_begin);
     if !snapshot.timed_out && !snapshot.incomplete {
+        let t_rec_man = Instant::now();
         let entries: Vec<fasttest_store::ManifestEntry> =
             snapshot.entries.values().cloned().collect();
         store.record_manifest(run_id, &entries)?;
+        prof.record_span("record_manifest", t_rec_man);
     }
 
+    let t_exec = Instant::now();
     let (mut result, mut plugin_loaded, mut raw_limit) = execute_and_parse(
         req.adapter.parser(),
         &effective_spec,
@@ -854,6 +1020,7 @@ fn execute_core(
         req.detection.invocation,
         req.idle_timeout,
     )?;
+    prof.record_span("execute_and_parse", t_exec);
 
     // Plugin import/load failure (no hello, no outcomes, raw
     // streams name the plugin): retry exactly once without the
@@ -908,9 +1075,8 @@ fn execute_core(
         result = fasttest_core::merge_doctest_results(result, dresult);
     }
 
-    let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-
     // Group + rank (frames already classified by parsers with root).
+    let t_group = Instant::now();
     let root_str = root.to_string_lossy().into_owned();
     let fallback_scope = format!("{:?}", req.adapter.framework()).to_lowercase();
     let mut groups = fasttest_core::group_diagnostics(
@@ -918,6 +1084,7 @@ fn execute_core(
         Some(&root_str),
         &fallback_scope,
     );
+    prof.record_span("group_diagnostics", t_group);
     // Ranking happens after history annotation below (ADR-011
     // annotations feed the rank: new/flaky ordering).
 
@@ -933,7 +1100,9 @@ fn execute_core(
             duration_ms: o.duration_ms.map(|d| i64::try_from(d).unwrap_or(i64::MAX)),
         })
         .collect();
+    let t_rec_res = Instant::now();
     store.record_results(run_id, &records)?;
+    prof.record_span("record_results", t_rec_res);
 
     let doctests_complete = if req.no_doctests {
         true // explicitly waived (DeriveInput contract)
@@ -994,6 +1163,7 @@ fn execute_core(
                 .unwrap_or(0),
     )
     .unwrap_or(i64::MAX);
+    let t_complete = Instant::now();
     let status = store.complete_run(
         run_id,
         Completion {
@@ -1004,11 +1174,14 @@ fn execute_core(
             raw_limit: raw_limit.clone(),
         },
     )?;
+    prof.record_span("complete_run", t_complete);
 
     // History annotation (ADR-011) against the now-done run:
     // new/flaky/regression per group, then rank, then persist
     // groups + occurrences with their final ranks.
+    let t_annot = Instant::now();
     history::annotate_groups(store, root, run_id, &mut groups)?;
+    prof.record_span("annotate_groups", t_annot);
     fasttest_core::rank_groups(&mut groups);
     // Opt-in RankHint sidecar (ADR-016): may only reorder the
     // deterministically ranked groups. Redacted+sanitized text
@@ -1093,6 +1266,7 @@ fn execute_core(
             patterns: req.redact_patterns.clone(),
         },
     )?;
+    let mut snippet_cache = render::SnippetCache::new(root);
     for (idx, g) in groups.iter().enumerate() {
         let rep = &g.group.representative;
         // Fingerprint inputs are derived from the true (pre-redaction)
@@ -1105,10 +1279,12 @@ fn execute_core(
             redact::json_value(&inputs, &run_secrets, &run_patterns)
         });
         let snippet = rep.site.as_ref().and_then(|site| {
-            render::snippet_for_site(root, &site.file, site.line).map(|mut s| {
-                redact::snippet(&mut s, &run_secrets, &run_patterns);
-                s
-            })
+            snippet_cache
+                .snippet_for_site(root, &site.file, site.line)
+                .map(|mut s| {
+                    redact::snippet(&mut s, &run_secrets, &run_patterns);
+                    s
+                })
         });
         group_records.push(RecordGroup {
             group: g.group.clone(),
@@ -1137,8 +1313,15 @@ fn execute_core(
     for g in &mut groups {
         redact_group(g, &run_secrets, &run_patterns);
     }
-    store.record_groups(run_id, &group_records)?;
-    store.record_occurrences(run_id, &occurrence_records)?;
+    let t_rec_grp = Instant::now();
+    if !group_records.is_empty() {
+        store.record_groups(run_id, &group_records)?;
+    }
+    if !occurrence_records.is_empty() {
+        store.record_occurrences(run_id, &occurrence_records)?;
+    }
+    prof.record_span("record_groups_occurrences", t_rec_grp);
+    let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
 
     let stdout_bytes = std::fs::metadata(run_dir.join("stdout"))
         .map(|m| m.len())
@@ -1162,6 +1345,62 @@ fn execute_core(
     }
     if prepared.state_in_repo_warning {
         warnings.push("state_in_repo".to_owned());
+    }
+    if status.verdict() == fasttest_core::Verdict::Passed
+        && !snapshot.timed_out
+        && !snapshot.incomplete
+        && cache::is_input_complete(req.adapter.framework())
+        && !req.verify
+        && req.kind != "verify"
+    {
+        let t_cache_w = Instant::now();
+        let tool = req.tool_identity.clone().unwrap_or_else(|| {
+            crate::select::tool_identity_cached(root, req.adapter.framework(), &prepared.dir)
+        });
+        let env_fp = crate::select::env_fingerprint(&tool, &req.extra_env);
+        let ignored = cache::collect_ignored_inputs(root, req.adapter.framework());
+        let unit_tag = format!(
+            "{:?}:{:?}:{:?}:{}:{}",
+            req.adapter.framework(),
+            req.detection.invocation,
+            req.detection.subcommand,
+            req.allow_empty,
+            req.flaky_pass
+        );
+        let unit_key = cache::compute_unit_key_full(
+            req.scope_key.as_deref().unwrap_or("default"),
+            &unit_tag,
+            &env_fp,
+            &req.user_args,
+            &snapshot.entries,
+            &ignored,
+        );
+        let ev = CachedOutcomeEvidence {
+            passed: result.totals.passed,
+            skipped: result.totals.skipped,
+            xfailed: result.totals.xfailed,
+            duration_ms,
+            argv: argv_strings(&effective_spec.argv),
+            tree_hash: tree_hash.clone(),
+        };
+        if let Ok(evidence) = serde_json::to_string(&ev) {
+            let now_ms = i64::try_from(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis())
+                    .unwrap_or(0),
+            )
+            .unwrap_or(0);
+            let _ = store.insert_cache_entry(&fasttest_store::store::CacheEntry {
+                key: unit_key,
+                unit: "all".to_owned(),
+                run_id: run_id.clone(),
+                outcome: "pass".to_owned(),
+                evidence,
+                created_at: now_ms,
+            });
+        }
+        prof.record_span("write_cache", t_cache_w);
     }
     Ok(RunOutcome {
         run_id: run_id.clone(),
@@ -1305,14 +1544,22 @@ pub fn explain(req: &RunRequest) -> Result<String, ServiceError> {
         explained.timeout_s,
         explained.max_raw_bytes,
     );
+    let secrets = redact::env_secrets(&[]);
+    let patterns: Vec<&str> = req.redact_patterns.iter().map(String::as_str).collect();
     for a in &explained.argv {
-        out.push_str(&format!(" {a}"));
+        out.push_str(&format!(
+            " {}",
+            fasttest_core::redact_text(a, &secrets, &patterns)
+        ));
     }
     if let Some(idle) = explained.idle_timeout_s {
         out.push_str(&format!("\nidle_timeout: {idle}s"));
     }
     for (k, v) in &explained.env {
-        out.push_str(&format!("\nenv: {k}={v}"));
+        out.push_str(&format!(
+            "\nenv: {k}={}",
+            fasttest_core::redact_text(v, &secrets, &patterns)
+        ));
     }
     for (name, source) in &explained.artifacts {
         out.push_str(&format!("\nartifact: {name} <- {source}"));
@@ -1553,6 +1800,11 @@ pub fn build_detection(framework: Framework, user_args: &[OsString]) -> (Detecti
                 if rest.first().is_some_and(|a| a.to_string_lossy() == "run") {
                     rest.remove(0);
                 }
+            } else if head == "npx" && second == "vitest" {
+                prefix.extend(rest.drain(..2));
+                if rest.first().is_some_and(|a| a.to_string_lossy() == "run") {
+                    rest.remove(0);
+                }
             } else {
                 prefix.push(OsString::from("vitest"));
             }
@@ -1781,6 +2033,7 @@ pub fn user_filtered(framework: Framework, args: &[OsString]) -> bool {
                     | "--test"
                     | "--bench"
                     | "--example"
+                    | "-run"
             ) {
                 return true;
             }
@@ -1788,6 +2041,10 @@ pub fn user_filtered(framework: Framework, args: &[OsString]) -> bool {
                 i += 2;
                 continue;
             }
+            i += 1;
+            continue;
+        }
+        if framework == Framework::GoTest && matches!(token.as_str(), "./..." | "...") {
             i += 1;
             continue;
         }
@@ -1807,6 +2064,74 @@ pub fn user_filtered(framework: Framework, args: &[OsString]) -> bool {
         );
     }
     false
+}
+
+/// Infer the framework directly from an explicit user command passed
+/// after `--` (e.g. `npx vitest run ...`, `go test ./...`, `.venv/bin/pytest`).
+/// Falls back to `None` when the leading tokens do not name a known runner,
+/// allowing callers to fall back to `detect_framework_from_root`.
+pub fn infer_framework_from_args(user_args: &[OsString]) -> Option<Framework> {
+    let head = user_args
+        .first()?
+        .to_string_lossy()
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .to_owned();
+    let second = user_args
+        .get(1)
+        .map(|a| a.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let third = user_args
+        .get(2)
+        .map(|a| a.to_string_lossy().into_owned())
+        .unwrap_or_default();
+
+    let is_js_exec = matches!(head.as_str(), "npx" | "pnpm" | "yarn" | "bunx");
+    if is_js_exec {
+        let tool = if (head == "pnpm" || head == "yarn") && second == "exec" {
+            third.as_str()
+        } else {
+            second.as_str()
+        };
+        return match tool {
+            "vitest" => Some(Framework::Vitest),
+            "jest" => Some(Framework::Jest),
+            "tsc" | "tsc.cmd" => Some(Framework::Tsc),
+            "eslint" => Some(Framework::Eslint),
+            "playwright" => Some(Framework::Playwright),
+            _ => None,
+        };
+    }
+
+    match head.as_str() {
+        "pytest" | "py.test" => Some(Framework::Pytest),
+        "uv" if second == "run" && matches!(third.as_str(), "pytest" | "py.test") => {
+            Some(Framework::Pytest)
+        }
+        "uv" if second == "run" && third == "ruff" => Some(Framework::Ruff),
+        "vitest" => Some(Framework::Vitest),
+        "jest" => Some(Framework::Jest),
+        "tsc" | "tsc.cmd" => Some(Framework::Tsc),
+        "eslint" => Some(Framework::Eslint),
+        "playwright" => Some(Framework::Playwright),
+        "go" if second == "test" => Some(Framework::GoTest),
+        "ruff" => Some(Framework::Ruff),
+        "cargo" if second == "clippy" => Some(Framework::Clippy),
+        "cargo" if second == "nextest" => Some(Framework::Nextest),
+        "cargo" if second == "test" => Some(Framework::Cargo),
+        "igl" if second == "test" => Some(Framework::Igl),
+        "mvn" | "mvnw" => Some(Framework::Maven),
+        "gradle" | "gradlew" => Some(Framework::Gradle),
+        "dotnet" if second == "test" => Some(Framework::Dotnet),
+        _ => {
+            if crate::adapters::pytest::python_pytest_prefix_len(user_args).is_some() {
+                Some(Framework::Pytest)
+            } else {
+                None
+            }
+        }
+    }
 }
 
 /// Auto-detect the runner from the root manifests / config.
@@ -1885,4 +2210,59 @@ pub fn detect_framework_from_root(root: &Path, cfg: &Config) -> Result<Framework
         "no runner detected at this root",
         "pass --runner cargo|nextest|igl|pytest|vitest|tsc, or set [project] default_runner",
     ))
+}
+
+#[cfg(test)]
+mod infer_framework_tests {
+    use super::*;
+
+    fn os(args: &[&str]) -> Vec<OsString> {
+        args.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn infers_explicit_js_wrappers() {
+        assert_eq!(
+            infer_framework_from_args(&os(&["npx", "vitest", "run", "__tests__/base.js"])),
+            Some(Framework::Vitest)
+        );
+        assert_eq!(
+            infer_framework_from_args(&os(&["pnpm", "exec", "jest", "foo.test.ts"])),
+            Some(Framework::Jest)
+        );
+        assert_eq!(
+            infer_framework_from_args(&os(&["bunx", "tsc", "--noEmit"])),
+            Some(Framework::Tsc)
+        );
+        assert_eq!(
+            infer_framework_from_args(&os(&["yarn", "eslint", "."])),
+            Some(Framework::Eslint)
+        );
+    }
+
+    #[test]
+    fn infers_python_rust_go_and_returns_none_for_flags() {
+        assert_eq!(
+            infer_framework_from_args(&os(&[".venv/bin/pytest", "tests/test_basic.py"])),
+            Some(Framework::Pytest)
+        );
+        assert_eq!(
+            infer_framework_from_args(&os(&["uv", "run", "pytest"])),
+            Some(Framework::Pytest)
+        );
+        assert_eq!(
+            infer_framework_from_args(&os(&["go", "test", "./..."])),
+            Some(Framework::GoTest)
+        );
+        assert_eq!(
+            infer_framework_from_args(&os(&["cargo", "test", "-p", "globset"])),
+            Some(Framework::Cargo)
+        );
+        assert_eq!(
+            infer_framework_from_args(&os(&["cargo", "nextest", "run"])),
+            Some(Framework::Nextest)
+        );
+        assert_eq!(infer_framework_from_args(&os(&["-k", "foo"])), None);
+        assert_eq!(infer_framework_from_args(&[]), None);
+    }
 }

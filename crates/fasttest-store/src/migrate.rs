@@ -8,7 +8,7 @@ use rusqlite::Connection;
 use crate::error::Result;
 
 /// Highest schema version this binary writes.
-pub const CURRENT_USER_VERSION: i32 = 1;
+pub const CURRENT_USER_VERSION: i32 = 2;
 
 /// Migration 0001: exactly the CONTRACTS §6 DDL (every table STRICT).
 /// Statement order matters for foreign keys (parents first).
@@ -45,9 +45,16 @@ CREATE INDEX groups_stable ON groups(fp_stable);
 CREATE INDEX results_test ON results(test_id, run_id);
 ";
 
+pub const MIGRATION_0002_SQL: &str = "\
+CREATE TABLE cache_entries(key TEXT PRIMARY KEY, unit TEXT NOT NULL,
+  run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  outcome TEXT NOT NULL, evidence TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT;
+CREATE INDEX cache_entries_run ON cache_entries(run_id);
+";
+
 /// `(target_version, sql)` pairs, ascending. Each entry applies in
 /// its own transaction (ADR-010).
-pub const MIGRATIONS: &[(i32, &str)] = &[(1, MIGRATION_0001_SQL)];
+pub const MIGRATIONS: &[(i32, &str)] = &[(1, MIGRATION_0001_SQL), (2, MIGRATION_0002_SQL)];
 
 /// Read `PRAGMA user_version`.
 pub fn user_version(conn: &Connection) -> Result<i32> {

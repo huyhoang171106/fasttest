@@ -102,7 +102,7 @@ pub fn parse_pretty_line(line: &str) -> Option<TscDiag> {
 }
 
 fn is_ts_code(s: &str) -> bool {
-    s.len() == 6 && s.starts_with("TS") && s[2..].chars().all(|c| c.is_ascii_digit())
+    (6..=7).contains(&s.len()) && s.starts_with("TS") && s[2..].chars().all(|c| c.is_ascii_digit())
 }
 
 /// The tsc parser (Build invocation; stdout grammar).

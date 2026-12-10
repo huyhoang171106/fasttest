@@ -1,8 +1,34 @@
 {
   "candidate_verdict": "failed",
-  "diagnostics": [],
+  "diagnostics": [
+    {
+      "error_type": "TS18002",
+      "evidence": {
+        "frames": "parsed",
+        "location": "parsed",
+        "message": "parsed",
+        "outcome": "parsed"
+      },
+      "frames": [],
+      "kind": "type_error",
+      "message": "The 'files' list in config file '$PROJ/tsconfig.json' is empty.",
+      "origin": "build",
+      "raw_span": {
+        "end": 123,
+        "start": 0,
+        "stream": "stdout"
+      },
+      "site": {
+        "col": 12,
+        "file": "tsconfig.json",
+        "line": 10,
+        "symbol": null
+      },
+      "test": null
+    }
+  ],
   "doctests_complete": true,
-  "exit_agreement": "contradicts:nonzero_exit_without_parsed_failures",
+  "exit_agreement": "agrees",
   "framework": "tsc",
   "incomplete": false,
   "invocation": "build",

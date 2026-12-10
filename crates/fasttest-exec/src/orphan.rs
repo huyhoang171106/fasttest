@@ -128,6 +128,7 @@ fn sweep_round(cands: &[ProcInfo], my_pid: u32) -> Result<(), ()> {
         };
         match pidfd_open(pid, PidfdFlags::empty()) {
             Ok(fd) => pinned.push((*c, fd)),
+            Err(rustix::io::Errno::SRCH) => continue,
             Err(_) => return Err(()),
         }
     }

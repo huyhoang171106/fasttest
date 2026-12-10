@@ -139,7 +139,7 @@ fn list_files(root: &Path) -> (Vec<String>, bool) {
             .split('\0')
             .filter(|s| !s.is_empty())
             .map(ToOwned::to_owned)
-            .filter(|rel| !skipped(rel))
+            .filter(|rel| !skipped(rel) && root.join(rel).symlink_metadata().is_ok())
             .collect();
         files.sort();
         return (files, true);
@@ -622,19 +622,68 @@ fn env_allowlist_entries(extra: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// The ADR-009 scope key (stored as `scope_key`). `root_rel_cwd`
-/// is "" for the normal root-anchored invocation.
+/// Resolved tool binary + version line (`<bin>@<version>`), the
+/// tool component of both the scope key and `env_fp`. Spawns the
+/// tool's version probe, so callers compute it once per run and
+/// pass it to [`scope_key`] and [`env_fingerprint`].
+pub fn tool_identity(root: &Path, framework: Framework) -> String {
+    let tool = tool_version(root, framework);
+    let toolbin = which_tool(root, framework);
+    if toolbin.is_empty() {
+        tool
+    } else {
+        format!("{toolbin}@{tool}")
+    }
+}
+
+/// Cached variant of [`tool_identity`] keyed by the resolved binary's
+/// `(path, mtime, size)` in `cache_dir`. Avoids spawning a version
+/// probe subprocess (`pytest --version`, `go version`, etc.) on every
+/// warm run while invalidating immediately if the binary changes.
+pub fn tool_identity_cached(root: &Path, framework: Framework, cache_dir: &Path) -> String {
+    let toolbin = which_tool(root, framework);
+    if toolbin.is_empty() {
+        return tool_version(root, framework);
+    }
+    // Nextest uses `cargo nextest --version`; only cache when we can stat the resolved binary.
+    let stat_key = std::fs::metadata(&toolbin).ok().and_then(|m| {
+        let mtime = m
+            .modified()
+            .ok()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?;
+        Some(format!(
+            "{}\t{}\t{}\t{}",
+            toolbin,
+            mtime.as_secs(),
+            mtime.subsec_nanos(),
+            m.len()
+        ))
+    });
+    let cache_file = cache_dir.join(format!("tool_ver_{framework:?}.txt"));
+    if let Some(ref key) = stat_key
+        && let Ok(content) = std::fs::read_to_string(&cache_file)
+        && let Some((cached_key, cached_ver)) = content.split_once('\n')
+        && cached_key == key
+    {
+        let ver = cached_ver.trim();
+        return format!("{toolbin}@{ver}");
+    }
+    let ver = tool_version(root, framework);
+    if let Some(ref key) = stat_key {
+        let _ = std::fs::write(&cache_file, format!("{key}\n{ver}\n"));
+    }
+    format!("{toolbin}@{ver}")
+}
+
+/// The ADR-009 scope key (stored as `scope_key`). `tool` is
+/// [`tool_identity`] for the run's framework.
 pub fn scope_key(
-    root: &Path,
     framework: Framework,
     user_args: &[OsString],
     extra_env: &[String],
+    tool: &str,
 ) -> String {
-    let mut tool = tool_version(root, framework);
-    let toolbin = which_tool(root, framework);
-    if !toolbin.is_empty() {
-        tool = format!("{toolbin}@{tool}");
-    }
     let adapter = serde_json::to_string(&framework)
         .unwrap_or_default()
         .trim_matches('"')
@@ -644,7 +693,7 @@ pub fn scope_key(
         &adapter,
         &normalize_argv(user_args),
         &env_allowlist_entries(extra_env),
-        &tool,
+        tool,
     )
 }
 
@@ -654,12 +703,7 @@ pub fn scope_key(
 /// two runs of the same suite under different test filters share
 /// an `env_fp` while a toolchain/env change does not. Stored as
 /// the run's `env_fp` (the scope key lives in `scope_key`).
-pub fn env_fingerprint(root: &Path, framework: Framework, extra_env: &[String]) -> String {
-    let mut tool = tool_version(root, framework);
-    let toolbin = which_tool(root, framework);
-    if !toolbin.is_empty() {
-        tool = format!("{toolbin}@{tool}");
-    }
+pub fn env_fingerprint(tool: &str, extra_env: &[String]) -> String {
     let mut parts: Vec<String> = vec![format!("tool:{tool}")];
     parts.extend(
         env_allowlist_entries(extra_env)
@@ -673,6 +717,9 @@ pub fn env_fingerprint(root: &Path, framework: Framework, extra_env: &[String]) 
 /// filter or index write — T1c). `None` outside a git repo or on
 /// any failure. Recorded on the run for ADR-011 ancestor checks.
 pub fn git_head(root: &Path) -> Option<String> {
+    if let Some(head) = git_head_fast(root) {
+        return Some(head);
+    }
     let out = std::process::Command::new("git")
         .args(["rev-parse", "HEAD"])
         .current_dir(root)
@@ -683,6 +730,31 @@ pub fn git_head(root: &Path) -> Option<String> {
     }
     let head = String::from_utf8_lossy(&out.stdout).trim().to_owned();
     if head.is_empty() { None } else { Some(head) }
+}
+
+/// Fast path for `git rev-parse HEAD`: read `.git/HEAD` directly (and follow
+/// `ref: ...` if the loose ref file exists) to avoid spawning `git` on every run.
+fn git_head_fast(root: &Path) -> Option<String> {
+    let git_dir = root.join(".git");
+    if !git_dir.is_dir() {
+        return None;
+    }
+    let head_raw = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
+    let head = head_raw.trim();
+    if let Some(ref_path) = head.strip_prefix("ref:") {
+        let ref_rel = ref_path.trim();
+        let ref_file = git_dir.join(ref_rel);
+        let sha = std::fs::read_to_string(ref_file).ok()?;
+        let sha = sha.trim();
+        if sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Some(sha.to_owned());
+        }
+        return None;
+    }
+    if head.len() == 40 && head.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Some(head.to_owned());
+    }
+    None
 }
 
 fn scope_key_with(
@@ -822,6 +894,8 @@ pub struct SelectionInput {
     pub cfg: SelectCfg,
     /// Extra env-allowlist names for the scope key.
     pub extra_env: Vec<String>,
+    /// [`tool_identity`] for `framework`.
+    pub tool: String,
 }
 
 /// Everything a caller needs from one selection computation:
@@ -963,10 +1037,16 @@ const CI_FILES: &[&str] = &[
 
 const CONFIG_STEMS: &[&str] = &[
     "vitest.config.",
+    "vitest.setup.",
     "vite.config.",
     "jest.config.",
+    "jest.setup.",
+    "setupTests.",
+    "babel.config.",
+    "swc.config.",
     "playwright.config.",
     "next.config.",
+    "go.work",
 ];
 
 const SOURCE_EXTS: &[&str] = &[
@@ -1152,9 +1232,14 @@ fn content_flags(
         // the cargo-graph subset (VAL-SELECT-001).
         let mut targets: HashSet<String> = HashSet::new();
         let mut scanned = 0usize;
+        let mut capped = false;
         for path in snapshot.entries.keys() {
-            if extension(path) != "rs" || scanned >= 2048 {
+            if extension(path) != "rs" {
                 continue;
+            }
+            if scanned >= 2048 {
+                capped = true;
+                break;
             }
             scanned += 1;
             let Some(content) = read_bounded(&root.join(path), 512 * 1024) else {
@@ -1166,7 +1251,7 @@ fn content_flags(
             targets.extend(include_targets_in(&content, path));
         }
         for change in changed {
-            if targets.contains(&change.path) {
+            if capped || targets.contains(&change.path) {
                 flags.include_targets.insert(change.path.clone());
             }
         }
@@ -1176,9 +1261,14 @@ fn content_flags(
         // file (bounded), then match changed paths against them.
         let mut patterns: Vec<String> = Vec::new();
         let mut scanned = 0usize;
+        let mut capped = false;
         for path in snapshot.entries.keys() {
-            if extension(path) != "go" || scanned >= 2048 {
+            if extension(path) != "go" {
                 continue;
+            }
+            if scanned >= 2048 {
+                capped = true;
+                break;
             }
             scanned += 1;
             let Some(content) = read_bounded(&root.join(path), 256 * 1024) else {
@@ -1194,6 +1284,7 @@ fn content_flags(
                 };
                 for tok in rest.split_whitespace() {
                     let tok = tok.trim().trim_matches('"');
+                    let tok = tok.strip_prefix("all:").unwrap_or(tok);
                     if tok.is_empty() || tok.starts_with('-') {
                         continue;
                     }
@@ -1205,9 +1296,15 @@ fn content_flags(
                 }
             }
         }
-        if !patterns.is_empty() {
+        if capped || !patterns.is_empty() {
             for change in changed {
-                if patterns.iter().any(|p| glob_match(p, &change.path)) {
+                if capped
+                    || patterns.iter().any(|p| {
+                        glob_match(p, &change.path)
+                            || change.path == *p
+                            || change.path.starts_with(&format!("{p}/"))
+                    })
+                {
                     flags.embed_targets.insert(change.path.clone());
                 }
             }
@@ -1445,10 +1542,10 @@ fn js_mappable(path: &str) -> bool {
 /// `cargo metadata` / `go list` are read-only queries).
 pub fn compute_selection(input: &SelectionInput, metas: &[RunMeta]) -> SelectionOutcome {
     let key = scope_key(
-        &input.root,
         input.framework,
         &input.user_args,
         &input.extra_env,
+        &input.tool,
     );
     let snapshot = compute_manifest(&input.root, TREE_HASH_BUDGET);
     let mut warnings: Vec<String> = Vec::new();
@@ -1634,10 +1731,13 @@ fn cargo_select(root: &Path, changed_paths: &[String]) -> Result<Selection, Stri
             // root file (README, script) stays unmapped -> Full.
             let under = (!pkg.dir.is_empty()
                 && (path == &pkg.dir || path.starts_with(&format!("{}/", pkg.dir))))
-                || pkg
-                    .target_dirs
-                    .iter()
-                    .any(|d| d.is_empty() || path.starts_with(&format!("{d}/")) || path == d);
+                || pkg.target_dirs.iter().any(|d| {
+                    if d.is_empty() {
+                        !path.contains('/') && path.ends_with(".rs")
+                    } else {
+                        path.starts_with(&format!("{d}/")) || path == d
+                    }
+                });
             if under && best.is_none_or(|b| pkg.dir.len() > b.dir.len()) {
                 best = Some(pkg);
             }
@@ -1855,8 +1955,11 @@ fn go_select(root: &Path, changed_paths: &[String]) -> Result<Selection, String>
     for path in changed_paths {
         let mut best: Option<(&String, &String)> = None;
         for (import, dir_rel) in &dirs {
-            let under =
-                dir_rel.is_empty() || path == dir_rel || path.starts_with(&format!("{dir_rel}/"));
+            let under = if dir_rel.is_empty() {
+                !path.contains('/') && path.ends_with(".go")
+            } else {
+                path == dir_rel || path.starts_with(&format!("{dir_rel}/"))
+            };
             if under && best.is_none_or(|(_, b)| dir_rel.len() > b.len()) {
                 best = Some((import, dir_rel));
             }
@@ -2176,6 +2279,25 @@ mod tests {
         }
         let snap = compute_manifest(&dir, Duration::ZERO);
         assert!(snap.timed_out, "zero budget must time out: {snap:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn git_head_fast_reads_symbolic_and_detached_head() {
+        let dir = std::env::temp_dir().join(format!("fasttest-git-head-{}", std::process::id()));
+        let git_dir = dir.join(".git/refs/heads");
+        std::fs::create_dir_all(&git_dir).unwrap_or_else(|e| panic!("mkdir .git: {e}"));
+        let sha = "0123456789abcdef0123456789abcdef01234567";
+        std::fs::write(dir.join(".git/HEAD"), "ref: refs/heads/main\n")
+            .unwrap_or_else(|e| panic!("write HEAD: {e}"));
+        std::fs::write(git_dir.join("main"), format!("{sha}\n"))
+            .unwrap_or_else(|e| panic!("write main ref: {e}"));
+        assert_eq!(git_head_fast(&dir).as_deref(), Some(sha));
+
+        std::fs::write(dir.join(".git/HEAD"), format!("{sha}\n"))
+            .unwrap_or_else(|e| panic!("write detached HEAD: {e}"));
+        assert_eq!(git_head_fast(&dir).as_deref(), Some(sha));
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

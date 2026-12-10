@@ -1,0 +1,29 @@
+[
+  {
+    "arm": "bare",
+    "passed": true,
+    "turns": 5,
+    "io_tokens": 6588,
+    "total_tokens": 118746,
+    "wall_s": 13.86,
+    "cost_index": 456533.8
+  },
+  {
+    "arm": "fasttest",
+    "passed": true,
+    "turns": 6,
+    "io_tokens": 5657,
+    "total_tokens": 142408,
+    "wall_s": 11.77,
+    "cost_index": 399596.6
+  },
+  {
+    "arm": "rtk",
+    "passed": true,
+    "turns": 4,
+    "io_tokens": 5858,
+    "total_tokens": 95601,
+    "wall_s": 9.17,
+    "cost_index": 214895.1
+  }
+]

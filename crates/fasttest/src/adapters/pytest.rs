@@ -64,10 +64,27 @@ pub fn resolve_inside_root(root: &Path, path: &Path) -> PathBuf {
 }
 
 /// Whether `path` resolves inside `root` (T2 confinement).
+/// Also checks symlink targets via `canonicalize` when the path or
+/// an existing ancestor exists on disk.
 pub fn is_inside_root(root: &Path, path: &Path) -> bool {
     let resolved = resolve_inside_root(root, path);
     let root_norm = normalize_abs(root);
-    resolved.starts_with(&root_norm)
+    if !resolved.starts_with(&root_norm) {
+        return false;
+    }
+    let Ok(canon_root) = std::fs::canonicalize(root) else {
+        return true;
+    };
+    let mut probe = resolved.as_path();
+    loop {
+        if let Ok(canon) = std::fs::canonicalize(probe) {
+            return canon.starts_with(&canon_root);
+        }
+        match probe.parent() {
+            Some(parent) if parent != probe => probe = parent,
+            _ => return false,
+        }
+    }
 }
 
 /// Whether user args set ini option `key` via `-o key=…`,
