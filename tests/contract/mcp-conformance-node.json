@@ -1,0 +1,620 @@
+{
+  "schema": "mcp-conformance-v1",
+  "steps": [
+    {
+      "error_code": -32602,
+      "step": "initialize_unsupported_version"
+    },
+    {
+      "protocolVersion": "2025-06-18",
+      "serverInfo": {
+        "name": "fasttest",
+        "version": "0.1.0"
+      },
+      "step": "initialize"
+    },
+    {
+      "step": "tools_list",
+      "tools": [
+        "cancel_run",
+        "get_failure_detail",
+        "get_failures",
+        "get_run_status",
+        "plan_tests",
+        "read_raw",
+        "rerun_failed",
+        "run_tests",
+        "test_history"
+      ]
+    },
+    {
+      "isError": false,
+      "step": "plan_tests",
+      "structuredContent": {
+        "command": "plan",
+        "data": {
+          "base": null,
+          "baseline_run": null,
+          "changed": [],
+          "changed_files": 0,
+          "framework": "pytest",
+          "reasons": [
+            "not_git_repo",
+            "no_baseline"
+          ],
+          "runner": null,
+          "scope": {
+            "kind": "full",
+            "reasons": [
+              "not_git_repo",
+              "no_baseline"
+            ]
+          },
+          "scope_key": "6a799a5c4ca6b81dda87075845ff91186c802c347f09c34b1d2114acc39a32b4",
+          "selected": [],
+          "selector": "full",
+          "selector_args": [],
+          "spawns": false,
+          "tier": null,
+          "tree_hash": "da2556cc298b41dd2f114842de5971b95e4d4925254c3310cd9d1a42a42e2cdd"
+        },
+        "next": [],
+        "run_id": null,
+        "schema_version": 1,
+        "status": {
+          "exit_code": 0,
+          "phase": "done",
+          "verified": false
+        },
+        "warnings": [
+          {
+            "code": "baseline_missing"
+          }
+        ]
+      }
+    },
+    {
+      "isError": false,
+      "step": "run_tests_passing",
+      "structuredContent": {
+        "command": "run",
+        "data": {
+          "diagnostics_total": 0,
+          "duration_ms": 0,
+          "evidence": "structured",
+          "framework": "pytest",
+          "groups": [],
+          "groups_shown": 0,
+          "groups_total": 0,
+          "invocation": "test",
+          "raw": {
+            "retained": true,
+            "stderr_bytes": "<BYTES>",
+            "stdout_bytes": "<BYTES>"
+          },
+          "totals": {
+            "errored": 0,
+            "failed": 0,
+            "flaky": 0,
+            "not_run": 0,
+            "passed": 1,
+            "skipped": 0,
+            "timeout": 0,
+            "xfailed": 0,
+            "xpassed": 0
+          },
+          "tree_hash": "da2556cc298b41dd2f114842de5971b95e4d4925254c3310cd9d1a42a42e2cdd",
+          "truncated": {
+            "groups": 0,
+            "tests": 0
+          }
+        },
+        "next": [
+          {
+            "args": {
+              "run_id": "<RUN_ID>"
+            },
+            "command": "failures"
+          },
+          {
+            "args": {},
+            "command": "verify"
+          }
+        ],
+        "run_id": "<RUN_ID>",
+        "schema_version": 1,
+        "status": {
+          "exit_code": 7,
+          "phase": "done",
+          "scope": {
+            "kind": "filtered"
+          },
+          "verdict": "passed",
+          "verified": false
+        },
+        "warnings": []
+      }
+    },
+    {
+      "isError": false,
+      "step": "run_tests_failing",
+      "structuredContent": {
+        "command": "run",
+        "data": {
+          "diagnostics_total": 1,
+          "duration_ms": 0,
+          "evidence": "structured",
+          "framework": "pytest",
+          "groups": [
+            {
+              "cluster_id": "a72dec",
+              "cluster_size": 1,
+              "count": 1,
+              "flaky": false,
+              "kind": "test_failure",
+              "message": "def test_broken():\n        print('conformance failure marker')\n       assert False, 'conformance assertion boom'\nE       AssertionError: conformance assertion boom\nE       assert False\n\ntest_fail.py:3: AssertionError",
+              "new": true,
+              "origin": "test",
+              "ref": "<RUN_ID_PREFIX>:0903b060aa2e",
+              "regression": false,
+              "site": "test_fail.py:1",
+              "snippet": {
+                "highlight": 1,
+                "lines": [
+                  "def test_broken():",
+                  "    print('conformance failure marker')",
+                  "    assert False, 'conformance assertion boom'"
+                ],
+                "start": 1
+              },
+              "tests": [
+                "test_broken"
+              ]
+            }
+          ],
+          "groups_shown": 1,
+          "groups_total": 1,
+          "invocation": "test",
+          "raw": {
+            "retained": true,
+            "stderr_bytes": "<BYTES>",
+            "stdout_bytes": "<BYTES>"
+          },
+          "totals": {
+            "errored": 0,
+            "failed": 1,
+            "flaky": 0,
+            "not_run": 0,
+            "passed": 0,
+            "skipped": 0,
+            "timeout": 0,
+            "xfailed": 0,
+            "xpassed": 0
+          },
+          "tree_hash": "da2556cc298b41dd2f114842de5971b95e4d4925254c3310cd9d1a42a42e2cdd",
+          "truncated": {
+            "groups": 0,
+            "tests": 0
+          }
+        },
+        "next": [
+          {
+            "args": {
+              "run_id": "<RUN_ID>"
+            },
+            "command": "failures"
+          },
+          {
+            "args": {},
+            "command": "verify"
+          }
+        ],
+        "run_id": "<RUN_ID>",
+        "schema_version": 1,
+        "status": {
+          "exit_code": 1,
+          "phase": "done",
+          "scope": {
+            "kind": "filtered"
+          },
+          "verdict": "failed",
+          "verified": false
+        },
+        "warnings": []
+      }
+    },
+    {
+      "isError": false,
+      "step": "get_failures",
+      "structuredContent": {
+        "command": "failures",
+        "data": {
+          "groups": [
+            {
+              "cluster_id": "a72dec",
+              "cluster_size": 1,
+              "count": 1,
+              "error_type": null,
+              "flaky": false,
+              "kind": "test_failure",
+              "message": "def test_broken():\n        print('conformance failure marker')\n       assert False, 'conformance assertion boom'\nE       AssertionError: conformance assertion boom\nE       assert False\n\ntest_fail.py:3: AssertionError",
+              "new": true,
+              "origin": "test",
+              "ref": "<RUN_ID_PREFIX>:0903b060aa2e",
+              "regression": false,
+              "site": "test_fail.py:1",
+              "snippet": {
+                "changed_since_run": false,
+                "highlight": 1,
+                "lines": [
+                  "def test_broken():",
+                  "    print('conformance failure marker')",
+                  "    assert False, 'conformance assertion boom'"
+                ],
+                "start": 1
+              },
+              "tests": [
+                "test_broken"
+              ]
+            }
+          ],
+          "groups_shown": 1,
+          "groups_total": 1,
+          "page": 1,
+          "page_size": 1,
+          "truncated": {
+            "groups": 0,
+            "tests": 0
+          }
+        },
+        "next": [
+          {
+            "args": {
+              "ref": "<RUN_ID_PREFIX>:0903b060aa2e"
+            },
+            "command": "detail"
+          }
+        ],
+        "run_id": "<RUN_ID>",
+        "schema_version": 1,
+        "status": {
+          "exit_code": 1,
+          "phase": "done",
+          "scope": {
+            "kind": "filtered"
+          },
+          "verdict": "failed",
+          "verified": false
+        },
+        "warnings": []
+      }
+    },
+    {
+      "isError": false,
+      "step": "get_failure_detail",
+      "structuredContent": {
+        "command": "detail",
+        "data": {
+          "cluster_id": "a72dec",
+          "cluster_siblings": [],
+          "fingerprint_inputs": {
+            "discriminant": "def test_broken():",
+            "error_type": null,
+            "kind": "test_failure",
+            "masked_message": "def test_broken():\n        print('conformance failure marker')\n       assert False, 'conformance assertion boom'\nE       AssertionError: conformance assertion boom\nE       assert False\n\ntest_fail.py:3: AssertionError",
+            "message_overflow_bytes": 0,
+            "origin": "test",
+            "site_col": null,
+            "site_file": "test_fail.py",
+            "site_line": 1,
+            "site_symbol": null
+          },
+          "history": {
+            "aggregated": false,
+            "first_seen_run": "<RUN_ID>",
+            "last_seen_run": "<RUN_ID>",
+            "seen_runs": 1
+          },
+          "limit": 50,
+          "new": true,
+          "next_offset": "<BYTES>",
+          "occurrences": [
+            {
+              "frames": [],
+              "params": "",
+              "raw_span": null,
+              "test": "test_broken"
+            }
+          ],
+          "offset": 0,
+          "ref": "<RUN_ID_PREFIX>:0903b060aa2e",
+          "regression": false,
+          "run_id": "<RUN_ID>",
+          "snippet": {
+            "changed_since_run": false,
+            "highlight": 1,
+            "lines": [
+              "def test_broken():",
+              "    print('conformance failure marker')",
+              "    assert False, 'conformance assertion boom'"
+            ],
+            "start": 1
+          },
+          "total": 1
+        },
+        "next": [],
+        "run_id": "<RUN_ID>",
+        "schema_version": 1,
+        "status": {
+          "exit_code": 1,
+          "phase": "done",
+          "scope": {
+            "kind": "filtered"
+          },
+          "verdict": "failed",
+          "verified": false
+        },
+        "warnings": []
+      }
+    },
+    {
+      "isError": false,
+      "step": "read_raw",
+      "structuredContent": {
+        "command": "raw",
+        "data": {
+          "content": "<RAW_CONTENT>",
+          "content_base64": "<RAW_CONTENT>",
+          "len": "<BYTES>",
+          "offset": 0,
+          "stream": "stdout",
+          "total_bytes": "<BYTES>",
+          "truncated": false,
+          "unredacted": false
+        },
+        "next": [],
+        "run_id": "<RUN_ID>",
+        "schema_version": 1,
+        "status": {
+          "exit_code": 1,
+          "phase": "done",
+          "scope": {
+            "kind": "filtered"
+          },
+          "verdict": "failed",
+          "verified": false
+        },
+        "warnings": []
+      }
+    },
+    {
+      "isError": false,
+      "step": "detach_start",
+      "structuredContent": {
+        "command": "run",
+        "data": {
+          "approximate": true,
+          "done": null,
+          "elapsed_ms": 0,
+          "failed": null,
+          "run_id": "<RUN_ID>",
+          "stderr_bytes": "<BYTES>",
+          "stdout_bytes": "<BYTES>"
+        },
+        "next": [],
+        "run_id": "<RUN_ID>",
+        "schema_version": 1,
+        "status": {
+          "exit_code": 0,
+          "phase": "running",
+          "scope": {
+            "kind": "full"
+          },
+          "verified": false
+        },
+        "warnings": []
+      }
+    },
+    {
+      "isError": true,
+      "step": "error_run_limit",
+      "structuredContent": {
+        "command": "run",
+        "error": {
+          "code": "run_limit",
+          "hint": "wait for the active run with get_run_status, or cancel_run it",
+          "message": "run_limit: run <RUN_ID> is still active (max_active_runs=1)"
+        },
+        "next": [],
+        "run_id": null,
+        "schema_version": 1,
+        "status": null
+      }
+    },
+    {
+      "isError": false,
+      "step": "detach_long_poll_done",
+      "structuredContent": {
+        "command": "run",
+        "data": {
+          "diagnostics_total": 0,
+          "duration_ms": 0,
+          "evidence": "structured",
+          "framework": "pytest",
+          "groups": [],
+          "groups_shown": 0,
+          "groups_total": 0,
+          "invocation": "test",
+          "raw": {
+            "retained": true,
+            "stderr_bytes": "<BYTES>",
+            "stdout_bytes": "<BYTES>"
+          },
+          "totals": {
+            "errored": 0,
+            "failed": 0,
+            "flaky": 0,
+            "not_run": 0,
+            "passed": 1,
+            "skipped": 0,
+            "timeout": 0,
+            "xfailed": 0,
+            "xpassed": 0
+          },
+          "tree_hash": "da2556cc298b41dd2f114842de5971b95e4d4925254c3310cd9d1a42a42e2cdd",
+          "truncated": {
+            "groups": 0,
+            "tests": 0
+          }
+        },
+        "next": [
+          {
+            "args": {
+              "run_id": "<RUN_ID>"
+            },
+            "command": "failures"
+          },
+          {
+            "args": {},
+            "command": "verify"
+          }
+        ],
+        "run_id": "<RUN_ID>",
+        "schema_version": 1,
+        "status": {
+          "exit_code": 7,
+          "phase": "done",
+          "scope": {
+            "kind": "filtered"
+          },
+          "verdict": "passed",
+          "verified": false
+        },
+        "warnings": []
+      }
+    },
+    {
+      "isError": false,
+      "step": "cancel_run",
+      "structuredContent": {
+        "command": "cancel",
+        "data": {
+          "cancelled": true,
+          "phase": "running",
+          "run_id": "<RUN_ID>"
+        },
+        "next": [],
+        "run_id": "<RUN_ID>",
+        "schema_version": 1,
+        "status": {
+          "exit_code": 0,
+          "phase": "done",
+          "verified": false
+        },
+        "warnings": [
+          {
+            "code": "orphans_killed"
+          }
+        ]
+      }
+    },
+    {
+      "isError": false,
+      "step": "cancel_run_done",
+      "structuredContent": {
+        "command": "run",
+        "data": {
+          "diagnostics_total": 0,
+          "duration_ms": 0,
+          "evidence": "structured",
+          "framework": "pytest",
+          "groups": [],
+          "groups_shown": 0,
+          "groups_total": 0,
+          "invocation": "test",
+          "raw": {
+            "retained": true,
+            "stderr_bytes": "<BYTES>",
+            "stdout_bytes": "<BYTES>"
+          },
+          "totals": {
+            "errored": 0,
+            "failed": 0,
+            "flaky": 0,
+            "not_run": 0,
+            "passed": 0,
+            "skipped": 0,
+            "timeout": 0,
+            "xfailed": 0,
+            "xpassed": 0
+          },
+          "tree_hash": "da2556cc298b41dd2f114842de5971b95e4d4925254c3310cd9d1a42a42e2cdd",
+          "truncated": {
+            "groups": 0,
+            "tests": 0
+          }
+        },
+        "next": [
+          {
+            "args": {
+              "run_id": "<RUN_ID>"
+            },
+            "command": "failures"
+          },
+          {
+            "args": {},
+            "command": "verify"
+          }
+        ],
+        "run_id": "<RUN_ID>",
+        "schema_version": 1,
+        "status": {
+          "exit_code": 4,
+          "phase": "done",
+          "scope": {
+            "kind": "filtered"
+          },
+          "verdict": "interrupted",
+          "verified": false
+        },
+        "warnings": []
+      }
+    },
+    {
+      "isError": true,
+      "step": "error_command_not_allowed",
+      "structuredContent": {
+        "command": "run",
+        "error": {
+          "code": "command_not_allowed",
+          "hint": "pass only allowlisted selection/filter/verbosity flags; see the adapter allowlist",
+          "message": "flag -p is not allowed over MCP for runner pytest"
+        },
+        "next": [],
+        "run_id": null,
+        "schema_version": 1,
+        "status": null
+      }
+    },
+    {
+      "isError": true,
+      "step": "error_config_untrusted",
+      "structuredContent": {
+        "command": "run",
+        "error": {
+          "code": "config_untrusted",
+          "hint": "a human must run `fasttest trust` for this repository first",
+          "message": "suite \"custom\" comes from the repo fasttest.toml, which is not trusted"
+        },
+        "next": [],
+        "run_id": null,
+        "schema_version": 1,
+        "status": null
+      }
+    },
+    {
+      "error_code": -32601,
+      "step": "error_unknown_method"
+    }
+  ]
+}
