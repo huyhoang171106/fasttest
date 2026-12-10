@@ -93,8 +93,9 @@ pub struct ExecOutcome {
     pub output_limit_after_exit: bool,
     /// The raw files were cut back to the cap after the child exited,
     /// so the persisted artifact is bounded at the cap instead of
-    /// holding the whole burst. `false` whenever nothing was over the
-    /// cap (every non-capped run, and a `LowDisk` limit).
+    /// holding the whole burst (preserving head+tail and a stderr
+    /// floor). `false` whenever nothing was over the cap (every
+    /// under-cap run, including a `LowDisk` limit under `max_raw_bytes`).
     pub raw_truncated: bool,
     pub child_pid: u32,
     /// The systemd scope cgroup the child ran in (`--isolate=cgroup`

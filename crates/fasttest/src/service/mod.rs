@@ -1457,13 +1457,28 @@ fn execute_and_parse_inner(
         // scrutiny follow-up to VAL-COVISO-006).
         result.warnings.push("cgroup_capture_failed".to_owned());
     }
-    let raw_limit = outcome.limit_reason.map(|reason| RawLimit {
-        reason: reason.as_str().to_owned(),
-        cap_bytes: spec.max_raw_bytes,
-        overshoot_bytes: outcome.overshoot_bytes,
-        truncated: outcome.raw_truncated,
-        after_exit: outcome.output_limit_after_exit,
-    });
+    if outcome.raw_truncated && !result.warnings.iter().any(|w| w == "output_truncated") {
+        // Never silent: any cut of a raw stream is reported on the
+        // envelope warnings (even when Timeout/Cancelled/LowDisk was
+        // the deciding exit reason) as well as persisted via
+        // `raw_limit` on `meta.json`.
+        result.warnings.push("output_truncated".to_owned());
+    }
+    let raw_limit = if outcome.limit_reason.is_some() || outcome.raw_truncated {
+        Some(RawLimit {
+            reason: outcome
+                .limit_reason
+                .unwrap_or(fasttest_exec::LimitReason::MaxRawBytes)
+                .as_str()
+                .to_owned(),
+            cap_bytes: spec.max_raw_bytes,
+            overshoot_bytes: outcome.overshoot_bytes,
+            truncated: outcome.raw_truncated,
+            after_exit: outcome.output_limit_after_exit,
+        })
+    } else {
+        None
+    };
     Ok((result, plugin_loaded, raw_limit))
 }
 

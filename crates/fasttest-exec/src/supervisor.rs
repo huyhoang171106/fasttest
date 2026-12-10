@@ -64,31 +64,91 @@ fn post_exit_cap_decision(
     (synthesise, over, synthesise)
 }
 
+/// Split `cap` between stdout and stderr when their combined delta
+/// exceeds `cap`, reserving a guaranteed floor (at least 25% of the
+/// cap, or 1 byte for `cap >= 2`) for stderr so a stdout flood can
+/// never starve a stderr-only diagnosis (VAL-EXEC-008). Any unused
+/// share of either stream's budget flows to the other stream.
+fn allocate_stream_budgets(stdout_delta: u64, stderr_delta: u64, cap: u64) -> (u64, u64) {
+    if stdout_delta.saturating_add(stderr_delta) <= cap {
+        return (stdout_delta, stderr_delta);
+    }
+    let stderr_floor = if cap >= 2 { (cap / 4).max(1) } else { cap };
+    let stderr_reserved = stderr_delta.min(stderr_floor);
+    let keep_stdout = stdout_delta.min(cap - stderr_reserved);
+    let keep_stderr = stderr_delta.min(cap - keep_stdout);
+    (keep_stdout, keep_stderr)
+}
+
+/// Cut one raw stream's post-`initial` bytes down to `keep_delta`
+/// while preserving both the stream head (`keep_delta / 2`) and the
+/// stream tail (`keep_delta - head_len`). Keeping the tail preserves
+/// SIGINT flush markers (VAL-EXEC-004) and final crash/stderr
+/// diagnostics (ADR-008) while keeping the head preserves early
+/// output and offset-0 raw reads. Copies in-place in 64 KiB chunks
+/// (constant memory, 0600 permissions intact, byte-exact for non-UTF-8).
+fn truncate_stream_head_tail(path: &Path, initial: u64, keep_delta: u64) -> Result<(), ExecError> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .map_err(ExecError::Io)?;
+    let now = file.metadata().map_err(ExecError::Io)?.len();
+    let delta = now.saturating_sub(initial);
+    if delta <= keep_delta {
+        return Ok(());
+    }
+    if keep_delta == 0 {
+        file.set_len(initial).map_err(ExecError::Io)?;
+        return Ok(());
+    }
+    let head_len = keep_delta / 2;
+    let tail_len = keep_delta - head_len;
+    let mut read_pos = now - tail_len;
+    let mut write_pos = initial + head_len;
+    debug_assert!(write_pos < read_pos);
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut remaining = tail_len;
+    while remaining > 0 {
+        let to_read = usize::try_from(remaining.min(buf.len() as u64)).unwrap_or(buf.len());
+        file.seek(SeekFrom::Start(read_pos))
+            .map_err(ExecError::Io)?;
+        file.read_exact(&mut buf[..to_read])
+            .map_err(ExecError::Io)?;
+        file.seek(SeekFrom::Start(write_pos))
+            .map_err(ExecError::Io)?;
+        file.write_all(&buf[..to_read]).map_err(ExecError::Io)?;
+        let n = to_read as u64;
+        read_pos += n;
+        write_pos += n;
+        remaining -= n;
+    }
+    file.set_len(initial + keep_delta).map_err(ExecError::Io)?;
+    Ok(())
+}
+
 /// Final combined-size check (VAL-EXEC-008): the 250 ms poll can be
 /// outrun by a child that writes its whole output and exits inside one
 /// poll window, so the cap is applied again after the child is gone
 /// and before parsing. No signal is sent (the child already exited);
-/// the raw files are truncated back to the cap, keeping the prefixes
-/// the poll-based path would have kept, so the persisted artifact
-/// stays bounded instead of saving the whole burst.
+/// the raw files are truncated back to the cap, reserving a stderr
+/// floor and preserving both head and tail of each truncated stream,
+/// so the persisted artifact stays bounded without destroying SIGINT
+/// flush markers (VAL-EXEC-004) or stderr-only diagnoses.
 fn truncate_raw_to_cap(
     stdout_path: &Path,
     stderr_path: &Path,
     initial: (u64, u64),
     cap: u64,
 ) -> Result<(), ExecError> {
-    let keep_stdout_delta = stream_delta(stdout_path, initial.0).min(cap);
-    let keep_stderr_delta = stream_delta(stderr_path, initial.1).min(cap - keep_stdout_delta);
-    for (path, keep) in [
-        (stdout_path, initial.0 + keep_stdout_delta),
-        (stderr_path, initial.1 + keep_stderr_delta),
-    ] {
-        let file = OpenOptions::new()
-            .write(true)
-            .open(path)
-            .map_err(ExecError::Io)?;
-        file.set_len(keep).map_err(ExecError::Io)?;
-    }
+    let stdout_delta = stream_delta(stdout_path, initial.0);
+    let stderr_delta = stream_delta(stderr_path, initial.1);
+    let (keep_stdout_delta, keep_stderr_delta) =
+        allocate_stream_budgets(stdout_delta, stderr_delta, cap);
+    truncate_stream_head_tail(stdout_path, initial.0, keep_stdout_delta)?;
+    truncate_stream_head_tail(stderr_path, initial.1, keep_stderr_delta)?;
     Ok(())
 }
 
@@ -940,16 +1000,6 @@ pub fn execute(
 
     let final_stdout = file_len(&stdout_path);
     let final_stderr = file_len(&stderr_path);
-    let overshoot_bytes = if matches!(
-        reason,
-        Some(EscalationReason::OutputLimit(LimitReason::MaxRawBytes))
-    ) {
-        // True overshoot the child produced, measured before the
-        // truncation above cut the files back to the cap.
-        measured_delta.saturating_sub(spec.max_raw_bytes)
-    } else {
-        0
-    };
     let limit_reason = match reason {
         Some(EscalationReason::OutputLimit(r)) => Some(r),
         _ => None,
@@ -1019,14 +1069,22 @@ pub fn execute(
 
     // Bounded artifact (VAL-EXEC-008): once every writer is gone (the
     // sweep above killed leftover descendants on abnormal ends), cut
-    // the raw files back to the cap. This runs last so a straggler
-    // cannot re-append past the cap after the check. Truncation keeps
-    // the stream prefixes; the overshoot above is the measured truth.
-    // `over_cap` was measured before this point, so a straggler that
-    // grew the files after that still leaves a bounded artifact.
-    let raw_truncated = over_cap
-        || stream_delta(&stdout_path, initial_stdout) + stream_delta(&stderr_path, initial_stderr)
-            > spec.max_raw_bytes;
+    // the raw files back to the cap, preserving head+tail and a
+    // guaranteed stderr floor. This runs last so a straggler cannot
+    // re-append past the cap after the check. `overshoot_bytes` is
+    // measured before truncation for ANY reason that exceeded the cap
+    // (MaxRawBytes, Timeout, Cancelled, LowDisk) so no cut is ever
+    // silent or unmeasured.
+    let pre_trunc_delta =
+        stream_delta(&stdout_path, initial_stdout) + stream_delta(&stderr_path, initial_stderr);
+    let raw_truncated = over_cap || pre_trunc_delta > spec.max_raw_bytes;
+    let overshoot_bytes = if raw_truncated {
+        pre_trunc_delta
+            .max(measured_delta)
+            .saturating_sub(spec.max_raw_bytes)
+    } else {
+        0
+    };
     if raw_truncated {
         truncate_raw_to_cap(
             &stdout_path,
@@ -1127,5 +1185,66 @@ mod tests {
             // only verdicts.
             assert!(over, "{reason:?}: files past the cap are cut back");
         }
+    }
+
+    #[test]
+    fn allocate_stream_budgets_reserves_stderr_floor() {
+        let cap = 1024 * 1024;
+        // Under cap: untouched.
+        assert_eq!(allocate_stream_budgets(100, 200, cap), (100, 200));
+        // 31 KiB stderr + 3 MB stdout at 1 MiB cap: all 31 KiB stderr kept.
+        let (out_b, err_b) = allocate_stream_budgets(3_000_000, 31 * 1024, cap);
+        assert_eq!(err_b, 31 * 1024);
+        assert_eq!(out_b, cap - 31 * 1024);
+        assert_eq!(out_b + err_b, cap);
+        // Both streams huge: stderr gets its 25% floor, stdout gets 75%.
+        let (out_b, err_b) = allocate_stream_budgets(3_000_000, 3_000_000, cap);
+        assert_eq!(err_b, cap / 4);
+        assert_eq!(out_b, cap - cap / 4);
+        assert_eq!(out_b + err_b, cap);
+        // Small stdout + huge stderr: leftover stdout budget flows back to stderr.
+        let (out_b, err_b) = allocate_stream_budgets(10_000, 3_000_000, cap);
+        assert_eq!(out_b, 10_000);
+        assert_eq!(err_b, cap - 10_000);
+        // Single-stream floods get the full cap.
+        assert_eq!(allocate_stream_budgets(3_000_000, 0, cap), (cap, 0));
+        assert_eq!(allocate_stream_budgets(0, 3_000_000, cap), (0, cap));
+        // Zero and 1-byte caps.
+        assert_eq!(allocate_stream_budgets(500, 500, 0), (0, 0));
+        assert_eq!(allocate_stream_budgets(500, 500, 1), (0, 1));
+    }
+
+    #[test]
+    fn truncate_stream_head_tail_preserves_head_and_tail() {
+        let path = std::env::temp_dir().join(format!(
+            "fasttest-headtail-{}-{}.bin",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let mut data = Vec::new();
+        data.extend_from_slice(b"PRE-PREFIX:");
+        let initial = data.len() as u64;
+        data.extend_from_slice(b"HEAD-MARKER:");
+        data.extend_from_slice(&vec![b'M'; 200 * 1024]);
+        data.extend_from_slice(b":TAIL-FLUSH-MARKER\n");
+        if let Err(e) = std::fs::write(&path, &data) {
+            panic!("write test stream: {e}");
+        }
+
+        let keep = 64 * 1024;
+        if let Err(e) = truncate_stream_head_tail(&path, initial, keep) {
+            panic!("truncate head+tail: {e}");
+        }
+        let after = match std::fs::read(&path) {
+            Ok(v) => v,
+            Err(e) => panic!("read truncated stream: {e}"),
+        };
+        let _ = std::fs::remove_file(&path);
+
+        assert_eq!(after.len() as u64, initial + keep);
+        assert!(after.starts_with(b"PRE-PREFIX:HEAD-MARKER:"));
+        assert!(after.ends_with(b":TAIL-FLUSH-MARKER\n"));
     }
 }

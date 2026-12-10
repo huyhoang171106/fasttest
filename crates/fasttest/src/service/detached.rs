@@ -1200,10 +1200,15 @@ fn outcome_from_meta(
         // a terminal envelope reconstructed in another process (MCP
         // after a restart) carries the identical `store_recovered`
         // warning instead of dropping it (VAL-STORE-003).
-        warnings: if meta.recovered_runs.is_empty() {
-            Vec::new()
-        } else {
-            vec!["store_recovered".to_owned()]
+        warnings: {
+            let mut w = Vec::new();
+            if !meta.recovered_runs.is_empty() {
+                w.push("store_recovered".to_owned());
+            }
+            if meta.raw_limit.as_ref().is_some_and(|l| l.truncated) {
+                w.push("output_truncated".to_owned());
+            }
+            w
         },
         recovered_runs: meta
             .recovered_runs

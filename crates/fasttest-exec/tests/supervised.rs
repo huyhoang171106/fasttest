@@ -1059,3 +1059,187 @@ fn cgroup_memory_limit_enforced() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// VAL-EXEC-004 + VAL-EXEC-008 regression: when a run times out and
+/// also exceeds `max_raw_bytes`, head+tail truncation keeps the SIGINT
+/// flush marker at the tail AND records non-zero overshoot (never
+/// silent). Fails before fix: head-only truncation deleted
+/// `flush-marker` and `overshoot_bytes` was 0.
+#[test]
+fn sigint_flush_marker_survives_over_cap_truncation() {
+    let _g = serial();
+    let dir = tempdir("flushtail");
+    let script = "trap 'head -c 3000000 /dev/zero | tr \"\\0\" \"A\"; echo flush-marker; exit 0' INT; \
+                  echo head-ready; while :; do sleep 0.05; done";
+    let mut spec = sh_spec(script, &dir);
+    spec.wall = Duration::from_millis(600);
+    spec.max_raw_bytes = 1024 * 1024;
+    let out = run(&spec, &dir);
+    assert_eq!(out.exit, ExitKind::TimedOut);
+    assert!(
+        out.raw_truncated,
+        "over-cap timeout must mark raw_truncated"
+    );
+    assert!(
+        out.overshoot_bytes > 0,
+        "over-cap timeout must record overshoot_bytes, got {}",
+        out.overshoot_bytes
+    );
+    assert!(
+        out.stdout.bytes <= spec.max_raw_bytes,
+        "stdout {} past cap {}",
+        out.stdout.bytes,
+        spec.max_raw_bytes
+    );
+    let stdout = must(std::fs::read(&out.stdout.path), "read stdout");
+    let text = String::from_utf8_lossy(&stdout);
+    assert!(
+        text.contains("head-ready"),
+        "stream head lost on truncation"
+    );
+    assert!(
+        text.contains("flush-marker"),
+        "SIGINT flush marker at stream tail lost on truncation"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// VAL-EXEC-008 regression: 31 KiB stderr diagnosis followed by a 3 MB
+/// stdout flood at a 1 MiB cap must preserve the stderr diagnosis
+/// instead of zeroing stderr. Fails before fix: stdout-first budgeting
+/// reduced `stderr.bytes` to 0.
+#[test]
+fn stderr_diagnosis_preserved_under_stdout_flood() {
+    let _g = serial();
+    let dir = tempdir("stderrfloor");
+    let script = "python3 -c 'import os; \
+                  msg = b\"Error: cannot allocate memory\\n\"; \
+                  os.write(2, msg * (31744 // len(msg) + 1)); \
+                  os.write(1, b\"x\" * 3000000)'";
+    let mut spec = sh_spec(script, &dir);
+    spec.wall = Duration::from_secs(30);
+    spec.max_raw_bytes = 1024 * 1024;
+    let out = run(&spec, &dir);
+    assert_eq!(out.exit, ExitKind::OutputLimit);
+    assert_eq!(out.limit_reason, Some(LimitReason::MaxRawBytes));
+    assert!(out.raw_truncated);
+    assert!(out.overshoot_bytes > 0);
+    assert!(
+        out.stdout.bytes + out.stderr.bytes <= spec.max_raw_bytes,
+        "combined {} past cap {}",
+        out.stdout.bytes + out.stderr.bytes,
+        spec.max_raw_bytes
+    );
+    assert!(
+        out.stderr.bytes >= 31 * 1024,
+        "stderr diagnosis was starved by stdout flood: stderr_bytes={}",
+        out.stderr.bytes
+    );
+    let stderr = must(std::fs::read_to_string(&out.stderr.path), "read stderr");
+    assert!(
+        stderr.contains("Error: cannot allocate memory"),
+        "stderr diagnosis text missing"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Regression: a cancelled run that writes past `max_raw_bytes` during
+/// its interrupt handler must record `raw_truncated` and non-zero
+/// `overshoot_bytes`, and keep the flushed tail. Fails before fix:
+/// `overshoot_bytes` was 0 and tail was discarded.
+#[test]
+fn cancel_over_cap_records_overshoot_and_preserves_tail() {
+    let _g = serial();
+    let dir = tempdir("cancelcap");
+    let ready = dir.join("ready");
+    let script = format!(
+        "trap 'head -c 3000000 /dev/zero | tr \"\\0\" \"C\"; echo cancel-flush; exit 0' INT; \
+         : > {}; while :; do sleep 0.05; done",
+        ready.display()
+    );
+    let mut spec = sh_spec(&script, &dir);
+    spec.wall = Duration::from_secs(30);
+    spec.max_raw_bytes = 1024 * 1024;
+    let cancel = CancelToken::new();
+    let trigger = cancel.clone();
+    let ready_poll = ready.clone();
+    let waiter = std::thread::spawn(move || {
+        let start = Instant::now();
+        while !ready_poll.exists() && start.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        trigger.cancel();
+    });
+    let out = must(
+        execute(&spec, &dir, &cancel, &|_| {}),
+        "execute cancel over cap",
+    );
+    let _ = waiter.join();
+    assert_eq!(out.exit, ExitKind::Cancelled);
+    assert!(out.raw_truncated, "over-cap cancel must mark raw_truncated");
+    assert!(
+        out.overshoot_bytes > 0,
+        "over-cap cancel must record overshoot_bytes, got {}",
+        out.overshoot_bytes
+    );
+    assert!(out.stdout.bytes <= spec.max_raw_bytes);
+    let stdout = must(std::fs::read_to_string(&out.stdout.path), "read stdout");
+    assert!(
+        stdout.contains("cancel-flush"),
+        "cancel flush marker lost on truncation"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Regression: a `LowDisk` run that also writes past `max_raw_bytes`
+/// during escalation must keep `LimitReason::LowDisk`, mark
+/// `raw_truncated`, record `overshoot_bytes > 0`, and preserve the
+/// flushed tail. Fails before fix: `overshoot_bytes` was 0 and tail
+/// was discarded.
+#[test]
+fn low_disk_over_cap_records_overshoot_and_preserves_tail() {
+    let _g = serial();
+    let dir = tempdir("lowdiskcap");
+    // Measure current free space so LowDisk does not fire at t=0
+    // before the child installs its SIGINT trap; the child then
+    // allocates a 4 MiB file on disk (not in raw stdout/stderr) to
+    // cross the floor, triggering LowDisk while the trap is live, and
+    // flushes 3 MB + marker during the SIGINT grace window.
+    let st = must(rustix::fs::statvfs(&dir), "statvfs");
+    let frsize = if st.f_frsize == 0 {
+        st.f_bsize
+    } else {
+        st.f_frsize
+    };
+    let free_now = st.f_bavail.saturating_mul(frsize);
+    let eater = dir.join("disk_eater.bin");
+    let script = format!(
+        "trap 'head -c 3000000 /dev/zero | tr \"\\0\" \"D\"; echo lowdisk-flush; exit 0' INT; \
+         head -c 4194304 /dev/zero > {}; while :; do sleep 0.05; done",
+        eater.display()
+    );
+    let mut spec = sh_spec(&script, &dir);
+    spec.wall = Duration::from_secs(30);
+    spec.min_free_bytes = free_now.saturating_sub(1024 * 1024);
+    spec.max_raw_bytes = 1024 * 1024;
+    let out = run(&spec, &dir);
+    assert_eq!(out.exit, ExitKind::OutputLimit);
+    assert_eq!(out.limit_reason, Some(LimitReason::LowDisk));
+    assert!(
+        out.raw_truncated,
+        "over-cap low_disk must mark raw_truncated"
+    );
+    assert!(
+        out.overshoot_bytes > 0,
+        "over-cap low_disk must record overshoot_bytes, got {}",
+        out.overshoot_bytes
+    );
+    assert!(out.stdout.bytes <= spec.max_raw_bytes);
+    let stdout = must(std::fs::read_to_string(&out.stdout.path), "read stdout");
+    assert!(
+        stdout.contains("lowdisk-flush"),
+        "low_disk flush marker lost on truncation"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

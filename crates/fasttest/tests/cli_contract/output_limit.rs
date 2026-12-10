@@ -320,3 +320,249 @@ fn capped_run_raw_is_the_stream_prefix() {
     );
     fx.cleanup();
 }
+
+fn has_warning(env: &serde_json::Value, code: &str) -> bool {
+    env.get("warnings")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|arr| {
+            arr.iter()
+                .any(|w| w.get("code").and_then(serde_json::Value::as_str) == Some(code))
+        })
+}
+
+/// Regression (scrutiny finding 3, VAL-EXEC-004 + VAL-EXEC-008):
+/// a timeout run that writes past `--max-raw-bytes` must NEVER silently
+/// truncate: the envelope carries `output_truncated` warning AND
+/// `data.raw.limit`, `meta.json` persists `raw_limit`, `export` projects
+/// it, and the SIGINT flush marker at the stream tail survives.
+#[test]
+fn timeout_over_cap_reports_cut_on_envelope_and_meta_and_preserves_flush_tail() {
+    let fx = Fixture::new("captimeout");
+    let script = "trap 'head -c 3000000 /dev/zero | tr \"\\0\" \"T\"; echo flush-marker; exit 0' INT; \
+                  echo head-start; while :; do sleep 0.05; done";
+    let out = fx.ft(&[
+        "wrap",
+        "--max-raw-bytes",
+        "1MiB",
+        "--timeout",
+        "1s",
+        "--json",
+        "--",
+        "sh",
+        "-c",
+        script,
+    ]);
+    assert_eq!(out.exit, 4, "timeout must exit 4: {}", out.stdout);
+    let env = out.json();
+    assert_eq!(get_str(get(&env, "status"), "verdict"), "timeout");
+    assert!(
+        has_warning(&env, "output_truncated"),
+        "truncated timeout run must emit output_truncated warning: {env}"
+    );
+    let raw = get(get(&env, "data"), "raw");
+    let limit = get(raw, "limit");
+    assert_eq!(get_u64(limit, "cap_bytes"), 1024 * 1024);
+    assert!(
+        get_u64(limit, "overshoot_bytes") > 0,
+        "overshoot must be recorded on timeout cut: {env}"
+    );
+    assert!(
+        super::common::get_bool(limit, "truncated"),
+        "truncated must be true: {env}"
+    );
+
+    let run_id = get_str(&env, "run_id");
+    let meta_path = fx.state.join("runs").join(run_id).join("meta.json");
+    let meta: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(&meta_path).unwrap_or_else(|e| panic!("read meta: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("parse meta: {e}"));
+    let meta_limit = get(&meta, "raw_limit");
+    assert!(super::common::get_bool(meta_limit, "truncated"));
+    assert!(get_u64(meta_limit, "overshoot_bytes") > 0);
+
+    let stdout_path = fx.state.join("runs").join(run_id).join("stdout");
+    let stdout =
+        std::fs::read_to_string(&stdout_path).unwrap_or_else(|e| panic!("read stdout: {e}"));
+    assert!(
+        stdout.len() as u64 <= 1024 * 1024,
+        "stdout {} past 1MiB cap",
+        stdout.len()
+    );
+    assert!(
+        stdout.contains("flush-marker"),
+        "SIGINT flush marker at tail must survive truncation"
+    );
+    fx.cleanup();
+}
+
+/// Regression (scrutiny finding 3): a cancelled run that writes past
+/// `--max-raw-bytes` during its interrupt handler must report the cut
+/// on the envelope (`output_truncated` + `data.raw.limit`) and in
+/// `meta.json`, while preserving the flushed tail.
+#[test]
+fn cancel_over_cap_reports_cut_on_envelope_and_meta() {
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let fx = Fixture::new("capcancel");
+    let ready = fx.dir.join("ready");
+    let script = format!(
+        "trap 'head -c 3000000 /dev/zero | tr \"\\0\" \"K\"; echo cancel-marker; exit 0' INT; \
+         : > {}; while :; do sleep 0.05; done",
+        ready.display()
+    );
+    let state_arg = fx.state.to_string_lossy().into_owned();
+    let mut child = Command::new(super::common::bin_path())
+        .current_dir(&fx.dir)
+        .args([
+            "wrap",
+            "--state-dir",
+            &state_arg,
+            "--max-raw-bytes",
+            "1MiB",
+            "--timeout",
+            "30s",
+            "--json",
+            "--",
+            "sh",
+            "-c",
+            &script,
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|e| panic!("spawn fasttest: {e}"));
+
+    let start = Instant::now();
+    while !ready.exists() && start.elapsed() < Duration::from_secs(10) {
+        if let Ok(Some(st)) = child.try_wait() {
+            let out = child
+                .wait_with_output()
+                .unwrap_or_else(|e| panic!("collect exited fasttest: {e}"));
+            panic!(
+                "fasttest exited early ({st}): stdout={} stderr={}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    if !ready.exists() {
+        let _ = child.kill();
+        let out = child
+            .wait_with_output()
+            .unwrap_or_else(|e| panic!("collect timed out fasttest: {e}"));
+        panic!(
+            "child never signalled ready: stdout={} stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    let pid = child.id().to_string();
+    let sig = Command::new("kill")
+        .args(["-INT", &pid])
+        .status()
+        .unwrap_or_else(|e| panic!("kill -INT: {e}"));
+    assert!(sig.success(), "kill -INT failed");
+
+    let output = child
+        .wait_with_output()
+        .unwrap_or_else(|e| panic!("wait fasttest: {e}"));
+    let stdout_str = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert_eq!(
+        output.status.code(),
+        Some(4),
+        "interrupted/cancelled run must exit 4: {stdout_str} / {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let env: serde_json::Value = serde_json::from_str(stdout_str.trim())
+        .unwrap_or_else(|e| panic!("parse json: {e}\n{stdout_str}"));
+    assert_eq!(get_str(get(&env, "status"), "verdict"), "interrupted");
+    assert!(
+        has_warning(&env, "output_truncated"),
+        "truncated cancelled run must emit output_truncated warning: {env}"
+    );
+    let limit = get(get(get(&env, "data"), "raw"), "limit");
+    assert!(super::common::get_bool(limit, "truncated"));
+    assert!(get_u64(limit, "overshoot_bytes") > 0);
+
+    let run_id = get_str(&env, "run_id");
+    let meta_path = fx.state.join("runs").join(run_id).join("meta.json");
+    let meta: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(&meta_path).unwrap_or_else(|e| panic!("read meta: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("parse meta: {e}"));
+    assert!(super::common::get_bool(
+        get(&meta, "raw_limit"),
+        "truncated"
+    ));
+    assert!(get_u64(get(&meta, "raw_limit"), "overshoot_bytes") > 0);
+
+    let raw_stdout = std::fs::read_to_string(fx.state.join("runs").join(run_id).join("stdout"))
+        .unwrap_or_else(|e| panic!("read raw stdout: {e}"));
+    assert!(raw_stdout.len() as u64 <= 1024 * 1024);
+    assert!(
+        raw_stdout.contains("cancel-marker"),
+        "cancel flush marker at tail must survive truncation"
+    );
+    fx.cleanup();
+}
+
+/// Regression (scrutiny finding 3, VAL-EXEC-008): 31 KiB stderr
+/// diagnosis followed by a 3 MB stdout flood at a 1 MiB cap must
+/// preserve stderr bytes, report `output_truncated` + `data.raw.limit`,
+/// and persist `raw_limit` in `meta.json`.
+#[test]
+fn fast_burst_reports_output_truncated_and_preserves_stderr_diagnosis() {
+    let fx = Fixture::new("capstderr");
+    let script = "import os\n\
+                  msg = b'Error: cannot allocate memory\\n'\n\
+                  os.write(2, msg * (31744 // len(msg) + 1))\n\
+                  os.write(1, b'x' * 3000000)\n";
+    fx.write("diag.py", script);
+    let out = fx.ft(&[
+        "wrap",
+        "--max-raw-bytes",
+        "1MiB",
+        "--json",
+        "--",
+        "python3",
+        "diag.py",
+    ]);
+    assert_eq!(out.exit, 4, "{}", out.stdout);
+    let env = out.json();
+    assert_eq!(get_str(get(&env, "status"), "verdict"), "output_limit");
+    assert!(
+        has_warning(&env, "output_truncated"),
+        "truncated fast burst must emit output_truncated warning: {env}"
+    );
+    let raw = get(get(&env, "data"), "raw");
+    let limit = get(raw, "limit");
+    assert_eq!(get_str(limit, "reason"), "max_raw_bytes");
+    assert!(super::common::get_bool(limit, "truncated"));
+    assert!(get_u64(limit, "overshoot_bytes") > 0);
+    let stderr_bytes = get_u64(raw, "stderr_bytes");
+    assert!(
+        stderr_bytes >= 31 * 1024,
+        "stderr diagnosis must not be zeroed by stdout flood: {env}"
+    );
+    assert!(combined_raw(&env) <= 1024 * 1024);
+
+    let run_id = get_str(&env, "run_id");
+    let meta_path = fx.state.join("runs").join(run_id).join("meta.json");
+    let meta: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(&meta_path).unwrap_or_else(|e| panic!("read meta: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("parse meta: {e}"));
+    assert!(super::common::get_bool(
+        get(&meta, "raw_limit"),
+        "truncated"
+    ));
+    let stderr_text = std::fs::read_to_string(fx.state.join("runs").join(run_id).join("stderr"))
+        .unwrap_or_else(|e| panic!("read stderr: {e}"));
+    assert!(stderr_text.contains("Error: cannot allocate memory"));
+    fx.cleanup();
+}
