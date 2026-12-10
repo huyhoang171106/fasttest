@@ -93,6 +93,7 @@ pub fn new_run() -> NewRun {
         tree_hash: Some("treehash1".to_owned()),
         git_head: Some("deadbeef".to_owned()),
         supervisor_pid: Some(i64::from(std::process::id())),
+        recovered_runs: Vec::new(),
         started_at: None,
     }
 }

@@ -39,7 +39,7 @@ pub use meta::{
     ManifestEntry, MetaGroup, MetaOccurrence, MetaStatus, OccurrenceRecord, RawLimit, RecordGroup,
     ResultRecord, RunMeta, Totals,
 };
-pub use migrate::{CURRENT_USER_VERSION, MIGRATION_0001_SQL, MIGRATIONS};
+pub use migrate::{CURRENT_USER_VERSION, MIGRATION_0001_SQL, MIGRATIONS, is_corruption_error};
 pub use redact_secrets::{RUN_SECRETS_FILE, RunSecrets, read_run_secrets, write_run_secrets};
 pub use status::rebuild_status;
 pub use store::{

@@ -1659,3 +1659,101 @@ fn capped_run_surfaces_limit_on_mcp_envelopes() {
     mcp.shutdown();
     fx.cleanup();
 }
+
+/// VAL-STORE-003 over MCP: a supervisor killed mid-run leaves a stale
+/// `running` row; the next run's supervisor recovers it, records the
+/// ids on its own `meta.json`, and `get_run_status` (reconstructed
+/// from that meta, after the recovering process is gone) still
+/// carries the `store_recovered` warning with the abandoned id.
+#[test]
+fn recovered_run_surfaces_store_recovered_over_mcp() {
+    let fx = Fixture::new("mcprecovery");
+    fx.write("pyproject.toml", PYPROJECT);
+    fx.write(
+        "test_slow.py",
+        "import time\n\ndef test_slow():\n    time.sleep(60)\n",
+    );
+    let mut mcp = Mcp::start(&fx, &[]);
+    mcp.initialize("2025-06-18");
+    let started = mcp.call(
+        "run_tests",
+        serde_json::json!({"runner": "pytest", "detach": true}),
+    );
+    let killed_id = structured(&started)["data"]["run_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("detached run_id: {started}"))
+        .to_owned();
+
+    // Wait until the store row exists, then kill the recorded
+    // supervisor (the `__supervise` process) hard.
+    let meta_path = fx.state.join("runs").join(&killed_id).join("meta.json");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut pid = None;
+    while Instant::now() < deadline {
+        if let Ok(text) = std::fs::read_to_string(&meta_path)
+            && let Ok(meta) = serde_json::from_str::<serde_json::Value>(&text)
+            && let Some(p) = meta["supervisor_pid"].as_i64()
+        {
+            pid = Some(p);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let pid = pid.unwrap_or_else(|| panic!("supervisor pid never recorded in {meta_path:?}"));
+    let killed = Command::new("kill")
+        .args(["-9", &pid.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    assert!(killed, "killing supervisor {pid} failed");
+    mcp.shutdown();
+
+    // New server, new run: its supervisor's writer open recovers the
+    // stale row, and the run's meta records the ids.
+    fx.write("test_slow.py", "def test_fast():\n    assert True\n");
+    let mut mcp2 = Mcp::start(&fx, &[]);
+    mcp2.initialize("2025-06-18");
+    let fresh = mcp2.call("run_tests", serde_json::json!({"runner": "pytest"}));
+    let fresh_sc = structured(&fresh);
+    assert_eq!(fresh_sc["status"]["phase"], "done", "fresh run: {fresh}");
+    let fresh_id = fresh_sc["run_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("fresh run_id: {fresh}"))
+        .to_owned();
+
+    // Reconstructed from meta.json (no live producing process).
+    let again = mcp2.call(
+        "get_run_status",
+        serde_json::json!({"run_id": fresh_id, "wait_s": 50}),
+    );
+    let sc = structured(&again);
+    let recovered = sc["warnings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|w| w["code"] == "store_recovered")
+        .unwrap_or_else(|| panic!("store_recovered missing over MCP: {sc}"));
+    assert_eq!(
+        recovered["ids"],
+        serde_json::json!([killed_id]),
+        "warning carries the abandoned run id: {sc}"
+    );
+
+    // The abandoned run itself has no invented verdict.
+    let abandoned = mcp2.call(
+        "get_run_status",
+        serde_json::json!({"run_id": killed_id, "wait_s": 0}),
+    );
+    let ab = structured(&abandoned);
+    assert_eq!(ab["status"]["phase"], "abandoned", "{ab}");
+    assert!(
+        ab["status"]
+            .get("verdict")
+            .is_none_or(serde_json::Value::is_null),
+        "abandoned run must carry no verdict: {ab}"
+    );
+    mcp2.shutdown();
+    fx.cleanup();
+}

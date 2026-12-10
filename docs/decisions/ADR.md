@@ -666,6 +666,58 @@ confined to the 0600 state files, not any read surface. The
 primary defect this ADR fixes — secrets in diagnostic messages — is
 closed at every surface.
 
+## ADR-028: Store corruption is probed on open; recovery rebuilds, never drops
+
+**Context.** ADR-010/ARCHITECTURE §7 fix the on-disk contract
+(`state.db.corrupt-<ts>`, `reindex` from `runs/*/meta.json`) and
+VAL-STORE-003/008 require the `store_recovered` warning and a
+lossless mid-file recovery, but the implementation only recognised a
+bad 16-byte SQLite header. A header-valid DB with torn pages (a
+partial disk failure / interrupted write) opened clean, failed on
+first read, and left the file un-renamed and permanently unusable.
+Separately, `open_writer_store` discarded `recover_abandoned`'s
+return value, so the warning was never emitted.
+
+**Decision.**
+
+1. **Corruption classification.** A `Store` open probes
+   `PRAGMA quick_check` (cheap; it validates btree structure without
+   the index pass `integrity_check` does — measured ~0.12 s on a
+   308 MB STRICT DB) in addition to the `SQLITE_CORRUPT`/`SQLITE_NOTADB`
+   error class and the header sniff. A failed probe on a writer is a
+   corruption event, not a first-write failure.
+2. **Recovery is rebuild, not reset.** A writer renames `state.db`
+   (and its WAL/SHM) to `state.db.corrupt-<ts>`, recreates the DB and
+   re-inserts every parsed `meta.json` in the same transaction the
+   standalone `reindex` uses (one shared `rebuild_from_metas`).
+   Readers never rename or rebuild; they surface the failure so a
+   caller can run `reindex`. A meta that fails to parse or whose
+   done-triple does not re-derive is skipped and reported, never
+   deleted from disk.
+3. **`store_recovered` carries its ids.** Recovery returns the
+   abandoned `RunId`s; the service attaches them to the
+   `store_recovered` warning object (`{"code":"store_recovered",
+   "ids":[…]}`). This is additive warning detail, so `schema_version`
+   stays 1 and the run-envelope golden is unchanged (it has no stale
+   runs). Recovery is one-shot per stale row, and it is a *writer*
+   concern: read-only commands never recover.
+4. **The recovering run records the ids on its own meta.** The
+   writer open that recovered stale rows has already happened when a
+   new run begins, so `NewRun.recovered_runs` copies those ids into
+   `runs/<ulid>/meta.json` (optional, additive, absent when empty).
+   A later reconstruction — MCP `get_run_status` after a server
+   restart, or any terminal envelope rebuilt from meta — re-renders
+   the identical `store_recovered` warning instead of silently
+   dropping it. `reindex` preserves the field because it copies meta
+   records verbatim.
+
+**Consequences.** Every writer open pays one `quick_check`; recovery
+pays the meta rebuild (small: the run index, not raw output). A
+header-valid corruption that also defeats `quick_check` still fails
+closed with an error rather than silently rewriting runs.
+Fabricating a verdict for an abandoned run remains forbidden
+(ADR-007); the warning only reports the lifecycle transition.
+
 ## Index of superseded drafts
 | Old | Status |
 |---|---|

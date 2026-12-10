@@ -34,6 +34,11 @@ pub struct ReadResult {
     pub phase: String,
     /// Warning codes.
     pub warnings: Vec<String>,
+    /// Runs marked `abandoned` when this command opened the writer
+    /// store (VAL-STORE-003). Rendered as the `ids` of a
+    /// `store_recovered` warning object; empty when nothing was
+    /// recovered.
+    pub recovered_runs: Vec<RunId>,
     /// Process exit code for this command.
     pub exit_code: u8,
     /// Exact payload bytes for text-mode `raw` output.
@@ -55,6 +60,7 @@ impl ReadResult {
             status: None,
             phase: "done".to_owned(),
             warnings: Vec::new(),
+            recovered_runs: Vec::new(),
             exit_code: 0,
             payload_bytes: None,
             status_value: None,
@@ -69,6 +75,13 @@ fn patterns(cfg: &Config) -> Vec<&str> {
         .iter()
         .map(String::as_str)
         .collect()
+}
+
+/// Attach this open's abandoned-run recovery to a read envelope
+/// (VAL-STORE-003): a writer command that reclaimed stale runs
+/// carries the `store_recovered` warning with their ids.
+fn attach_recovery(result: &mut ReadResult, store: &Store) {
+    result.recovered_runs = super::recovery_warning(store, &mut result.warnings);
 }
 
 /// Reader-env secrets plus the values the producing run recorded.
@@ -1166,15 +1179,17 @@ pub fn trust(
     state_dir: Option<PathBuf>,
     revoke: bool,
 ) -> Result<ReadResult, ServiceError> {
-    let (canonical, _store, prepared) = open_writer_store(root, state_dir)?;
+    let (canonical, store, prepared) = open_writer_store(root, state_dir)?;
     let cfg_path = canonical.join("fasttest.toml");
     if revoke {
         config::revoke_trust(&prepared.dir);
-        return Ok(ReadResult::new(serde_json::json!({
+        let mut result = ReadResult::new(serde_json::json!({
             "trusted": false,
             "revoked": true,
             "config": cfg_path.to_string_lossy(),
-        })));
+        }));
+        attach_recovery(&mut result, &store);
+        return Ok(result);
     }
     if !cfg_path.is_file() {
         return Err(ServiceError::usage(
@@ -1185,12 +1200,14 @@ pub fn trust(
     }
     let digest = config::record_trust(&prepared.dir, &cfg_path)
         .map_err(|e| ServiceError::usage("config_invalid", e.message.clone(), ""))?;
-    Ok(ReadResult::new(serde_json::json!({
+    let mut result = ReadResult::new(serde_json::json!({
         "trusted": true,
         "revoked": false,
         "config": cfg_path.to_string_lossy(),
         "sha256": digest,
-    })))
+    }));
+    attach_recovery(&mut result, &store);
+    Ok(result)
 }
 
 /// Trust state for MCP gating (P2): `true` iff the recorded digest
@@ -1288,6 +1305,7 @@ pub fn gc(
             .warnings
             .push("retention_pinned_exceeds_budget".to_owned());
     }
+    attach_recovery(&mut result, &store);
     Ok(result)
 }
 

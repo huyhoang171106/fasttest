@@ -376,6 +376,51 @@ fn stale_running_with_dead_supervisor_becomes_abandoned_on_next_open() {
 }
 
 #[test]
+fn recovery_ids_recorded_on_the_recovering_run_survive_meta_and_reindex() {
+    let tmp = TempDir::new("recovery-meta");
+    let dir = tmp.join("state");
+    let dead = dead_pid();
+    let lost = {
+        let store = must(Store::open_writer(&dir), "open1");
+        let mut new = new_run();
+        new.supervisor_pid = Some(dead);
+        must(store.begin_run(new), "begin")
+    };
+
+    // The recovering writer records the abandoned ids on the run it
+    // begins (so MCP/detached reconstruction can re-render the
+    // warning) and persists them in meta.json.
+    let fresh = {
+        let store = must(Store::open_writer(&dir), "open2");
+        assert_eq!(store.last_recovery(), vec![lost.clone()]);
+        let mut new = new_run();
+        new.recovered_runs = store
+            .last_recovery()
+            .iter()
+            .map(|id| id.as_str().to_owned())
+            .collect();
+        must(store.begin_run(new), "begin2")
+    };
+    let store = must(Store::open_writer(&dir), "open3");
+    let meta = must(store.meta(&fresh), "meta").unwrap_or_else(|| panic!("meta missing"));
+    assert_eq!(
+        meta.recovered_runs,
+        vec![lost.as_str().to_owned()],
+        "recovery ids persist on the recovering run's meta"
+    );
+    // The second open had nothing stale left to recover.
+    assert!(store.last_recovery().is_empty(), "recovery is one-shot");
+    drop(store);
+
+    // Reindex rebuilds from meta alone; the ids survive so a later
+    // session still renders the warning.
+    let _report = must(Store::reindex(&dir), "reindex");
+    let store = must(Store::open_writer(&dir), "open4");
+    let meta = must(store.meta(&fresh), "meta2").unwrap_or_else(|| panic!("meta2 missing"));
+    assert_eq!(meta.recovered_runs, vec![lost.as_str().to_owned()]);
+}
+
+#[test]
 fn running_with_live_supervisor_is_not_abandoned() {
     let tmp = TempDir::new("alive");
     let dir = tmp.join("state");

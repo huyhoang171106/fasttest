@@ -994,6 +994,77 @@ surfaces show it redacted (`test_param[[redacted]]`). The reported
 defect — secrets in diagnostic messages leaking across sessions — is
 fixed on every surface.
 
+## E2E defect fix: abandoned recovery warning and mid-file DB corruption (2026-12-10)
+
+From the `e2e-verify-core-engine` round-1 report (VAL-STORE-003 and
+VAL-STORE-008 FAIL).
+
+**Defect 1 (VAL-STORE-003).** Recovery itself worked — a stale
+`running` row whose supervisor pid was dead flipped to `abandoned`
+with no verdict/exit invented. But the mandated `store_recovered`
+warning never appeared: `open_writer_store` did
+`let _ = store.recover_abandoned();`, discarding the returned
+`Vec<RunId>` that `store.rs` documents as feeding the warning, and the
+string `store_recovered` did not exist anywhere in `crates/fasttest`.
+Only a writer recovers (readers leave the row `running`), so the
+recovering invocation's envelope was the only place it belonged.
+
+**Fix 1.** `open_writer_store` no longer re-runs recovery (the writer
+open already did it) and `service::recovery_warning` reads
+`Store::last_recovery()` into the outcome's new `recovered_runs`;
+`render::warning_objects` attaches the ids to the
+`store_recovered` object (`{"code":"store_recovered","ids":[…]}`, so a
+caller can tell which runs were reclaimed). The run path, `trust`,
+`gc` and the `--strategy failed-first` composite (ids gathered across
+phases onto the final envelope) all carry it. The recovering run also
+records the ids in its own `meta.json` (`recovered_runs`, additive and
+omitted when empty), so an MCP terminal envelope reconstructed after a
+server restart re-renders the same warning. No verdict or exit is
+fabricated for the abandoned run, and readers still never recover.
+
+**Defect 2 (VAL-STORE-008).** Only a bad SQLite *header* triggered
+rename + reindex (`looks_corrupt_file`). With a valid header but 7
+garbage bytes at offset 4096 (WAL checkpointed), the DB opened clean
+and only failed on first read, so `reindex --json` exited 6
+`internal` ("database disk image is malformed") and left `state.db`
+un-renamed and permanently broken.
+
+**Fix 2.** Corruption is now the `SQLITE_CORRUPT`/`SQLITE_NOTADB`
+class *plus* a failed `PRAGMA quick_check` on open, so a header-valid
+DB with torn pages is caught before this process writes. A writer
+renames it aside, recreates it and rebuilds from
+`runs/*/meta.json` in the same transaction the old separate `reindex`
+used (`rebuild_from_metas`, shared with `Store::reindex`). The file is
+preserved as `state.db.corrupt-<ts>`, raw files are untouched, and
+skipped metas are reported, never deleted. `quick_check` was measured
+on a 308 MB STRICT DB at ~0.12 s, so the open probe is not a
+path-length cost; recovery only rebuilds the (small) runs index, not
+raw output.
+
+**Tests (all fail before the fix).**
+`fasttest-store` `reindex::header_valid_mid_file_corruption_is_
+recovered_by_open_writer` and `…_reindex_recovers_losslessly` (garbage
+at offset 4096 with the header intact; before: `Err(DatabaseCorrupt)`
+and an un-renamed file), and `cli_contract::recovery::
+killed_supervisor_run_is_abandoned_and_next_writer_warns_store_
+recovered` (two invocations against the real binary: kill the
+supervisor of a `wrap` run, a reader still reports `running`, the next
+writer warns `store_recovered` with the abandoned id, a third does not
+re-warn, and the abandoned run has no verdict) and `…_mid_file_
+corruption_reindexes_losslessly` (before: exit 6 `internal`; after:
+exit 0, `state.db.corrupt-*` present, `failures`/`history` identical
+to pre-corruption). `recovery::
+a_reader_on_a_mid_file_corrupt_db_names_reindex` (a reader reports
+`store_unavailable` with a `reindex` hint rather than `internal`; the
+next writer rebuilds). `recovery::
+recovered_run_surfaces_store_recovered_over_mcp` (kill a detached
+supervisor, a new server's run records the ids, `get_run_status`
+reconstructed from meta still carries `store_recovered` with the
+abandoned id), and `lifecycle::
+recovery_ids_recorded_on_the_recovering_run_survive_meta_and_reindex`.
+`schema_version` stays 1 (additive warning detail and optional meta
+field).
+
 ## Open defaults in use (OPEN.md)
 
 - U1 exit 7 kept, `--allow-unverified` for `run`/`rerun` only.

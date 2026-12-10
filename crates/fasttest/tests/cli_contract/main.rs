@@ -10,6 +10,7 @@ mod history;
 mod output_limit;
 mod p9;
 mod plugin;
+mod recovery;
 mod rerun;
 mod selection;
 mod tier2;

@@ -106,11 +106,26 @@ fn group_inputs(
         .collect()
 }
 
-/// Warning codes as CONTRACTS §2 objects (`{"code": ...}`).
-pub(crate) fn warning_objects(warnings: &[String]) -> Vec<serde_json::Value> {
+/// Warning codes as CONTRACTS §2 objects (`{"code": ...}`). A
+/// `store_recovered` warning additionally carries `ids`, the runs
+/// recovery marked `abandoned` (VAL-STORE-003); every other code
+/// stays `{"code": ...}`.
+pub(crate) fn warning_objects(
+    warnings: &[String],
+    recovered: &[fasttest_core::RunId],
+) -> Vec<serde_json::Value> {
     warnings
         .iter()
-        .map(|w| serde_json::json!({"code": w}))
+        .map(|w| {
+            if w == "store_recovered" && !recovered.is_empty() {
+                serde_json::json!({
+                    "code": w,
+                    "ids": recovered.iter().map(|id| id.as_str()).collect::<Vec<_>>(),
+                })
+            } else {
+                serde_json::json!({"code": w})
+            }
+        })
         .collect()
 }
 
@@ -158,7 +173,7 @@ pub fn render_json(
     let totals = &outcome.result.totals;
     let run_id = outcome.run_id.as_str().to_owned();
     let diagnostics_total = outcome.result.diagnostics.len();
-    let warnings = warning_objects(&outcome.warnings);
+    let warnings = warning_objects(&outcome.warnings, &outcome.recovered_runs);
     let scope = value(&outcome.scope);
 
     let mut build =
@@ -256,7 +271,7 @@ fn render_minimal(outcome: &RunOutcome, command: &str) -> String {
             "truncated": {"groups": outcome.groups.len(), "tests": 0},
             "raw": {"stdout_bytes": outcome.stdout_bytes, "stderr_bytes": outcome.stderr_bytes, "retained": true},
         },
-        "warnings": warning_objects(&outcome.warnings),
+        "warnings": warning_objects(&outcome.warnings, &outcome.recovered_runs),
         "next": [{"command": "failures", "args": {"run_id": outcome.run_id.as_str()}}],
     });
     let mut env = env;
@@ -295,7 +310,7 @@ pub fn render_read_envelope(command: &str, result: &ReadResult) -> String {
         "run_id": result.run_id.as_ref().map(|id| id.as_str()),
         "status": crate::service::read::envelope_status(result),
         "data": result.data,
-        "warnings": warning_objects(&result.warnings),
+        "warnings": warning_objects(&result.warnings, &result.recovered_runs),
         "next": result.next,
     })
     .to_string()

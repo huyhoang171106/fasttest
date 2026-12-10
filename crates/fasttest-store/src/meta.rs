@@ -210,6 +210,13 @@ pub struct RunMeta {
     pub git_head: Option<String>,
     /// Supervisor pid recorded at `begin_run`, when known.
     pub supervisor_pid: Option<i64>,
+    /// Runs this invocation's writer open marked `abandoned` before
+    /// spawning (VAL-STORE-003). Persisted so a later reconstruction
+    /// (MCP terminal envelopes, `get_run_status`) re-renders the same
+    /// `store_recovered` warning; additive, `schema_version` stays 1,
+    /// and it is omitted entirely when nothing was recovered.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recovered_runs: Vec<String>,
     /// Start time, epoch milliseconds.
     pub started_at: i64,
     /// End/recovery time, epoch milliseconds.

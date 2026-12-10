@@ -232,3 +232,111 @@ fn opening_a_corrupt_db_renames_it_and_starts_fresh_with_flag() {
         b"garbage, definitely not sqlite"
     );
 }
+
+/// Overwrite `offset` with garbage while leaving the 16-byte SQLite
+/// header intact (the torn-page / partial-disk-failure shape that
+/// `looks_corrupt_file` cannot see). WAL sidecars are removed first
+/// so the main file is the only thing a reader consults.
+fn corrupt_mid_file(dir: &std::path::Path, offset: u64, garbage: &[u8]) {
+    assert!(
+        dir.join("state.db").is_file(),
+        "state.db must exist before corrupting"
+    );
+    for suffix in ["state.db-wal", "state.db-shm"] {
+        let _ = std::fs::remove_file(dir.join(suffix));
+    }
+    use std::io::{Seek as _, SeekFrom, Write as _};
+    let mut f = must(
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(dir.join("state.db")),
+        "open db for corruption",
+    );
+    must(f.seek(SeekFrom::Start(offset)), "seek");
+    must(f.write_all(garbage), "write garbage");
+    must(f.sync_all(), "sync");
+    // Header is still SQLite's: this is exactly the case the old
+    // header sniff missed.
+    let header = must(std::fs::read(dir.join("state.db")), "read header");
+    assert_eq!(
+        header.get(..16),
+        Some(b"SQLite format 3\0".as_slice()),
+        "corruption must leave a valid SQLite header"
+    );
+}
+
+#[test]
+fn header_valid_mid_file_corruption_is_recovered_by_open_writer() {
+    let tmp = TempDir::new("midfile-open");
+    let dir = tmp.join("state");
+    let (run_id, _raw) = seed(&dir);
+    let before = {
+        let store = must(Store::open_writer(&dir), "open before");
+        snapshot(&store, &run_id)
+    };
+    // A checkpointed DB is one file; garbage at a page boundary past
+    // the header corrupts the btree without touching byte 0.
+    corrupt_mid_file(&dir, 4096, &[0xde, 0xad, 0xbe, 0xef, 0x00, 0xff, 0xaa]);
+
+    // Before the fix this open returned Err(sqlite ... malformed) and
+    // left state.db un-renamed; now it is a corruption event.
+    let store = must(Store::open_writer(&dir), "open mid-file corrupt");
+    let backup = store
+        .recovered_from_corruption()
+        .unwrap_or_else(|| panic!("mid-file corruption not treated as corruption"))
+        .to_path_buf();
+    assert!(backup.is_file(), "corrupt DB must be preserved: {backup:?}");
+    assert_eq!(
+        must(std::fs::read(&backup), "read backup").get(4096),
+        Some(&0xde),
+        "renamed-aside bytes are the corrupt original"
+    );
+    // The runs survived: open rebuilt them from meta.json.
+    assert_eq!(snapshot(&store, &run_id), before);
+    drop(store);
+    assert!(dir.join("state.db").is_file());
+}
+
+#[test]
+fn header_valid_mid_file_corruption_reindex_recovers_losslessly() {
+    let tmp = TempDir::new("midfile-reindex");
+    let dir = tmp.join("state");
+    let (run_id, raw) = seed(&dir);
+    let before = {
+        let store = must(Store::open_writer(&dir), "open before");
+        snapshot(&store, &run_id)
+    };
+    corrupt_mid_file(&dir, 4096, &[0xde, 0xad, 0xbe, 0xef, 0x00, 0xff, 0xaa]);
+
+    let report = must(Store::reindex(&dir), "reindex mid-file corrupt");
+    assert_eq!(report.runs_indexed, 1);
+    assert_eq!(report.groups_indexed, 1);
+    assert_eq!(report.results_indexed, 2);
+    assert!(
+        report.skipped_metas.is_empty(),
+        "{:?}",
+        report.skipped_metas
+    );
+    let backup = report
+        .corrupt_backup
+        .clone()
+        .unwrap_or_else(|| panic!("mid-file corrupt DB was not renamed aside"));
+    assert!(backup.is_file(), "backup missing: {backup:?}");
+    assert!(
+        backup
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .starts_with("state.db.corrupt-"),
+        "unexpected backup name {backup:?}"
+    );
+
+    let store = must(Store::open_writer(&dir), "open after");
+    assert_eq!(snapshot(&store, &run_id), before);
+    let after_raw = must(
+        std::fs::read(dir.join("runs").join(run_id.as_str()).join("stdout")),
+        "read raw",
+    );
+    assert_eq!(after_raw, raw, "raw files are never touched");
+}

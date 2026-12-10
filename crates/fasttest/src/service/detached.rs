@@ -1177,7 +1177,20 @@ fn outcome_from_meta(
         duration_ms,
         stdout_bytes: file_len(&run_dir.join("stdout")),
         stderr_bytes: file_len(&run_dir.join("stderr")),
-        warnings: Vec::new(),
+        // The producing writer recorded its recovery on the meta, so
+        // a terminal envelope reconstructed in another process (MCP
+        // after a restart) carries the identical `store_recovered`
+        // warning instead of dropping it (VAL-STORE-003).
+        warnings: if meta.recovered_runs.is_empty() {
+            Vec::new()
+        } else {
+            vec!["store_recovered".to_owned()]
+        },
+        recovered_runs: meta
+            .recovered_runs
+            .iter()
+            .map(|id| fasttest_core::RunId::new(id.clone()))
+            .collect(),
         scope: meta.scope.clone(),
         tree_hash: meta.tree_hash.clone(),
         strategy_phases: Vec::new(),
@@ -1617,6 +1630,7 @@ mod tests {
                         tree_hash: None,
                         git_head: None,
                         supervisor_pid: Some(supervisor_pid),
+                        recovered_runs: Vec::new(),
                         started_at: None,
                     },
                 )

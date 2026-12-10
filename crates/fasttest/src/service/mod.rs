@@ -183,6 +183,15 @@ impl From<StoreError> for ServiceError {
                 "upgrade fasttest to open this state dir for writing",
             ),
             StoreError::Io(e) => Self::coded("io", 3, e.to_string(), ""),
+            // VAL-STORE-008: a corrupt DB is not an internal bug. A
+            // reader never renames/rebuilds (that is the writer's
+            // job), so point the caller at `reindex`, which does.
+            StoreError::Sqlite(ref se) if fasttest_store::is_corruption_error(se) => Self::coded(
+                "store_unavailable",
+                3,
+                format!("database is corrupt: {se}"),
+                "run `fasttest reindex` to rename it aside and rebuild from runs/*/meta.json",
+            ),
             StoreError::Invariant { message } => Self::coded(
                 "internal",
                 6,
@@ -381,6 +390,10 @@ pub struct RunOutcome {
     pub stderr_bytes: u64,
     /// Warning codes (rendered as `{code}` objects, CONTRACTS §2).
     pub warnings: Vec<String>,
+    /// Runs marked `abandoned` by recovery when this run's store was
+    /// opened (VAL-STORE-003). Rendered as the `ids` of the
+    /// `store_recovered` warning; empty when nothing was recovered.
+    pub recovered_runs: Vec<fasttest_core::RunId>,
     /// Selection scope value (`status.scope` payload).
     pub scope: Scope,
     /// Content tree hash recorded for the run, when computed.
@@ -447,6 +460,9 @@ pub fn explicit_state_dir(cli_value: Option<PathBuf>) -> Option<PathBuf> {
 
 /// Resolve + create the state layout for `root` (writer path).
 /// Returns the canonical root, the store, and the prepared dir.
+/// Opening the writer recovers stale runs; callers read the ids back
+/// with [`recovery_warning`] (or, for run paths, from the outcome)
+/// and surface the `store_recovered` warning on their envelope.
 pub fn open_writer_store(
     root: &Path,
     state_dir: Option<PathBuf>,
@@ -460,8 +476,19 @@ pub fn open_writer_store(
     };
     let prepared = prepare_state_dir(&root, &request, None)?;
     let store = Store::open_writer(&prepared.dir)?;
-    let _ = store.recover_abandoned();
     Ok((root, store, prepared))
+}
+
+/// Push the `store_recovered` warning when this process's writer open
+/// abandoned stale runs, returning the ids it recovered (VAL-STORE-003).
+/// The ids ride on the warning object so a caller can tell which runs
+/// were reclaimed, and no verdict/exit is invented for them.
+pub fn recovery_warning(store: &Store, warnings: &mut Vec<String>) -> Vec<fasttest_core::RunId> {
+    let recovered = store.last_recovery();
+    if !recovered.is_empty() {
+        warnings.push("store_recovered".to_owned());
+    }
+    recovered
 }
 
 /// Content tree hash for `status` (ADR-009 shape, owned by
@@ -602,11 +629,16 @@ fn phase_record(phase: &str, outcome: &RunOutcome) -> serde_json::Value {
 /// Risk-ordered composite: rerun -> affected -> full.
 fn run_failed_first(req: &RunRequest) -> Result<RunOutcome, ServiceError> {
     let mut phases: Vec<serde_json::Value> = Vec::new();
+    // A stale run can be reclaimed by any phase's writer open; the
+    // phase envelopes are not the response, so the recovery detail
+    // is carried forward onto the final envelope (VAL-STORE-003).
+    let mut recovered: Vec<fasttest_core::RunId> = Vec::new();
     match rerun_phase(req) {
         Some((outcome, parent_id)) => {
             let mut rec = phase_record("rerun", &outcome);
             rec["parent_run_id"] = serde_json::Value::String(parent_id);
             phases.push(rec);
+            recovered.extend(outcome.recovered_runs.iter().cloned());
         }
         None => {
             phases.push(serde_json::json!({
@@ -619,6 +651,7 @@ fn run_failed_first(req: &RunRequest) -> Result<RunOutcome, ServiceError> {
     aff.affected = true;
     aff.strategy_failed_first = false;
     let aff_outcome = run_single(&aff)?;
+    recovered.extend(aff_outcome.recovered_runs.iter().cloned());
     let aff_is_full = aff_outcome.scope.kind() == ScopeKind::Full;
     phases.push(phase_record("affected", &aff_outcome));
     if aff_is_full {
@@ -630,6 +663,7 @@ fn run_failed_first(req: &RunRequest) -> Result<RunOutcome, ServiceError> {
         phases.push(rec);
         let mut fin = aff_outcome;
         fin.strategy_phases = phases;
+        fin.recovered_runs = dedupe_recovered(recovered, &mut fin.warnings);
         return Ok(fin);
     }
     let mut full = req.clone();
@@ -642,9 +676,26 @@ fn run_failed_first(req: &RunRequest) -> Result<RunOutcome, ServiceError> {
         Scope::full_plain()
     };
     let mut fin = run_single(&full)?;
+    recovered.extend(fin.recovered_runs.iter().cloned());
     phases.push(phase_record("full", &fin));
     fin.strategy_phases = phases;
+    fin.recovered_runs = dedupe_recovered(recovered, &mut fin.warnings);
     Ok(fin)
+}
+
+/// Collapse the recovery ids gathered across composite phases and
+/// make sure the final envelope carries exactly one
+/// `store_recovered` warning when any phase recovered something.
+fn dedupe_recovered(
+    mut ids: Vec<fasttest_core::RunId>,
+    warnings: &mut Vec<String>,
+) -> Vec<fasttest_core::RunId> {
+    ids.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    ids.dedup();
+    if !ids.is_empty() && !warnings.iter().any(|w| w == "store_recovered") {
+        warnings.insert(0, "store_recovered".to_owned());
+    }
+    ids
 }
 
 /// Execute, parse, group, persist, and derive one run.
@@ -747,6 +798,11 @@ fn execute_core(
             plugin_files = Some(files);
         }
     }
+    // Runs this invocation's writer open marked `abandoned`
+    // (VAL-STORE-003). Captured before `begin_run` so the new row's
+    // meta records it: a detached/MCP reconstruction of this run
+    // later re-renders the same `store_recovered` warning.
+    let recovered_runs: Vec<fasttest_core::RunId> = store.last_recovery();
     store.begin_run_with_id(
         run_id,
         NewRun {
@@ -767,6 +823,10 @@ fn execute_core(
             tree_hash: tree_hash.clone(),
             git_head: crate::select::git_head(root),
             supervisor_pid: Some(i64::from(std::process::id())),
+            recovered_runs: recovered_runs
+                .iter()
+                .map(|id| id.as_str().to_owned())
+                .collect(),
             started_at: None,
         },
     )?;
@@ -1070,6 +1130,7 @@ fn execute_core(
         .unwrap_or(0);
     let mut warnings: Vec<String> = req.extra_warnings.clone();
     warnings.extend(result.warnings.iter().cloned());
+    let recovered_runs = recovery_warning(store, &mut warnings);
     if sidecar_failed {
         // RankHint sidecar violated its contract (or failed):
         // deterministic order kept, verdict/groups untouched.
@@ -1096,6 +1157,7 @@ fn execute_core(
         stdout_bytes,
         stderr_bytes,
         warnings,
+        recovered_runs,
         scope: req.scope.clone(),
         tree_hash,
         strategy_phases: Vec::new(),

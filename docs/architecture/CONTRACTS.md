@@ -133,6 +133,8 @@ Warning codes:
 - `doctests_not_run`, `plugin_failed`, `sidecar_failed`, `low_disk`, `state_in_repo`
 - `cgroup_capture_failed` (additive, ADR-025 follow-up: `--isolate=cgroup` requested but the scope cgroup path was never captured, so `cgroup.kill` handling was unavailable for that run; verdict/exit unchanged)
 
+`store_recovered` additionally carries `ids`, the run ids recovery marked `abandoned` on that open (`{"code":"store_recovered","ids":["01J…"]}`; ADR-028).
+
 ### `run` / `verify` / `rerun` (default budget 4096 bytes, measured exactly)
 ```json
 {
@@ -303,7 +305,7 @@ args = []
 ## 5. On-disk layout
 See ARCHITECTURE §7.
 - **Modes:** directories 0700, files 0600.
-- **`meta.json`** is self-contained: argv, env fingerprint, tree hash, status, totals, groups with fingerprint inputs, and `schema_version`. It is enough for `reindex`. Its derived text (messages, error types, symbols, frame functions, fingerprint inputs, snippet lines) is redacted at write time (ADR-027).
+- **`meta.json`** is self-contained: argv, env fingerprint, tree hash, status, totals, groups with fingerprint inputs, and `schema_version`. It is enough for `reindex`. Its derived text (messages, error types, symbols, frame functions, fingerprint inputs, snippet lines) is redacted at write time (ADR-027). An optional, additive `recovered_runs` list (absent when empty) records the stale runs this run's writer open marked `abandoned`, so a later reconstruction re-renders the same `store_recovered` warning (ADR-028).
 - **`runs/<ulid>/secrets.json`** records the producing run's redacted secret values (0600, additive; absent when the run collected none) so a later session that never saw those environment variables can still redact raw windows and snippet source (ADR-027). It is not part of any JSON contract.
 
 ## 6. SQLite DDL (migration 0001; every table STRICT)

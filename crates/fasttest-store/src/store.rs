@@ -15,6 +15,12 @@
 //! so the service layer can emit the `store_recovered` warning.
 //! Opening a database whose `user_version` exceeds this binary
 //! yields a read-only store instead of downgrading it.
+//!
+//! Corruption is any `SQLITE_CORRUPT`/`SQLITE_NOTADB` at open or on
+//! read, plus a failed `quick_check` (a header-valid DB with torn
+//! pages). A writer renames the file to `state.db.corrupt-<ts>`,
+//! recreates it and rebuilds from `runs/*/meta.json`; the file is
+//! never deleted and the runs stay queryable.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -70,6 +76,10 @@ pub struct NewRun {
     /// Supervisor process id (recorded so the next start can tell a
     /// live run from an abandoned one).
     pub supervisor_pid: Option<i64>,
+    /// Runs this invocation's writer open marked `abandoned` before
+    /// this run began (VAL-STORE-003; persisted into `meta.json` so
+    /// reconstructed envelopes carry the same `store_recovered`).
+    pub recovered_runs: Vec<String>,
     /// Start epoch-ms override (tests); `None` stamps now.
     pub started_at: Option<i64>,
 }
@@ -293,6 +303,18 @@ impl Store {
     }
 
     fn open_inner(dir: &Path, mode: Mode, recover: bool) -> Result<Self> {
+        Self::open_inner_opts(dir, mode, recover, true)
+    }
+
+    /// `open_inner` plus the corruption-recovery rebuild switch.
+    /// `reindex` opens with `rebuild_on_recovery = false` because its
+    /// own clear-and-insert pass is the rebuild.
+    fn open_inner_opts(
+        dir: &Path,
+        mode: Mode,
+        recover: bool,
+        rebuild_on_recovery: bool,
+    ) -> Result<Self> {
         let absolute = if dir.is_absolute() {
             dir.to_path_buf()
         } else {
@@ -337,7 +359,11 @@ impl Store {
                     } || looks_corrupt_file(&db_path);
                     if corrupt && mode == Mode::Writer {
                         let backup = rename_corrupt_aside(&absolute)?;
-                        let store = Self::open_fresh_writer(&absolute, Some(backup))?;
+                        let store = if rebuild_on_recovery {
+                            Self::recover_corrupt_writer(&absolute, backup)?
+                        } else {
+                            Self::open_fresh_writer(&absolute, Some(backup))?
+                        };
                         return Ok(store);
                     }
                     return Err(e);
@@ -359,16 +385,29 @@ impl Store {
                 })
             }
             Mode::Writer => {
-                // A header-valid but unreadable DB (truncated pages)
-                // is corruption too: rename aside and retry once.
+                // A header-valid but unreadable DB (torn pages, a
+                // partial disk failure) opens fine and only fails
+                // when read, so corruption must be read out before
+                // this process writes into it (VAL-STORE-008). Such
+                // a DB is renamed aside, recreated, and rebuilt from
+                // `runs/*/meta.json` so no retained run is lost.
                 let store = match Self::open_fresh_writer(&absolute, None) {
-                    Ok(s) => s,
+                    Ok(s) if s.read_only || s.quick_check_ok()? => s,
+                    Ok(s) => {
+                        drop(s);
+                        let backup = rename_corrupt_aside(&absolute)?;
+                        if rebuild_on_recovery {
+                            Self::recover_corrupt_writer(&absolute, backup)?
+                        } else {
+                            Self::open_fresh_writer(&absolute, Some(backup))?
+                        }
+                    }
                     Err(StoreError::Sqlite(ref se))
                         if (is_corruption_error(se) || looks_corrupt_file(&db_path))
                             && db_path.exists() =>
                     {
                         let backup = rename_corrupt_aside(&absolute)?;
-                        Self::open_fresh_writer(&absolute, Some(backup))?
+                        Self::recover_corrupt_writer(&absolute, backup)?
                     }
                     Err(e) => return Err(e),
                 };
@@ -406,6 +445,115 @@ impl Store {
             corrupt_backup,
             recovery: Mutex::new(Vec::new()),
         })
+    }
+
+    /// Replace a DB already renamed aside with a fresh one rebuilt
+    /// from `runs/*/meta.json` (VAL-STORE-008). A writer that finds
+    /// mid-file corruption must not silently start over: the runs
+    /// were recorded, so their queries come back with the fresh DB.
+    /// A meta that fails to parse/verify is skipped, never dropped
+    /// from disk.
+    fn recover_corrupt_writer(dir: &Path, backup: PathBuf) -> Result<Self> {
+        let store = Self::open_fresh_writer(dir, Some(backup))?;
+        store.rebuild_from_metas()?;
+        Ok(store)
+    }
+
+    /// Read every `runs/*/meta.json` and (re)insert it. Used by
+    /// `reindex` and by corruption recovery. Returns the counts and
+    /// the metas that were skipped (schema/invariant violations).
+    fn rebuild_from_metas(&self) -> Result<ReindexReport> {
+        self.ensure_writable()?;
+        let runs_dir = self.dir.join("runs");
+        let mut meta_paths: Vec<PathBuf> = Vec::new();
+        if runs_dir.is_dir() {
+            let entries = std::fs::read_dir(&runs_dir)?;
+            for entry in entries {
+                let entry = entry?;
+                let meta_path = entry.path().join("meta.json");
+                if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) && meta_path.is_file() {
+                    meta_paths.push(meta_path);
+                }
+            }
+        }
+        meta_paths.sort();
+        let mut metas: Vec<RunMeta> = Vec::new();
+        let mut skipped: Vec<PathBuf> = Vec::new();
+        for path in &meta_paths {
+            let parsed = std::fs::read(path)
+                .ok()
+                .and_then(|bytes| RunMeta::from_json(&bytes).ok());
+            match parsed {
+                Some(meta) => match meta.check_done_triple() {
+                    Ok(()) => metas.push(meta),
+                    Err(_) => skipped.push(path.clone()),
+                },
+                None => skipped.push(path.clone()),
+            }
+        }
+        metas.sort_by(|a, b| a.run_id.as_str().cmp(b.run_id.as_str()));
+        let mut report = ReindexReport {
+            skipped_metas: skipped,
+            ..ReindexReport::default()
+        };
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        for table in [
+            "occurrences",
+            "groups",
+            "results",
+            "manifests",
+            "leases",
+            "test_stats",
+            "tests",
+            "runs",
+        ] {
+            tx.execute(&format!("DELETE FROM {table}"), [])?;
+        }
+        insert_metas(&tx, &metas, &mut report)?;
+        recompute_test_stats(&tx)?;
+        tx.commit()?;
+        drop(conn);
+        tighten_db_files(&self.dir);
+        Ok(report)
+    }
+
+    /// `PRAGMA quick_check` over the open connection. Cheap (it does
+    /// not verify indexes like `integrity_check`) and the probe that
+    /// turns a header-valid but root-page-corrupt DB into a
+    /// corruption event instead of a later first-write failure.
+    ///
+    /// A busy/locked database is *inconclusive*, not corrupt: the
+    /// probe retries within `busy_timeout` and then reports "ok"
+    /// rather than renaming a DB another process is using (a later
+    /// open, when the lock is gone, still detects the corruption).
+    fn quick_check_ok(&self) -> Result<bool> {
+        use rusqlite::ffi::ErrorCode;
+        let conn = self.lock()?;
+        for attempt in 0..3 {
+            match conn.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0)) {
+                Ok(value) => return Ok(value == "ok"),
+                Err(rusqlite::Error::SqliteFailure(ffi, _))
+                    if matches!(
+                        ffi.code,
+                        ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked
+                    ) =>
+                {
+                    if attempt < 2 {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                        continue;
+                    }
+                    // Still locked: do not treat contention as
+                    // corruption, and do not fail an open that used
+                    // to succeed. The write path reports real
+                    // breakage.
+                    return Ok(true);
+                }
+                Err(e) if is_corruption_error(&e) => return Ok(false),
+                Err(e) => return Err(StoreError::Sqlite(e)),
+            }
+        }
+        Ok(true)
     }
 
     /// State dir backing this store.
@@ -519,6 +667,7 @@ impl Store {
             tree_hash: new_run.tree_hash.clone(),
             git_head: new_run.git_head.clone(),
             supervisor_pid: new_run.supervisor_pid,
+            recovered_runs: new_run.recovered_runs.clone(),
             started_at: new_run.started_at.unwrap_or_else(now_ms),
             ended_at: None,
             raw_bytes: None,
@@ -1154,97 +1303,58 @@ impl Store {
     /// for the history layer, P6, which owns their semantics).
     /// Raw files are never read or written.
     pub fn reindex(dir: &Path) -> Result<ReindexReport> {
-        let store = Self::open_inner(dir, Mode::Writer, false)?;
-        store.ensure_writable()?;
+        // `rebuild_on_recovery = false`: a corrupt DB is renamed
+        // aside and recreated here, and this call's clear-and-insert
+        // pass below is the rebuild (`recover_corrupt_writer` would
+        // rebuild twice). Mid-file corruption reaches this path too
+        // because open probes `quick_check` before returning.
+        let store = Self::open_inner_opts(dir, Mode::Writer, false, false)?;
         let report_backup = store.corrupt_backup.clone();
-
-        let runs_dir = store.dir.join("runs");
-        let mut meta_paths: Vec<PathBuf> = Vec::new();
-        if runs_dir.is_dir() {
-            let entries = std::fs::read_dir(&runs_dir)?;
-            for entry in entries {
-                let entry = entry?;
-                let meta_path = entry.path().join("meta.json");
-                if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) && meta_path.is_file() {
-                    meta_paths.push(meta_path);
-                }
-            }
-        }
-        meta_paths.sort();
-
-        let mut metas: Vec<RunMeta> = Vec::new();
-        let mut skipped: Vec<PathBuf> = Vec::new();
-        for path in &meta_paths {
-            let parsed = std::fs::read(path)
-                .ok()
-                .and_then(|bytes| RunMeta::from_json(&bytes).ok());
-            match parsed {
-                Some(meta) => match meta.check_done_triple() {
-                    Ok(()) => metas.push(meta),
-                    Err(_) => skipped.push(path.clone()),
-                },
-                None => skipped.push(path.clone()),
-            }
-        }
-        metas.sort_by(|a, b| a.run_id.as_str().cmp(b.run_id.as_str()));
-
-        let mut report = ReindexReport {
-            skipped_metas: skipped,
-            corrupt_backup: report_backup,
-            ..ReindexReport::default()
-        };
-        {
-            let mut conn = store.lock()?;
-            let tx = conn.transaction()?;
-            for table in [
-                "occurrences",
-                "groups",
-                "results",
-                "manifests",
-                "leases",
-                "test_stats",
-                "tests",
-                "runs",
-            ] {
-                tx.execute(&format!("DELETE FROM {table}"), [])?;
-            }
-            for meta in &metas {
-                insert_run_row(&tx, meta)?;
-                report.runs_indexed += 1;
-                for record in &meta.tests {
-                    let test_id = upsert_test(&tx, &record.test)?;
-                    tx.execute(
-                        "INSERT INTO results(run_id, test_id, attempt, outcome, duration_ms) \
-                         VALUES(?1, ?2, ?3, ?4, ?5)",
-                        params![
-                            meta.run_id.as_str(),
-                            test_id,
-                            record.attempt,
-                            enum_str(&record.outcome),
-                            record.duration_ms,
-                        ],
-                    )?;
-                    report.results_indexed += 1;
-                }
-                for group in &meta.groups {
-                    insert_group(&tx, &meta.run_id, group)?;
-                    report.groups_indexed += 1;
-                }
-                for occ in &meta.occurrences {
-                    insert_occurrence(&tx, &meta.run_id, occ)?;
-                    report.occurrences_indexed += 1;
-                }
-                for entry in &meta.manifests {
-                    insert_manifest(&tx, &meta.run_id, entry)?;
-                    report.manifests_indexed += 1;
-                }
-            }
-            recompute_test_stats(&tx)?;
-            tx.commit()?;
-        }
-        tighten_db_files(dir);
+        let mut report = store.rebuild_from_metas()?;
+        report.corrupt_backup = report_backup;
         Ok(report)
     }
+}
+
+/// Insert every parsed meta in one transaction (the shared `reindex`
+/// / corruption-recovery rebuild body). `report` accumulates counts.
+fn insert_metas(
+    tx: &rusqlite::Transaction<'_>,
+    metas: &[RunMeta],
+    report: &mut ReindexReport,
+) -> Result<()> {
+    for meta in metas {
+        insert_run_row(tx, meta)?;
+        report.runs_indexed += 1;
+        for record in &meta.tests {
+            let test_id = upsert_test(tx, &record.test)?;
+            tx.execute(
+                "INSERT INTO results(run_id, test_id, attempt, outcome, duration_ms) \
+                 VALUES(?1, ?2, ?3, ?4, ?5)",
+                params![
+                    meta.run_id.as_str(),
+                    test_id,
+                    record.attempt,
+                    enum_str(&record.outcome),
+                    record.duration_ms,
+                ],
+            )?;
+            report.results_indexed += 1;
+        }
+        for group in &meta.groups {
+            insert_group(tx, &meta.run_id, group)?;
+            report.groups_indexed += 1;
+        }
+        for occ in &meta.occurrences {
+            insert_occurrence(tx, &meta.run_id, occ)?;
+            report.occurrences_indexed += 1;
+        }
+        for entry in &meta.manifests {
+            insert_manifest(tx, &meta.run_id, entry)?;
+            report.manifests_indexed += 1;
+        }
+    }
+    Ok(())
 }
 
 fn check_pragma_name(name: &str) -> Result<()> {
