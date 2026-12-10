@@ -731,13 +731,16 @@ return value, so the warning was never emitted.
    caller can run `reindex`. A meta that fails to parse or whose
    done-triple does not re-derive is skipped and reported, never
    deleted from disk.
-3. **`store_recovered` carries its ids.** Recovery returns the
-   abandoned `RunId`s; the service attaches them to the
-   `store_recovered` warning object (`{"code":"store_recovered",
-   "ids":[…]}`). This is additive warning detail, so `schema_version`
-   stays 1 and the run-envelope golden is unchanged (it has no stale
-   runs). Recovery is one-shot per stale row, and it is a *writer*
-   concern: read-only commands never recover.
+3. **`store_recovered` carries a bounded summary of its ids.** Recovery
+   returns the abandoned `RunId`s; the service renders them as
+   `{"code":"store_recovered","count":N,"ids":[…first K]}` (with
+   `"truncated": N-K` whenever `K < N`, `K ≤ 5` by default, shrunk down
+   to 0 in `render_json` before overflowing `summary_max_bytes` so
+   L0..L2 group budgeting runs and `data.totals` is never dropped).
+   This is additive warning detail, so `schema_version` stays 1 and the
+   run-envelope golden is unchanged (it has no stale runs). Recovery is
+   one-shot per stale row, and it is a *writer* concern: read-only
+   commands never recover.
 4. **The recovering run records the ids on its own meta.** The
    writer open that recovered stale rows has already happened when a
    new run begins, so `NewRun.recovered_runs` copies those ids into

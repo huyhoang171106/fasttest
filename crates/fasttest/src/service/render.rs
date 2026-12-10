@@ -106,27 +106,60 @@ fn group_inputs(
         .collect()
 }
 
+/// Maximum number of abandoned run ids included inline in a
+/// `store_recovered` warning object (CONTRACTS §2 / ADR-028).
+/// The warning always reports the exact `count`, a bounded first-N
+/// sample in `ids`, and `truncated` when ids were omitted, so the
+/// warning stays small even after mass supervisor death.
+pub(crate) const STORE_RECOVERED_MAX_IDS: usize = 5;
+
 /// Warning codes as CONTRACTS §2 objects (`{"code": ...}`). A
-/// `store_recovered` warning additionally carries `ids`, the runs
-/// recovery marked `abandoned` (VAL-STORE-003); every other code
-/// stays `{"code": ...}`.
-pub(crate) fn warning_objects(
+/// `store_recovered` warning additionally carries the exact `count`
+/// of runs recovery marked `abandoned`, a bounded first-N sample in
+/// `ids` (at most `max_recovered_ids`), and `truncated` (the number
+/// of omitted ids) whenever `recovered.len() > ids.len()`
+/// (VAL-STORE-003, ADR-028). Every other code stays `{"code": ...}`.
+pub(crate) fn warning_objects_bounded(
     warnings: &[String],
     recovered: &[fasttest_core::RunId],
+    max_recovered_ids: usize,
 ) -> Vec<serde_json::Value> {
     warnings
         .iter()
         .map(|w| {
             if w == "store_recovered" && !recovered.is_empty() {
-                serde_json::json!({
-                    "code": w,
-                    "ids": recovered.iter().map(|id| id.as_str()).collect::<Vec<_>>(),
-                })
+                let count = recovered.len();
+                let shown = count.min(max_recovered_ids);
+                let ids: Vec<&str> = recovered[..shown].iter().map(|id| id.as_str()).collect();
+                let truncated = count - shown;
+                if truncated > 0 {
+                    serde_json::json!({
+                        "code": w,
+                        "count": count,
+                        "ids": ids,
+                        "truncated": truncated,
+                    })
+                } else {
+                    serde_json::json!({
+                        "code": w,
+                        "count": count,
+                        "ids": ids,
+                    })
+                }
             } else {
                 serde_json::json!({"code": w})
             }
         })
         .collect()
+}
+
+/// Default-capped warning objects (used by read/admin envelopes such
+/// as `gc` and `trust`, and as the starting cap for `render_json`).
+pub(crate) fn warning_objects(
+    warnings: &[String],
+    recovered: &[fasttest_core::RunId],
+) -> Vec<serde_json::Value> {
+    warning_objects_bounded(warnings, recovered, STORE_RECOVERED_MAX_IDS)
 }
 
 /// `data.raw.limit` payload for a run the supervisor's output cap
@@ -173,69 +206,99 @@ pub fn render_json(
     let totals = &outcome.result.totals;
     let run_id = outcome.run_id.as_str().to_owned();
     let diagnostics_total = outcome.result.diagnostics.len();
-    let warnings = warning_objects(&outcome.warnings, &outcome.recovered_runs);
     let scope = value(&outcome.scope);
+    let total_tests: u64 = inputs.iter().map(|g| g.tests.len() as u64).sum();
+    let all_truncated = Truncated {
+        groups: groups_total as u64,
+        tests: total_tests,
+    };
 
-    let mut build =
-        |groups: &[fasttest_core::SummaryGroupView], truncated: &Truncated| -> Vec<u8> {
-            let groups_v: Vec<serde_json::Value> = groups.iter().map(value).collect();
-            let env = serde_json::json!({
-                "schema_version": fasttest_core::SCHEMA_VERSION,
-                "command": command,
-                "run_id": run_id,
-                "status": {
-                    "phase": "done",
-                    "verdict": verdict,
-                    "scope": scope,
-                    "verified": status.verified(),
-                    "exit_code": status.exit_code(),
+    let build_envelope = |warnings: &[serde_json::Value],
+                          groups: &[fasttest_core::SummaryGroupView],
+                          truncated: &Truncated|
+     -> Vec<u8> {
+        let groups_v: Vec<serde_json::Value> = groups.iter().map(value).collect();
+        let env = serde_json::json!({
+            "schema_version": fasttest_core::SCHEMA_VERSION,
+            "command": command,
+            "run_id": run_id,
+            "status": {
+                "phase": "done",
+                "verdict": verdict,
+                "scope": scope,
+                "verified": status.verified(),
+                "exit_code": status.exit_code(),
+            },
+            "data": {
+                "framework": framework,
+                "invocation": invocation,
+                "duration_ms": outcome.duration_ms,
+                "tree_hash": outcome.tree_hash,
+                "totals": {
+                    "passed": totals.passed, "failed": totals.failed,
+                    "errored": totals.errored, "skipped": totals.skipped,
+                    "flaky": totals.flaky, "xfailed": totals.xfailed, "xpassed": totals.xpassed,
+                    "timeout": totals.timeout, "not_run": totals.not_run,
                 },
-                "data": {
-                    "framework": framework,
-                    "invocation": invocation,
-                    "duration_ms": outcome.duration_ms,
-                    "tree_hash": outcome.tree_hash,
-                    "totals": {
-                        "passed": totals.passed, "failed": totals.failed,
-                        "errored": totals.errored, "skipped": totals.skipped,
-                        "flaky": totals.flaky, "xfailed": totals.xfailed, "xpassed": totals.xpassed,
-                        "timeout": totals.timeout, "not_run": totals.not_run,
-                    },
-                    "diagnostics_total": diagnostics_total,
-                    "evidence": evidence,
-                    "groups_total": groups_total,
-                    "groups_shown": groups.len(),
-                    "groups": groups_v,
-                    "truncated": {"groups": truncated.groups, "tests": truncated.tests},
-                    "raw": {
-                        "stdout_bytes": outcome.stdout_bytes,
-                        "stderr_bytes": outcome.stderr_bytes,
-                        "retained": true,
-                    },
+                "diagnostics_total": diagnostics_total,
+                "evidence": evidence,
+                "groups_total": groups_total,
+                "groups_shown": groups.len(),
+                "groups": groups_v,
+                "truncated": {"groups": truncated.groups, "tests": truncated.tests},
+                "raw": {
+                    "stdout_bytes": outcome.stdout_bytes,
+                    "stderr_bytes": outcome.stderr_bytes,
+                    "retained": true,
                 },
-                "warnings": warnings,
-                "next": [
-                    {"command": "failures", "args": {"run_id": run_id}},
-                    {"command": "verify", "args": {}},
-                ],
+            },
+            "warnings": warnings,
+            "next": [
+                {"command": "failures", "args": {"run_id": run_id}},
+                {"command": "verify", "args": {}},
+            ],
+        });
+        let mut env = env;
+        if let Some(limit) = raw_limit_value(outcome) {
+            // VAL-EXEC-008: the cap detail is observable on the
+            // envelope, so "overshoot recorded" is verifiable
+            // instead of living only on `ExecOutcome` (additive;
+            // omitted entirely for runs that ended on their own).
+            env["data"]["raw"]["limit"] = limit;
+        }
+        if !outcome.strategy_phases.is_empty() {
+            // --strategy failed-first phase records (P6): the
+            // final phase's envelope carries the whole chain.
+            env["data"]["strategy"] = serde_json::json!({
+                "phases": outcome.strategy_phases,
             });
-            let mut env = env;
-            if let Some(limit) = raw_limit_value(outcome) {
-                // VAL-EXEC-008: the cap detail is observable on the
-                // envelope, so "overshoot recorded" is verifiable
-                // instead of living only on `ExecOutcome` (additive;
-                // omitted entirely for runs that ended on their own).
-                env["data"]["raw"]["limit"] = limit;
-            }
-            if !outcome.strategy_phases.is_empty() {
-                // --strategy failed-first phase records (P6): the
-                // final phase's envelope carries the whole chain.
-                env["data"]["strategy"] = serde_json::json!({
-                    "phases": outcome.strategy_phases,
-                });
-            }
-            serde_json::to_vec(&env).unwrap_or_default()
-        };
+        }
+        serde_json::to_vec(&env).unwrap_or_default()
+    };
+
+    // Include `store_recovered` in the budget measurement: start from
+    // the bounded sample cap (STORE_RECOVERED_MAX_IDS) and shrink down
+    // to 0 inline sample ids if needed so the reserved envelope stays
+    // within `summary_max` and L0..L2 group budgeting runs normally
+    // without ever dropping `data.totals`.
+    let has_recovered = !outcome.recovered_runs.is_empty()
+        && outcome.warnings.iter().any(|w| w == "store_recovered");
+    let mut cap = if has_recovered {
+        outcome.recovered_runs.len().min(STORE_RECOVERED_MAX_IDS)
+    } else {
+        0
+    };
+    let mut warnings = warning_objects_bounded(&outcome.warnings, &outcome.recovered_runs, cap);
+    if has_recovered {
+        while cap > 0 && build_envelope(&warnings, &[], &all_truncated).len() > summary_max {
+            cap -= 1;
+            warnings = warning_objects_bounded(&outcome.warnings, &outcome.recovered_runs, cap);
+        }
+    }
+
+    let mut build = |groups: &[fasttest_core::SummaryGroupView],
+                     truncated: &Truncated|
+     -> Vec<u8> { build_envelope(&warnings, groups, truncated) };
 
     match apply_budget(inputs, summary_max, &mut build) {
         Ok(budgeted) => {
@@ -245,13 +308,19 @@ pub fn render_json(
             debug_assert!(bytes.len() <= summary_max);
             String::from_utf8_lossy(&bytes).into_owned()
         }
-        Err(_) => render_minimal(outcome, command),
+        Err(_) => render_minimal(outcome, command, summary_max, all_truncated),
     }
 }
 
-fn render_minimal(outcome: &RunOutcome, command: &str) -> String {
+fn render_minimal(
+    outcome: &RunOutcome,
+    command: &str,
+    summary_max: usize,
+    truncated: Truncated,
+) -> String {
     let status = &outcome.status;
-    let env = serde_json::json!({
+    let totals = &outcome.result.totals;
+    let mut env = serde_json::json!({
         "schema_version": fasttest_core::SCHEMA_VERSION,
         "command": command,
         "run_id": outcome.run_id.as_str(),
@@ -264,17 +333,26 @@ fn render_minimal(outcome: &RunOutcome, command: &str) -> String {
         },
         "data": {
             "framework": value(&outcome.framework),
+            "invocation": value(&outcome.invocation),
+            "duration_ms": outcome.duration_ms,
+            "tree_hash": outcome.tree_hash,
+            "totals": {
+                "passed": totals.passed, "failed": totals.failed,
+                "errored": totals.errored, "skipped": totals.skipped,
+                "flaky": totals.flaky, "xfailed": totals.xfailed, "xpassed": totals.xpassed,
+                "timeout": totals.timeout, "not_run": totals.not_run,
+            },
             "diagnostics_total": outcome.result.diagnostics.len(),
+            "evidence": value(&outcome.result.min_evidence),
             "groups_total": outcome.groups.len(),
             "groups_shown": 0,
             "groups": [],
-            "truncated": {"groups": outcome.groups.len(), "tests": 0},
+            "truncated": {"groups": truncated.groups, "tests": truncated.tests},
             "raw": {"stdout_bytes": outcome.stdout_bytes, "stderr_bytes": outcome.stderr_bytes, "retained": true},
         },
-        "warnings": warning_objects(&outcome.warnings, &outcome.recovered_runs),
+        "warnings": warning_objects_bounded(&outcome.warnings, &outcome.recovered_runs, 0),
         "next": [{"command": "failures", "args": {"run_id": outcome.run_id.as_str()}}],
     });
-    let mut env = env;
     if let Some(limit) = raw_limit_value(outcome) {
         env["data"]["raw"]["limit"] = limit;
     }
@@ -283,7 +361,52 @@ fn render_minimal(outcome: &RunOutcome, command: &str) -> String {
             "phases": outcome.strategy_phases,
         });
     }
-    serde_json::to_string(&env).unwrap_or_default()
+
+    // Progressively shed secondary fields if the minimal envelope still
+    // exceeds `summary_max`; `data.totals` and `status` are never dropped.
+    let mut serialized = serde_json::to_string(&env).unwrap_or_default();
+    if serialized.len() > summary_max
+        && let Some(data) = env
+            .get_mut("data")
+            .and_then(serde_json::Value::as_object_mut)
+    {
+        data.remove("strategy");
+        serialized = serde_json::to_string(&env).unwrap_or_default();
+    }
+    if serialized.len() > summary_max
+        && let Some(data) = env
+            .get_mut("data")
+            .and_then(serde_json::Value::as_object_mut)
+    {
+        data.remove("tree_hash");
+        data.remove("invocation");
+        data.remove("evidence");
+        serialized = serde_json::to_string(&env).unwrap_or_default();
+    }
+    if serialized.len() > summary_max {
+        if let Some(scope_obj) = env["status"]
+            .get_mut("scope")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            scope_obj.remove("reasons");
+        }
+        serialized = serde_json::to_string(&env).unwrap_or_default();
+    }
+    if serialized.len() > summary_max {
+        let mut codes_only: Vec<serde_json::Value> = outcome
+            .warnings
+            .iter()
+            .map(|w| serde_json::json!({"code": w}))
+            .collect();
+        env["warnings"] = serde_json::Value::Array(codes_only.clone());
+        serialized = serde_json::to_string(&env).unwrap_or_default();
+        while serialized.len() > summary_max && !codes_only.is_empty() {
+            codes_only.pop();
+            env["warnings"] = serde_json::Value::Array(codes_only.clone());
+            serialized = serde_json::to_string(&env).unwrap_or_default();
+        }
+    }
+    serialized
 }
 
 /// CONTRACTS §2 error envelope as JSON text (shared CLI/MCP bytes).
@@ -502,4 +625,137 @@ pub fn render_run_text(
         ));
     }
     out.trim_end().to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fasttest_core::{
+        DeriveInput, Evidence, ExitAgreement, Framework, InvocationKind, ParseResult, Reason,
+        RunId, RunStatus, Scope, ScopeKind, TestTotals, Verdict,
+    };
+
+    fn fake_run_id(n: usize) -> RunId {
+        RunId::new(format!("01J000000000000000000{n:05}"))
+    }
+
+    fn sample_outcome(recovered_count: usize, scope_reasons: Vec<String>) -> RunOutcome {
+        let totals = TestTotals {
+            passed: 12,
+            failed: 1,
+            ..TestTotals::default()
+        };
+        let derive = DeriveInput {
+            scope_kind: ScopeKind::Full,
+            candidate_verdict: Verdict::Failed,
+            min_evidence: Evidence::Structured,
+            exit_agreement: ExitAgreement::Agrees,
+            invocation: InvocationKind::Test,
+            tests_run: 13,
+            error_diagnostics: 0,
+            doctests_complete: true,
+            plugin_loaded: false,
+            allow_unverified: false,
+            flaky_pass: false,
+            allow_empty: false,
+        };
+        let status = RunStatus::derive(derive);
+        let result = ParseResult {
+            diagnostics: Vec::new(),
+            outcomes: Vec::new(),
+            totals,
+            candidate_verdict: Verdict::Failed,
+            exit_agreement: ExitAgreement::Agrees,
+            min_evidence: Evidence::Structured,
+            doctests_complete: true,
+            incomplete: false,
+            warnings: Vec::new(),
+            lint_warnings: 0,
+        };
+        let recovered_runs: Vec<RunId> = (0..recovered_count).map(fake_run_id).collect();
+        let warnings = if recovered_count > 0 {
+            vec!["store_recovered".to_owned()]
+        } else {
+            Vec::new()
+        };
+        RunOutcome {
+            run_id: fake_run_id(99_999),
+            status,
+            result,
+            groups: Vec::new(),
+            framework: Framework::Pytest,
+            invocation: InvocationKind::Test,
+            argv: vec!["pytest".to_owned()],
+            duration_ms: 42,
+            stdout_bytes: 512,
+            stderr_bytes: 0,
+            warnings,
+            recovered_runs,
+            scope: Scope::Full {
+                reasons: scope_reasons.into_iter().map(Reason).collect(),
+            },
+            tree_hash: Some("a".repeat(64)),
+            strategy_phases: Vec::new(),
+            raw_limit: None,
+        }
+    }
+
+    #[test]
+    fn warning_objects_summarizes_and_bounds_recovered_ids() {
+        let one = vec![fake_run_id(1)];
+        let ws = warning_objects(&["store_recovered".to_owned()], &one);
+        assert_eq!(ws.len(), 1);
+        assert_eq!(ws[0]["code"], "store_recovered");
+        assert_eq!(ws[0]["count"], 1);
+        assert_eq!(ws[0]["ids"], serde_json::json!([one[0].as_str()]));
+        assert!(ws[0].get("truncated").is_none());
+
+        let many: Vec<RunId> = (0..145).map(fake_run_id).collect();
+        let ws_many = warning_objects(&["store_recovered".to_owned()], &many);
+        assert_eq!(ws_many[0]["count"], 145);
+        assert_eq!(
+            ws_many[0]["ids"].as_array().map(Vec::len),
+            Some(STORE_RECOVERED_MAX_IDS)
+        );
+        assert_eq!(ws_many[0]["truncated"], 145 - STORE_RECOVERED_MAX_IDS);
+
+        let ws_zero = warning_objects_bounded(&["store_recovered".to_owned()], &many, 0);
+        assert_eq!(ws_zero[0]["count"], 145);
+        assert_eq!(ws_zero[0]["ids"], serde_json::json!([]));
+        assert_eq!(ws_zero[0]["truncated"], 145);
+    }
+
+    #[test]
+    fn render_json_stays_within_budget_and_keeps_totals_under_tight_and_minimal_paths() {
+        // Normal tight budget (1024 B) with 145 recovered ids:
+        // shrinks sample ids as needed, stays <= 1024 B, keeps totals/duration_ms/tree_hash.
+        let outcome = sample_outcome(145, vec!["no_baseline".to_owned()]);
+        let rendered = render_json(&outcome, Path::new("."), 1024, "run", &[], &[]);
+        assert!(
+            rendered.len() <= 1024,
+            "tight budget overflow: {} B: {rendered}",
+            rendered.len()
+        );
+        let env: serde_json::Value =
+            serde_json::from_str(&rendered).unwrap_or_else(|e| panic!("valid json: {e}"));
+        assert_eq!(env["data"]["totals"]["passed"], 12);
+        assert_eq!(env["data"]["totals"]["failed"], 1);
+        assert_eq!(env["data"]["duration_ms"], 42);
+        assert_eq!(env["warnings"][0]["count"], 145);
+
+        // Extreme scope reasons that force `render_minimal` at 1024 B:
+        // still <= 1024 B and `data.totals` is never dropped.
+        let huge_reasons = vec!["r".repeat(600)];
+        let extreme = sample_outcome(145, huge_reasons);
+        let min_rendered = render_json(&extreme, Path::new("."), 1024, "run", &[], &[]);
+        assert!(
+            min_rendered.len() <= 1024,
+            "render_minimal overflow: {} B: {min_rendered}",
+            min_rendered.len()
+        );
+        let min_env: serde_json::Value =
+            serde_json::from_str(&min_rendered).unwrap_or_else(|e| panic!("valid json: {e}"));
+        assert_eq!(min_env["data"]["totals"]["passed"], 12);
+        assert_eq!(min_env["data"]["totals"]["failed"], 1);
+    }
 }

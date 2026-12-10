@@ -133,7 +133,7 @@ Warning codes:
 - `doctests_not_run`, `plugin_failed`, `sidecar_failed`, `low_disk`, `state_in_repo`
 - `cgroup_capture_failed` (additive, ADR-025 follow-up: `--isolate=cgroup` requested but the scope cgroup path was never captured, so `cgroup.kill` handling was unavailable for that run; verdict/exit unchanged)
 
-`store_recovered` additionally carries `ids`, the run ids recovery marked `abandoned` on that open (`{"code":"store_recovered","ids":["01J…"]}`; ADR-028).
+`store_recovered` additionally carries the exact `count` of runs recovery marked `abandoned` on that open, a bounded first-N sample in `ids` (at most 5 by default, further shrunk down to 0 if needed to stay within `summary_max_bytes`), and `truncated` (the number of omitted ids) whenever `count > ids.len()` (`{"code":"store_recovered","count":1,"ids":["01J…"]}`, or `{"code":"store_recovered","count":145,"ids":["01J…",…],"truncated":140}`; ADR-028).
 
 ### `run` / `verify` / `rerun` (default budget 4096 bytes, measured exactly)
 ```json

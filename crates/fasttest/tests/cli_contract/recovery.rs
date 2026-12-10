@@ -308,3 +308,128 @@ fn a_reader_on_a_mid_file_corrupt_db_names_reindex() {
 
     fx.cleanup();
 }
+
+/// Seed `count` stale `running` rows in `fx.state` with a dead
+/// supervisor pid so the next writer invocation recovers all of them
+/// in one open (reproducing mass supervisor death in milliseconds).
+fn seed_stale_running_rows(fx: &Fixture, count: usize) -> Vec<String> {
+    let mut child = Command::new("sh")
+        .args(["-c", "exit 0"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("spawn dead pid helper: {e}"));
+    let dead_pid = i64::from(child.id());
+    let _ = child.wait();
+
+    let store = fasttest_store::Store::open_writer(&fx.state)
+        .unwrap_or_else(|e| panic!("open writer store: {e}"));
+    let mut seeded = Vec::with_capacity(count);
+    for i in 0..count {
+        let new_run = fasttest_store::NewRun {
+            scope_key: "seed-scope".to_owned(),
+            parent_run_id: None,
+            kind: "wrap".to_owned(),
+            scope: fasttest_core::Scope::Full {
+                reasons: vec![fasttest_core::Reason("seed".to_owned())],
+            },
+            framework: fasttest_core::Framework::Generic,
+            invocation: fasttest_core::InvocationKind::Test,
+            argv: vec!["sh".to_owned(), "-c".to_owned(), "exit 0".to_owned()],
+            cwd: fx.dir.clone(),
+            env_fp: "0".repeat(64),
+            tool_versions: None,
+            tree_hash: None,
+            git_head: None,
+            supervisor_pid: Some(dead_pid),
+            recovered_runs: Vec::new(),
+            started_at: Some(1_700_000_000_000 + i as i64),
+        };
+        let id = store
+            .begin_run(new_run)
+            .unwrap_or_else(|e| panic!("seed begin_run #{i}: {e}"));
+        seeded.push(id.as_str().to_owned());
+    }
+    seeded
+}
+
+#[test]
+fn store_recovered_warning_respects_summary_max_bytes_and_preserves_totals() {
+    // Regression for scrutiny round-1 blocker:
+    // 145 abandoned ids at default 4096 budget (measured 4699 B pre-fix)
+    // and 40 abandoned ids at 1024 minimum budget (measured 1654 B pre-fix),
+    // plus 145 ids at 1024 minimum budget.
+    for (stale_count, budget) in [(145usize, 4096usize), (40, 1024), (145, 1024)] {
+        let fx = Fixture::new(&format!("rec-budget-{stale_count}-{budget}"));
+        fx.write("pyproject.toml", "[project]\nname = \"x\"\n");
+        fx.write(
+            "test_fail.py",
+            "def test_ok():\n    assert True\n\ndef test_boom():\n    assert 1 == 2, \"kaboom\"\n",
+        );
+        let seeded = seed_stale_running_rows(&fx, stale_count);
+
+        let budget_s = budget.to_string();
+        let out = fx.ft(&["run", "--json", "--summary-max-bytes", &budget_s]);
+        assert_eq!(
+            out.exit, 1,
+            "failing pytest run ({stale_count} stale, budget {budget}): {}",
+            out.stdout
+        );
+
+        let raw_bytes = out.stdout.trim_end_matches('\n').len();
+        assert!(
+            raw_bytes <= budget,
+            "envelope ({raw_bytes} B) exceeded summary_max_bytes ({budget} B) \
+             with {stale_count} recovered ids: {}",
+            out.stdout
+        );
+
+        let env = out.json();
+        let data = get(&env, "data");
+        let totals = data.get("totals").unwrap_or_else(|| {
+            panic!(
+                "data.totals must never be dropped ({stale_count} stale, budget {budget}): {env}"
+            )
+        });
+        assert_eq!(get_u64(totals, "passed"), 1, "{env}");
+        assert_eq!(get_u64(totals, "failed"), 1, "{env}");
+        assert!(
+            data.get("duration_ms").is_some(),
+            "data.duration_ms must be retained ({stale_count} stale, budget {budget}): {env}"
+        );
+
+        let rec = get(&env, "warnings")
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|w| w["code"].as_str() == Some("store_recovered"))
+            .unwrap_or_else(|| panic!("store_recovered warning missing: {env}"));
+        assert_eq!(
+            rec["count"].as_u64(),
+            Some(stale_count as u64),
+            "store_recovered must carry exact count: {rec}"
+        );
+        let ids = rec["ids"]
+            .as_array()
+            .unwrap_or_else(|| panic!("store_recovered.ids must be an array: {rec}"));
+        assert!(ids.len() <= 5, "store_recovered.ids must be bounded: {rec}");
+        let truncated = rec["truncated"]
+            .as_u64()
+            .unwrap_or_else(|| panic!("store_recovered.truncated must mark omitted ids: {rec}"));
+        assert_eq!(
+            ids.len() as u64 + truncated,
+            stale_count as u64,
+            "ids.len() + truncated must equal count: {rec}"
+        );
+        for id in ids {
+            let s = id.as_str().unwrap_or_default();
+            assert!(
+                seeded.iter().any(|x| x == s),
+                "sample id {s} must come from seeded abandoned runs"
+            );
+        }
+
+        fx.cleanup();
+    }
+}
