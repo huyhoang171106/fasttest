@@ -219,7 +219,12 @@ pub enum RunningLine {
 }
 
 pub fn parse_running_line(line: &str) -> Option<RunningLine> {
-    let t = line.trim();
+    let cleaned = if line.contains('\x1b') {
+        std::borrow::Cow::Owned(crate::adapters::generic::strip_ansi(line))
+    } else {
+        std::borrow::Cow::Borrowed(line)
+    };
+    let t = cleaned.trim();
     if let Some(rest) = t.strip_prefix("Doc-tests ") {
         let name = rest.split_whitespace().next()?;
         return Some(RunningLine::DocTests(name.to_owned()));
@@ -395,6 +400,21 @@ mod tests {
     use crate::adapters::MAX_MESSAGE_BYTES;
 
     use super::*;
+
+    #[test]
+    fn parse_running_line_handles_ansi_colored_cargo_headers() {
+        let doc = "\x1b[1m\x1b[32m   Doc-tests\x1b[0m core";
+        assert!(matches!(
+            parse_running_line(doc),
+            Some(RunningLine::DocTests(ref k)) if k == "core"
+        ));
+        let bin =
+            "\x1b[1m\x1b[32m     Running\x1b[0m unittests src/lib.rs (target/debug/deps/core-123)";
+        assert!(matches!(
+            parse_running_line(bin),
+            Some(RunningLine::Binary(ref p)) if p == "target/debug/deps/core-123"
+        ));
+    }
 
     #[test]
     fn panic_site_and_doctest_mapping() {
