@@ -106,10 +106,10 @@ def materialize(corpus, iid, text):
     return p
 
 
-def item(corpus, iid, split, fw, log, rc, texts=(), locs=(), rootcause=(), hn=False):
+def item(corpus, iid, split, fw, log, rc, texts=(), locs=(), rootcause=(), hn=False, nodeids=()):
     return {"corpus": corpus, "id": iid, "split": split, "fw": fw, "log": str(log), "rc": rc,
             "texts": [t for t in texts if len(toks(t)) >= 2], "locs": list(locs),
-            "rootcause": list(rootcause), "hn": hn}
+            "rootcause": list(rootcause), "hn": hn, "nodeids": list(nodeids)}
 
 
 def load_logdx():
@@ -156,7 +156,7 @@ def load_bugsinpy():
         rc = 1 if FAIL_MARK.search(log) else 0
         p = materialize("bugsinpy", r["instance_id"], log)
         out.append(item("bugsinpy", r["instance_id"], hsplit(r["instance_id"]), "pytest", p, rc, texts, locs,
-                        sorted(set(rc_locs))[:3]))
+                        sorted(set(rc_locs))[:3], nodeids=re.findall(r"\S+\.py::\S+", r["run_test"])))
     return out
 
 
@@ -291,11 +291,23 @@ def score(it, out, ec, raw_text):
 
 
 def flaky_eval(bin_path, items, env, scratch, n=24):
-    pool = sorted((i for i in items if i["corpus"] == "bugsinpy" and i["rc"] == 1), key=lambda i: i["id"])[:n]
-    pass_log = ROOT / "_logs" / "pass.log"
-    pass_log.write_text("============================= test session starts ==============================\n"
-                        "collected 1 item\n\n.                                                    [100%]\n\n"
-                        "============================== 1 passed in 0.10s ===============================\n")
+    # The pass replay must name the same tests (a real run's junit
+    # does); BugsInPy run_test gives the node ids when it is not a
+    # bare file.
+    pool = sorted((i for i in items if i["corpus"] == "bugsinpy" and i["rc"] == 1 and i["nodeids"]),
+                  key=lambda i: i["id"])[:n]
+    pass_dir = ROOT / "_logs" / "pass"
+    pass_dir.mkdir(parents=True, exist_ok=True)
+
+    def pass_log_for(it):
+        p = pass_dir / (hashlib.sha256(it["id"].encode()).hexdigest()[:16] + ".log")
+        ids = it["nodeids"]
+        p.write_text("============================= test session starts ==============================\n"
+                     f"collected {len(ids)} items\n\n" + "." * len(ids) + " [100%]\n\n"
+                     "=========================== short test summary info ============================\n"
+                     + "".join(f"PASSED {n}\n" for n in ids)
+                     + f"============================== {len(ids)} passed in 0.10s ===============================\n")
+        return str(p)
 
     def seq(it, kind):
         work = pathlib.Path(tempfile.mkdtemp(prefix="fl-", dir=scratch))
@@ -303,8 +315,9 @@ def flaky_eval(bin_path, items, env, scratch, n=24):
         repo.mkdir()
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
         (repo / "a.txt").write_text("0")
-        steps = {"flaky": [(it["log"], 1, 0), (str(pass_log), 0, 0), (it["log"], 1, 0)],
-                 "edited": [(it["log"], 1, 0), (str(pass_log), 0, 1), (it["log"], 1, 2)],
+        pass_log = pass_log_for(it)
+        steps = {"flaky": [(it["log"], 1, 0), (pass_log, 0, 0), (it["log"], 1, 0)],
+                 "edited": [(it["log"], 1, 0), (pass_log, 0, 1), (it["log"], 1, 2)],
                  "stable": [(it["log"], 1, 0), (it["log"], 1, 0), (it["log"], 1, 0)]}[kind]
         out = ""
         for log, rc, ver in steps:

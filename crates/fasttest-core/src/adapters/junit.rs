@@ -647,7 +647,7 @@ pub fn parse_junit(bytes: &[u8], ctx: &JunitCtx<'_>) -> JunitOutcome {
 
 /// Last repo-relative `path.py:N: ...` frame of a pytest traceback
 /// (the deepest frame outside site-packages/absolute paths).
-fn python_crash_site(body: &str) -> Option<Site> {
+pub(crate) fn python_crash_site(body: &str) -> Option<Site> {
     body.lines().rev().find_map(|line| {
         let (file, rest) = line.trim().split_once(".py:")?;
         let (num, _) = rest.split_once(':')?;

@@ -953,7 +953,11 @@ pub fn render_run_text(
             .unwrap_or_default();
         // The full group ref, so `fasttest detail <ref>` works when
         // copied straight from text output.
-        let reference = format_group_ref(&outcome.run_id, g.group.fp_strict.as_str());
+        let mut reference = format_group_ref(&outcome.run_id, g.group.fp_strict.as_str());
+        if g.is_flaky {
+            // Pass and fail at the same tree: retry before editing code.
+            reference.push_str(" flaky");
+        }
         if test_tag.is_empty() {
             out.push_str(&format!(
                 "  {:?} {:?} x{} {} {}\n",
@@ -1217,6 +1221,37 @@ mod tests {
         };
         let text = render_run_text("run", &outcome, None, &[], &[]);
         assert_eq!(text, "ok 12 passed (42ms)");
+    }
+
+    #[test]
+    fn render_run_text_tags_flaky_group() {
+        let diag = fasttest_core::Diagnostic {
+            origin: fasttest_core::Origin::Test,
+            kind: fasttest_core::DiagKind::TestFailure,
+            test: None,
+            error_type: Some("AssertionError".to_owned()),
+            message: "assert 1 == 2".to_owned(),
+            site: Some(fasttest_core::Site {
+                file: "tests/test_a.py".to_owned(),
+                line: 3,
+                col: None,
+                symbol: None,
+            }),
+            frames: Vec::new(),
+            raw_span: None,
+            evidence: fasttest_core::adapters::common::parsed_evidence(),
+        };
+        let mut outcome = sample_outcome(0, Vec::new());
+        outcome.groups = fasttest_core::group_diagnostics(vec![diag], None, "pytest");
+        let plain = render_run_text("run", &outcome, None, &[], &[]);
+        assert!(!plain.contains(" flaky"), "{plain}");
+        outcome.groups[0].is_flaky = true;
+        let text = render_run_text("run", &outcome, None, &[], &[]);
+        let line = text
+            .lines()
+            .find(|l| l.contains("tests/test_a.py:3"))
+            .expect(&text);
+        assert!(line.ends_with(" flaky"), "{text}");
     }
 
     #[test]
