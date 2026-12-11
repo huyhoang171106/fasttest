@@ -1410,11 +1410,23 @@ noise\n\
         assert_eq!(r.candidate_verdict, Verdict::Failed, "{r:?}");
         assert_eq!(r.diagnostics.len(), 1, "{r:?}");
         let d = &r.diagnostics[0];
-        let t = d.test.as_ref().expect("test id");
-        assert_eq!(t.file, "tests/test_calc.py");
-        assert_eq!(t.suite, vec!["TestCalc".to_owned()]);
-        assert_eq!(t.name, "test_add");
-        assert_eq!(t.params, "1-2");
+        let t = d.test.as_ref().map(|t| {
+            (
+                t.file.as_str(),
+                t.suite.clone(),
+                t.name.as_str(),
+                t.params.as_str(),
+            )
+        });
+        assert_eq!(
+            t,
+            Some((
+                "tests/test_calc.py",
+                vec!["TestCalc".to_owned()],
+                "test_add",
+                "1-2"
+            ))
+        );
         assert_eq!(d.error_type.as_deref(), Some("ValueError"));
         assert!(
             d.message.contains("E       ValueError: bad operand"),
@@ -1422,8 +1434,8 @@ noise\n\
             d.message
         );
         assert!(!d.message.contains("noise"), "{}", d.message);
-        let site = d.site.as_ref().expect("site");
-        assert_eq!((site.file.as_str(), site.line), ("calc/core.py", 3));
+        let site = d.site.as_ref().map(|s| (s.file.as_str(), s.line));
+        assert_eq!(site, Some(("calc/core.py", 3)));
     }
 
     /// With `-rfE` the summary line owns the identity; the FAILURES
@@ -1449,7 +1461,7 @@ FAILED tests/test_m.py::test_div - assert 2 == 3\n\
         assert_eq!(r.diagnostics.len(), 1, "{r:?}");
         let d = &r.diagnostics[0];
         assert!(d.message.contains("def test_div"), "{}", d.message);
-        let site = d.site.as_ref().expect("site");
-        assert_eq!((site.file.as_str(), site.line), ("tests/test_m.py", 9));
+        let site = d.site.as_ref().map(|s| (s.file.as_str(), s.line));
+        assert_eq!(site, Some(("tests/test_m.py", 9)));
     }
 }

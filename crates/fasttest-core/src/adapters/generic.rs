@@ -451,11 +451,9 @@ Reason: case_clause\n  {badmatch, 3}\n";
         assert!(site("travis_fold:start:git.checkouttravis_time:start:4754").is_none());
         assert!(site("Connecting to x.com|1.2.3.4|:80... connected.").is_none());
         assert!(site("fetch github.com:443").is_none());
-        let linker = site("/b/mesh.h.o:src/renderer/mesh.h:23: first defined here").unwrap();
-        assert_eq!(
-            (linker.file.as_str(), linker.line),
-            ("src/renderer/mesh.h", 23)
-        );
+        let linker = site("/b/mesh.h.o:src/renderer/mesh.h:23: first defined here")
+            .map(|s| (s.file, s.line));
+        assert_eq!(linker, Some(("src/renderer/mesh.h".to_owned(), 23)));
     }
 
     #[test]

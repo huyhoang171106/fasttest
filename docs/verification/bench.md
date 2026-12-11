@@ -742,3 +742,24 @@ Floor: `fasttest --version` 1.15 ms, `/bin/true` 0.57 ms.
 cargo-L sub-spans (3 traces): `cache_state_dir` 0.18–0.22 ms, `cache_manifest` 1.70–2.04 ms, `cache_key` 0.13–0.14 ms, `cache_lookup` 0.38 ms. In `cache_manifest`, `git ls-files --cached --others --exclude-standard -z` alone takes 1.69 ms (median of 30, measured on its own). It is a second process spawn, kept because it matches git's ignore semantics exactly.
 
 Result: 11/12 repos are under 5 ms, and cargo-L is at 5.35 ms. The structural floor is about 2.8 ms: exec at 1.15 ms plus the git spawn at 1.69 ms. The `warm_nochange` figures in `wall.py` (go-S 28.8 ms, cargo-S 87.1 ms) ran without `FASTTEST_CACHE`, so they measure full runner re-execution, not the cache path. Before the `.gitignore` fix, cargo-L took 97 ms because the walk hashed the 219 MB `target/`. Before vitest was reinstalled under `/tmp/ftb/va`, the vitest corpus exited 3 (`spawn_failed`).
+
+## 2026-12-11 — Stage 2 offline corpus gate: fasttest vs rtk, headroom, caveman, tail
+
+Method: `TMPDIR=/tmp python3 -I benches/corpus/eval_corpora.py --bin <release-bin>` (deterministic replay, 4096 B cap for fasttest; corpora and metrics in `benches/corpus/README.md`). ESR is the share of ground-truth error lines reproduced, `loc` is file:line recall, `esr/kb` is ESR per KB of output, and `fg` counts green verdicts on failing logs. TOE mypy/ruff items route through `fasttest wrap`. Commit d419222, 1529 items, 76 s with cold comparator caches.
+
+| corpus / split | fasttest ESR | esr/kb | bytes | best other ESR | best other esr/kb | fasttest fg | max other fg |
+|---|---|---|---|---|---|---|---|
+| BugsInPy dev (352) | 0.768 | 1.271 | 618 | 0.826 headroom | 0.351 headroom | 0 | 0 |
+| BugsInPy blind (149) | 0.749 | 1.218 | 630 | 0.872 tail | 0.339 tail | 0 | 1 rtk |
+| TOE dev (149) | 0.451 | 0.350 | 1322 | 0.841 headroom | 0.166 headroom | 0 | 3 tail |
+| TOE blind (47) | 0.587 | 0.459 | 1311 | 0.922 headroom | 0.173 headroom | 0 | 2 tail |
+| LogChunks dev (564) | 0.338 | 0.221 | 1566 | 0.624 caveman | 0.142 tail | 0 | 158 tail |
+| LogChunks blind (233) | 0.375 | 0.239 | 1609 | 0.599 caveman | 0.147 tail | 0 | 58 tail |
+| LogDx dev (8) | 0.117 | 0.172 | 693 | 0.465 rtk | 0.063 tail | 0 | 1 rtk |
+| LogDx blind (27) | 0.273 | 0.243 | 1154 | 0.571 tail | 0.085 tail | 0 | 6 tail |
+
+Flaky pairs (24): precision 1.0, recall 0.75, F1 0.857.
+
+Ratchet (fasttest dev ESR, offline gate, each round tagged `ckpt-v2-r<N>-win`): BugsInPy 0.016 → 0.637 (r1, pytest FAILURES/ERRORS text fallback) → 0.762 (r2, same-cause render collapse and test frame) → 0.768 (r3, stdout tail when stderr is blank). TOE 0.418 → 0.444 (r3, mypy/ruff routed via wrap) → 0.451 (r4, generic nonzero-exit marker ranking). LogChunks 0.202 → 0.338 (r4). diffverify stayed at 0/52 false-greens in every round.
+
+Result: fasttest has the highest ESR per KB on all 8 splits and is the only arm with zero false-greens on every split. Its absolute ESR is lower than the 2–6× larger outputs of tail, caveman and headroom. The Stage 2 target of ESR ≥ 95% is **not met** by fasttest or by any comparator (the highest is headroom at 0.922 on TOE blind). Blind is within 3 pp of dev, or above it, on every corpus.
