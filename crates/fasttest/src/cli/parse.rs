@@ -533,7 +533,17 @@ pub fn parse(args: &[OsString]) -> Result<ParseOutcome, ParseError> {
     // Command token: first token not starting with '-', or --help/-h/help.
     let mut command: Option<String> = None;
     let mut command_idx = 0usize;
+    let mut skip_value = false;
     for (i, token) in tokens.iter().enumerate() {
+        if std::mem::take(&mut skip_value) {
+            // Value of a leading `--root X` / `--state-dir X` /
+            // `--color X`: pass 1 below parses it.
+            continue;
+        }
+        if matches!(token.as_str(), "--root" | "--state-dir" | "--color") {
+            skip_value = true;
+            continue;
+        }
         if token == "--help" || token == "-h" {
             return Ok(ParseOutcome::Help(command.clone()));
         }

@@ -972,6 +972,58 @@ fn equals_forms_and_plugin_value() {
     fx.cleanup();
 }
 
+/// A failure reported only on stdout (yarn, eslint, CI scripts) must
+/// reach the synthetic group; the tail used to be stderr-only, so the
+/// agent saw "nonzero exit without parsed failures" and nothing else.
+#[test]
+fn stdout_only_failure_reaches_synthetic_group() {
+    let fx = Fixture::new("stdout-tail");
+    let out = fx.ft(&[
+        "wrap",
+        "--",
+        "sh",
+        "-c",
+        "echo 'This project uses prettier to format all code.'; exit 1",
+    ]);
+    assert_eq!(out.exit, 1, "{} {}", out.stdout, out.stderr);
+    assert!(
+        out.stdout.contains("This project uses prettier"),
+        "{}",
+        out.stdout
+    );
+    fx.cleanup();
+}
+
+/// Leading globals with a space-separated value (`fasttest --root X
+/// status`) were read as the command token: "unknown command X".
+#[test]
+fn leading_global_flags_take_separate_values() {
+    let fx = Fixture::new("leading-globals");
+    let root = fx.dir.to_string_lossy().into_owned();
+    let state = fx.state.to_string_lossy().into_owned();
+    let out = fx.run(
+        &[
+            "--root",
+            &root,
+            "--state-dir",
+            &state,
+            "--color",
+            "never",
+            "status",
+        ],
+        &fx.dir,
+        &[],
+    );
+    assert!(
+        !out.stderr.contains("unknown command"),
+        "{} {}",
+        out.stdout,
+        out.stderr
+    );
+    assert_ne!(out.exit, 2, "{} {}", out.stdout, out.stderr);
+    fx.cleanup();
+}
+
 /// VAL-SEC-003 (T3) cross-session regression: redaction must be
 /// self-contained at write time. A secret present only in the
 /// *producing* run's environment was printed in plaintext by every

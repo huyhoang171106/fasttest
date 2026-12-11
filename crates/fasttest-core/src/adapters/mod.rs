@@ -595,6 +595,17 @@ pub fn synthesize_contradictions(result: &mut ParseResult, stderr_tail: &str) {
     }
 }
 
+/// Tail for a synthetic contradiction diagnostic: stderr, or stdout
+/// when stderr is blank (yarn, eslint, pytest and CI wrappers print
+/// their failure on stdout).
+pub fn failure_tail(stdout: &[u8], stderr: &[u8], max: usize) -> String {
+    if stderr.iter().all(u8::is_ascii_whitespace) {
+        stderr_tail(stdout, max)
+    } else {
+        stderr_tail(stderr, max)
+    }
+}
+
 /// Last `max` bytes of `bytes` as lossy text (stderr tails for
 /// synthetic contradiction diagnostics).
 pub fn stderr_tail(bytes: &[u8], max: usize) -> String {

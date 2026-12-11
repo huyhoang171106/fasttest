@@ -58,11 +58,14 @@ FW = {  # fw -> (runner argv, rtk argv prefix or None for `rtk err`)
     "tsc": (["tsc", "--noEmit"], ["rtk"]),
     "eslint": (["eslint", "."], None),
     "mypy": (["mypy", "."], None),
+    "ruff": (["ruff", "check", "."], None),
     "gradle": (["gradle", "test"], None),
     "maven": (["mvn", "test"], None),
     "generic": (["ci-log"], None),
 }
-SHIM_NAMES = {"pytest", "cargo", "go", "jest", "vitest", "tsc", "eslint", "mypy", "gradle", "mvn", "ci-log"}
+SHIM_NAMES = {"pytest", "cargo", "go", "jest", "vitest", "tsc", "eslint", "mypy", "ruff", "gradle", "mvn", "ci-log"}
+# fasttest has no adapter for these: the documented route is `wrap`.
+FT_WRAP = {"generic", "mypy"} | set(filter(None, os.environ.get("FT_EVAL_WRAP", "").split(",")))
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07")
 GH_TS = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ?", re.M)
 TOK = re.compile(r"[a-z0-9_]{3,}")
@@ -168,6 +171,12 @@ def load_toe():
             fw = RC_TOOL_TYPES.get(r["tool_type"])
             if not fw:
                 continue
+            # Tool types name a role, not a tool: python repos' type
+            # checks are mypy, their lint is ruff.
+            if fw == "tsc" and re.search(r"^\S+\.py:\d+: error:", r["tool_output"], re.M):
+                fw = "mypy"
+            if fw == "eslint" and re.search(r"^\S+\.py:\d+:\d+: [A-Z]+\d+", r["tool_output"], re.M):
+                fw = "ruff"
             lines = r["tool_output"].splitlines()
             gold = [lines[i - 1] for s in r.get("gold_spans") or [] for i in range(s["start_line"], s["end_line"] + 1)
                     if 0 < i <= len(lines) and len(lines[i - 1].strip()) >= 6][:15]
@@ -221,7 +230,7 @@ def arm_versions(bin_path):
 def arm_argv(arm, it, bin_path, repo, state):
     argv, rtk = FW[it["fw"]]
     if arm == "fasttest":
-        if it["fw"] == "generic":
+        if it["fw"] in FT_WRAP:
             return [bin_path, "wrap", "--root", repo, "--state-dir", state, "--", *argv]
         return [bin_path, "run", "--root", repo, "--state-dir", state, "--", *argv]
     if arm == "rtk":
@@ -235,7 +244,8 @@ def arm_argv(arm, it, bin_path, repo, state):
 
 def run_arm(arm, it, bin_path, versions, env, scratch):
     raw = pathlib.Path(it["log"]).read_bytes()
-    key = hashlib.sha256(f"{arm}|{versions[arm]}|{CACHE_REV}|{it['fw']}|{it['rc']}".encode() + raw).hexdigest()
+    route = "wrap" if arm == "fasttest" and it["fw"] in FT_WRAP else ""
+    key = hashlib.sha256(f"{arm}|{versions[arm]}|{CACHE_REV}|{it['fw']}|{it['rc']}{route}".encode() + raw).hexdigest()
     cpath = ROOT / "_cache" / arm / key[:2] / f"{key}.json"
     if cpath.exists():
         return json.loads(cpath.read_text())
