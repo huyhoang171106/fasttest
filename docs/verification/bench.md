@@ -763,3 +763,23 @@ Flaky pairs (24): precision 1.0, recall 0.75, F1 0.857.
 Ratchet (fasttest dev ESR, offline gate, each round tagged `ckpt-v2-r<N>-win`): BugsInPy 0.016 → 0.637 (r1, pytest FAILURES/ERRORS text fallback) → 0.762 (r2, same-cause render collapse and test frame) → 0.768 (r3, stdout tail when stderr is blank). TOE 0.418 → 0.444 (r3, mypy/ruff routed via wrap) → 0.451 (r4, generic nonzero-exit marker ranking). LogChunks 0.202 → 0.338 (r4). diffverify stayed at 0/52 false-greens in every round.
 
 Result: fasttest has the highest ESR per KB on all 8 splits and is the only arm with zero false-greens on every split. Its absolute ESR is lower than the 2–6× larger outputs of tail, caveman and headroom. The Stage 2 target of ESR ≥ 95% is **not met** by fasttest or by any comparator (the highest is headroom at 0.922 on TOE blind). Blind is within 3 pp of dev, or above it, on every corpus.
+
+## 2026-12-11 — Stage 3 live A/B: bare vs fasttest (d419222), headroom reference
+
+Method: `/tmp/fasttest-ab/funnel_harness.py`, model `openkodo/deepseek-v4.1-flash-1017` (high effort, `model_verified` 1.0 on all trials), `--max-turns 25`, 4 workers, AB/BA interleave, fresh trial dirs under `/tmp/fasttest-wild/trials` (purged afterwards). Task sets add a second, independent mutation to 2 of 4 tasks per tier (serde_json, click, requests, zod), and each mutation was checked to fail the suite on its own. click is high-noise (250 KB raw). Stats: `analyze_stats.py` (median, IQR, bootstrap 95% CI, paired Wilcoxon).
+
+Tier 1 (serde_json, gin, click, h3 × droid, prime-agent × N=2, 32 trials): pass 0.875 bare vs 0.938 fasttest. Paired fasttest − bare: tokens +1.3k (CI −38.8k..+28.7k, p=0.82), wall −1.1 s (p=0.90), turns 0 (p=0.78). No significant difference.
+
+Tier 2 (ripgrep, caddy, requests, zod × 5 agents × N=3 = 120 trials, plus headroom on droid and prime-agent = 24):
+
+| arm | n | pass | turns med (IQR) | tokens med (IQR) | tokens 95% CI | wall med s | wall 95% CI s |
+|---|---|---|---|---|---|---|---|
+| bare | 60 | 1.00 | 11 (6) | 253k (250k) | 222k–315k | 61.1 | 49.4–80.2 |
+| fasttest | 60 | 1.00 | 11 (5) | 282k (219k) | 249k–342k | 106.4 | 100.9–128.2 |
+| headroom | 24 | 1.00 | 12 (6) | 338k (221k) | 241k–393k | 50.4 | 36.6–62.2 |
+
+Paired fasttest − bare (60 pairs): tokens +36.9k (CI +13.6k..+77.2k, p=0.0498), wall +52.3 s (CI +33.8..+70.6 s, p<0.001), turns +1.5 (p=0.12).
+
+Result: fasttest **loses** Tier 2 on tokens and wall time. Cause, from transcripts: the AGENTS snippet tells agents to "finish with `fasttest run`" on exit 7 and to run `fasttest run` after a fix. Agents widened the task's scoped command to the whole repo: requests 619 tests including network tests that time out, caddy 2634 tests, ripgrep 504 tests. A second cause is ripgrep's `-p grep-searcher --lib` pass, which exits 7 (`doctests_not_run`) because row 13a requires doctests even when the caller's `--lib` excludes them. The `infra_error` exits on prime-agent came from its `python_repl` lacking the harness `PYTHONPATH`, not from fasttest.
+
+Round s3r1 (snippet: keep the given scope, rerun the same command, 7 is a pass) was reset. Tier 1 did not strictly improve (tokens +2.0k, p=0.86), because its dev tasks use full-suite commands and cannot exercise the scoped path. The patch is kept outside the repo for a decision.
