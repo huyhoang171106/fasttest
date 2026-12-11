@@ -37,7 +37,9 @@ def bare_cmd(eco, repo_dir):
     if eco == "cargo":
         return ["cargo", "test", "--workspace"]
     if eco == "pytest":
-        return ["pytest", "-q"]
+        # `python -m pytest` puts the repo root on sys.path, as fasttest does;
+        # bare `pytest` fails collection on these fixtures (exit 2).
+        return ["python3", "-m", "pytest", "-q"]
     if eco == "go":
         return ["go", "test", "-count=1", "./..."]
     if eco == "vitest":

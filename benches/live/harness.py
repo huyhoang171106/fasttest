@@ -23,7 +23,7 @@ import threading
 import time
 
 # RAM-backed (tmpfs): builds/links never hit the near-full root disk.
-W = "/dev/shm/fasttest-wild"
+W = "/tmp/fasttest-wild"
 SNAP_ROOT = pathlib.Path(f"{W}/snapshots")
 TRIAL_ROOT = pathlib.Path(f"{W}/trials")
 VENV_ROOT = pathlib.Path(f"{W}/venvs")

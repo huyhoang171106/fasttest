@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Prepare M4 snapshots under /dev/shm/fasttest-wild (tmpfs). Setup only: runs serially under
+# Prepare M4 snapshots under /tmp/fasttest-wild (disk; /dev/shm is reserved). Setup only: runs serially under
 # nice/ionice so it never competes with timed runs. Idempotent per repo.
 set -euo pipefail
-export TMPDIR=/tmp GOCACHE=/dev/shm/fasttest-wild/gocache GOTMPDIR=/dev/shm/fasttest-wild/gotmp GOPATH=/tmp/gopath NPM_CONFIG_CACHE=/tmp/npm-cache UV_CACHE_DIR=/tmp/uv-cache
+export TMPDIR=/tmp GOCACHE=/tmp/fasttest-wild/gocache GOTMPDIR=/tmp/fasttest-wild/gotmp GOPATH=/tmp/gopath NPM_CONFIG_CACHE=/tmp/npm-cache UV_CACHE_DIR=/tmp/uv-cache
 export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_BUILD_JOBS=2 GOMAXPROCS=2 GOFLAGS=-trimpath  # trimpath: go cache hits across trial dirs
-W=/dev/shm/fasttest-wild; SNAP=$W/snapshots; VENV=$W/venvs
+W=/tmp/fasttest-wild; SNAP=$W/snapshots; VENV=$W/venvs
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LOW=(nice -n 10 ionice -c3)
 mkdir -p "$SNAP" "$VENV" "$W/gocache" "$W/gotmp" /tmp/ab-competitors

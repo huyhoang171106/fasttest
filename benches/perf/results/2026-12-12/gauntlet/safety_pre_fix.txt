@@ -1,0 +1,22 @@
+ds|tool|arm                     fail  pass   fg   fr      cr  tok_cr    bytes
+bugswarm|gradle|caveman            4     6    0    0     1.0     1.0   261259
+bugswarm|gradle|fasttest           7     7    0    7    79.5    88.1     3619
+bugswarm|gradle|headroom           4     6    0    0   113.8   107.4     2307
+bugswarm|gradle|rtk                4     6    0    0     6.3     6.6    41494
+bugswarm|gradle|tail               7     7    0    0    82.1    79.7     3507
+bugswarm|maven|caveman           296   294    0    0     1.0     1.0   465592
+bugswarm|maven|fasttest          393   393    0  393   129.1   151.7     3617
+bugswarm|maven|headroom          296   294    0    0    10.5    10.4    46078
+bugswarm|maven|rtk               296   294    0    0     5.0     6.1    96872
+bugswarm|maven|tail              393   393    3    0   115.6    98.2     4041
+javabuilds|gradle|caveman         72    61    1    0     1.0     1.0    11944
+javabuilds|gradle|fasttest      1448  1125    0 1125     5.6     5.5     2827
+javabuilds|gradle|headroom        72    61    1    0     5.4     4.4     2201
+javabuilds|gradle|rtk             72    61    0    0     1.1     1.2    10541
+javabuilds|gradle|tail          1448  1125    3    0     3.8     3.5     4215
+javabuilds|maven|caveman         228   239    3    0     1.5     1.5    20646
+javabuilds|maven|fasttest       4884  5770    0 5770    10.9    10.4     3313
+javabuilds|maven|headroom        228   239    1    0     8.0     7.0     3798
+javabuilds|maven|rtk             228   239    1    0    16.5    20.2     1851
+javabuilds|maven|tail           4884  5770    8    0     8.0     7.1     4542
+items=14027 fasttest_misses=7295 elapsed=1219.9s
