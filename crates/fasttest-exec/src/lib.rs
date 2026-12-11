@@ -31,6 +31,7 @@ pub use cgroup::cgroup_available;
 pub use outcome::{
     ExecError, ExecOutcome, ExitKind, FoundArtifact, LimitReason, OrphanStatus, Progress, RawFile,
 };
+pub use signals::arm_early_cancel;
 pub use spec::{ArtifactGlob, ArtifactSpec, CommandSpec, EnvDelta, Grace, Isolation, SweepPolicy};
 pub use supervisor::{execute, prepare_detached_supervisor, prepare_supervisor_session};
 

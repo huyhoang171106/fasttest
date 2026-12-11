@@ -53,7 +53,7 @@ pub struct ReadResult {
 }
 
 impl ReadResult {
-    fn new(data: serde_json::Value) -> Self {
+    pub(crate) fn new(data: serde_json::Value) -> Self {
         Self {
             data,
             run_id: None,
@@ -1320,13 +1320,7 @@ pub fn cancel(
         && let Some(pid) = row.supervisor_pid
         && pid > 0
     {
-        let sent = std::process::Command::new("kill")
-            .args(["-TERM", &pid.to_string()])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
+        let sent = u32::try_from(pid).is_ok_and(super::detached::signal_supervisor);
         if sent {
             result.data["cancelled"] = serde_json::Value::Bool(true);
             result.warnings.push("orphans_killed".to_owned());

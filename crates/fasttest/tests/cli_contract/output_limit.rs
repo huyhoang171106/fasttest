@@ -338,20 +338,29 @@ fn has_warning(env: &serde_json::Value, code: &str) -> bool {
 #[test]
 fn timeout_over_cap_reports_cut_on_envelope_and_meta_and_preserves_flush_tail() {
     let fx = Fixture::new("captimeout");
-    let script = "trap 'head -c 3000000 /dev/zero | tr \"\\0\" \"T\"; echo flush-marker; exit 0' INT; \
+    let script = "trap 'head -c 1500000 /dev/zero | tr \"\\0\" \"T\"; echo flush-marker; exit 0' INT; \
                   echo head-start; while :; do sleep 0.05; done";
-    let out = fx.ft(&[
-        "wrap",
-        "--max-raw-bytes",
-        "1MiB",
-        "--timeout",
-        "1s",
-        "--json",
-        "--",
-        "sh",
-        "-c",
-        script,
-    ]);
+    // The trap flushes 1.5 MB; under parallel IO load that can outlast
+    // the default 2 s grace and SIGTERM cuts the marker.
+    let state = fx.state.to_string_lossy().into_owned();
+    let out = fx.run(
+        &[
+            "wrap",
+            "--state-dir",
+            &state,
+            "--max-raw-bytes",
+            "1MiB",
+            "--timeout",
+            "1s",
+            "--json",
+            "--",
+            "sh",
+            "-c",
+            script,
+        ],
+        &fx.dir,
+        &[("FASTTEST_RUN_GRACE", "120s")],
+    );
     assert_eq!(out.exit, 4, "timeout must exit 4: {}", out.stdout);
     let env = out.json();
     assert_eq!(get_str(get(&env, "status"), "verdict"), "timeout");
@@ -408,13 +417,16 @@ fn cancel_over_cap_reports_cut_on_envelope_and_meta() {
     let fx = Fixture::new("capcancel");
     let ready = fx.dir.join("ready");
     let script = format!(
-        "trap 'head -c 3000000 /dev/zero | tr \"\\0\" \"K\"; echo cancel-marker; exit 0' INT; \
+        "trap 'head -c 1500000 /dev/zero | tr \"\\0\" \"K\"; echo cancel-marker; exit 0' INT; \
          : > {}; while :; do sleep 0.05; done",
         ready.display()
     );
     let state_arg = fx.state.to_string_lossy().into_owned();
     let mut child = Command::new(super::common::bin_path())
         .current_dir(&fx.dir)
+        // The trap flushes 1.5 MB; under parallel IO load that can
+        // outlast the default 2 s grace and SIGTERM cuts the marker.
+        .env("FASTTEST_RUN_GRACE", "120s")
         .args([
             "wrap",
             "--state-dir",

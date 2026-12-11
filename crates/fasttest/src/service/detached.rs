@@ -7,7 +7,7 @@
 
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fasttest_core::{
     AmbGroup, Diagnostic, Framework, InvocationKind, ParseResult, RunId, RunStatus, Scope,
@@ -603,6 +603,11 @@ pub fn spawn_rerun(
 /// prepare this process as the detached supervisor and run the
 /// spec to completion. Returns the run's exit code.
 pub fn supervise_main(spec_path: &Path) -> i32 {
+    // First: a cancel during preparation must not kill us unrecorded.
+    if let Err(e) = fasttest_exec::arm_early_cancel() {
+        eprintln!("__supervise: arming signals: {e}");
+        return 6;
+    }
     let bytes = match std::fs::read(spec_path) {
         Ok(b) => b,
         Err(e) => {
@@ -1084,6 +1089,7 @@ pub fn signal_supervisor(pid: u32) -> bool {
     if pid == 0 {
         return false;
     }
+    wait_until_catches_sigterm(pid, Duration::from_secs(10));
     std::process::Command::new("kill")
         .args(["-TERM", &pid.to_string()])
         .stdout(std::process::Stdio::null())
@@ -1091,6 +1097,30 @@ pub fn signal_supervisor(pid: u32) -> bool {
         .status()
         .map(|s| s.success())
         .unwrap_or(false)
+}
+
+/// A just-spawned supervisor dies by SIGTERM's default action until
+/// it arms its handler. Wait (bounded) until `/proc/<pid>/status`
+/// lists SIGTERM in `SigCgt`, or the process is gone (ADR-032).
+fn wait_until_catches_sigterm(pid: u32, bound: Duration) {
+    const SIGTERM_BIT: u64 = 1 << (15 - 1);
+    let path = format!("/proc/{pid}/status");
+    let deadline = Instant::now() + bound;
+    while Instant::now() < deadline {
+        let Ok(status) = std::fs::read_to_string(&path) else {
+            return;
+        };
+        let caught = status
+            .lines()
+            .find_map(|l| l.strip_prefix("SigCgt:"))
+            .and_then(|v| u64::from_str_radix(v.trim(), 16).ok());
+        match caught {
+            Some(mask) if mask & SIGTERM_BIT == 0 => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            _ => return,
+        }
+    }
 }
 
 /// Snapshot of a still-running run (CONTRACTS §2 running shape).
@@ -1362,6 +1392,19 @@ fn done_still_finalizing(meta: &RunMeta) -> bool {
     meta.supervisor_pid.is_some_and(pid_alive)
 }
 
+/// True once `db` has a complete SQLite header in WAL mode (file
+/// format read/write versions, header bytes 18 and 19, are 2).
+fn wal_initialized(db: &Path) -> bool {
+    use std::io::Read;
+    let mut hdr = [0u8; 100];
+    std::fs::File::open(db)
+        .and_then(|mut f| f.read_exact(&mut hdr))
+        .is_ok()
+        && hdr.starts_with(b"SQLite format 3\0")
+        && hdr[18] == 2
+        && hdr[19] == 2
+}
+
 /// One status snapshot for `reference` (full id or unique prefix
 /// or `last`): running (with byte counts; `done`/`failed` stay
 /// null — the authoritative parse has not run), the terminal
@@ -1375,7 +1418,13 @@ pub fn run_status_snapshot(
     summary_max: usize,
 ) -> Result<RunStatusView, ServiceError> {
     let dir = read::resolve_dir(root, state_dir)?;
-    if !dir.join("state.db").is_file() {
+    // A just-spawned supervisor creates state.db and then switches it
+    // to WAL. A read-only connection opened in that window takes a
+    // SHARED lock on the rollback-mode file while the writer waits
+    // for EXCLUSIVE: both sides sit out busy_timeout and fail with
+    // "database is locked". Until the header says WAL, the poll is
+    // the retryable "not found yet" and opens no connection.
+    if !wal_initialized(&dir.join("state.db")) {
         return Err(ServiceError::usage(
             "run_not_found",
             format!("run not found: {reference}"),
