@@ -875,3 +875,145 @@ Result: the M3 gates are met:
 - warm_nochange under 6 ms on S/M/L;
 - 0/52 false greens with default flags;
 - cold and edited runs within noise of M2 once the harness no longer shares build output between arms.
+
+## 2026-12-12 — M4 one-shot live confirmation (ship scorecard)
+
+### Milestone scorecard
+
+| milestone | commit / tag | result |
+|---|---|---|
+| M1 deterministic CI | `9685610` / `ckpt-m1-ci` (ADR-032) | `scripts/verify.sh` passed **3/3** consecutive runs at host load average 48–54 |
+| M2 budget-filling output | `29b18a9` / `ckpt-m2-esr` (ADR-033) | ESR table in the M2 section above. All 4 blind targets met, 0 false greens on 8 splits, diffverify 0/52 |
+| M3 hermetic cache default-on | `4526716` / `ckpt-m3-cache` (ADR-034) | warm no-change 4.1–5.7 ms on all 12 repos (target < 6 ms), diffverify **0/52** with default flags, no cold regression (M3 section above) |
+| M4 live confirmation | this section / `ckpt-m4-ship` | ship bar vs bare met on all 5 metrics. vs headroom: higher composite, and wall within noise (details below) |
+
+### Method
+
+- Repos (new, unseen by the M2/M3 work), one injected bug each, failure logs ≥ 15 KB (`preflight.json`: every task fails mutated and passes after revert):
+
+  | repo | eco | scope | log |
+  |---|---|---|---|
+  | bat | cargo | `cargo test --test integration_tests` | 92 KB |
+  | hugo | go | `go test -v ./common/paths/ ./helpers/` | 125 KB |
+  | httpx | pytest | `pytest tests -v` | 122 KB |
+  | immer | vitest | `npx vitest run` | 67 KB |
+
+- Trials:
+  - main: 4 repos × 5 agents (prime-agent, pi, droid, omp, opencode) × {bare, fasttest} × N=2 = **80**;
+  - headroom reference: 16 more trials (droid, prime-agent × 4 repos × N=2).
+- Model `openkodo/deepseek-v4.1-flash-1017`, high effort, `--max-turns 25`, 240 s watchdog. AB/BA interleaved, `--max-workers 4`.
+- Thread caps are set identically for every arm through env vars only: `CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 GOMAXPROCS=2`. No test-command flags are added.
+- Grading: the harness re-runs the bare command on the agent's final tree. A trial passes only if that exits 0 and no test file was edited.
+- Composite score = 100·pass + 20·first_loc − 2·turns_med − 0.5·tokens(M)×wall(min). The raw_fallback penalty was dropped per the M4 spec.
+- Stats:
+  - paired by (task, agent, rep);
+  - Wilcoxon signed-rank p, normal approximation with tie and continuity correction;
+  - 95% CIs from 2000 bootstrap resamples (seed 7).
+- Workspace and build caches are on tmpfs (`/dev/shm/fasttest-wild`) with `GOFLAGS=-trimpath` and `CARGO_PROFILE_{DEV,TEST}_DEBUG=0`. The root disk was 92% full, and go test link writes (1 GB/s) stalled the host.
+- Harness code: `benches/live/`. Results: `benches/perf/results/2026-12-12/m4/` (`m4_live.jsonl`, `m4hr_live.jsonl`, `analysis_*.json`).
+
+### Main result: bare vs fasttest (n = 40 per arm, 40 pairs)
+
+| metric | bare | fasttest | paired Δ median (95% CI) | Δ mean (95% CI) | Wilcoxon p |
+|---|---|---|---|---|---|
+| pass rate | 0.975 | 0.975 | 0 | 0 [−0.075, 0.075] | 1.0 |
+| first_loc | 0.55 | 0.55 | 0 | 0 [−0.175, 0.175] | 1.0 |
+| turns (median) | 9 [8.5, 9.5] | 8 [7, 9] | −0.5 [−2, 0] | −1.05 [−2.3, 0.38] | **0.044** |
+| wall (median) | 41.5 s [38.9, 55.2] | 39.8 s [34.1, 51.6] | −1.6 s [−4.9, 2.1] | −0.2 s [−7.1, 6.6] | 0.51 |
+| total tokens (median) | 279k [180k, 313k] | 189k [159k, 258k] | −21.5k [−51.9k, 7.4k] | −15.4k [−64.7k, 43.4k] | 0.15 |
+| composite | 84.8 | 88.4 | | | |
+
+4-way token breakdown (medians, and paired Δ median with p):
+
+| tokens | bare | fasttest | Δ median (95% CI) | p |
+|---|---|---|---|---|
+| input uncached | 10,962 | 8,008 | −2,424 [−3,634, −358] | **0.033** |
+| input cached | 262,546 | 179,441 | −19,564 [−46,040, 8,296] | 0.16 |
+| reasoning | 186 | 134 | 0 [0, 0] | 0.66 |
+| output | 1,180 | 969 | −222 [−322, −112] | **0.011** |
+
+**Ship bar vs bare: met.** Each check below is fasttest against bare:
+- pass 0.975 ≥ 0.975;
+- first_loc 0.55 ≥ 0.55;
+- median turns 8 ≤ 9;
+- wall 39.8 ≤ 41.5 s;
+- tokens 189k ≤ 279k.
+
+The turns, uncached-input and output reductions are significant at 0.05. The wall and total-token reductions are not.
+
+By agent (pass / first_loc / turns / wall s / tokens k):
+
+| agent | bare | fasttest |
+|---|---|---|
+| prime-agent | 1.0 / 0.75 / 11 / 38.3 / 308 | 1.0 / 0.50 / 7 / 25.0 / 174 |
+| pi | 0.875 / 0.75 / 9 / 31.9 / 104 | 1.0 / 0.875 / 7.5 / 34.1 / 88 |
+| droid | 1.0 / 0.50 / 7.5 / 57.8 / 143 | 1.0 / 0.625 / 7.5 / 43.2 / 144 |
+| omp | 1.0 / 0.50 / 9 / 53.9 / 313 | 1.0 / 0.625 / 9 / 40.1 / 295 |
+| opencode | 1.0 / 0.25 / 9 / 47.5 / 313 | 0.875 / 0.125 / 10 / 71.1 / 342 |
+
+By repo:
+
+| repo | bare | fasttest |
+|---|---|---|
+| bat | 0.9 / 0.1 / 9.5 / 64.0 / 303 | 1.0 / 0.5 / 11.5 / 71.8 / 284 |
+| hugo | 1.0 / 0.5 / 8 / 37.8 / 223 | 1.0 / 0.7 / 7 / 33.9 / 158 |
+| httpx | 1.0 / 0.7 / 9 / 40.1 / 205 | 0.9 / 0.5 / 7.5 / 37.3 / 160 |
+| immer | 1.0 / 0.9 / 9 / 38.8 / 323 | 1.0 / 0.5 / 7 / 29.4 / 177 |
+
+The weak cell is opencode. Its only fasttest failure (httpx r2) hit the 25-turn limit, and its fasttest wall and tokens are higher than bare. fasttest also lowers first_loc on immer and httpx: the agent reads the summary and edits before it opens the target file.
+
+### Headroom reference (droid + prime-agent, n = 16 per arm)
+
+| arm | pass | first_loc | turns | wall | tokens | uncached / cached / reasoning / output | composite |
+|---|---|---|---|---|---|---|---|
+| bare | 1.0 | 0.625 | 9 | 40.9 s | 206k | 8,940 / 195,441 / 26 / 1,257 | 89.3 |
+| fasttest | 1.0 | 0.5625 | **7** | 41.1 s | **159k** | 6,782 / 150,793 / 25 / 1,006 | **94.7** |
+| headroom 0.46 | 1.0 | 0.375 | 8.5 | **38.4 s** | 177k | 8,223 / 167,958 / 66 / 1,245 | 86.5 |
+
+Paired fasttest − headroom (16 pairs):
+- first_loc +0.19 mean (p 0.35);
+- turns 0 median (p 0.61);
+- wall +1.4 s median, CI [−6.6, 5.1] (p 0.98);
+- tokens −10.7k median, CI [−48.7k, 27.0k] (p 0.37).
+
+**Beats headroom:**
+- composite: met (94.7 vs 86.5);
+- pass: tied;
+- first_loc, turns and tokens: fasttest better;
+- wall: headroom 2.6 s faster on the median, not significant.
+
+None of the per-metric differences against headroom is significant at n = 16.
+
+### Harness fixes made during M4 (measurement only; no fasttest product code changed)
+
+- Agent stdin set to `/dev/null`. Before this, pi and omp blocked reading the inherited socket. A watchdog kills the process group at 245 s.
+- opencode parser: `tool_use` events now count as actions. Before this, `n_actions` was 0.
+- Both arms receive the same command. The fasttest instruction had offered "(or `fasttest run`)", which widened opencode's runs to the full hugo suite and ended in a timeout.
+- Kill escaped processes. Agents run tools in their own sessions, so `killpg` missed their pytest children. After the agent exits and again after grading, the harness now SIGKILLs every process whose cwd is in the trial dir (`kill_procs_in`, with a self-check).
+- **httpx rerun (the one allowed re-run).** httpx's test server binds the fixed `127.0.0.1:8000`, and `tests/test_utils.py` asserts that port, so a per-worker port is not possible. With 4 workers:
+  - concurrent trials collided on the port, and orphaned servers then hung later runs;
+  - 5/20 parallel httpx trials were graded FAIL in both arms, including a correct droid fix whose own run showed 1,417 tests passing.
+
+  All httpx rows for every arm were re-run serially with `--max-workers 1` and replace the parallel ones. The superseded rows are kept in `superseded_httpx_parallel.jsonl`. The first, fully parallel run had already met the bar vs bare:
+  - pass 0.90 → 0.95;
+  - turns 9 → 8;
+  - wall 46.3 → 42.2 s;
+  - tokens 265k → 197k.
+- Headroom wrapper: headroom 0.46 renamed `CrushResult.crushed` to `.compressed`. SmartCrusher gives no reduction on plain-text logs, so the wrapper falls back to error-context lines.
+
+### Findings (not fixed in M4)
+
+- `fasttest detail` misuse: 4 wrapper errors, all in fasttest trials, each costing about one turn. All of those trials still passed. Agents passed:
+  - a full run id without `:fp12`;
+  - a test name (`bat::line_numbers`);
+  - an MCP tool name (`fasttest get_failure_detail`).
+
+  Candidate fix: accept a bare run id or a test name and resolve it to the first matching failure group.
+- Agents treat exit 7 on the post-fix scoped rerun as a pass. That is the documented meaning, and no false green resulted.
+- `uv cache prune` was blocked by a cache lock held by other uvx MCP processes that this work did not start. It was not forced.
+- verify.sh before shipping M4 (no product code changed since M3) took three runs:
+  - run 1 failed with 2 tests: `cgroup::isolate_cgroup_timeout_kills_escapee` and `detach_survives_server_death_longpolls_and_run_limit`;
+  - run 2 failed with 2 different `mcp_contract` tests: the rerun redaction test and `detach_complete_unpolled_then_new_run_succeeds`;
+  - run 3 passed 436/436, clippy included.
+
+  Runs 1 and 2 overlapped with root-disk IO pressure from other workloads on the host (PSI io full avg60 54–70%, disk 92% full). The two tests from run 1 passed when re-run alone. The time-bounded detach, rerun and cgroup tests are still sensitive to IO stalls longer than ADR-032 covered. This is open work, not a regression introduced by M4.
