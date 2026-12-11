@@ -1288,6 +1288,7 @@ fn outcome_from_meta(
         tree_hash: meta.tree_hash.clone(),
         strategy_phases: Vec::new(),
         raw_limit: meta.raw_limit.clone(),
+        run_dir: Some(run_dir.clone()),
     }
 }
 

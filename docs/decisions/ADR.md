@@ -869,6 +869,17 @@ fail before its fix.
 - **Rejected.** `SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE` (leaves a `-wal` file after close; corruption tests and reindex assume a single-file DB). A PASSIVE checkpoint on drop (breaks the reindex history round trip). Raising `busy_timeout` alone (several BUSY paths skip the busy handler, and the WAL-switch/close windows held the lock across a full fsync).
 - **Gap.** No deterministic regression test reproduces the fsync stall; the gate is `verify.sh` 3/3 on the loaded machine.
 
+## ADR-033: Failing text output fills the budget with raw evidence (M2)
+- **Problem.** Failing-run text used a median 540-1,440 B of the 4,096 B budget. Ground-truth error lines the parsers did not lift into a group were simply absent, which capped corpus ESR (BugsInPy 0.75, TOE 0.59, LogChunks 0.38, LogDx 0.27 blind).
+- **Decision.**
+  - Text rendering only; JSON, MCP structured content and `schema_version` are unchanged (text is not schema-bound, CONTRACTS.md).
+  - On a failing run (exit not 0 and not 7) whose text is under ~3,500 B, a `raw:` block backfills up to 3,700 B total from the run's raw stdout+stderr (last 1 MiB of each). Selection (`service/excerpt.rs`): ANSI and GitHub timestamps stripped, blank and pure gutter lines (`|`, `^^^`) dropped, lines capped at 240 chars, lines already shown skipped; the last 8 lines, then windows (2 before, 8 after) around the strongest failure markers, later lines first on ties, then the tail extended backwards. Gaps print as `…`. Every line goes through the same redaction as the rest of the output.
+  - The top 3 failure groups show the site with ±1 context lines (3-line snippet); `wrap` (generic) output lists 3 groups instead of 8 so the raw block gets the room.
+  - Passing and exit-7 runs are unchanged (compact).
+- **Rejected.** Earliest-first anchor order (dev iteration 2): TOE +4pp but LogChunks −7pp and LogDx −11pp; CI failures sit at the end of the log.
+- **Tests.** `excerpt::tests` (windows, tail, budget, dedup, timestamps, decoration), `render::tests::failing_text_backfills_raw_within_budget_and_redacts` (raw block present, secret redacted, 3,000-4,096 B; passing run has no `raw:`).
+- **Evidence.** `docs/verification/bench.md`, "M2 budget-filling failure output".
+
 ## Index of superseded drafts
 | Old | Status |
 |---|---|

@@ -8,6 +8,7 @@
 
 pub mod cache;
 pub mod detached;
+mod excerpt;
 pub mod history;
 mod plugin;
 pub mod profile;
@@ -425,6 +426,9 @@ pub struct RunOutcome {
     /// `schema_version` stays 1). `None` for runs that ended on
     /// their own.
     pub raw_limit: Option<RawLimit>,
+    /// Run directory holding raw `stdout`/`stderr`, for the text-mode
+    /// raw backfill of failing runs (ADR-033). Not serialized.
+    pub run_dir: Option<std::path::PathBuf>,
 }
 
 /// Redact one group's free-text fields in place before it is
@@ -846,6 +850,7 @@ fn try_hermetic_cache_hit(req: &RunRequest, prof: &mut profile::Profiler) -> Opt
         tree_hash: ev.tree_hash,
         strategy_phases: Vec::new(),
         raw_limit: None,
+        run_dir: None,
     })
 }
 
@@ -1434,6 +1439,7 @@ fn execute_core(
         tree_hash,
         strategy_phases: Vec::new(),
         raw_limit,
+        run_dir: Some(run_dir.to_path_buf()),
     })
 }
 

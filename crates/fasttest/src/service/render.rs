@@ -910,6 +910,10 @@ fn next_for_text(outcome: &RunOutcome) -> Option<String> {
 /// `content[0].text`). Moved verbatim from `cli` in P2; the derived
 /// strings are redacted + sanitized like the JSON path (T3/ADR-022),
 /// so text mode never leaks what `--json` hides.
+/// Target size of a failing run's text summary (ADR-033), under the
+/// 4096 B summary budget with room for the trailing `next:` line.
+const TEXT_FILL_BYTES: usize = 3700;
+
 pub fn render_run_text(
     command: &str,
     outcome: &RunOutcome,
@@ -991,7 +995,15 @@ pub fn render_run_text(
         }
     }
     let mut shown_groups = 0;
-    for members in clusters.iter().take(MAX_TEXT_GROUPS) {
+    // Wrap groups are heuristic line hits; when the raw backfill
+    // follows (ADR-033) it carries the same lines with their context.
+    let max_groups =
+        if outcome.framework == fasttest_core::Framework::Generic && outcome.run_dir.is_some() {
+            3
+        } else {
+            MAX_TEXT_GROUPS
+        };
+    for (ci, members) in clusters.iter().take(max_groups).enumerate() {
         let g = members[0];
         shown_groups += members.len();
         let rep = &g.group.representative;
@@ -1027,19 +1039,29 @@ pub fn render_run_text(
         if let (Some(r), Some(c), Some(s)) = (root, cache.as_mut(), rep.site.as_ref()) {
             if let Some(snip) = c.snippet_for_site(r, &s.file, s.line) {
                 let idx = snip.highlight_line.saturating_sub(snip.start_line) as usize;
-                if let Some(src_line) = snip.lines.get(idx) {
+                // The top three causes get one line of context each side.
+                let ctx = usize::from(ci < 3);
+                for (i, src_line) in snip
+                    .lines
+                    .iter()
+                    .enumerate()
+                    .skip(idx.saturating_sub(ctx))
+                    .take(idx.min(ctx) + 1 + ctx)
+                {
                     let trimmed = src_line.trim();
-                    if !trimmed.is_empty() {
-                        let clipped: String = if trimmed.chars().count() > 140 {
-                            format!("{}…", trimmed.chars().take(140).collect::<String>())
-                        } else {
-                            trimmed.to_owned()
-                        };
-                        out.push_str(&format!(
-                            "    > {}\n",
-                            derived_text(&clipped, secrets, patterns)
-                        ));
+                    if trimmed.is_empty() {
+                        continue;
                     }
+                    let clipped: String = if trimmed.chars().count() > 140 {
+                        format!("{}…", trimmed.chars().take(140).collect::<String>())
+                    } else {
+                        trimmed.to_owned()
+                    };
+                    let mark = if i == idx { '>' } else { '|' };
+                    out.push_str(&format!(
+                        "    {mark} {}\n",
+                        derived_text(&clipped, secrets, patterns)
+                    ));
                 }
             }
             if let Some((frame, frame_line)) = causal_src_frame(r, c, &rep.message, &s.file) {
@@ -1114,6 +1136,22 @@ pub fn render_run_text(
             "raw limit: {} cap={} overshoot={} truncated={} after_exit={}\n",
             limit.reason, limit.cap_bytes, limit.overshoot_bytes, limit.truncated, limit.after_exit,
         ));
+    }
+    // ADR-033: a failing run fills the rest of the budget with raw
+    // evidence (assertion diffs, compiler errors, the output tail).
+    let code = outcome.status.exit_code();
+    if code != 0
+        && code != 7
+        && let Some(dir) = &outcome.run_dir
+        && out.len() + 200 < TEXT_FILL_BYTES
+    {
+        let lines = super::excerpt::raw_excerpt(dir, &out, TEXT_FILL_BYTES - out.len() - 120);
+        if !lines.is_empty() {
+            out.push_str("raw:\n");
+            for l in lines {
+                out.push_str(&format!("    {}\n", derived_text(&l, secrets, patterns)));
+            }
+        }
     }
     if command != "status"
         && let Some(next) = next_for_text(outcome)
@@ -1194,6 +1232,7 @@ mod tests {
             tree_hash: Some("a".repeat(64)),
             strategy_phases: Vec::new(),
             raw_limit: None,
+            run_dir: None,
         }
     }
 
@@ -1276,6 +1315,62 @@ mod tests {
             compact,
             vec![".venv/bin/pytest", "-rfExX", "tests/test_fields.py"]
         );
+    }
+
+    #[test]
+    fn failing_text_backfills_raw_within_budget_and_redacts() {
+        let dir = std::env::temp_dir().join(format!("ft-render-raw-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let mut raw = String::new();
+        for i in 0..400 {
+            raw.push_str(&format!("collecting module number {i}\n"));
+        }
+        raw.push_str(
+            "E       assert 3 == 4\nE        +  where 3 = add(1, 1) token=s3cr3t-tok-ABCDEFGH42\n",
+        );
+        raw.push_str("tests/test_x.py:12: AssertionError\n");
+        std::fs::write(dir.join("stdout"), &raw).unwrap_or_else(|e| panic!("write: {e}"));
+        let mut outcome = sample_outcome(0, Vec::new());
+        outcome.run_dir = Some(dir.clone());
+        let text = render_run_text(
+            "run",
+            &outcome,
+            None,
+            &["s3cr3t-tok-ABCDEFGH42".to_owned()],
+            &[],
+        );
+        assert!(text.contains("raw:"), "{text}");
+        assert!(text.contains("E       assert 3 == 4"), "{text}");
+        assert!(
+            text.contains("tests/test_x.py:12: AssertionError"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("s3cr3t-tok-ABCDEFGH42"),
+            "secret leaked: {text}"
+        );
+        assert!((3000..=4096).contains(&text.len()), "{} B", text.len());
+
+        // A passing run never reads raw output.
+        outcome.status = RunStatus::derive(DeriveInput {
+            scope_kind: ScopeKind::Full,
+            candidate_verdict: Verdict::Passed,
+            min_evidence: Evidence::Structured,
+            exit_agreement: ExitAgreement::Agrees,
+            invocation: InvocationKind::Test,
+            tests_run: 12,
+            error_diagnostics: 0,
+            doctests_complete: true,
+            plugin_loaded: false,
+            allow_unverified: false,
+            flaky_pass: false,
+            allow_empty: false,
+            scoped_pass: false,
+        });
+        outcome.warnings.push("heuristic_evidence".to_owned());
+        let pass = render_run_text("run", &outcome, None, &[], &[]);
+        assert!(!pass.contains("raw:"), "{pass}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

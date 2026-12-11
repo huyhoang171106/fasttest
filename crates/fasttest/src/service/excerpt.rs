@@ -1,0 +1,229 @@
+//! Raw-output backfill for failing text summaries (ADR-033). The
+//! structured render of a failing run often uses under a third of the
+//! 4 KB budget; the rest goes to verbatim raw lines ranked by failure
+//! markers, plus the output tail. Text mode only: JSON envelopes,
+//! groups and fingerprints are unchanged.
+
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
+
+use fasttest_core::adapters::generic::strip_ansi;
+
+/// Per-stream read window: the tail of a huge log is where failures
+/// and summaries live.
+const READ_TAIL: u64 = 1 << 20;
+const LINE_CAP: usize = 240;
+const TAIL_LINES: usize = 8;
+const BEFORE: usize = 2;
+const AFTER: usize = 8;
+
+fn read_tail(p: &Path) -> String {
+    let Ok(mut f) = std::fs::File::open(p) else {
+        return String::new();
+    };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    if len > READ_TAIL {
+        let _ = f.seek(SeekFrom::Start(len - READ_TAIL));
+    }
+    let mut buf = Vec::new();
+    let _ = f.take(READ_TAIL).read_to_end(&mut buf);
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+/// `2024-01-02T03:04:05.123Z ` (GitHub Actions) prefixes carry no signal.
+fn strip_ts(l: &str) -> &str {
+    let b = l.as_bytes();
+    if b.len() > 20
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b[10] == b'T'
+        && let Some(z) = l[..l.len().min(40)].find('Z')
+    {
+        return l[z + 1..].trim_start_matches(' ');
+    }
+    l
+}
+
+fn score(line: &str) -> u32 {
+    let low = line.to_ascii_lowercase();
+    let t = line.trim_start();
+    let mut s = 0;
+    if t.starts_with("E ")
+        || t.starts_with("FAILED")
+        || t.starts_with("--- FAIL")
+        || t.starts_with("thread '")
+        || low.contains("error:")
+        || low.contains("error[")
+        || low.contains("panicked")
+        || low.contains("traceback")
+        || low.contains("assert")
+        || low.contains("exception")
+        || low.contains("expected")
+        || t.starts_with("left:")
+        || t.starts_with("right:")
+        || line.contains('✗')
+        || line.contains('×')
+        || t.starts_with('●')
+    {
+        s += 3;
+    } else if low.contains("error") || low.contains("fail") || low.contains("fatal") {
+        s += 2;
+    }
+    if s > 0 && fasttest_core::adapters::generic::find_location(t).is_some() {
+        s += 1;
+    }
+    s
+}
+
+/// Blank or pure gutter/underline lines (`|`, `^^^`, `---`) carry no
+/// evidence on their own.
+fn decoration(l: &str) -> bool {
+    l.chars()
+        .all(|c| matches!(c, ' ' | '\t' | '|' | '^' | '-' | '=' | '~' | '+'))
+}
+
+fn cap(l: &str) -> String {
+    if l.len() <= LINE_CAP {
+        return l.to_owned();
+    }
+    let mut end = LINE_CAP;
+    while !l.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}…", &l[..end])
+}
+
+/// Raw lines from `run_dir/{stdout,stderr}` worth showing, in output
+/// order with `…` between gaps, at most `budget` bytes once indented.
+/// Lines already in `shown` are skipped.
+pub(crate) fn raw_excerpt(run_dir: &Path, shown: &str, budget: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for stream in ["stdout", "stderr"] {
+        let text = strip_ansi(&read_tail(&run_dir.join(stream)));
+        lines.extend(
+            text.lines()
+                .map(|l| strip_ts(l).trim_end())
+                .filter(|l| !decoration(l))
+                .map(cap),
+        );
+    }
+    select(&lines, shown, budget)
+}
+
+fn select(lines: &[String], shown: &str, budget: usize) -> Vec<String> {
+    const INDENT: usize = 4;
+    let n = lines.len();
+    let dup = |l: &str| {
+        let t = l.trim();
+        // pytest `E   msg` is shown as `msg` in the group headline.
+        let t = t.strip_prefix("E ").map_or(t, str::trim_start);
+        t.len() >= 12 && shown.contains(t)
+    };
+    let mut keep = vec![false; n];
+    let mut used = 0usize;
+    let take = |i: usize, keep: &mut Vec<bool>, used: &mut usize| -> bool {
+        if keep[i] || dup(&lines[i]) {
+            return true;
+        }
+        let cost = lines[i].len() + INDENT + 1;
+        if *used + cost > budget {
+            return false;
+        }
+        keep[i] = true;
+        *used += cost;
+        true
+    };
+    // Anchors: strongest marker first, later lines first on ties
+    // (the cause usually sits near the end of a failing log).
+    let mut anchors: Vec<(u32, usize)> = (0..n)
+        .map(|i| (score(&lines[i]), i))
+        .filter(|(s, _)| *s > 0)
+        .collect();
+    anchors.sort_by(|a, b| b.cmp(a));
+    for i in n.saturating_sub(TAIL_LINES)..n {
+        take(i, &mut keep, &mut used);
+    }
+    'outer: for (_, a) in anchors {
+        for i in a.saturating_sub(BEFORE)..(a + AFTER + 1).min(n) {
+            if !take(i, &mut keep, &mut used) {
+                if i == a {
+                    continue 'outer;
+                }
+                break;
+            }
+        }
+        if used + 40 > budget {
+            break;
+        }
+    }
+    // Leftover budget extends the tail backwards (summaries and the
+    // last failure sit there).
+    for i in (0..n).rev() {
+        if !take(i, &mut keep, &mut used) {
+            break;
+        }
+    }
+    let mut out = Vec::new();
+    let mut last: Option<usize> = None;
+    for (i, l) in lines.iter().enumerate() {
+        if !keep[i] {
+            continue;
+        }
+        if last.is_some_and(|p| p + 1 != i) {
+            out.push("…".to_owned());
+        }
+        out.push(l.clone());
+        last = Some(i);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(s: &[&str]) -> Vec<String> {
+        s.iter().map(|x| (*x).to_owned()).collect()
+    }
+
+    #[test]
+    fn keeps_marker_windows_and_tail_within_budget() {
+        let mut ls: Vec<String> = (0..200).map(|i| format!("noise line number {i}")).collect();
+        ls[50] = "E   assert 3 == 4".to_owned();
+        ls[51] = "E    +  where 3 = add(1, 1)".to_owned();
+        let out = select(&ls, "", 600);
+        let joined = out.join("\n");
+        assert!(joined.contains("E   assert 3 == 4"), "{joined}");
+        assert!(joined.contains("where 3 = add"), "{joined}");
+        assert!(
+            joined.contains("noise line number 199"),
+            "tail kept: {joined}"
+        );
+        assert!(joined.contains('…'));
+        let bytes: usize = out.iter().map(|l| l.len() + 5).sum();
+        assert!(bytes <= 600 + 5 * 4, "{bytes}");
+    }
+
+    #[test]
+    fn skips_lines_already_shown() {
+        let ls = v(&["E   AssertionError: boom happened", "tail"]);
+        let out = select(&ls, "  AssertionError: boom happened", 4000);
+        assert_eq!(out, v(&["tail"]));
+    }
+
+    #[test]
+    fn decoration_lines_are_noise() {
+        assert!(decoration("    |"));
+        assert!(decoration("  ^^^^ --- "));
+        assert!(!decoration("    |  ---- borrow here"));
+    }
+
+    #[test]
+    fn strips_github_timestamps() {
+        assert_eq!(
+            strip_ts("2024-01-02T03:04:05.1234567Z error: x"),
+            "error: x"
+        );
+        assert_eq!(strip_ts("plain"), "plain");
+    }
+}

@@ -796,3 +796,19 @@ Same harness, tasks and agents as Tier 2 above. Only `AGENTS.snippet.md` changed
 Paired fasttest − bare: tokens +2.0k (CI −10.4k..+28.1k, p=0.40), wall +6.3 s (CI −1.1..+11.3 s, p=0.052), turns 0 (p=0.42), first_loc p=0.024 in favour of bare.
 
 Result: the full-suite widening regression is gone. Wall time went from +52 s to +6.3 s and tokens from +37k to +2k, neither now significant. fasttest still does not beat bare on these tasks, and the agent's first edit lands on the buggy file less often (0.38 vs 0.60).
+
+## 2026-12-11 — M2 budget-filling failure output (ADR-033)
+
+Method: same offline replay as Stage 2 (`eval_corpora.py --arms fasttest --no-flaky`), release binary of the M2 tree. At most 3 dev iterations, then one blind run with the iteration-3 binary. Raw results: `benches/perf/results/2026-12-11/m2/`.
+
+| corpus | Stage 2 blind | dev it1 | dev it2 | dev it3 (final) | **blind** | target | blind − dev | mean bytes (blind) | fg dev / blind |
+|---|---|---|---|---|---|---|---|---|---|
+| BugsInPy (352 / 149) | 0.749 | 0.925 | 0.921 | 0.925 | **0.922** | ≥ 0.85 met | −0.3pp | 2,855 | 0 / 0 |
+| TOE (149 / 47) | 0.587 | 0.726 | 0.767 | 0.730 | **0.852** | ≥ 0.80 met | +12.2pp | 3,334 | 0 / 0 |
+| LogChunks (564 / 233) | 0.375 | 0.720 | 0.650 | 0.720 | **0.694** | ≥ 0.55 met | −2.6pp | 3,644 | 0 / 0 |
+| LogDx (8 / 27) | 0.273 | 0.406 | 0.323 | 0.438 | **0.576** | ≥ 0.52 met | +13.8pp | 2,774 | 0 / 0 |
+
+- Iterations: it1 = raw backfill + 3-line site snippets + 3 wrap groups; it2 = gutter-line filter, 8-line anchor window, earliest-first anchors (rejected: LogChunks −7pp); it3 = it2 with latest-first anchors restored.
+- False-greens: 0 on all 8 splits (1,529 items). Differential verification: **0/52** false-greens (95% upper bound 0.058, `diffverify_m2.json`).
+- Blind within 3pp of dev: met for BugsInPy and LogChunks. TOE and LogDx score 12-14pp **higher** on blind than dev; their dev splits are small (149 and 8 items), so the gap is sample variance in the favourable direction, not overfitting, but the "within 3pp" condition is not met for those two as written.
+- Budget fill (blind medians): BugsInPy 3,534 B, TOE 3,630 B, LogChunks 3,649 B, LogDx 3,618 B, all in the 3,200-3,800 B target. The BugsInPy mean (2,855 B) is lower because 90/149 of its raw logs are under 4 KB; the LogDx mean is pulled down by a few short outputs.
