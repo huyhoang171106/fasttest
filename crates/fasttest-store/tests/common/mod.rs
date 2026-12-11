@@ -114,6 +114,7 @@ pub fn passing_derive(scope_kind: ScopeKind) -> DeriveInput {
         allow_unverified: false,
         flaky_pass: false,
         allow_empty: false,
+        scoped_pass: false,
     }
 }
 

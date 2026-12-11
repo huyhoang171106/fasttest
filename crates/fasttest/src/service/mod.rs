@@ -361,6 +361,12 @@ impl RunRequest {
         self.scope.kind()
     }
 
+    /// ADR-031: an explicitly scoped `run` (runner args filtered the
+    /// suite). verify/rerun/affected/wrap never qualify.
+    pub fn scoped_pass(&self) -> bool {
+        self.kind == "run" && !self.verify && self.scope_kind() == ScopeKind::Filtered
+    }
+
     /// Store scope key for this request: explicit override, then
     /// the ADR-009 key computed in `run()` (`selection_key`),
     /// then coarse fallbacks for paths that never compute it.
@@ -753,10 +759,14 @@ fn try_hermetic_cache_hit(req: &RunRequest, prof: &mut profile::Profiler) -> Opt
     if !prepared.dir.join("state.db").exists() {
         return None;
     }
+    prof.record_span("cache_state_dir", t_cache);
+    let t_manifest = Instant::now();
     let snapshot = crate::select::compute_manifest(&root, crate::select::TREE_HASH_BUDGET);
     if snapshot.timed_out || snapshot.incomplete {
         return None;
     }
+    prof.record_span("cache_manifest", t_manifest);
+    let t_key = Instant::now();
     let tool = crate::select::tool_identity_cached(&root, framework, &prepared.dir);
     let env_fp = crate::select::env_fingerprint(&tool, &req.extra_env);
     let ignored = cache::collect_ignored_inputs(&root, framework);
@@ -776,8 +786,11 @@ fn try_hermetic_cache_hit(req: &RunRequest, prof: &mut profile::Profiler) -> Opt
         &snapshot.entries,
         &ignored,
     );
+    prof.record_span("cache_key", t_key);
+    let t_lookup = Instant::now();
     let store = Store::open_reader(&prepared.dir).ok()?;
     let entry = store.lookup_cache_entry(&unit_key).ok()??;
+    prof.record_span("cache_lookup", t_lookup);
     if entry.outcome != "pass" {
         return None;
     }
@@ -814,6 +827,7 @@ fn try_hermetic_cache_hit(req: &RunRequest, prof: &mut profile::Profiler) -> Opt
         allow_unverified: false,
         flaky_pass: req.flaky_pass,
         allow_empty: req.allow_empty,
+        scoped_pass: req.scoped_pass(),
     });
     Some(RunOutcome {
         run_id: entry.run_id,
@@ -1140,6 +1154,7 @@ fn execute_core(
         allow_unverified: req.allow_unverified && !req.verify && allow_eligible,
         flaky_pass: req.flaky_pass,
         allow_empty: req.allow_empty,
+        scoped_pass: req.scoped_pass(),
     };
     let totals = Totals {
         passed: i64::from(result.totals.passed),

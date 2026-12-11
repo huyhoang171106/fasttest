@@ -1713,6 +1713,7 @@ mod tests {
                             allow_unverified: false,
                             flaky_pass: false,
                             allow_empty: false,
+                            scoped_pass: false,
                         },
                         totals: Some(Totals {
                             failed: 1,

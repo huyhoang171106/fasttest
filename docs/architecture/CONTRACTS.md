@@ -1,4 +1,4 @@
-# fasttest Public Contracts (schema_version 1)
+# fasttest Public Contracts (schema_version 2)
 
 This file is the single source of truth for every externally observable interface. Golden tests in `tests/contract/` assert every example here.
 
@@ -86,14 +86,14 @@ fasttest mcp
 ### Exit codes (ADR-008)
 | Code | Meaning |
 |---|---|
-| 0 | Verified pass (V1). |
+| 0 | Verified pass (V1), or a scoped pass: an explicitly filtered `run` that passed with every non-scope V1 conjunct (`verified: false`, ADR-031). |
 | 1 | Failures: tests, build or lint errors, a crash, `PassedWithFlaky` (default; with `--flaky pass` it exits 0), or exit/parse contradiction. `PassedWithFlaky` is never `verified` (R4-G4/G6). |
 | 2 | Usage or config error. |
 | 3 | Infra error: spawn failed, runner aborted, collection error with no results. |
 | 4 | Timeout, interrupt, or output limit. |
 | 5 | Unverifiable: unparsed, zero tests, or missing artifact. |
 | 6 | fasttest internal error. Raw output is preserved. |
-| 7 | Unverified pass: a passing `affected`, `rerun`, `filtered` or `wrap` run, or heuristic evidence. |
+| 7 | Unverified pass: a passing `affected`, `rerun`, `verify`-filtered or `wrap` run, or heuristic evidence. |
 
 - **Precedence:** `2 > 6 > 3 > 4 > 1 > 5 > 7 > 0`.
 - **Read-only commands** (`failures`, `detail`, `raw`, `history`, `plan`) exit with one of 0, 2, 3 or 6; see the error table in §2.
@@ -104,7 +104,7 @@ fasttest mcp
 
 ### Envelope
 ```json
-{ "schema_version": 1, "command": "run", "run_id": "01JF8Z…",
+{ "schema_version": 2, "command": "run", "run_id": "01JF8Z…",
   "status": { "phase": "done", "verdict": "failed", "scope": {"kind":"affected","reasons":["…"]}, "verified": false, "exit_code": 1 },
   "data": { … }, "warnings": [ {"code":"orphans_killed","count":2} ], "next": [{"command":"failures","args":{}}] }
 ```
@@ -116,7 +116,7 @@ plus `args`; raw strings are forbidden (R4-C5/G7, ADR-012/022).
 Error envelope (every response carries the envelope fields; `run_id` and
 `status` are `null` and `next` is `[]` when not applicable, R4-C9/G8):
 ```json
-{ "schema_version": 1, "command": "detail", "run_id": null, "status": null, "next": [],
+{ "schema_version": 2, "command": "detail", "run_id": null, "status": null, "next": [],
   "error": { "code": "group_not_found", "message": "…", "hint": "fasttest failures last" } }
 ```
 
@@ -139,7 +139,7 @@ Warning codes:
 ### `run` / `verify` / `rerun` (default budget 4096 bytes, measured exactly)
 ```json
 {
-  "schema_version": 1, "command": "run", "run_id": "01JF8Z3K…",
+  "schema_version": 2, "command": "run", "run_id": "01JF8Z3K…",
   "status": { "phase": "done", "verdict": "failed", "scope": {"kind":"affected","tier":"native",
               "reasons":["2 changed files mapped by vitest related"]}, "verified": false, "exit_code": 1 },
   "data": {

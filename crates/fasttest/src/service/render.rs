@@ -843,6 +843,12 @@ fn next_for_text(outcome: &RunOutcome) -> Option<String> {
     use fasttest_core::{ScopeKind, Verdict};
     let status = &outcome.status;
     match status.verdict() {
+        // ADR-031: the caller chose the scope; no full-suite nudge.
+        Verdict::Passed
+            if status.exit_code() == 0 && status.scope_kind() == ScopeKind::Filtered =>
+        {
+            Some("status: scoped_pass (full suite not run)".to_owned())
+        }
         Verdict::Passed | Verdict::PassedWithFlaky if !status.verified() => {
             let why = match status.scope_kind() {
                 ScopeKind::Filtered => "runner args selected part of the suite",
@@ -1063,6 +1069,7 @@ mod tests {
             allow_unverified: false,
             flaky_pass: false,
             allow_empty: false,
+            scoped_pass: false,
         };
         let status = RunStatus::derive(derive);
         let result = ParseResult {
@@ -1202,6 +1209,7 @@ mod tests {
             allow_unverified: false,
             flaky_pass: false,
             allow_empty: false,
+            scoped_pass: false,
         });
         outcome.result.totals = TestTotals {
             passed: 12,

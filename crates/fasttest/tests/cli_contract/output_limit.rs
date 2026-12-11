@@ -257,7 +257,7 @@ fn export_carries_raw_limit_for_capped_runs_only() {
     assert_eq!(out.exit, 0, "export: {} {}", out.stdout, out.stderr);
     let rec: serde_json::Value = serde_json::from_str(out.stdout.trim())
         .unwrap_or_else(|e| panic!("export line parses: {e}\n{}", out.stdout));
-    assert_eq!(get_u64(&rec, "schema_version"), 1);
+    assert_eq!(get_u64(&rec, "schema_version"), 2);
     let limit = get(get(&rec, "raw"), "limit");
     assert_eq!(
         limit, stored_limit,

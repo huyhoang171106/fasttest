@@ -844,6 +844,18 @@ fail before its fix.
   - MCP: `initialize` returns `instructions`; `run_tests`/`rerun_failed` descriptions state the loop and the exit-7 meaning. Golden updated; tools/list stays under 5 KB.
 - **Rejected.** Exiting 0 on filtered passes (breaks ADR-008/V1); treating trailing fasttest flags after a runner word as fasttest flags (ambiguous with runner flags).
 
+## ADR-031: Explicitly scoped passes exit 0 (`scoped_pass`), supersedes ADR-030's rejection
+- **Problem.** In the 120-trial held-out A/B (5 agents, `ckpt-r1-win`), agents ran the task's scoped command (`fasttest go test ./caddyconfig/caddyfile/...`, `fasttest pytest -q tests/test_x.py`). The pass exited 7 and printed `next: fasttest run (full suite)`; agents obeyed and paid a full monorepo build/test (+47-73 s wall-clock per trial). The scope was the caller's explicit choice, so the nudge cost time and carried no information the caller lacked.
+- **Decision.**
+  - New `DeriveInput.scoped_pass` (serde default `false`), set by the service only for `run` (not `verify`) on `Filtered` scope: runner args or a config filter selected part of the suite. `RunRequest::scoped_pass` is the one predicate; the cache-hit path derives through the same predicate.
+  - New derive row 13a: candidate `Passed`, `scoped_pass`, scope `Filtered`, and every V1 conjunct except `scope_kind == Full` holds (evidence >= Parsed, exit agrees, tests_run > 0 / no error diagnostics, doctests complete, no plugin). Result: `Passed`, `verified: false`, exit 0.
+  - V1 (ADR-007) is unchanged: a scoped pass is never `verified`. Precedence still sends zero tests / unknown agreement to 5, heuristic evidence / plugin / incomplete doctests to 7, failures and contradictions to 1.
+  - Exit 7 stays for `rerun`, `--affected`, `verify`, `wrap`, heuristic evidence and `--allow-empty`. `status` is unchanged.
+  - Text: a scoped pass prints `status: scoped_pass (full suite not run)` and no `next:` line. MCP instructions and the `run_tests` description state the new meaning (golden updated).
+  - `schema_version` 1 -> 2: the exit table is a public contract (CONTRACTS §1). The JSON envelope shape is unchanged; consumers that keyed "exit 0 means verified" must read `status.verified`.
+- **Rejected.** Exiting 0 for `rerun`/`--affected` (fasttest chose the subset, not the caller, so the full-suite nudge is real information). Exiting 0 for `wrap` (no parsed scope to trust). Marking scoped passes `verified` (breaks V1).
+- **Supersedes.** The ADR-030 "Rejected: exiting 0 on filtered passes" line. That rejection assumed exit 0 implies verified; row 13a keeps `verified: false`, which is the property V1 protects.
+
 ## Index of superseded drafts
 | Old | Status |
 |---|---|

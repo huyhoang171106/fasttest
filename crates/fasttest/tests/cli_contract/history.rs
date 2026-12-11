@@ -167,7 +167,12 @@ fn no_regression_divergent_or_unverified() {
     fx.write("test_break.py", PASSING);
     commit_all(&fx, "h1");
     let out = fx.ft(&["run", "--json", "--", "-k", "test_breaks"]);
-    assert_eq!(out.exit, 7, "filtered pass is unverified: {}", out.stdout);
+    assert_eq!(
+        out.exit, 0,
+        "filtered pass is a scoped pass: {}",
+        out.stdout
+    );
+    assert!(!get_bool(get(&out.json(), "status"), "verified"));
     fx.write("test_break.py", FAILING);
     let out = fx.ft(&["run", "--json"]);
     assert_eq!(out.exit, 1, "broken run: {}", out.stdout);

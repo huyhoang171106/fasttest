@@ -1205,11 +1205,16 @@ fn allowlist_trust_and_cardinality() {
     );
     let sc = structured(&res);
     assert_eq!(sc["status"]["phase"], "done", "allowlisted -k form: {res}");
+    // ADR-031: an explicitly scoped run that passes exits 0, unverified.
     assert_eq!(
-        sc["status"]["exit_code"], 7,
-        "filtered pass is unverified: {sc}"
+        sc["status"]["exit_code"], 0,
+        "filtered pass is a scoped pass: {sc}"
     );
-    assert_eq!(res["isError"], false, "exit 7 is not a tool error");
+    assert_eq!(
+        sc["status"]["verified"], false,
+        "scoped pass stays unverified: {sc}"
+    );
+    assert_eq!(res["isError"], false, "a scoped pass is not a tool error");
     mcp3.shutdown();
     fx.cleanup();
 }

@@ -23,15 +23,17 @@ fn natural_runner_invocations_are_run_aliases() {
         let out = fx.run(&args, &fx.dir, &env);
         assert_eq!(out.exit, 0, "{args:?}: {} {}", out.stdout, out.stderr);
     }
-    // A filtered pass exits 7 and says so in plain words.
+    // ADR-031: an explicitly scoped pass exits 0, says the full
+    // suite did not run, and never nudges toward a full-suite run.
     let out = fx.run(&["pytest", "-q", "test_ok.py"], &fx.dir, &env);
-    assert_eq!(out.exit, 7, "{}", out.stdout);
+    assert_eq!(out.exit, 0, "{}", out.stdout);
     assert!(
         out.stdout
-            .contains("unverified pass (exit 7, not a crash): runner args selected part of the suite. next: fasttest run"),
+            .contains("status: scoped_pass (full suite not run)"),
         "{}",
         out.stdout
     );
+    assert!(!out.stdout.contains("next: fasttest run"), "{}", out.stdout);
     fx.cleanup();
 }
 

@@ -22,11 +22,13 @@
 //! | 11 | candidate `Passed`, all V1 conjuncts hold | Passed | true | 0 |
 //! | 12 | candidate `Passed`, Test with `tests_run == 0`, or agreement Unknown | Passed | false | 5 |
 //! | 13 | candidate `Passed`, not verified, `allow_unverified`, scope Full/Affected/Rerun | Passed | false | 0 |
+//! | 13a | candidate `Passed`, `scoped_pass`, scope Filtered, every non-scope V1 conjunct holds (ADR-031) | Passed | false | 0 |
 //! | 14 | candidate `Passed`, not verified (subset scope, heuristic evidence, doctests incomplete, plugin) | Passed | false | 7 |
 //!
-//! Rows 7 and 13 are the only exit-0-without-verified outcomes; both
-//! require an explicit user opt-in flag and still report
-//! `verified: false`. Contradictions never reach them (row 4 first).
+//! Rows 7, 13 and 13a are the only exit-0-without-verified outcomes;
+//! 7 and 13 need an explicit opt-in flag, 13a an explicitly scoped
+//! `run` invocation. All still report `verified: false`.
+//! Contradictions never reach them (row 4 first).
 
 use serde::{Deserialize, Serialize};
 
@@ -69,6 +71,11 @@ pub struct DeriveInput {
     /// `meta.json` records readable.
     #[serde(default)]
     pub allow_empty: bool,
+    /// ADR-031: the caller explicitly scoped a `run` with runner args
+    /// (never verify/rerun/affected/wrap). A Filtered pass meeting
+    /// every non-scope V1 conjunct exits 0, still `verified: false`.
+    #[serde(default)]
+    pub scoped_pass: bool,
 }
 
 /// ADR-007 invariant V1: every conjunct must hold.
@@ -85,6 +92,17 @@ fn v1_holds(input: &DeriveInput) -> bool {
         && invocation_ok
         && input.doctests_complete
         && !input.plugin_loaded
+}
+
+/// ADR-031 row 13a: V1 minus its scope conjunct, on an explicitly
+/// scoped (Filtered) `run`.
+fn scoped_pass_holds(input: &DeriveInput) -> bool {
+    input.scoped_pass
+        && input.scope_kind == ScopeKind::Filtered
+        && v1_holds(&DeriveInput {
+            scope_kind: ScopeKind::Full,
+            ..input.clone()
+        })
 }
 
 /// Terminal run status. Fields are private: `derive` is the sole
@@ -185,7 +203,7 @@ impl RunStatus {
                 } else if zero_tests || input.exit_agreement == ExitAgreement::Unknown {
                     // Unverifiable (5) outranks unverified pass (7).
                     (Verdict::Passed, false, 5)
-                } else if input.allow_unverified && allow_eligible {
+                } else if (input.allow_unverified && allow_eligible) || scoped_pass_holds(&input) {
                     (Verdict::Passed, false, 0)
                 } else {
                     (Verdict::Passed, false, 7)

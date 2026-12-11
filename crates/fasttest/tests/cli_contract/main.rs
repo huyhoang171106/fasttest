@@ -91,7 +91,7 @@ fn run_envelope_golden_and_invariants() {
         out.stdout.len()
     );
     let mut actual = out.json();
-    assert_eq!(get_u64(&actual, "schema_version"), 1);
+    assert_eq!(get_u64(&actual, "schema_version"), 2);
     assert_eq!(get_str(&actual, "command"), "run");
     let status = get(&actual, "status");
     assert_eq!(get_str(status, "phase"), "done");
@@ -132,11 +132,10 @@ fn verify_status_and_filtered_exits() {
     assert!(!get_bool(get(&env, "status"), "verified"));
     assert_eq!(get_u64(get(&env, "status"), "exit_code"), 7);
 
-    // Filtered pass: exit 7 unverified. --allow-unverified is
-    // zeroed for Filtered/Wrap scopes (derive honours it only for
-    // Full/Affected/Rerun), so it stays 7 here; JSON verified:false.
+    // Filtered pass: ADR-031 scoped pass, exit 0, JSON verified:false.
+    // --allow-unverified stays zeroed for Filtered (it changes nothing).
     let out = fx.ft(&["run", "--json", "--", "test_ok.py::test_ok"]);
-    assert_eq!(out.exit, 7, "filtered pass: {}", out.stdout);
+    assert_eq!(out.exit, 0, "filtered pass: {}", out.stdout);
     let env = out.json();
     assert!(!get_bool(get(&env, "status"), "verified"));
     assert_eq!(
@@ -152,8 +151,8 @@ fn verify_status_and_filtered_exits() {
         "test_ok.py::test_ok",
     ]);
     assert_eq!(
-        out.exit, 7,
-        "allow-unverified must stay zeroed on Filtered: {}",
+        out.exit, 0,
+        "allow-unverified changes nothing on a scoped pass: {}",
         out.stdout
     );
     let env = out.json();
@@ -738,7 +737,7 @@ fn lifecycle_trust_reindex_doctor_history_cancel() {
     let out = fx.ft(&["doctor", "--json"]);
     assert_eq!(out.exit, 0, "doctor: {}", out.stdout);
     let env = out.json();
-    assert_eq!(get_u64(&env, "schema_version"), 1);
+    assert_eq!(get_u64(&env, "schema_version"), 2);
     assert!(get_bool(get(&env, "data"), "healthy"));
 
     // gc under default retention (100 runs / 1 GiB) prunes
@@ -809,7 +808,7 @@ fn error_matrix_and_ref_rules() {
             out.exit, out.stdout
         );
         let env = out.json();
-        assert_eq!(get_u64(&env, "schema_version"), 1);
+        assert_eq!(get_u64(&env, "schema_version"), 2);
         assert!(get(&env, "error").is_object());
     }
     fx.cleanup();

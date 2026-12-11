@@ -50,7 +50,7 @@ pub use store::{
 mod tests {
     #[test]
     fn scaffold_compiles() {
-        assert_eq!(fasttest_core::SCHEMA_VERSION, 1);
+        assert_eq!(fasttest_core::SCHEMA_VERSION, 2);
         assert_eq!(crate::CURRENT_USER_VERSION, 2);
     }
 }

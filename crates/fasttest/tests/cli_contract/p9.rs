@@ -313,7 +313,7 @@ fn export_jsonl_matches_run_and_redacts() {
     assert!(lines.next().is_none(), "exactly one record for `last`");
     let rec: serde_json::Value =
         serde_json::from_str(line).unwrap_or_else(|e| panic!("line parses: {e}"));
-    assert_eq!(get_u64(&rec, "schema_version"), 1);
+    assert_eq!(get_u64(&rec, "schema_version"), 2);
     assert_eq!(get_str(&rec, "run_id"), run_id);
     assert_eq!(get_u64(get(&rec, "totals"), "failed"), failed);
     assert_eq!(get_str(get(&rec, "status"), "verdict"), "failed");

@@ -375,4 +375,4 @@ pub fn serve(root: &Path, state_dir: Option<PathBuf>) -> i32 {
 
 /// Server `instructions` (initialize result): the agent loop in one
 /// breath, so clients that surface it need no extra prompt (ADR-030).
-const MCP_INSTRUCTIONS: &str = "Test loop: run_tests with no args runs the full suite and returns failure groups (site file:line, message with expected/actual). Fix at the site, rerun_failed for the failed tests only, then run_tests again. exit_code 0 = verified green; 7 = passed but unverified (narrowed scope), not a crash; 1 = test failures.";
+const MCP_INSTRUCTIONS: &str = "Test loop: run_tests with no args runs the full suite and returns failure groups (site file:line, message with expected/actual). Fix at the site, rerun_failed for the failed tests only, then run_tests again. exit_code 0 = green (verified for a full run; a run narrowed by args is a scoped pass, verified false); 7 = passed but unverified (rerun/affected), not a crash; 1 = test failures.";

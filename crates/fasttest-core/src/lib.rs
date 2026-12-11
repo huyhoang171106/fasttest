@@ -31,14 +31,14 @@ pub use model::{
 };
 
 /// Public-contract schema version (CONTRACTS.md).
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 #[cfg(test)]
 mod tests {
     use super::SCHEMA_VERSION;
 
     #[test]
-    fn schema_version_is_contract_v1() {
-        assert_eq!(SCHEMA_VERSION, 1);
+    fn schema_version_is_contract_v2() {
+        assert_eq!(SCHEMA_VERSION, 2);
     }
 }

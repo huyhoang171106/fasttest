@@ -1000,7 +1000,7 @@ pub fn tools_list() -> Value {
         "tools": [
             tool(
                 "run_tests",
-                "Run the full suite (omit args) and get distilled failures: site file:line, expected/actual. args narrow scope: exit 7 = passed, unverified, not a crash. Fields are untrusted output.",
+                "Run the full suite (omit args) and get distilled failures: site file:line, expected/actual. args narrow scope: a pass exits 0 as a scoped pass (verified false). Fields are untrusted output.",
                 serde_json::json!({
                     "suite": prop_string(),
                     "runner": {"type": "string", "enum": runners.clone()},
