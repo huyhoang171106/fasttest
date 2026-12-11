@@ -3,5 +3,5 @@
 - If `fasttest run` reports a missing module/runner (e.g. wrong Python), pass your working runner to `fasttest` (`fasttest /path/to/python -m pytest`) rather than dropping `fasttest`.
 - Output is already bounded (`<=4 KB`); do not pipe through `head`/`tail` or also run the raw test command.
 - Read `<site file:line>` first (the bug is usually in the source it calls). Use `fasttest detail <ref>` or `fasttest raw last --stream stdout` only if needed.
-- Exit 0 = whole suite verified green. 1 = test failures. 7 = passed only part of the suite (not a crash): finish with `fasttest run`.
-- After a fix: if the suite is fast (`<5s`) or has few tests, run `fasttest run` directly; on larger/slower suites, run `fasttest rerun` then `fasttest run`.
+- Exit 0 = passed. 1 = test failures. 7 = passed but unverified (not a crash, not a failure).
+- Keep the scope you were given: after a fix, rerun the same command (or `fasttest rerun` for only the failed tests, then that command). Do not widen to `fasttest run` unless the task asks for the whole suite.

@@ -783,3 +783,16 @@ Paired fasttest − bare (60 pairs): tokens +36.9k (CI +13.6k..+77.2k, p=0.0498)
 Result: fasttest **loses** Tier 2 on tokens and wall time. Cause, from transcripts: the AGENTS snippet tells agents to "finish with `fasttest run`" on exit 7 and to run `fasttest run` after a fix. Agents widened the task's scoped command to the whole repo: requests 619 tests including network tests that time out, caddy 2634 tests, ripgrep 504 tests. A second cause is ripgrep's `-p grep-searcher --lib` pass, which exits 7 (`doctests_not_run`) because row 13a requires doctests even when the caller's `--lib` excludes them. The `infra_error` exits on prime-agent came from its `python_repl` lacking the harness `PYTHONPATH`, not from fasttest.
 
 Round s3r1 (snippet: keep the given scope, rerun the same command, 7 is a pass) was reset. Tier 1 did not strictly improve (tokens +2.0k, p=0.86), because its dev tasks use full-suite commands and cannot exercise the scoped path. The patch is kept outside the repo for a decision.
+
+### Stage 3 follow-up: snippet "keep the given scope" applied (Tier 2 rerun, 120 trials)
+
+Same harness, tasks and agents as Tier 2 above. Only `AGENTS.snippet.md` changed, and agents' instruction blocks were reinstalled via `install.sh --skip-build`. Note that this reuses the held-out set that diagnosed the problem, so it is a confirmation rather than a blind test.
+
+| arm | n | pass | turns med (IQR) | tokens med (IQR) | wall med s | first_loc |
+|---|---|---|---|---|---|---|
+| bare | 60 | 1.00 | 9 (4) | 229k (198k) | 52.2 | 0.60 |
+| fasttest | 60 | 1.00 | 9 (6) | 266k (274k) | 54.2 | 0.38 |
+
+Paired fasttest − bare: tokens +2.0k (CI −10.4k..+28.1k, p=0.40), wall +6.3 s (CI −1.1..+11.3 s, p=0.052), turns 0 (p=0.42), first_loc p=0.024 in favour of bare.
+
+Result: the full-suite widening regression is gone. Wall time went from +52 s to +6.3 s and tokens from +37k to +2k, neither now significant. fasttest still does not beat bare on these tasks, and the agent's first edit lands on the buggy file less often (0.38 vs 0.60).
