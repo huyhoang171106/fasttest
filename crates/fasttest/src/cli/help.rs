@@ -56,7 +56,7 @@ pub fn command_help(command: &str) -> Option<&'static str> {
             "\
 usage: fasttest run [--runner <fw>] [--suite <name>] [--affected [--base <run>]]
                     [--strategy failed-first] [--select=coverage] [runtime]
-                    [--allow-unverified] [--plugin] [--explain] [--json]
+                    [--allow-unverified] [--plugin] [--explain] [--no-cache] [--json]
                     [-- <runner args>]
 
 Runs the suite once and prints a distilled, verified summary.
@@ -66,6 +66,9 @@ exit, doctests complete, no plugin); an unverified pass exits 7
 --select=coverage is an opt-in, currently deferred (ADR-024): it
 always runs the full suite with reason coverage_tier_deferred and
 reads no coverage map. It is never the default.
+A pass whose inputs (tree, lockfiles, toolchain, env, args) are
+unchanged replays from the hermetic cache; --no-cache or
+FASTTEST_CACHE=0 always re-runs.
 
 runners: cargo, nextest, igl, pytest, vitest, jest, go, tsc, eslint, ruff, clippy, maven, gradle, dotnet, playwright
 "

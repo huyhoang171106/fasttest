@@ -880,6 +880,23 @@ fail before its fix.
 - **Tests.** `excerpt::tests` (windows, tail, budget, dedup, timestamps, decoration), `render::tests::failing_text_backfills_raw_within_budget_and_redacts` (raw block present, secret redacted, 3,000-4,096 B; passing run has no `raw:`).
 - **Evidence.** `docs/verification/bench.md`, "M2 budget-filling failure output".
 
+## ADR-034: Hermetic cache on by default with strict input completeness (M3)
+- **Problem.** The hermetic pass cache (`service/cache.rs`) was opt-in behind an undocumented `FASTTEST_CACHE=1`, so agents never saw `warm_nochange` replays. Its key also missed inputs that change a test outcome without touching tracked files: the active rustup toolchain behind the `cargo` proxy, `$CARGO_HOME` config, installed Python packages, `node_modules` state, `go.work`, path dependencies outside the repo, and gitignored files the tests read.
+- **Decision.**
+  - On by default for `run` (never for `verify`, `--affected`, `--select=coverage` or `--base`). Opt out per call with `--no-cache` (additive run flag; `schema_version` unchanged, as for earlier additive flags) or per environment with `FASTTEST_CACHE=0`.
+  - Only a stored `pass` replays. A hit returns the stored run's `run_id`, `duration_ms: 0`, and the same derived status a live pass at that scope gets, so `verified` keeps its V1 meaning (ADR-007): the replayed run was a verified pass of byte-identical inputs. `verify` always executes, which supersedes the ADR-026 deferral line ("No caching ships") for `run` only.
+  - Key = scope + adapter/invocation + tool identity + the whole environment (minus `FASTTEST_CACHE`, `FASTTEST_PROFILE`, `XDG_STATE_HOME`, `OLDPWD`, `SHLVL`, `_`) + user args + the tracked/untracked manifest + per-framework inputs:
+    - every gitignored file outside tool-owned dirs (`.git`, `target`, `.igel`, `node_modules`, `.venv`, `venv`, caches), as path+size+mtime. One `git ls-files --others --ignored --directory`, spawned in parallel with the manifest walk, reports a wholly ignored dir as one entry; owned dirs are dropped by name and other ignored dirs are walked in Rust (pathspec excludes alone still made git walk a 219 MB `target/`: 5.2 ms vs 1.8 ms);
+    - Cargo family: rustup `settings.toml` and `toolchains/` stat, `$CARGO_HOME/config{,.toml}` digest;
+    - Go: `go.work`, `go.work.sum`;
+    - JS: install markers (`node_modules/.modules.yaml`, `.yarn-integrity`, `.pnp.cjs`, `.yarn/install-state.gz`) and the `node` binary;
+    - pytest: mtime of every reachable `site-packages`/`dist-packages` dir (venv, `.venv`, `venv`, user site, system; install, upgrade and uninstall add, rename or remove dist-info entries) and the `python3`/`python` binaries.
+  - Auto-bypass (no lookup, no write) when the inputs cannot be closed: a Cargo `path =` dependency or Go `replace` escaping the repo root, an ancestor `go.work`, a JS project with no install marker, a pytest project with no site dir, `node`/`python` missing from PATH, a failing git listing, more than 2,000 entries inside ignored non-owned dirs, or a manifest walk that times out or is incomplete.
+- **Ceiling.** Network, wall-clock time, randomness and files read outside the repo and the listed toolchain dirs are not keyed. A test that depends on them can replay a stale pass; `--no-cache`/`FASTTEST_CACHE=0` is the escape hatch, and `verify` never replays.
+- **Rejected.** Hashing site-packages entry names (+0.5 ms per hit; the dir mtime keys the same events). Hashing gitignored file contents (cost scales with build output size; size+mtime matches the manifest's own fast path). Keying the `cargo` proxy only (it does not change when `rustup default` does).
+- **Tests.** `cache::tests` (`out_of_tree_path_inputs_are_non_hermetic`, `pytest_inputs_track_installed_packages`, `js_without_install_marker_is_non_hermetic`, `ignored_dirs_are_walked_except_owned_and_capped`), `cli_contract::history::hermetic_cache_default_on_keys_ignored_inputs_and_opts_out` (default hit replays the stored run, `--no-cache` and `FASTTEST_CACHE=0` re-run, a gitignored input change re-runs and fails), golden `tests/contract/help-run.txt`. `history::gc_prunes_oldest_and_raw_pruned_is_error` now passes `--no-cache` on its second identical run, which would otherwise replay the first.
+- **Evidence.** `docs/verification/bench.md`, "M3 hermetic cache default-on".
+
 ## Index of superseded drafts
 | Old | Status |
 |---|---|

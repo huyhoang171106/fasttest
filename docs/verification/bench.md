@@ -812,3 +812,66 @@ Method: same offline replay as Stage 2 (`eval_corpora.py --arms fasttest --no-fl
 - False-greens: 0 on all 8 splits (1,529 items). Differential verification: **0/52** false-greens (95% upper bound 0.058, `diffverify_m2.json`).
 - Blind within 3pp of dev: met for BugsInPy and LogChunks. TOE and LogDx score 12-14pp **higher** on blind than dev; their dev splits are small (149 and 8 items), so the gap is sample variance in the favourable direction, not overfitting, but the "within 3pp" condition is not met for those two as written.
 - Budget fill (blind medians): BugsInPy 3,534 B, TOE 3,630 B, LogChunks 3,649 B, LogDx 3,618 B, all in the 3,200-3,800 B target. The BugsInPy mean (2,855 B) is lower because 90/149 of its raw logs are under 4 KB; the LogDx mean is pulled down by a few short outputs.
+
+## 2026-12-11 — M3 hermetic cache default-on (ADR-034)
+
+Binaries: M3 head = release build of the M3 tree (`/tmp/ft-m3b`). Base = M2 release (`29b18a9`), where the cache was opt-in, so base runs never hit the cache. All runs use default flags: `FASTTEST_CACHE` is unset. Host load average was 20–55 during the runs. Raw results: `benches/perf/results/2026-12-11/m3/`.
+
+**Differential verification** (`diffverify.py --bin <m3>`, default flags): **0/52** false greens (95% upper bound 0.058, `diffverify_m3.json`). The mutations include clock- and randomness-dependent failures, and each must still fail with the cache on.
+
+**Warm no-change** (`warm_floor.py`, default flags; floor `fasttest --version` 1.18 ms):
+
+| repo | prime exit | warm median ms | over floor ms | `hermetic_cache_hit` µs |
+|---|---|---|---|---|
+| cargo-S | [0, 0] | 4.11 | 2.93 | 2759 |
+| go-S | [0, 0] | 4.30 | 3.12 | 1938 |
+| pytest-S | [0, 0] | 4.12 | 2.94 | 2433 |
+| vitest-S | [0, 0] | 4.29 | 3.11 | 2315 |
+| cargo-M | [0, 0] | 4.81 | 3.63 | 2867 |
+| go-M | [0, 0] | 4.70 | 3.52 | 2822 |
+| pytest-M | [0, 0] | 4.65 | 3.47 | 2949 |
+| vitest-M | [0, 0] | 4.65 | 3.47 | 3085 |
+| cargo-L | [0, 0] | 5.69 | 4.51 | 5176 |
+| go-L | [0, 0] | 4.78 | 3.60 | 2745 |
+| pytest-L | [0, 0] | 5.14 | 3.96 | 2319 |
+| vitest-L | [0, 0] | 4.56 | 3.38 | 3362 |
+
+All 12 are under the 6 ms target. Compared with the opt-in Stage 0.4 table, the extra keying (ignored-file listing, per-ecosystem inputs) costs 0–0.3 ms on most repos. On cargo-L it costs about 0.3 ms: the `git ls-files --others --ignored --directory` spawn. The `--directory` form keeps git from walking `target/`; the earlier per-file form cost +1–3.7 ms on cargo.
+
+**Wall, N=15** (`wall.py --scales S M L`, medians in ms; `wall_m3.jsonl`). The warm_nochange cells:
+
+| repo | bare | M2 (no cache) | M3 |
+|---|---|---|---|
+| cargo-S / M / L | 78.8 / 192.9 / 460.6 | 208.4 / 317.3 / 492.1 | 4.5 / 4.8 / 5.3 |
+| go-S / M / L | 125.7 / 192.7 / 467.7 | 58.0 / 64.8 / 103.7 | 4.4 / 4.1 / 4.7 |
+| pytest-S / M / L | 330.0 / 267.5 / 329.7 | 584.2 / 313.2 / 735.9 | 4.8 / 4.4 / 5.4 |
+
+Edited runs, which always miss the cache:
+- go and pytest `edit_leaf`/`edit_core`: M3/M2 between 0.91 and 1.09.
+- go-L `edit_core`: 1.24.
+- cargo: the shared run gave 1.03–8.0. That run is invalid for cargo. All arms shared one repo copy, and therefore one `target/`, in a fixed order (bare, M3, M2). So M3 always paid the rebuild after an edit, and M2 reused its output.
+- `wall.py --isolate-arms` gives each arm its own copy and rotates the arm order each iteration (`wall_m3_cargo_isolated.jsonl`, `wall_m3_cargo_core_rotated.jsonl`):
+  - cargo `edit_leaf` S/M/L: 1.03 / 1.01 / 1.02.
+  - cargo `edit_core` S/L: 1.11 / 0.99.
+  - cargo-M `edit_core` still gave 2.3–3.0. Its per-iteration times range from 0.4 s to 20 s for identical work in all arms, bare included, so the build cost depends on host I/O, not on fasttest.
+
+**Miss-path profile** (`FASTTEST_PROFILE`, cargo-M `edit_core`, 7 interleaved iterations per binary, own copy each):
+- `execute_and_parse` median: M2 380 ms, M3 377 ms.
+- M3 adds `cache_manifest` 2 ms plus `cache_key`, `cache_state_dir` and `write_cache`, each under 1 ms.
+- The miss path costs ~3 ms more than M2. It does not cost seconds.
+
+**Cold** (fresh copy and fresh state dir per run, 5 interleaved runs per binary, medians):
+
+| repo | M2 | M3 |
+|---|---|---|
+| go-L | 689 ms | 696 ms |
+| cargo-S | 100.2 ms | 100.4 ms |
+| pytest-M | 460 ms | 465 ms |
+| go-S | 403 ms | 284 ms |
+
+The go-S difference is `open_writer_store` fsync stalls (175 vs 103 ms) in both builds. No cold regression.
+
+Result: the M3 gates are met:
+- warm_nochange under 6 ms on S/M/L;
+- 0/52 false greens with default flags;
+- cold and edited runs within noise of M2 once the harness no longer shares build output between arms.

@@ -238,6 +238,8 @@ pub struct RunRequest {
     pub flaky_pass: bool,
     /// `--allow-empty` (ADR-021).
     pub allow_empty: bool,
+    /// `--no-cache` (ADR-034): skip the hermetic cache lookup and write.
+    pub no_cache: bool,
     /// `--no-doctests`: skip the verify doctest phase, waive V1.
     pub no_doctests: bool,
     /// `--idle-timeout`: cancel a run whose output stops growing.
@@ -332,6 +334,7 @@ impl RunRequest {
             parent_run_id: None,
             flaky_pass: false,
             allow_empty: false,
+            no_cache: false,
             no_doctests: false,
             idle_timeout: None,
             sweep_orphans: false,
@@ -739,7 +742,7 @@ struct CachedOutcomeEvidence {
 }
 
 fn try_hermetic_cache_hit(req: &RunRequest, prof: &mut profile::Profiler) -> Option<RunOutcome> {
-    if std::env::var_os("FASTTEST_CACHE").as_deref() != Some(std::ffi::OsStr::new("1")) {
+    if !cache::enabled(req.no_cache) {
         return None;
     }
     let framework = req.adapter.framework();
@@ -765,6 +768,7 @@ fn try_hermetic_cache_hit(req: &RunRequest, prof: &mut profile::Profiler) -> Opt
     }
     prof.record_span("cache_state_dir", t_cache);
     let t_manifest = Instant::now();
+    let listing = cache::start_ignored_listing(&root);
     let snapshot = crate::select::compute_manifest(&root, crate::select::TREE_HASH_BUDGET);
     if snapshot.timed_out || snapshot.incomplete {
         return None;
@@ -773,7 +777,7 @@ fn try_hermetic_cache_hit(req: &RunRequest, prof: &mut profile::Profiler) -> Opt
     let t_key = Instant::now();
     let tool = crate::select::tool_identity_cached(&root, framework, &prepared.dir);
     let env_fp = crate::select::env_fingerprint(&tool, &req.extra_env);
-    let ignored = cache::collect_ignored_inputs(&root, framework);
+    let ignored = cache::collect_ignored_inputs(&root, framework, &snapshot.entries, listing)?;
     let unit_tag = format!(
         "{:?}:{:?}:{:?}:{}:{}",
         framework,
@@ -1370,15 +1374,24 @@ fn execute_core(
         && !snapshot.timed_out
         && !snapshot.incomplete
         && cache::is_input_complete(req.adapter.framework())
+        && cache::enabled(req.no_cache)
         && !req.verify
         && req.kind != "verify"
+        && !req.affected
+        && !req.select_coverage
+        && req.base_ref.is_none()
+        && let Some(ignored) = cache::collect_ignored_inputs(
+            root,
+            req.adapter.framework(),
+            &snapshot.entries,
+            cache::start_ignored_listing(root),
+        )
     {
         let t_cache_w = Instant::now();
         let tool = req.tool_identity.clone().unwrap_or_else(|| {
             crate::select::tool_identity_cached(root, req.adapter.framework(), &prepared.dir)
         });
         let env_fp = crate::select::env_fingerprint(&tool, &req.extra_env);
-        let ignored = cache::collect_ignored_inputs(root, req.adapter.framework());
         let unit_tag = format!(
             "{:?}:{:?}:{:?}:{}:{}",
             req.adapter.framework(),

@@ -13,7 +13,7 @@ Adding an optional field is not a breaking change.
 
 ```
 fasttest run     [--runner <fw>] [--suite <name>] [--affected [--base <run>]] [--strategy failed-first]
-                 [--select=coverage] [RUNTIME] [--allow-unverified] [--plugin] [--explain] [--json] [-- <runner args>]
+                 [--select=coverage] [RUNTIME] [--allow-unverified] [--plugin] [--explain] [--no-cache] [--json] [-- <runner args>]
 fasttest verify  [--runner <fw>] [--suite <name>] [RUNTIME] [--no-doctests] [--json] [-- <runner args>]
                  # full scope; exits 0 only if verified; never loads plugins
   RUNTIME = [--timeout <dur>] [--idle-timeout <dur>] [--summary-max-bytes N] [--max-raw-bytes <size>]
@@ -57,6 +57,7 @@ fasttest mcp
   `status.scope.reasons` include `coverage_tier_deferred`, and no coverage
   map is read. It is never the default and no config key enables it.
   Additive optional flag: `schema_version` unchanged.
+- **Hermetic cache** (ADR-034): on by default for `run` (not `verify`, `--affected`, `--select=coverage` or `--base`). A passing run whose key (tree manifest, lockfiles and install markers, toolchain identity, installed Python packages, every env var, runner args) matches a stored pass replays it. Runs reading inputs the key cannot see (Cargo path dependencies or Go `replace` outside the root, an enclosing `go.work`, JS without an install marker, Python without any site-packages dir) bypass it. Opt out with `--no-cache` (run only, CLI) or `FASTTEST_CACHE=0`. Additive optional flag: `schema_version` unchanged.
 - **`--isolate=cgroup`** (`run`/`verify` RUNTIME only; never MCP, no config
   key) is the opt-in P8 strong isolation (ADR-025): Linux-only, the child
   runs under `systemd-run --user --scope` with `MemoryMax`/`CPUQuota`

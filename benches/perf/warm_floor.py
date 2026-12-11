@@ -2,7 +2,7 @@
 """Warm cache-hit latency vs process-spawn floor (Stage 0.4 proof).
 
 For each synthetic repo: 2 priming runs, N timed warm_nochange runs with
-FASTTEST_CACHE=1, one FASTTEST_PROFILE trace. Floor = median of
+default flags (cache on by default, ADR-034), one FASTTEST_PROFILE trace. Floor = median of
 `fasttest --version` (same binary: exec + dynamic link + exit, no work).
 usage: warm_floor.py <fasttest-bin> [corpus_dir] [N]
 """
@@ -22,7 +22,7 @@ def main():
     b = sys.argv[1]
     corpus = pathlib.Path(sys.argv[2] if len(sys.argv) > 2 else "/tmp/perf-corpus/synthetic")
     n = int(sys.argv[3]) if len(sys.argv) > 3 else 15
-    env = {**os.environ, "FASTTEST_CACHE": "1"}
+    env = {k: v for k, v in os.environ.items() if k != "FASTTEST_CACHE"}
     floor = med_ms([b, "--version"], n=n)
     print(json.dumps({"floor_version_ms": floor, "spawn_true_ms": med_ms(["/bin/true"], n=n)}))
     for scale in "SML":

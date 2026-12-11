@@ -295,6 +295,7 @@ fn build_run_request(
     req.allow_unverified = parsed.allow_unverified;
     req.flaky_pass = cfg.flaky_pass;
     req.allow_empty = parsed.allow_empty;
+    req.no_cache = parsed.no_cache;
     req.no_doctests = parsed.no_doctests;
     req.idle_timeout = parsed.idle_timeout;
     req.sweep_orphans = cfg.sweep_orphans;

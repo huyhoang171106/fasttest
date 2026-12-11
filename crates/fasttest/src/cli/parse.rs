@@ -64,6 +64,8 @@ pub struct Parsed {
     pub isolate_cgroup: bool,
     pub sweep_orphans: bool,
     pub allow_empty: bool,
+    /// `--no-cache` (run only, ADR-034).
+    pub no_cache: bool,
     pub allow_unverified: bool,
     pub explain: bool,
     pub plugin: bool,
@@ -243,6 +245,7 @@ fn check_allowed(command: &str, flag: &str) -> Result<bool, ParseError> {
                 "--allow-unverified",
                 "--explain",
                 "--plugin",
+                "--no-cache",
             ];
             v.extend(RUNTIME_BOOL.iter().copied());
             v
@@ -407,6 +410,7 @@ fn apply_bool(parsed: &mut Parsed, flag: &str) -> Result<(), ParseError> {
         "--affected" => parsed.affected = true,
         "--allow-unverified" => parsed.allow_unverified = true,
         "--allow-empty" => parsed.allow_empty = true,
+        "--no-cache" => parsed.no_cache = true,
         "--sweep-orphans" => parsed.sweep_orphans = true,
         "--explain" => parsed.explain = true,
         "--plugin" => parsed.plugin = true,
