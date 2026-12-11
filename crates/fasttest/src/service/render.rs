@@ -791,6 +791,33 @@ fn causal_src_frame(
     None
 }
 
+/// Deepest `test_file:N` frame in a failure message, when the site
+/// is elsewhere (pytest's site is the crash frame, often library
+/// code; the agent still needs the test line that called it).
+fn test_frame(msg: &str, test_file: &str, site_file: &str) -> Option<String> {
+    if test_file.is_empty() || test_file == site_file {
+        return None;
+    }
+    let needle = format!("{test_file}:");
+    msg.match_indices(&needle)
+        .filter_map(|(i, _)| {
+            let before = msg[..i].chars().next_back();
+            if before.is_some_and(|c| !(c.is_whitespace() || matches!(c, '"' | '\'' | '(' | '/'))) {
+                return None;
+            }
+            let digits: String = msg[i + needle.len()..]
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            digits
+                .parse::<u32>()
+                .ok()
+                .filter(|n| *n > 0)
+                .map(|n| format!("{test_file}:{n}"))
+        })
+        .last()
+}
+
 /// Up to four lines after the headline that carry the actual
 /// evidence: pytest's other `E` lines (`+  where -1 = add(2, 3)`),
 /// a Rust panic's `left:`/`right:`, a JS `- Expected`/`+ Received`
@@ -938,7 +965,35 @@ pub fn render_run_text(
     ));
     let mut cache = root.map(SnippetCache::new);
     let total_groups = outcome.groups.len();
-    for g in outcome.groups.iter().take(MAX_TEXT_GROUPS) {
+    // Test groups with one site, kind and error type (one cause hit
+    // by many params/tests) render once, so the slots go to distinct
+    // causes. Presentation only: groups and fingerprints stay
+    // distinct (ADR-006). Rank order is kept.
+    let same_cause = |a: &fasttest_core::AmbGroup, b: &fasttest_core::AmbGroup| {
+        let (x, y) = (&a.group.representative, &b.group.representative);
+        // Only tests with a typed error: untyped build/lint lines at
+        // one site are often distinct errors.
+        x.site.is_some()
+            && x.error_type.is_some()
+            && x.test.is_some()
+            && y.test.is_some()
+            && x.origin == y.origin
+            && x.kind == y.kind
+            && x.error_type == y.error_type
+            && x.site.as_ref().map(|s| (&s.file, s.line))
+                == y.site.as_ref().map(|s| (&s.file, s.line))
+    };
+    let mut clusters: Vec<Vec<&fasttest_core::AmbGroup>> = Vec::new();
+    for g in &outcome.groups {
+        match clusters.iter_mut().find(|c| same_cause(c[0], g)) {
+            Some(c) => c.push(g),
+            None => clusters.push(vec![g]),
+        }
+    }
+    let mut shown_groups = 0;
+    for members in clusters.iter().take(MAX_TEXT_GROUPS) {
+        let g = members[0];
+        shown_groups += members.len();
         let rep = &g.group.representative;
         let site = rep
             .site
@@ -1007,6 +1062,17 @@ pub fn render_run_text(
                 }
             }
         }
+        if let Some(frame) = rep
+            .test
+            .as_ref()
+            .zip(rep.site.as_ref())
+            .and_then(|(t, s)| test_frame(&rep.message, &t.file, &s.file))
+        {
+            out.push_str(&format!(
+                "    test: {}\n",
+                derived_text(&frame, secrets, patterns)
+            ));
+        }
         let headline = headline_for_text(&rep.message);
         out.push_str(&format!(
             "    {}\n",
@@ -1018,11 +1084,26 @@ pub fn render_run_text(
                 derived_text(&detail, secrets, patterns)
             ));
         }
+        if members.len() > 1 {
+            const MAX_SIMILAR_LABELS: usize = 3;
+            let labels: Vec<String> = members[1..]
+                .iter()
+                .filter_map(|m| m.occurrences.iter().find_map(|o| o.test.as_ref()))
+                .take(MAX_SIMILAR_LABELS)
+                .map(|t| derived_text(&test_label(t), secrets, patterns))
+                .collect();
+            let tail = if labels.is_empty() {
+                String::new()
+            } else {
+                format!(" [{}]", labels.join(", "))
+            };
+            out.push_str(&format!("    +{} similar{}\n", members.len() - 1, tail));
+        }
     }
-    if total_groups > MAX_TEXT_GROUPS {
+    if total_groups > shown_groups {
         out.push_str(&format!(
             "  ... +{} more groups (run `fasttest failures`)\n",
-            total_groups - MAX_TEXT_GROUPS
+            total_groups - shown_groups
         ));
     }
     for w in &outcome.warnings {
@@ -1252,6 +1333,57 @@ mod tests {
             .find(|l| l.contains("tests/test_a.py:3"))
             .expect(&text);
         assert!(line.ends_with(" flaky"), "{text}");
+    }
+
+    fn py_diag(test: &str, msg: &str) -> fasttest_core::Diagnostic {
+        fasttest_core::Diagnostic {
+            origin: fasttest_core::Origin::Test,
+            kind: fasttest_core::DiagKind::TestFailure,
+            test: Some(fasttest_core::TestId {
+                ecosystem: fasttest_core::Ecosystem::Python,
+                file: "tests/test_a.py".to_owned(),
+                suite: Vec::new(),
+                name: test.to_owned(),
+                params: String::new(),
+            }),
+            error_type: Some("TypeError".to_owned()),
+            message: msg.to_owned(),
+            site: Some(fasttest_core::Site {
+                file: "pkg/core.py".to_owned(),
+                line: 9,
+                col: None,
+                symbol: None,
+            }),
+            frames: Vec::new(),
+            raw_span: None,
+            evidence: fasttest_core::adapters::common::parsed_evidence(),
+        }
+    }
+
+    #[test]
+    fn render_run_text_collapses_cluster_and_shows_test_frame() {
+        let mut outcome = sample_outcome(0, Vec::new());
+        let diags = (0..12)
+            .map(|i| {
+                py_diag(
+                    &format!("test_p{i}"),
+                    &format!("tests/test_a.py:{}: in test_p{i}\npkg/core.py:9: TypeError\nE   TypeError: bad {i}", 20 + i),
+                )
+            })
+            .collect();
+        outcome.groups = fasttest_core::group_diagnostics(diags, None, "pytest");
+        assert!(outcome.groups.len() > 1, "fixture needs distinct groups");
+        let text = render_run_text("run", &outcome, None, &[], &[]);
+        assert_eq!(text.matches("pkg/core.py:9").count(), 1, "{text}");
+        assert!(text.contains("test: tests/test_a.py:20"), "{text}");
+        assert!(
+            text.contains(&format!(
+                "+{} similar [test_p1, test_p2, test_p3]",
+                outcome.groups.len() - 1
+            )),
+            "{text}"
+        );
+        assert!(!text.contains("more groups"), "{text}");
     }
 
     #[test]
