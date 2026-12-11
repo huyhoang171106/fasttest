@@ -879,6 +879,17 @@ fail before its fix.
 - **Rejected.** Earliest-first anchor order (dev iteration 2): TOE +4pp but LogChunks −7pp and LogDx −11pp; CI failures sit at the end of the log.
 - **Tests.** `excerpt::tests` (windows, tail, budget, dedup, timestamps, decoration), `render::tests::failing_text_backfills_raw_within_budget_and_redacts` (raw block present, secret redacted, 3,000-4,096 B; passing run has no `raw:`).
 - **Evidence.** `docs/verification/bench.md`, "M2 budget-filling failure output".
+- **Amendment (2026-12-12, small logs).** When the raw stdout+stderr is under 12,000 bytes (measured before line capping, so a CI log full of long progress lines still counts as large), the `raw:` block is one contiguous run that starts 2 lines before the first failure marker. Leftover budget then goes to the lines just before that run. Marker windows split a short log's failure block into pieces, and the corpus gold often sits in the unmarked lines between them (mypy notes, build context).
+  - Measured on dev:
+    - TOE 0.730 → 0.774;
+    - BugsInPy 0.925 → 0.935;
+    - LogChunks and LogDx unchanged;
+    - 0 false greens on all 8 splits.
+  - Rejected variants:
+    - a 20-32 KB threshold: LogChunks −3 to −8pp;
+    - requiring a strong marker (score ≥ 3) to start the run: BugsInPy −3pp;
+    - measuring size after capping: LogChunks −4pp.
+  - Tests: `excerpt::tests::small_log_renders_contiguously_from_first_marker`, plus the render budget test, which covers a small log with its marker at the end.
 
 ## ADR-034: Hermetic cache on by default with strict input completeness (M3)
 - **Problem.** The hermetic pass cache (`service/cache.rs`) was opt-in behind an undocumented `FASTTEST_CACHE=1`, so agents never saw `warm_nochange` replays. Its key also missed inputs that change a test outcome without touching tracked files: the active rustup toolchain behind the `cargo` proxy, `$CARGO_HOME` config, installed Python packages, `node_modules` state, `go.work`, path dependencies outside the repo, and gitignored files the tests read.

@@ -218,7 +218,12 @@ def write_shims():
 
 
 def file_sha(p):
-    return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()[:16]
+    # A missing comparator only matters when its arm runs; its key then
+    # never matches a cached result, so nothing stale is reused.
+    try:
+        return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()[:16]
+    except FileNotFoundError:
+        return "missing"
 
 
 def arm_versions(bin_path):

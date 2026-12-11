@@ -1017,3 +1017,30 @@ None of the per-metric differences against headroom is significant at n = 16.
   - run 3 passed 436/436, clippy included.
 
   Runs 1 and 2 overlapped with root-disk IO pressure from other workloads on the host (PSI io full avg60 54–70%, disk 92% full). The two tests from run 1 passed when re-run alone. The time-bounded detach, rerun and cgroup tests are still sensitive to IO stalls longer than ADR-032 covered. This is open work, not a regression introduced by M4.
+
+## 2026-12-12 — Offline corpus: contiguous excerpt for small logs (ADR-033 amendment)
+
+Method:
+- Same offline replay as M2: `eval_corpora.py --arms fasttest`, release binary.
+- Corpora re-downloaded into `/tmp/fasttest-bench-corpora/`. All 1,529 items match M2 exactly; the baseline reproduces the M2 blind numbers to the third decimal.
+- Variants were screened offline with a Python port of `excerpt::select` (within ±0.01 ESR of the binary on BugsInPy, TOE and LogChunks; LogDx has only 8 dev items). Each kept change was then measured with the real binary.
+- Blind splits were scored twice, as part of the false-green gate for each candidate. Selection used dev only.
+- Raw results: `benches/perf/results/2026-12-12/corpus/`.
+
+| corpus / split | M2 (base) ESR | small-log ESR | Δ | bytes (new) | best other ESR (Stage 2) | fg |
+|---|---|---|---|---|---|---|
+| BugsInPy dev (352) | 0.925 | **0.935** | +1.0pp | 2,772 | 0.826 headroom | 0 |
+| BugsInPy blind (149) | 0.922 | **0.925** | +0.3pp | 2,833 | 0.872 tail | 0 |
+| TOE dev (149) | 0.730 | **0.774** | +4.4pp | 3,287 | 0.841 headroom | 0 |
+| TOE blind (47) | 0.852 | **0.947** | +9.5pp | 3,308 | 0.922 headroom | 0 |
+| LogChunks dev (564) | 0.720 | 0.720 | 0 | 3,651 | 0.624 caveman | 0 |
+| LogChunks blind (233) | 0.694 | 0.694 | 0 | 3,644 | 0.599 caveman | 0 |
+| LogDx dev (8) | 0.438 | 0.438 | 0 | 2,368 | 0.465 rtk | 0 |
+| LogDx blind (27) | 0.576 | 0.576 | 0 | 2,772 | 0.571 tail | 0 |
+
+Result:
+- fasttest's absolute ESR now beats the best comparator on 6 of 8 splits. Every comparator emits 1.3–6× more bytes.
+- It is still behind on TOE dev (0.774 vs headroom's 0.841 at ~5 KB) and LogDx dev (0.438 vs rtk's 0.465; only 8 items).
+- verify.sh passed (437 tests).
+- Flaky F1 on the 24 replay pairs varied between runs (recall 0.75 on the all-split run, 0.833 on the dev-only run). Treat it as unchanged.
+- `diffverify` was not re-run. This change is text-only and cannot change a verdict, and the perf corpus was not rebuilt.

@@ -136,7 +136,12 @@ def build_agent_cmd(agent: str, prompt: str) -> list[str]:
         return [
             "pi", "-p", "--mode", "json",
             "--provider", "openkodo", "--model", "deepseek-v4.1-flash-1017",
-            "--thinking", "high", "--no-session", prompt,
+            "--thinking", "high", "--no-session",
+            # Clean pi: no user extensions, skills, prompt templates, MCP or
+            # AGENTS.md/CLAUDE.md (the global CLAUDE.md carries the fasttest
+            # snippet and would leak into the bare arm). Both arms get only
+            # the task prompt; the fasttest arm adds its snippet in-prompt.
+            "-ne", "-ns", "-np", "-nc", "--no-mcp", "--no-themes", prompt,
         ]
     if agent == "droid":
         return [

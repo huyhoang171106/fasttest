@@ -16,6 +16,10 @@ const LINE_CAP: usize = 240;
 const TAIL_LINES: usize = 8;
 const BEFORE: usize = 2;
 const AFTER: usize = 8;
+/// Logs smaller than this render as one contiguous run from just
+/// before the first failure marker: in a short log the failure block
+/// is contiguous, and marker windows would fragment it.
+const SMALL_LOG: usize = 12_000;
 
 fn read_tail(p: &Path) -> String {
     let Ok(mut f) = std::fs::File::open(p) else {
@@ -98,8 +102,10 @@ fn cap(l: &str) -> String {
 /// Lines already in `shown` are skipped.
 pub(crate) fn raw_excerpt(run_dir: &Path, shown: &str, budget: usize) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
+    let mut raw_bytes = 0usize;
     for stream in ["stdout", "stderr"] {
         let text = strip_ansi(&read_tail(&run_dir.join(stream)));
+        raw_bytes += text.len();
         lines.extend(
             text.lines()
                 .map(|l| strip_ts(l).trim_end())
@@ -107,10 +113,12 @@ pub(crate) fn raw_excerpt(run_dir: &Path, shown: &str, budget: usize) -> Vec<Str
                 .map(cap),
         );
     }
-    select(&lines, shown, budget)
+    select(&lines, shown, budget, raw_bytes < SMALL_LOG)
 }
 
-fn select(lines: &[String], shown: &str, budget: usize) -> Vec<String> {
+/// `small`: the uncapped log is under SMALL_LOG bytes (capping long
+/// progress lines must not make a big CI log look small).
+fn select(lines: &[String], shown: &str, budget: usize, small: bool) -> Vec<String> {
     const INDENT: usize = 4;
     let n = lines.len();
     let dup = |l: &str| {
@@ -119,6 +127,39 @@ fn select(lines: &[String], shown: &str, budget: usize) -> Vec<String> {
         let t = t.strip_prefix("E ").map_or(t, str::trim_start);
         t.len() >= 12 && shown.contains(t)
     };
+    if small {
+        let start = (0..n)
+            .find(|&i| score(&lines[i]) > 0)
+            .map_or(0, |i| i.saturating_sub(BEFORE));
+        let mut used = 0usize;
+        let mut out = Vec::new();
+        for l in &lines[start..] {
+            if dup(l) {
+                continue;
+            }
+            used += l.len() + INDENT + 1;
+            if used > budget {
+                break;
+            }
+            out.push(l.clone());
+        }
+        // A marker near the end leaves budget: spend it on the lines
+        // just before the run.
+        let mut before = Vec::new();
+        for l in lines[..start].iter().rev() {
+            if dup(l) {
+                continue;
+            }
+            used += l.len() + INDENT + 1;
+            if used > budget {
+                break;
+            }
+            before.push(l.clone());
+        }
+        before.reverse();
+        before.extend(out);
+        return before;
+    }
     let mut keep = vec![false; n];
     let mut used = 0usize;
     let take = |i: usize, keep: &mut Vec<bool>, used: &mut usize| -> bool {
@@ -187,16 +228,32 @@ mod tests {
     }
 
     #[test]
+    fn small_log_renders_contiguously_from_first_marker() {
+        let mut ls: Vec<String> = (0..40).map(|i| format!("build step {i} ok")).collect();
+        ls[10] = "src/a.py:3: error: Name \"x\" is not defined  [name-defined]".to_owned();
+        ls[11] = "src/a.py:3: note: context line without a marker".to_owned();
+        let out = select(&ls, "", 400, true);
+        assert_eq!(out[0], "build step 8 ok", "{out:?}");
+        assert!(
+            out.iter().any(|l| l.contains("note: context line")),
+            "{out:?}"
+        );
+        assert!(!out.iter().any(|l| l == "…"), "contiguous: {out:?}");
+        assert!(out.iter().map(|l| l.len() + 5).sum::<usize>() <= 400);
+    }
+
+    #[test]
     fn keeps_marker_windows_and_tail_within_budget() {
-        let mut ls: Vec<String> = (0..200).map(|i| format!("noise line number {i}")).collect();
+        // A large log (small = false): marker windows apply.
+        let mut ls: Vec<String> = (0..800).map(|i| format!("noise line number {i}")).collect();
         ls[50] = "E   assert 3 == 4".to_owned();
         ls[51] = "E    +  where 3 = add(1, 1)".to_owned();
-        let out = select(&ls, "", 600);
+        let out = select(&ls, "", 600, false);
         let joined = out.join("\n");
         assert!(joined.contains("E   assert 3 == 4"), "{joined}");
         assert!(joined.contains("where 3 = add"), "{joined}");
         assert!(
-            joined.contains("noise line number 199"),
+            joined.contains("noise line number 799"),
             "tail kept: {joined}"
         );
         assert!(joined.contains('…'));
@@ -207,7 +264,7 @@ mod tests {
     #[test]
     fn skips_lines_already_shown() {
         let ls = v(&["E   AssertionError: boom happened", "tail"]);
-        let out = select(&ls, "  AssertionError: boom happened", 4000);
+        let out = select(&ls, "  AssertionError: boom happened", 4000, false);
         assert_eq!(out, v(&["tail"]));
     }
 
