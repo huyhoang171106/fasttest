@@ -1,0 +1,38 @@
+[
+ {
+  "id": "gx_bat_tabs",
+  "fail_rc": 101,
+  "fail_log_bytes": 31908,
+  "fail_secs": 35.2,
+  "fixed_rc": 0,
+  "fixed_secs": 17.6,
+  "ok": true
+ },
+ {
+  "id": "gx_hugo_sanitize",
+  "fail_rc": 1,
+  "fail_log_bytes": 124941,
+  "fail_secs": 35.6,
+  "fixed_rc": 0,
+  "fixed_secs": 8.3,
+  "ok": true
+ },
+ {
+  "id": "gx_httpx_utils",
+  "fail_rc": 1,
+  "fail_log_bytes": 230220,
+  "fail_secs": 18.6,
+  "fixed_rc": 0,
+  "fixed_secs": 5.8,
+  "ok": true
+ },
+ {
+  "id": "gx_immer_is",
+  "fail_rc": 1,
+  "fail_log_bytes": 624589,
+  "fail_secs": 2.3,
+  "fixed_rc": 0,
+  "fixed_secs": 2.4,
+  "ok": true
+ }
+]

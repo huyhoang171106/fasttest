@@ -129,6 +129,16 @@ Every number below is recorded in [docs/verification/bench.md](docs/verification
 | `vitest` | 1 | 2,646 | 1,407 | 484 | 1.9× |
 | `vitest` | 100 | 57,777 | 4,094 | 1,619 | **14.1×** |
 
+**Gauntlet, 2026-12-12** ([final-scorecard.md](docs/verification/final-scorecard.md)):
+
+| Axis | Result |
+|---|---|
+| Gold corpora (1,529 items, 8 splits, against rtk, headroom, caveman and tail) | 0 false greens on every split. Best ESR per KB on 7 of 8 splits. |
+| Real CI logs (14,027 BugSwarm and build-study Maven/Gradle logs) | 0 / 6,732 false greens on failing logs. |
+| Cache hermeticity (`diffverify`) | 0 / 52 false greens. |
+| Warm cache hit (S/M/L × 4 runners) | 4.6–5.8 ms. |
+| Live, 5 agents, 40 pairs (bare → fasttest) | Pass rate 0.950 → 0.975. Median turns 11 → 10. Median wall clock 79.7 s → 71.3 s. Median tokens 308k → 275k. None of these differences is significant. |
+
 - **Status:** P0–P9 complete. `fasttest verify` on this repo exits `0`.
 - **E2E suite:** 159 passed / 0 failed / 1 blocked (`VAL-COVISO-005` macOS branch, unexecuted on Linux host).
 - **Binary size:** `7.28 MiB` stripped release (`12.86 MiB` unstripped), within the `≤10 MiB` budget.

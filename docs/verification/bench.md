@@ -1044,3 +1044,23 @@ Result:
 - verify.sh passed (437 tests).
 - Flaky F1 on the 24 replay pairs varied between runs (recall 0.75 on the all-split run, 0.833 on the dev-only run). Treat it as unchanged.
 - `diffverify` was not re-run. This change is text-only and cannot change a verdict, and the perf corpus was not rebuilt.
+
+## 2026-12-12 — Full-spectrum gauntlet (ship scorecard)
+
+The full tables, method and caveats are in [final-scorecard.md](final-scorecard.md). Raw results are in `benches/perf/results/2026-12-12/gauntlet/`. Base commit `52603e1`; Maven fix `b073115`.
+
+- **Gold corpora** (8 splits, 1,529 items, 5 arms, same day): fasttest has 0 false greens on all splits and the best ESR/KB on 7/8. tail is ahead on BugsInPy blind, 0.339 against 0.334. ESR: TOE blind 0.947, BugsInPy dev 0.935. Comparators: caveman (1.0–1.2× compression) has 39 false greens on LogChunks. Across all splits, tail has 227 and rtk 18.
+- **Scale safety** on 14,027 real logs (BugSwarm Java with 400 pairs, plus build-study Maven/Gradle): fasttest false greens are 0 / 6,732 failing logs. Exit-1 false reds on passing logs drop from 766 to 245 after the fix (`javac_site` now ignores `[WARNING]` lines). Exit 5 (no tests observed) on 7,050 passing logs is the V1 contract. No Python logs: `api.bugswarm.org` was unreachable.
+- **diffverify**: 0/52 false greens (95% upper bound 0.058), on both binaries.
+- **warm_floor**: warm hits take 4.60–5.80 ms across S/M/L × cargo/go/pytest/vitest, all under 6 ms. **wall --isolate-arms** (N=15): no edit-path regression against M4 (head/M4 0.68–1.05). pytest edits cost 1.13–1.33× bare, the same as in M4.
+- **Live** (`b073115`, 112 trials, 5 agents, deepseek-v4.1-flash high, model_verified 1.0). The comparison is bare against fasttest over 40 pairs:
+
+  | metric | bare | fasttest |
+  |---|---:|---:|
+  | pass rate | 0.950 | 0.975 |
+  | first_loc | 0.175 | 0.250 |
+  | median turns | 11 | 10 |
+  | median wall | 79.7 s | 71.3 s |
+  | median tokens | 308k | 275k |
+
+  None of these differences is significant (p ≥ 0.053). On the droid and prime-agent reference, fasttest beats headroom and rtk on pass rate, turns, wall and tokens. It loses on first_loc: 0.125 against 0.312. No Phase 4 pivot was made.
