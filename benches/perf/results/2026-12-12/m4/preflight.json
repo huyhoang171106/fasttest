@@ -1,0 +1,38 @@
+[
+ {
+  "id": "m4_bat_decorations",
+  "fail_rc": 101,
+  "fail_log_bytes": 91960,
+  "fail_secs": 15.2,
+  "fixed_rc": 0,
+  "fixed_secs": 11.5,
+  "ok": true
+ },
+ {
+  "id": "m4_hugo_paths",
+  "fail_rc": 1,
+  "fail_log_bytes": 125020,
+  "fail_secs": 10.2,
+  "fixed_rc": 0,
+  "fixed_secs": 1.5,
+  "ok": true
+ },
+ {
+  "id": "m4_httpx_urlparse",
+  "fail_rc": 1,
+  "fail_log_bytes": 121703,
+  "fail_secs": 7.7,
+  "fixed_rc": 0,
+  "fixed_secs": 5.9,
+  "ok": true
+ },
+ {
+  "id": "m4_immer_patches",
+  "fail_rc": 1,
+  "fail_log_bytes": 66744,
+  "fail_secs": 2.4,
+  "fixed_rc": 0,
+  "fixed_secs": 2.4,
+  "ok": true
+ }
+]

@@ -236,6 +236,7 @@ fn projection(fw: &str, fx: &Fixture) -> Value {
         allow_unverified: false,
         flaky_pass: false,
         allow_empty: false,
+        scoped_pass: false,
     });
 
     let totals = &res.totals;

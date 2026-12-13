@@ -74,7 +74,7 @@ fn make_envelope(
             .sum();
         let _ = (total_tests, shown_tests);
         let v = json!({
-            "schema_version": 1,
+            "schema_version": 2,
             "command": "run",
             "run_id": "01JF8Z3K000000000000000000",
             "status": {"phase":"done","verdict":"failed","scope":{"kind":"full"},"verified":false,"exit_code":1},

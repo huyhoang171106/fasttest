@@ -22,6 +22,7 @@ fn base() -> DeriveInput {
         allow_unverified: false,
         flaky_pass: false,
         allow_empty: false,
+        scoped_pass: false,
     }
 }
 
@@ -372,4 +373,49 @@ fn evidence_ordering_is_heuristic_parsed_structured() {
             .copied(),
         Some(Evidence::Heuristic)
     );
+}
+
+// --- ADR-031 row 13a: explicitly scoped run ---
+
+#[test]
+fn scoped_pass_filtered_exits_0_unverified() {
+    let mut i = base();
+    i.scope_kind = ScopeKind::Filtered;
+    check(&i, Verdict::Passed, false, 7);
+    i.scoped_pass = true;
+    check(&i, Verdict::Passed, false, 0);
+}
+
+#[test]
+fn scoped_pass_never_launders_weak_evidence_or_other_scopes() {
+    let mut i = base();
+    i.scope_kind = ScopeKind::Filtered;
+    i.scoped_pass = true;
+    for (name, mutate) in [
+        (
+            "heuristic",
+            (|i: &mut DeriveInput| i.min_evidence = Evidence::Heuristic) as fn(&mut DeriveInput),
+        ),
+        ("doctests", |i| i.doctests_complete = false),
+        ("plugin", |i| i.plugin_loaded = true),
+    ] {
+        let mut j = i.clone();
+        mutate(&mut j);
+        let s = RunStatus::derive(j);
+        assert_eq!(s.exit_code(), 7, "{name}");
+    }
+    let mut j = i.clone();
+    j.tests_run = 0;
+    check(&j, Verdict::Passed, false, 5);
+    let mut j = i.clone();
+    j.exit_agreement = ExitAgreement::Unknown;
+    check(&j, Verdict::Passed, false, 5);
+    let mut j = i.clone();
+    j.candidate_verdict = Verdict::Failed;
+    check(&j, Verdict::Failed, false, 1);
+    for scope in [ScopeKind::Affected, ScopeKind::Rerun, ScopeKind::Wrap] {
+        let mut j = i.clone();
+        j.scope_kind = scope;
+        check(&j, Verdict::Passed, false, 7);
+    }
 }

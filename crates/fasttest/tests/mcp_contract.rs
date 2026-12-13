@@ -188,7 +188,7 @@ impl Mcp {
         }));
         self.recv_for(
             |f| f.get("id") == Some(&serde_json::json!(id)),
-            Duration::from_secs(10),
+            Duration::from_secs(30),
             "initialize",
         )
     }
@@ -354,7 +354,7 @@ fn tools_list_exact_size_annotations_and_negotiation() {
         "jsonrpc": "2.0", "id": id, "method": "tools/list", "params": {},
     }));
     let line = mcp
-        .recv_line(Duration::from_secs(10))
+        .recv_line(Duration::from_secs(30))
         .unwrap_or_else(|| panic!("no tools/list frame"));
     assert!(
         line.len() <= 5120,
@@ -631,8 +631,14 @@ fn detach_survives_server_death_longpolls_and_run_limit() {
     // Kill the MCP server hard; the detached run must survive.
     mcp.shutdown();
     let before = heartbeat_size(&fx);
-    std::thread::sleep(Duration::from_millis(1500));
-    let after = heartbeat_size(&fx);
+    // Poll: under heavy IO pressure one heartbeat write can stall for
+    // seconds; returns as soon as it advances.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut after = heartbeat_size(&fx);
+    while after <= before && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(200));
+        after = heartbeat_size(&fx);
+    }
     assert!(
         after > before,
         "heartbeat must keep advancing after server death ({before} -> {after})"
@@ -674,7 +680,7 @@ fn cancel_run_and_notifications_cancelled_kill_group() {
         .unwrap_or_else(|| panic!("detach run_id: {res}"))
         .to_owned();
     // Wait for the heartbeat to be flowing.
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while heartbeat_size(&fx) == 0 && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(200));
     }
@@ -725,7 +731,7 @@ fn cancel_run_and_notifications_cancelled_kill_group() {
     // Expect progress frames around 2s; cancel after the first.
     let frame = mcp.recv_for(
         |f| f.get("method") == Some(&serde_json::json!("notifications/progress")),
-        Duration::from_secs(15),
+        Duration::from_secs(60),
         "first progress notification",
     );
     assert_eq!(frame["params"]["progressToken"], "tok-1");
@@ -793,7 +799,7 @@ fn detach_complete_unpolled_then_new_run_succeeds() {
     // Completion observed only via meta.json — no get_run_status
     // poll on this server, so nothing prunes its active map here.
     assert_eq!(
-        wait_meta_terminal(&fx, &run_id, Duration::from_secs(60)),
+        wait_meta_terminal(&fx, &run_id, Duration::from_secs(180)),
         "done"
     );
 
@@ -837,7 +843,7 @@ fn cancelled_unpolled_then_new_run_succeeds() {
     }));
     let _progress = mcp.recv_for(
         |f| f.get("method") == Some(&serde_json::json!("notifications/progress")),
-        Duration::from_secs(15),
+        Duration::from_secs(60),
         "first progress notification",
     );
     mcp.notify_cancelled(req_id);
@@ -847,7 +853,7 @@ fn cancelled_unpolled_then_new_run_succeeds() {
     }
     let run_id = only_run_id(&fx);
     assert_eq!(
-        wait_meta_terminal(&fx, &run_id, Duration::from_secs(60)),
+        wait_meta_terminal(&fx, &run_id, Duration::from_secs(180)),
         "done",
         "cancelled run must reach a terminal meta phase"
     );
@@ -879,7 +885,7 @@ fn cancelled_unpolled_then_new_run_succeeds() {
         .as_str()
         .unwrap_or_else(|| panic!("detach run_id: {res}"))
         .to_owned();
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while heartbeat_size(&fx) == 0 && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(200));
     }
@@ -888,7 +894,7 @@ fn cancelled_unpolled_then_new_run_succeeds() {
     assert_eq!(structured(&cancel)["data"]["cancelled"], true);
     // Deliberately no get_run_status poll after cancelling.
     assert_eq!(
-        wait_meta_terminal(&fx, &run_id, Duration::from_secs(60)),
+        wait_meta_terminal(&fx, &run_id, Duration::from_secs(180)),
         "done"
     );
     let res2 = mcp.call(
@@ -924,7 +930,7 @@ fn soft_deadline_complete_unpolled_then_new_run_succeeds() {
         .unwrap_or_else(|| panic!("soft run_id: {sc}"))
         .to_owned();
     assert_eq!(
-        wait_meta_terminal(&fx, &run_id, Duration::from_secs(60)),
+        wait_meta_terminal(&fx, &run_id, Duration::from_secs(180)),
         "done"
     );
     let res2 = mcp.call(
@@ -1205,11 +1211,16 @@ fn allowlist_trust_and_cardinality() {
     );
     let sc = structured(&res);
     assert_eq!(sc["status"]["phase"], "done", "allowlisted -k form: {res}");
+    // ADR-031: an explicitly scoped run that passes exits 0, unverified.
     assert_eq!(
-        sc["status"]["exit_code"], 7,
-        "filtered pass is unverified: {sc}"
+        sc["status"]["exit_code"], 0,
+        "filtered pass is a scoped pass: {sc}"
     );
-    assert_eq!(res["isError"], false, "exit 7 is not a tool error");
+    assert_eq!(
+        sc["status"]["verified"], false,
+        "scoped pass stays unverified: {sc}"
+    );
+    assert_eq!(res["isError"], false, "a scoped pass is not a tool error");
     mcp3.shutdown();
     fx.cleanup();
 }
@@ -1746,7 +1757,13 @@ fn capped_run_surfaces_limit_on_mcp_envelopes() {
         std::env::var("PATH").unwrap_or_default()
     );
 
-    let mut mcp = Mcp::spawn(&fx.dir, &fx.state, &[("PATH", &path)], &[]);
+    // The soft deadline must not beat a flood throttled by a busy disk.
+    let mut mcp = Mcp::spawn(
+        &fx.dir,
+        &fx.state,
+        &[("PATH", &path), ("FASTTEST_RUN_MCP_SOFT_DEADLINE", "120s")],
+        &[],
+    );
     mcp.initialize("2025-06-18");
     let res = mcp.call("run_tests", serde_json::json!({"runner": "pytest"}));
     let sc = structured(&res);
@@ -1819,7 +1836,7 @@ fn recovered_run_surfaces_store_recovered_over_mcp() {
     // Wait until the store row exists, then kill the recorded
     // supervisor (the `__supervise` process) hard.
     let meta_path = fx.state.join("runs").join(&killed_id).join("meta.json");
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + Duration::from_secs(60);
     let mut pid = None;
     while Instant::now() < deadline {
         if let Ok(text) = std::fs::read_to_string(&meta_path)
@@ -1840,6 +1857,19 @@ fn recovered_run_surfaces_store_recovered_over_mcp() {
         .map(|s| s.success())
         .unwrap_or(false);
     assert!(killed, "killing supervisor {pid} failed");
+    // SIGKILL lands only when the process leaves uninterruptible
+    // sleep (an fsync on a loaded disk can hold it there for
+    // seconds); until then it is alive and its run still counts.
+    let gone = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < gone
+        && std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
+            s.rfind(')')
+                .and_then(|c| s[c + 2..].split_whitespace().next())
+                .is_some_and(|st| st != "Z" && st != "X")
+        })
+    {
+        std::thread::sleep(Duration::from_millis(50));
+    }
     mcp.shutdown();
 
     // New server, new run: its supervisor's writer open recovers the

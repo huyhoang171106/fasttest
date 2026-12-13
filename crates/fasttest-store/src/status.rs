@@ -72,6 +72,7 @@ fn synthetic_input(
         allow_unverified: false,
         flaky_pass: false,
         allow_empty: false,
+        scoped_pass: false,
     };
     if verified {
         // Only (Passed, true, 0, Full) can be verified; the
@@ -83,6 +84,11 @@ fn synthetic_input(
             5 => {
                 // Unverifiable: unknown exit agreement outranks 7/0.
                 input.exit_agreement = ExitAgreement::Unknown;
+            }
+            0 if scope_kind == ScopeKind::Filtered => {
+                // ADR-031 row 13a: explicitly scoped run; V1 fails
+                // only on scope.
+                input.scoped_pass = true;
             }
             0 => {
                 // Exit 0 without verified requires --allow-unverified

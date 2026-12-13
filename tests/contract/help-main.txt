@@ -1,6 +1,7 @@
 fasttest — verified, distilled test/build/lint runs
 
 usage: fasttest <command> [flags] [-- <runner args>]
+       fasttest <runner cmd...>   same as run -- <runner cmd...> (fasttest cargo test, fasttest pytest -x)
 
 commands:
   run       run a suite once (exits 0 only when verified)

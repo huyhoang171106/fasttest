@@ -167,7 +167,12 @@ fn no_regression_divergent_or_unverified() {
     fx.write("test_break.py", PASSING);
     commit_all(&fx, "h1");
     let out = fx.ft(&["run", "--json", "--", "-k", "test_breaks"]);
-    assert_eq!(out.exit, 7, "filtered pass is unverified: {}", out.stdout);
+    assert_eq!(
+        out.exit, 0,
+        "filtered pass is a scoped pass: {}",
+        out.stdout
+    );
+    assert!(!get_bool(get(&out.json(), "status"), "verified"));
     fx.write("test_break.py", FAILING);
     let out = fx.ft(&["run", "--json"]);
     assert_eq!(out.exit, 1, "broken run: {}", out.stdout);
@@ -191,7 +196,9 @@ fn gc_prunes_oldest_and_raw_pruned_is_error() {
     let out = fx.ft(&["run", "--json"]);
     assert_eq!(out.exit, 0);
     let r1 = get_str(&out.json(), "run_id").to_owned();
-    let out = fx.ft(&["run", "--json"]);
+    // An identical second run would replay r1 from the hermetic
+    // cache (ADR-034); this test needs a distinct retained run.
+    let out = fx.ft(&["run", "--no-cache", "--json"]);
     assert_eq!(out.exit, 0);
     let r2 = get_str(&out.json(), "run_id").to_owned();
     fx.write(
@@ -334,5 +341,54 @@ fn history_redacts_secret_in_test_params() {
         .as_array()
         .unwrap_or_else(|| panic!("entries"));
     assert!(!entries.is_empty(), "history found the test");
+    fx.cleanup();
+}
+
+/// ADR-034: the hermetic cache is on by default (an unchanged pass
+/// replays the stored run), a gitignored input the test reads is part
+/// of the key, and `--no-cache` / `FASTTEST_CACHE=0` always re-run.
+#[test]
+fn hermetic_cache_default_on_keys_ignored_inputs_and_opts_out() {
+    let fx = Fixture::new("cache-default");
+    fx.write("pyproject.toml", PYPROJECT);
+    fx.write(".gitignore", "data.txt\n");
+    fx.write("data.txt", "ok\n");
+    fx.write(
+        "test_data.py",
+        "def test_data():\n    assert open('data.txt').read() == 'ok\\n'\n",
+    );
+    commit_all(&fx, "c1");
+    let run_id = |out: &super::common::Out| get_str(&out.json(), "run_id").to_owned();
+
+    let first = fx.ft(&["run", "--json"]);
+    assert_eq!(first.exit, 0, "first run: {}", first.stdout);
+    let hit = fx.ft(&["run", "--json"]);
+    assert_eq!(hit.exit, 0, "cached run: {}", hit.stdout);
+    assert_eq!(
+        run_id(&hit),
+        run_id(&first),
+        "unchanged pass replays the stored run"
+    );
+
+    let forced = fx.ft(&["run", "--no-cache", "--json"]);
+    assert_eq!(forced.exit, 0, "--no-cache: {}", forced.stdout);
+    assert_ne!(run_id(&forced), run_id(&first), "--no-cache re-runs");
+    let state = fx.state.to_string_lossy().into_owned();
+    let off = fx.run(
+        &["run", "--state-dir", &state, "--json"],
+        &fx.dir,
+        &[("FASTTEST_CACHE", "0")],
+    );
+    assert_eq!(off.exit, 0, "FASTTEST_CACHE=0: {}", off.stdout);
+    assert_ne!(run_id(&off), run_id(&first), "FASTTEST_CACHE=0 re-runs");
+
+    // The tracked tree is unchanged; only the gitignored input flips.
+    fx.write("data.txt", "broken\n");
+    let out = fx.ft(&["run", "--json"]);
+    assert_eq!(
+        out.exit, 1,
+        "gitignored input change must re-run: {}",
+        out.stdout
+    );
     fx.cleanup();
 }

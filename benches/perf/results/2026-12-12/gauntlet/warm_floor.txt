@@ -1,0 +1,13 @@
+{"floor_version_ms": 1.09, "spawn_true_ms": 0.51}
+{"repo": "cargo-S", "prime_rc": [0, 0], "warm_med_ms": 4.86, "over_floor_ms": 3.77, "spans_us": {"cache_state_dir": 280, "cache_manifest": 1591, "cache_key": 268, "cache_lookup": 683, "hermetic_cache_hit": 2828}}
+{"repo": "go-S", "prime_rc": [0, 0], "warm_med_ms": 4.73, "over_floor_ms": 3.64, "spans_us": {"cache_state_dir": 245, "cache_manifest": 1649, "cache_key": 129, "cache_lookup": 407, "hermetic_cache_hit": 2435}}
+{"repo": "pytest-S", "prime_rc": [0, 0], "warm_med_ms": 4.84, "over_floor_ms": 3.75, "spans_us": {"cache_state_dir": 213, "cache_manifest": 1368, "cache_key": 205, "cache_lookup": 386, "hermetic_cache_hit": 2179}}
+{"repo": "vitest-S", "prime_rc": [0, 0], "warm_med_ms": 4.6, "over_floor_ms": 3.51, "spans_us": {"cache_state_dir": 282, "cache_manifest": 1725, "cache_key": 228, "cache_lookup": 638, "hermetic_cache_hit": 2880}}
+{"repo": "cargo-M", "prime_rc": [0, 0], "warm_med_ms": 4.97, "over_floor_ms": 3.88, "spans_us": {"cache_state_dir": 268, "cache_manifest": 2052, "cache_key": 258, "cache_lookup": 576, "hermetic_cache_hit": 3161}}
+{"repo": "go-M", "prime_rc": [0, 0], "warm_med_ms": 4.98, "over_floor_ms": 3.89, "spans_us": {"cache_state_dir": 233, "cache_manifest": 2024, "cache_key": 197, "cache_lookup": 653, "hermetic_cache_hit": 3114}}
+{"repo": "pytest-M", "prime_rc": [0, 0], "warm_med_ms": 4.94, "over_floor_ms": 3.85, "spans_us": {"cache_state_dir": 258, "cache_manifest": 1798, "cache_key": 312, "cache_lookup": 565, "hermetic_cache_hit": 2947}}
+{"repo": "vitest-M", "prime_rc": [0, 0], "warm_med_ms": 4.93, "over_floor_ms": 3.84, "spans_us": {"cache_state_dir": 156, "cache_manifest": 1736, "cache_key": 219, "cache_lookup": 579, "hermetic_cache_hit": 2696}}
+{"repo": "cargo-L", "prime_rc": [0, 0], "warm_med_ms": 5.8, "over_floor_ms": 4.71, "spans_us": {"cache_state_dir": 163, "cache_manifest": 2674, "cache_key": 230, "cache_lookup": 401, "hermetic_cache_hit": 3476}}
+{"repo": "go-L", "prime_rc": [0, 0], "warm_med_ms": 5.1, "over_floor_ms": 4.01, "spans_us": {"cache_state_dir": 274, "cache_manifest": 2468, "cache_key": 147, "cache_lookup": 406, "hermetic_cache_hit": 3302}}
+{"repo": "pytest-L", "prime_rc": [0, 0], "warm_med_ms": 5.31, "over_floor_ms": 4.22, "spans_us": {"cache_state_dir": 216, "cache_manifest": 2275, "cache_key": 342, "cache_lookup": 613, "hermetic_cache_hit": 3452}}
+{"repo": "vitest-L", "prime_rc": [0, 0], "warm_med_ms": 5.11, "over_floor_ms": 4.02, "spans_us": {"cache_state_dir": 280, "cache_manifest": 2260, "cache_key": 233, "cache_lookup": 678, "hermetic_cache_hit": 3456}}

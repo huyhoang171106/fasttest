@@ -280,6 +280,24 @@ pub struct Store {
     recovery: Mutex<Vec<RunId>>,
 }
 
+impl Drop for Store {
+    /// The last connection to close checkpoints and deletes the WAL
+    /// under an EXCLUSIVE lock on state.db. With fsyncs on, a loaded
+    /// disk stalls that for seconds (measured: >5 s in
+    /// `jbd2_log_wait_commit`) and every reader and writer of the dir
+    /// times out behind it. state.db is an index rebuilt from
+    /// `runs/*/meta.json` when torn (corruption recovery, reindex),
+    /// so the close checkpoint runs without fsync.
+    fn drop(&mut self) {
+        if self.read_only {
+            return;
+        }
+        if let Ok(conn) = self.conn.get_mut() {
+            let _ = conn.execute_batch("PRAGMA synchronous = OFF;");
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Writer,
@@ -1389,6 +1407,9 @@ fn check_pragma_name(name: &str) -> Result<()> {
 
 fn open_readonly(db_path: &Path) -> Result<Connection> {
     let conn = Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    // Before the first read: peek_user_version's fallback reads
+    // through this connection while a writer may hold the DB.
+    conn.busy_timeout(std::time::Duration::from_millis(BUSY_TIMEOUT_MS))?;
     Ok(conn)
 }
 
@@ -1406,16 +1427,52 @@ fn peek_user_version(db_path: &Path) -> Result<i32> {
         }
     }
     let conn = open_readonly(db_path)?;
-    crate::migrate::user_version(&conn)
+    retry_busy(|| crate::migrate::user_version(&conn))
+}
+
+/// Retry `f` while SQLite reports BUSY/LOCKED, for up to the busy
+/// timeout. Opening a DB that another process is creating (first
+/// write, WAL switch, WAL-index init) returns SQLITE_BUSY without
+/// calling the busy handler, so `busy_timeout` alone does not cover
+/// the opener's first statements.
+/// SQLite busy wait (ADR-032): fsync stalls on a saturated disk were
+/// measured above 5 s, so the wait outlasts them; uncontended opens
+/// never wait.
+const BUSY_TIMEOUT_MS: u64 = 30_000;
+
+fn retry_busy<T>(mut f: impl FnMut() -> Result<T>) -> Result<T> {
+    use rusqlite::ffi::ErrorCode;
+    let give_up = std::time::Instant::now() + std::time::Duration::from_millis(BUSY_TIMEOUT_MS);
+    loop {
+        match f() {
+            Err(StoreError::Sqlite(rusqlite::Error::SqliteFailure(ffi, _)))
+                if matches!(
+                    ffi.code,
+                    ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked
+                ) && std::time::Instant::now() < give_up =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            other => return other,
+        }
+    }
 }
 
 fn set_writer_pragmas(conn: &Connection) -> Result<()> {
     // busy_timeout first: a concurrent opener may already hold a
     // write transaction (migration), and journal_mode needs it.
-    conn.busy_timeout(std::time::Duration::from_millis(5000))?;
-    let mode: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
+    conn.busy_timeout(std::time::Duration::from_millis(BUSY_TIMEOUT_MS))?;
+    let mode: String = retry_busy(|| Ok(conn.query_row("PRAGMA journal_mode", [], |r| r.get(0))?))?;
     if !mode.eq_ignore_ascii_case("wal") {
-        let _: String = conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
+        // Same stall as the close checkpoint (see `Drop for Store`):
+        // switching a rollback-mode DB to
+        // WAL is a rollback commit (journal + db + dir fsync) under
+        // EXCLUSIVE. Nothing durable exists yet (migrations run
+        // after, in WAL), and a torn header reads as corruption and
+        // is rebuilt from runs/*/meta.json, so skip those fsyncs.
+        conn.execute_batch("PRAGMA synchronous = OFF;")?;
+        let _: String =
+            retry_busy(|| Ok(conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?))?;
     }
     conn.execute_batch(
         "PRAGMA synchronous = NORMAL;\
@@ -1425,10 +1482,9 @@ fn set_writer_pragmas(conn: &Connection) -> Result<()> {
 }
 
 fn set_reader_pragmas(conn: &Connection) -> Result<()> {
-    conn.execute_batch(
-        "PRAGMA busy_timeout = 5000;\
-         PRAGMA foreign_keys = ON;",
-    )?;
+    conn.execute_batch(&format!(
+        "PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}; PRAGMA foreign_keys = ON;"
+    ))?;
     Ok(())
 }
 

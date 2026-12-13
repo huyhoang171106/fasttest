@@ -1,0 +1,69 @@
+[
+ {
+  "id": "mb_hugo",
+  "repo": "hugo",
+  "eco": "go",
+  "bare_cmd": [
+   "go",
+   "test",
+   "-v",
+   "./common/paths/",
+   "./helpers/"
+  ],
+  "target_files": [
+   "common/paths/path.go",
+   "common/paths/url.go"
+  ],
+  "mutations": [
+   {
+    "file": "common/paths/path.go",
+    "old": "wasHyphen = r == '-'",
+    "new": "wasHyphen = r == '_'"
+   },
+   {
+    "file": "common/paths/path.go",
+    "old": "if len(dir) > 1 && dir[len(dir)-1] == '/' {",
+    "new": "if len(dir) > 0 && dir[len(dir)-1] == '/' {"
+   },
+   {
+    "file": "common/paths/url.go",
+    "old": "if newPath != \"/\" && strings.HasSuffix(relativePath, \"/\") {",
+    "new": "if newPath != \"/\" && strings.HasSuffix(newPath, \"/\") {"
+   }
+  ],
+  "bare_cmd_str": "go test -v ./common/paths/ ./helpers/",
+  "prompt": "There are several bugs in this repository causing tests in `common/paths` to fail. Run the test suite, find every root cause in the source code (do not modify tests), fix them all, and verify the tests pass."
+ },
+ {
+  "id": "mb_immer",
+  "repo": "immer",
+  "eco": "vitest",
+  "bare_cmd": [
+   "npx",
+   "vitest",
+   "run"
+  ],
+  "target_files": [
+   "src/utils/common.ts"
+  ],
+  "mutations": [
+   {
+    "file": "src/utils/common.ts",
+    "old": "return x !== 0 || 1 / x === 1 / y",
+    "new": "return x !== 0 && 1 / x === 1 / y"
+   },
+   {
+    "file": "src/utils/common.ts",
+    "old": "\t\t(typeof value === \"object\" || typeof value === \"function\")\n\t)\n\t\tfreeze(value, true)",
+    "new": "\t\ttypeof value === \"function\"\n\t)\n\t\tfreeze(value, true)"
+   },
+   {
+    "file": "src/utils/common.ts",
+    "old": "\t\tisMap(value) ||\n\t\tisSet(value)\n\t)",
+    "new": "\t\tisMap(value)\n\t)"
+   }
+  ],
+  "bare_cmd_str": "npx vitest run",
+  "prompt": "There are several bugs in this repository causing tests in `src` to fail. Run the test suite, find every root cause in the source code (do not modify tests), fix them all, and verify the tests pass."
+ }
+]

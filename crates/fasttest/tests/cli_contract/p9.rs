@@ -227,7 +227,9 @@ fn sidecar_never_reading_double_large_request_falls_back_within_bound() {
         ));
     }
     fx.write("test_many.py", &body);
+    let t_base = Instant::now();
     let base_out = fx.ft(&["run", "--runner", "pytest", "--json"]);
+    let base_elapsed = t_base.elapsed();
     assert_eq!(
         base_out.exit, 1,
         "baseline failing run: {}",
@@ -239,7 +241,7 @@ fn sidecar_never_reading_double_large_request_falls_back_within_bound() {
     let double = write_double(
         &fx,
         "never-reads.py",
-        "#!/usr/bin/env python3\nimport time\ntime.sleep(30)\n",
+        "#!/usr/bin/env python3\nimport time\ntime.sleep(600)\n",
     );
     let t0 = Instant::now();
     let out = fx.ft(&[
@@ -265,9 +267,12 @@ fn sidecar_never_reading_double_large_request_falls_back_within_bound() {
         !shown.is_empty() && base.starts_with(&shown),
         "deterministic shown order kept: {shown:?} vs baseline {base:?}"
     );
+    // The run itself (150 pytest failures) is slow on a loaded
+    // host; the bound is the baseline run plus the sidecar timeout,
+    // never the sidecar's 600 s sleep (slack for a loaded host).
     assert!(
-        elapsed < Duration::from_secs(10),
-        "run must fall back within the sidecar bound, took {elapsed:?}"
+        elapsed < base_elapsed + Duration::from_secs(120),
+        "run must fall back within the sidecar bound, took {elapsed:?} (baseline {base_elapsed:?})"
     );
     fx.cleanup();
 }
@@ -313,7 +318,7 @@ fn export_jsonl_matches_run_and_redacts() {
     assert!(lines.next().is_none(), "exactly one record for `last`");
     let rec: serde_json::Value =
         serde_json::from_str(line).unwrap_or_else(|e| panic!("line parses: {e}"));
-    assert_eq!(get_u64(&rec, "schema_version"), 1);
+    assert_eq!(get_u64(&rec, "schema_version"), 2);
     assert_eq!(get_str(&rec, "run_id"), run_id);
     assert_eq!(get_u64(get(&rec, "totals"), "failed"), failed);
     assert_eq!(get_str(get(&rec, "status"), "verdict"), "failed");

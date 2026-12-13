@@ -11,31 +11,6 @@
       },
       "frames": [],
       "kind": "test_failure",
-      "message": "src/gen.py:0:1: error: failure number 0",
-      "origin": "test",
-      "raw_span": {
-        "end": 39,
-        "start": 0,
-        "stream": "stdout"
-      },
-      "site": {
-        "col": null,
-        "file": "src/gen.py:0",
-        "line": 1,
-        "symbol": null
-      },
-      "test": null
-    },
-    {
-      "error_type": null,
-      "evidence": {
-        "frames": "heuristic",
-        "location": "heuristic",
-        "message": "heuristic",
-        "outcome": "heuristic"
-      },
-      "frames": [],
-      "kind": "test_failure",
       "message": "src/gen.py:1:1: error: failure number 1",
       "origin": "test",
       "raw_span": {
@@ -29999,6 +29974,26 @@
         "line": 1199,
         "symbol": null
       },
+      "test": null
+    },
+    {
+      "error_type": null,
+      "evidence": {
+        "frames": "heuristic",
+        "location": "heuristic",
+        "message": "heuristic",
+        "outcome": "heuristic"
+      },
+      "frames": [],
+      "kind": "test_failure",
+      "message": "src/gen.py:0:1: error: failure number 0",
+      "origin": "test",
+      "raw_span": {
+        "end": 39,
+        "start": 0,
+        "stream": "stdout"
+      },
+      "site": null,
       "test": null
     }
   ],

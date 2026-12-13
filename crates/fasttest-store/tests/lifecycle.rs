@@ -130,7 +130,7 @@ fn begin_run_inserts_running_row_and_run_dir_before_spawn() {
     // meta.json is the running record (reindex basis).
     let meta = must(store.meta(&run_id), "meta").unwrap_or_else(|| panic!("meta missing"));
     assert_eq!(meta.run_id, run_id);
-    assert_eq!(meta.schema_version, 1);
+    assert_eq!(meta.schema_version, 2);
     assert!(matches!(meta.status, fasttest_store::MetaStatus::Running));
     assert_eq!(meta.argv, vec!["cargo", "test"]);
 }
@@ -265,12 +265,14 @@ fn rebuild_status_round_trips_every_derive_outcome() {
             candidate_verdict: Verdict::PassedWithFlaky,
             flaky_pass: true,
             allow_empty: false,
+            scoped_pass: false,
             ..base.clone()
         },
         DeriveInput {
             candidate_verdict: Verdict::PassedWithFlaky,
             flaky_pass: true,
             allow_empty: false,
+            scoped_pass: false,
             exit_agreement: ExitAgreement::Unknown,
             ..base.clone()
         },

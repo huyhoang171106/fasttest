@@ -123,7 +123,9 @@ fn isolate_cgroup_timeout_kills_escapee() {
         "--isolate",
         "cgroup",
         "--timeout",
-        "5s",
+        // pytest start plus the escapee spawn must fit inside the
+        // timeout on a loaded host; the test sleeps 60 s regardless.
+        "20s",
         "--json",
         "--",
         "-k",

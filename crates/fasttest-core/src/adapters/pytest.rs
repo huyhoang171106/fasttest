@@ -19,7 +19,7 @@
 use std::io::Read;
 
 use crate::adapters::common::parsed_evidence;
-use crate::adapters::junit::{JunitCtx, parse_junit};
+use crate::adapters::junit::{JunitCtx, parse_junit, python_crash_site};
 use crate::adapters::{
     ExitInfo, ExitPolicy, ParseCtx, ParseResult, ParsedFacts, TestOutcomeRecord, TestTotals,
     cap_message, min_evidence_of, push_warning, read_stream_bounded, split_lines_lossy,
@@ -112,6 +112,43 @@ pub fn nodeid_of(id: &TestId) -> String {
     parts.join("::")
 }
 
+/// pytest's own test-level total from the final terminal summary
+/// (`== 4 failed, 1 passed, 2 subtests passed in 0.02s ==`), minus
+/// one per `SUBFAILED` line (a failing subtest is also counted in
+/// `failed`). Subtest counts are excluded. `None` without a summary.
+pub fn terminal_test_total<'a>(lines: impl Iterator<Item = &'a str>) -> Option<u64> {
+    let mut subfailed = 0u64;
+    let mut summary: Option<&str> = None;
+    for line in lines {
+        let t = line.trim();
+        if t.starts_with("SUBFAILED") {
+            subfailed += 1;
+        }
+        if t.starts_with('=') && t.ends_with('=') && t.contains(" in ") {
+            summary = Some(t);
+        }
+    }
+    let words: Vec<&str> = summary?
+        .split(|c: char| c == ',' || c == '=' || c.is_whitespace())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let mut total = 0u64;
+    let mut seen = false;
+    // `2 subtests passed` never matches: the word after the number
+    // is `subtests`, not an outcome.
+    for w in words.windows(2) {
+        let counted = matches!(
+            w[1],
+            "passed" | "failed" | "error" | "errors" | "skipped" | "xfailed" | "xpassed"
+        );
+        if counted && let Ok(n) = w[0].parse::<u64>() {
+            total += n;
+            seen = true;
+        }
+    }
+    seen.then(|| total.saturating_sub(subfailed))
+}
+
 /// Files with an `ERROR collecting <file>` text line.
 fn collection_files(lines: &[(String, u64, u64)], out: &mut Vec<String>) {
     for (line, _, _) in lines {
@@ -195,7 +232,19 @@ impl crate::adapters::Parser for PytestParser {
             let mut jctx = JunitCtx::new(Ecosystem::Python);
             jctx.line_zero_based = true;
             jctx.root = &ctx.root;
-            let res = parse_junit(&art.bytes, &jctx);
+            let mut res = parse_junit(&art.bytes, &jctx);
+            // pytest >= 9 subtests inflate the declared totals with
+            // no testcase elements. The terminal summary's
+            // test-level total is an independent exact authority:
+            // when it equals the parsed testcases, nothing was lost.
+            if res.count_mismatch_only
+                && terminal_test_total(out_lines.iter().map(|(l, _, _)| l.as_str()))
+                    == Some(res.records.len() as u64)
+            {
+                res.incomplete = false;
+                res.diagnostics
+                    .retain(|d| d.error_type.as_deref() != Some("junit_parse_error"));
+            }
             outcomes = res.records;
             diagnostics = res.diagnostics;
             nameless_ignored = res.nameless_ignored;
@@ -919,8 +968,219 @@ fn text_fallback(
         }
     }
 
-    // A bare site for summary failures is unknown in text mode;
-    // keep `site: None` (fingerprint falls back to scope+origin).
+    // FAILURES/ERRORS blocks carry the same longrepr JUnit puts in
+    // `<failure>`: give summary failures their body and crash site,
+    // and turn blocks with no summary line (no `-r`) into failures.
+    let mut sections = failure_sections(out_lines, RawStream::Stdout);
+    sections.extend(failure_sections(err_lines, RawStream::Stderr));
+    let mut used = vec![false; sections.len()];
+    for d in diagnostics.iter_mut().filter(|d| d.origin == Origin::Test) {
+        let Some(test) = &d.test else { continue };
+        if let Some(i) =
+            (0..sections.len()).find(|&i| !used[i] && section_matches(&sections[i].header, test))
+        {
+            used[i] = true;
+            apply_section(d, &sections[i]);
+        }
+    }
+    for (sec, _) in sections.iter().zip(&used).filter(|(_, u)| !**u) {
+        if let Some(file) = sec.header.strip_prefix("ERROR collecting ") {
+            let file = file.trim();
+            if diagnostics
+                .iter()
+                .any(|d| d.origin == Origin::Collection && d.error_type.as_deref() == Some(file))
+            {
+                continue;
+            }
+            let mut d = Diagnostic {
+                origin: Origin::Collection,
+                kind: DiagKind::CollectionError,
+                test: None,
+                error_type: Some(file.to_owned()),
+                message: String::new(),
+                site: None,
+                frames: Vec::new(),
+                raw_span: None,
+                evidence: parsed_evidence(),
+            };
+            apply_section(&mut d, sec);
+            d.error_type = Some(file.to_owned());
+            diagnostics.push(d);
+            continue;
+        }
+        let (errored, name) = match sec
+            .header
+            .strip_prefix("ERROR at setup of ")
+            .or_else(|| sec.header.strip_prefix("ERROR at teardown of "))
+        {
+            Some(rest) => (true, rest.trim()),
+            None => (false, sec.header.as_str()),
+        };
+        let Some(test) = section_test(name, &sec.body) else {
+            continue;
+        };
+        let outcome = if errored {
+            Outcome::Errored
+        } else {
+            Outcome::Failed
+        };
+        outcomes.push(TestOutcomeRecord {
+            test: test.clone(),
+            outcome,
+            duration_ms: None,
+        });
+        let mut d = Diagnostic {
+            origin: Origin::Test,
+            kind: if errored {
+                DiagKind::TestError
+            } else {
+                DiagKind::TestFailure
+            },
+            test: Some(test),
+            error_type: None,
+            message: String::new(),
+            site: None,
+            frames: Vec::new(),
+            raw_span: None,
+            evidence: parsed_evidence(),
+        };
+        apply_section(&mut d, sec);
+        diagnostics.push(d);
+    }
+}
+
+/// One `____ name ____` block of pytest's FAILURES/ERRORS sections.
+struct FailureSection {
+    header: String,
+    body: String,
+    start: u64,
+    end: u64,
+    stream: RawStream,
+}
+
+/// pytest prints FAILURES/ERRORS whatever `-r` says. A block body is
+/// the traceback up to its `Captured ...` output (JUnit keeps that in
+/// system-out, not in the failure text).
+fn failure_sections(lines: &[(String, u64, u64)], stream: RawStream) -> Vec<FailureSection> {
+    let mut out = Vec::new();
+    let mut in_section = false;
+    let mut capturing = false;
+    let mut cur: Option<FailureSection> = None;
+    for (line, start, end) in lines {
+        let t = line.trim_end();
+        if t.starts_with("====") {
+            out.extend(cur.take());
+            let title = t.trim_matches('=').trim();
+            in_section = title == "FAILURES" || title == "ERRORS";
+            continue;
+        }
+        if !in_section {
+            continue;
+        }
+        if t.len() > 4 && t.starts_with("__") && t.ends_with("__") {
+            let header = t.trim_matches('_').trim();
+            if !header.is_empty() {
+                out.extend(cur.take());
+                capturing = false;
+                cur = Some(FailureSection {
+                    header: header.to_owned(),
+                    body: String::new(),
+                    start: *start,
+                    end: *end,
+                    stream,
+                });
+                continue;
+            }
+        }
+        if t.starts_with("---") && t.contains(" Captured ") {
+            capturing = true;
+        }
+        if let Some(s) = cur.as_mut().filter(|_| !capturing) {
+            s.body.push_str(t);
+            s.body.push('\n');
+            s.end = *end;
+        }
+    }
+    out.extend(cur);
+    out
+}
+
+/// `name[params]`, `Class.name[params]` or `Outer.Inner.name` against a
+/// test id; the header never carries the file.
+fn section_matches(header: &str, test: &TestId) -> bool {
+    let header = header
+        .strip_prefix("ERROR at setup of ")
+        .or_else(|| header.strip_prefix("ERROR at teardown of "))
+        .unwrap_or(header)
+        .trim();
+    let leaf = if test.params.is_empty() {
+        test.name.clone()
+    } else {
+        format!("{}[{}]", test.name, test.params)
+    };
+    let mut full = test.suite.join(".");
+    if !full.is_empty() {
+        full.push('.');
+    }
+    full.push_str(&leaf);
+    header == full || (test.suite.is_empty() && header == leaf)
+}
+
+/// TestId for a block with no summary line: suite/name/params from the
+/// header, file from the first repo-relative frame (the test's own).
+fn section_test(header: &str, body: &str) -> Option<TestId> {
+    let (head, params) = match (header.find('['), header.ends_with(']')) {
+        (Some(open), true) => (
+            &header[..open],
+            header[open + 1..header.len() - 1].to_owned(),
+        ),
+        _ => (header, String::new()),
+    };
+    if head.is_empty() || head.contains(' ') {
+        return None;
+    }
+    let mut parts: Vec<String> = head.split('.').map(ToOwned::to_owned).collect();
+    let name = parts.pop()?;
+    let file = body
+        .lines()
+        .find_map(|l| {
+            let (file, rest) = l.trim().split_once(".py:")?;
+            let num = rest.split(':').next()?;
+            (num.parse::<u32>().is_ok()
+                && !file.is_empty()
+                && !file.starts_with('/')
+                && !file.contains(' '))
+            .then(|| format!("{file}.py"))
+        })
+        .unwrap_or_default();
+    Some(TestId {
+        ecosystem: Ecosystem::Python,
+        file,
+        suite: parts,
+        name,
+        params,
+    })
+}
+
+fn apply_section(d: &mut Diagnostic, sec: &FailureSection) {
+    let body = sec.body.trim();
+    if body.is_empty() {
+        return;
+    }
+    let root_err = body
+        .lines()
+        .find_map(|l| l.trim_start().strip_prefix("E ").map(str::trim))
+        .filter(|s| !s.is_empty());
+    if d.error_type.is_none() {
+        d.error_type = root_err.and_then(derive_error_type);
+    }
+    d.message = cap_message(body.to_owned());
+    d.site = python_crash_site(body).or_else(|| d.site.take());
+    d.raw_span = Some(RawSpan {
+        stream: sec.stream,
+        start: sec.start,
+        end: sec.end,
+    });
 }
 
 #[cfg(test)]
@@ -1111,5 +1371,97 @@ E   ModuleNotFoundError: No module named 'simplejson'\n";
         };
         assert_eq!(site.file, "tests/base.py");
         assert_eq!(site.line, 10);
+    }
+
+    /// BugsInPy-style log: pytest 3.x without `-r`, no junit. The
+    /// FAILURES block is the only failure evidence (regression: it
+    /// used to parse as "nonzero exit without parsed failures").
+    #[test]
+    fn failures_section_without_summary_yields_failure_with_crash_site() {
+        let p = PytestParser;
+        let stdout =
+            b"============================= test session starts ==============================\n\
+collected 2 items\n\
+\n\
+tests/test_calc.py F.                                                     [100%]\n\
+\n\
+=================================== FAILURES ===================================\n\
+_____________________________ TestCalc.test_add[1-2] _____________________________\n\
+\n\
+self = <tests.test_calc.TestCalc object at 0x7f>\n\
+\n\
+    def test_add(self):\n\
+>       assert add(1, 2) == 3\n\
+\n\
+tests/test_calc.py:7: \n\
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\
+\n\
+    def add(a, b):\n\
+>       raise ValueError(\"bad operand\")\n\
+E       ValueError: bad operand\n\
+\n\
+calc/core.py:3: ValueError\n\
+----------------------------- Captured stdout call -----------------------------\n\
+noise\n\
+====================== 1 failed, 1 passed in 0.05 seconds ======================\n";
+        let mut so = std::io::Cursor::new(stdout.to_vec());
+        let mut se = std::io::Cursor::new(Vec::new());
+        let r = p.parse(&mut so, &mut se, &ctx(ExitInfo::Code(1)));
+        assert_eq!(r.candidate_verdict, Verdict::Failed, "{r:?}");
+        assert_eq!(r.diagnostics.len(), 1, "{r:?}");
+        let d = &r.diagnostics[0];
+        let t = d.test.as_ref().map(|t| {
+            (
+                t.file.as_str(),
+                t.suite.clone(),
+                t.name.as_str(),
+                t.params.as_str(),
+            )
+        });
+        assert_eq!(
+            t,
+            Some((
+                "tests/test_calc.py",
+                vec!["TestCalc".to_owned()],
+                "test_add",
+                "1-2"
+            ))
+        );
+        assert_eq!(d.error_type.as_deref(), Some("ValueError"));
+        assert!(
+            d.message.contains("E       ValueError: bad operand"),
+            "{}",
+            d.message
+        );
+        assert!(!d.message.contains("noise"), "{}", d.message);
+        let site = d.site.as_ref().map(|s| (s.file.as_str(), s.line));
+        assert_eq!(site, Some(("calc/core.py", 3)));
+    }
+
+    /// With `-rfE` the summary line owns the identity; the FAILURES
+    /// block only fills in body and site (no duplicate diagnostic).
+    #[test]
+    fn failures_section_enriches_summary_failure() {
+        let p = PytestParser;
+        let stdout =
+            b"=================================== FAILURES ===================================\n\
+__________________________________ test_div __________________________________\n\
+\n\
+    def test_div():\n\
+>       assert div(4, 2) == 3\n\
+E       assert 2 == 3\n\
+\n\
+tests/test_m.py:9: AssertionError\n\
+=========================== short test summary info ============================\n\
+FAILED tests/test_m.py::test_div - assert 2 == 3\n\
+============================== 1 failed in 0.01s ===============================\n";
+        let mut so = std::io::Cursor::new(stdout.to_vec());
+        let mut se = std::io::Cursor::new(Vec::new());
+        let r = p.parse(&mut so, &mut se, &ctx(ExitInfo::Code(1)));
+        assert_eq!(r.diagnostics.len(), 1, "{r:?}");
+        let d = &r.diagnostics[0];
+        assert!(d.message.contains("def test_div"), "{}", d.message);
+        let site = d.site.as_ref().map(|s| (s.file.as_str(), s.line));
+        assert_eq!(site, Some(("tests/test_m.py", 9)));
     }
 }

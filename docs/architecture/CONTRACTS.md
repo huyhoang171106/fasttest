@@ -1,4 +1,4 @@
-# fasttest Public Contracts (schema_version 1)
+# fasttest Public Contracts (schema_version 2)
 
 This file is the single source of truth for every externally observable interface. Golden tests in `tests/contract/` assert every example here.
 
@@ -13,7 +13,7 @@ Adding an optional field is not a breaking change.
 
 ```
 fasttest run     [--runner <fw>] [--suite <name>] [--affected [--base <run>]] [--strategy failed-first]
-                 [--select=coverage] [RUNTIME] [--allow-unverified] [--plugin] [--explain] [--json] [-- <runner args>]
+                 [--select=coverage] [RUNTIME] [--allow-unverified] [--plugin] [--explain] [--no-cache] [--json] [-- <runner args>]
 fasttest verify  [--runner <fw>] [--suite <name>] [RUNTIME] [--no-doctests] [--json] [-- <runner args>]
                  # full scope; exits 0 only if verified; never loads plugins
   RUNTIME = [--timeout <dur>] [--idle-timeout <dur>] [--summary-max-bytes N] [--max-raw-bytes <size>]
@@ -48,6 +48,7 @@ fasttest mcp
   resolves a git ref: no `git rev-parse`, no `git diff`, nothing written in
   `.git/`. An unknown run reference is a usage error (exit 2). The MCP
   `base` inputs (`run_tests`, `plan_tests`) have the same meaning.
+- **Runner aliases** (ADR-030): `fasttest <runner word> ...` equals `fasttest run -- <runner word> ...`; on `run`/`verify` a first positional runner word starts the runner args. Additive: `schema_version` unchanged.
 - **`verify --suite`** combined with trailing `-- <runner args>` is a usage
   error (exit 2), matching MCP `run_tests{verify:true}` (R4-G3).
 - **`--select=coverage`** (`run`/`plan` only; rejected on `verify`, and with
@@ -56,6 +57,7 @@ fasttest mcp
   `status.scope.reasons` include `coverage_tier_deferred`, and no coverage
   map is read. It is never the default and no config key enables it.
   Additive optional flag: `schema_version` unchanged.
+- **Hermetic cache** (ADR-034): on by default for `run` (not `verify`, `--affected`, `--select=coverage` or `--base`). A passing run whose key (tree manifest, lockfiles and install markers, toolchain identity, installed Python packages, every env var, runner args) matches a stored pass replays it. Runs reading inputs the key cannot see (Cargo path dependencies or Go `replace` outside the root, an enclosing `go.work`, JS without an install marker, Python without any site-packages dir) bypass it. Opt out with `--no-cache` (run only, CLI) or `FASTTEST_CACHE=0`. Additive optional flag: `schema_version` unchanged.
 - **`--isolate=cgroup`** (`run`/`verify` RUNTIME only; never MCP, no config
   key) is the opt-in P8 strong isolation (ADR-025): Linux-only, the child
   runs under `systemd-run --user --scope` with `MemoryMax`/`CPUQuota`
@@ -85,14 +87,14 @@ fasttest mcp
 ### Exit codes (ADR-008)
 | Code | Meaning |
 |---|---|
-| 0 | Verified pass (V1). |
+| 0 | Verified pass (V1), or a scoped pass: an explicitly filtered `run` that passed with every non-scope V1 conjunct (`verified: false`, ADR-031). |
 | 1 | Failures: tests, build or lint errors, a crash, `PassedWithFlaky` (default; with `--flaky pass` it exits 0), or exit/parse contradiction. `PassedWithFlaky` is never `verified` (R4-G4/G6). |
 | 2 | Usage or config error. |
 | 3 | Infra error: spawn failed, runner aborted, collection error with no results. |
 | 4 | Timeout, interrupt, or output limit. |
 | 5 | Unverifiable: unparsed, zero tests, or missing artifact. |
 | 6 | fasttest internal error. Raw output is preserved. |
-| 7 | Unverified pass: a passing `affected`, `rerun`, `filtered` or `wrap` run, or heuristic evidence. |
+| 7 | Unverified pass: a passing `affected`, `rerun`, `verify`-filtered or `wrap` run, or heuristic evidence. |
 
 - **Precedence:** `2 > 6 > 3 > 4 > 1 > 5 > 7 > 0`.
 - **Read-only commands** (`failures`, `detail`, `raw`, `history`, `plan`) exit with one of 0, 2, 3 or 6; see the error table in §2.
@@ -103,7 +105,7 @@ fasttest mcp
 
 ### Envelope
 ```json
-{ "schema_version": 1, "command": "run", "run_id": "01JF8Z…",
+{ "schema_version": 2, "command": "run", "run_id": "01JF8Z…",
   "status": { "phase": "done", "verdict": "failed", "scope": {"kind":"affected","reasons":["…"]}, "verified": false, "exit_code": 1 },
   "data": { … }, "warnings": [ {"code":"orphans_killed","count":2} ], "next": [{"command":"failures","args":{}}] }
 ```
@@ -115,7 +117,7 @@ plus `args`; raw strings are forbidden (R4-C5/G7, ADR-012/022).
 Error envelope (every response carries the envelope fields; `run_id` and
 `status` are `null` and `next` is `[]` when not applicable, R4-C9/G8):
 ```json
-{ "schema_version": 1, "command": "detail", "run_id": null, "status": null, "next": [],
+{ "schema_version": 2, "command": "detail", "run_id": null, "status": null, "next": [],
   "error": { "code": "group_not_found", "message": "…", "hint": "fasttest failures last" } }
 ```
 
@@ -138,7 +140,7 @@ Warning codes:
 ### `run` / `verify` / `rerun` (default budget 4096 bytes, measured exactly)
 ```json
 {
-  "schema_version": 1, "command": "run", "run_id": "01JF8Z3K…",
+  "schema_version": 2, "command": "run", "run_id": "01JF8Z3K…",
   "status": { "phase": "done", "verdict": "failed", "scope": {"kind":"affected","tier":"native",
               "reasons":["2 changed files mapped by vitest related"]}, "verified": false, "exit_code": 1 },
   "data": {

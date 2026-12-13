@@ -37,7 +37,9 @@ def bare_cmd(eco, repo_dir):
     if eco == "cargo":
         return ["cargo", "test", "--workspace"]
     if eco == "pytest":
-        return ["pytest", "-q"]
+        # `python -m pytest` puts the repo root on sys.path, as fasttest does;
+        # bare `pytest` fails collection on these fixtures (exit 2).
+        return ["python3", "-m", "pytest", "-q"]
     if eco == "go":
         return ["go", "test", "-count=1", "./..."]
     if eco == "vitest":
@@ -85,11 +87,16 @@ def touch_core(eco, repo_dir, idx):
         p.write_text(base + marker + (f"// {idx}\n" if eco != "pytest" else f"# {idx}\n"))
 
 
-def bench_repo(repo_name, eco, repo_dir, arms, n_iters, out_f, scenarios):
+def bench_repo(repo_name, eco, repo_dir, arms, n_iters, out_f, scenarios, isolate=False):
     with tempfile.TemporaryDirectory(prefix=f"ft-wall-{repo_name}-") as tmp:
         tmp_path = pathlib.Path(tmp)
-        work_dir = tmp_path / "repo"
-        shutil.copytree(repo_dir, work_dir, symlinks=True)
+        # --isolate-arms: one copy per arm, so no arm reuses build
+        # output (e.g. cargo target/) another arm just produced.
+        names = list(arms) if isolate else ["repo"]
+        work_dirs = {n: tmp_path / f"repo-{n}" for n in names}
+        for d in work_dirs.values():
+            shutil.copytree(repo_dir, d, symlinks=True)
+        dir_of = lambda arm: work_dirs[arm if isolate else "repo"]
 
         state_dirs = {
             arm: str(tmp_path / f"state-{arm}")
@@ -100,12 +107,20 @@ def bench_repo(repo_name, eco, repo_dir, arms, n_iters, out_f, scenarios):
         for scenario in scenarios:
             for i in range(n_iters + 1):
                 is_warmup = (i == 0)
-                if scenario == "edit_leaf":
-                    touch_leaf(eco, work_dir, i)
-                elif scenario == "edit_core":
-                    touch_core(eco, work_dir, i)
+                for work_dir in work_dirs.values():
+                    if scenario == "edit_leaf":
+                        touch_leaf(eco, work_dir, i)
+                    elif scenario == "edit_core":
+                        touch_core(eco, work_dir, i)
 
-                for arm, arm_bin in arms.items():
+                order = list(arms.items())
+                if isolate:
+                    # Rotate so no arm always runs right after another
+                    # arm's heavy build (writeback stalls on a busy disk).
+                    k = i % len(order)
+                    order = order[k:] + order[:k]
+                for arm, arm_bin in order:
+                    work_dir = dir_of(arm)
                     if arm == "bare":
                         cmd = bare_cmd(eco, work_dir)
                     elif arm == "bare_nextest":
@@ -147,6 +162,8 @@ def main():
     ap.add_argument("--ecos", nargs="+", default=["cargo", "pytest", "go"])
     ap.add_argument("--scenarios", nargs="+", default=["warm_nochange", "edit_leaf", "edit_core"])
     ap.add_argument("--out", required=True)
+    ap.add_argument("--isolate-arms", action="store_true",
+                    help="Give each arm its own repo copy (no shared build output)")
     args = ap.parse_args()
 
     arms = {"bare": None, "fasttest_head": args.bin_head}
@@ -166,7 +183,7 @@ def main():
                     print(f"Skipping missing {rdir}", file=sys.stderr)
                     continue
                 print(f"Benchmarking {rname}...", file=sys.stderr)
-                bench_repo(rname, eco, rdir, arms, args.n, out_f, args.scenarios)
+                bench_repo(rname, eco, rdir, arms, args.n, out_f, args.scenarios, args.isolate_arms)
 
     print(f"Wrote {out_path}")
 

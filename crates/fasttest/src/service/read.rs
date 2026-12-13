@@ -53,7 +53,7 @@ pub struct ReadResult {
 }
 
 impl ReadResult {
-    fn new(data: serde_json::Value) -> Self {
+    pub(crate) fn new(data: serde_json::Value) -> Self {
         Self {
             data,
             run_id: None,
@@ -290,6 +290,15 @@ pub(crate) fn seen_before(metas: &[RunMeta], meta: &RunMeta, fp_stable: &str) ->
     })
 }
 
+/// `s` cut to its last `max` chars with a leading `…`.
+fn tail_chars(s: &str, max: usize) -> String {
+    let n = s.chars().count();
+    if n <= max {
+        return s.to_owned();
+    }
+    format!("…{}", s.chars().skip(n - (max - 1)).collect::<String>())
+}
+
 fn group_view(
     meta: &RunMeta,
     group: &fasttest_store::MetaGroup,
@@ -306,16 +315,18 @@ fn group_view(
         .filter(|o| o.fp_strict == group.group.fp_strict.as_str())
         .filter_map(|o| o.test.as_ref())
         .collect();
+    // ADR-036: the index keeps the meaningful tail of long labels
+    // (vitest describe chains run past 200 chars and cut a page to 3
+    // groups); `detail` carries the full label.
     let mut tests: Vec<String> = occ_tests
         .iter()
         .take(5)
-        .map(|t| redact_text(&test_label(t), cfg, secrets))
+        .map(|t| redact_text(&tail_chars(&test_label(t), 100), cfg, secrets))
         .collect();
     let hidden = occ_tests.len().saturating_sub(tests.len());
     if hidden > 0 {
         tests.push(format!("+{hidden}"));
     }
-    let snippet = snippet_value(meta, group, cfg, secrets);
     // ADR-011 annotations from the store (includes pruned runs'
     // group rows; falls back to the meta scan when the store
     // query fails). `new` comes from `history::is_new_group` — the
@@ -342,13 +353,21 @@ fn group_view(
         "flaky": is_flaky,
         "regression": is_regression,
         "error_type": rep.error_type.as_ref().map(|e| redact_text(e, cfg, secrets)),
-        "message": redact_text(truncate_bytes(&rep.message, 1024), cfg, secrets),
+        // ADR-035: the list is an index. One headline per group (pytest's
+        // `E` line, not the leading source dump) and no snippet, so a
+        // page holds many groups; `detail` carries the full message and
+        // the snippet.
+        "message": redact_text(
+            truncate_bytes(&super::render::headline_for_text(&rep.message), 300),
+            cfg,
+            secrets
+        ),
         "site": rep
             .site
             .as_ref()
             .map(|s| redact_text(&format!("{}:{}", s.file, s.line), cfg, secrets)),
         "tests": tests,
-        "snippet": snippet,
+        "snippet": serde_json::Value::Null,
         // Presentation cluster id over the ClusterKey (CONTRACTS §2):
         // parametrized siblings share one cluster and must render the
         // same id even though their `fp_stable` differs.
@@ -505,20 +524,48 @@ pub fn failures(
         }
     };
     let total = views.len();
-    // Page size bounded by the summary budget: the largest prefix
-    // of per-view sizes fitting the budget (at least one view).
+    // Page size: the largest prefix whose text rows fit the summary
+    // budget (at least one view). Agents read the text page, which
+    // folds same-cause groups into one row (ADR-036), so a folded
+    // group costs nothing; sizing by the JSON view (five test labels
+    // each) left text pages a few hundred bytes long. The JSON page
+    // keeps the 64 KiB cap.
+    let text_budget = budget.saturating_sub(256).max(1024);
     let mut page_size = 0usize;
-    let mut used = 0usize;
+    let (mut text_used, mut json_used) = (0usize, 0usize);
+    let mut rows: std::collections::HashSet<String> = std::collections::HashSet::new();
     for view in &views {
-        let size = serde_json::to_vec(view).map_or(0, |b| b.len());
-        if page_size > 0 && used + size > budget.saturating_sub(256).max(1024) {
+        let (key, row) = super::render::failures_text_row(view);
+        let text = if rows.contains(&key) { 0 } else { row };
+        let json = serde_json::to_vec(view).map_or(0, |b| b.len());
+        if page_size > 0 && (text_used + text > text_budget || json_used + json > 60 * 1024) {
             break;
         }
-        used += size;
+        rows.insert(key);
+        text_used += text;
+        json_used += json;
         page_size += 1;
     }
     if page_size == 0 {
         page_size = 1;
+    }
+    // Rows fold only within a page, and later pages fold less than the
+    // first, so shrink the size until every page fits the text budget.
+    let fits = |size: usize| {
+        views.chunks(size).all(|chunk| {
+            let mut keys = std::collections::HashSet::new();
+            let used: usize = chunk
+                .iter()
+                .map(|v| {
+                    let (key, row) = super::render::failures_text_row(v);
+                    if keys.insert(key) { row } else { 0 }
+                })
+                .sum();
+            chunk.len() == 1 || used <= text_budget
+        })
+    };
+    while page_size > 1 && !fits(page_size) {
+        page_size -= 1;
     }
     let start = page.saturating_sub(1).saturating_mul(page_size);
     let page_views: Vec<serde_json::Value> = if start >= total {
@@ -681,6 +728,11 @@ pub fn detail(
         "cluster_siblings": siblings,
         "regression": is_regression,
         "history": history,
+        "message": redact_text(
+            truncate_bytes(&group.group.representative.message, 4096),
+            cfg,
+            secrets
+        ),
         "snippet": snippet_value(&meta, group, cfg, secrets),
         "fingerprint_inputs": redact_value(&group.fp_inputs, cfg, secrets),
     }));
@@ -1320,13 +1372,7 @@ pub fn cancel(
         && let Some(pid) = row.supervisor_pid
         && pid > 0
     {
-        let sent = std::process::Command::new("kill")
-            .args(["-TERM", &pid.to_string()])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
+        let sent = u32::try_from(pid).is_ok_and(super::detached::signal_supervisor);
         if sent {
             result.data["cancelled"] = serde_json::Value::Bool(true);
             result.warnings.push("orphans_killed".to_owned());

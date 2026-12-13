@@ -8,6 +8,7 @@
 
 pub mod cache;
 pub mod detached;
+mod excerpt;
 pub mod history;
 mod plugin;
 pub mod profile;
@@ -237,6 +238,8 @@ pub struct RunRequest {
     pub flaky_pass: bool,
     /// `--allow-empty` (ADR-021).
     pub allow_empty: bool,
+    /// `--no-cache` (ADR-034): skip the hermetic cache lookup and write.
+    pub no_cache: bool,
     /// `--no-doctests`: skip the verify doctest phase, waive V1.
     pub no_doctests: bool,
     /// `--idle-timeout`: cancel a run whose output stops growing.
@@ -331,6 +334,7 @@ impl RunRequest {
             parent_run_id: None,
             flaky_pass: false,
             allow_empty: false,
+            no_cache: false,
             no_doctests: false,
             idle_timeout: None,
             sweep_orphans: false,
@@ -359,6 +363,12 @@ impl RunRequest {
     /// The scope discriminator of this request.
     pub fn scope_kind(&self) -> ScopeKind {
         self.scope.kind()
+    }
+
+    /// ADR-031: an explicitly scoped `run` (runner args filtered the
+    /// suite). verify/rerun/affected/wrap never qualify.
+    pub fn scoped_pass(&self) -> bool {
+        self.kind == "run" && !self.verify && self.scope_kind() == ScopeKind::Filtered
     }
 
     /// Store scope key for this request: explicit override, then
@@ -419,6 +429,9 @@ pub struct RunOutcome {
     /// `schema_version` stays 1). `None` for runs that ended on
     /// their own.
     pub raw_limit: Option<RawLimit>,
+    /// Run directory holding raw `stdout`/`stderr`, for the text-mode
+    /// raw backfill of failing runs (ADR-033). Not serialized.
+    pub run_dir: Option<std::path::PathBuf>,
 }
 
 /// Redact one group's free-text fields in place before it is
@@ -729,7 +742,7 @@ struct CachedOutcomeEvidence {
 }
 
 fn try_hermetic_cache_hit(req: &RunRequest, prof: &mut profile::Profiler) -> Option<RunOutcome> {
-    if std::env::var_os("FASTTEST_CACHE").as_deref() != Some(std::ffi::OsStr::new("1")) {
+    if !cache::enabled(req.no_cache) {
         return None;
     }
     let framework = req.adapter.framework();
@@ -753,13 +766,18 @@ fn try_hermetic_cache_hit(req: &RunRequest, prof: &mut profile::Profiler) -> Opt
     if !prepared.dir.join("state.db").exists() {
         return None;
     }
+    prof.record_span("cache_state_dir", t_cache);
+    let t_manifest = Instant::now();
+    let listing = cache::start_ignored_listing(&root);
     let snapshot = crate::select::compute_manifest(&root, crate::select::TREE_HASH_BUDGET);
     if snapshot.timed_out || snapshot.incomplete {
         return None;
     }
+    prof.record_span("cache_manifest", t_manifest);
+    let t_key = Instant::now();
     let tool = crate::select::tool_identity_cached(&root, framework, &prepared.dir);
     let env_fp = crate::select::env_fingerprint(&tool, &req.extra_env);
-    let ignored = cache::collect_ignored_inputs(&root, framework);
+    let ignored = cache::collect_ignored_inputs(&root, framework, &snapshot.entries, listing)?;
     let unit_tag = format!(
         "{:?}:{:?}:{:?}:{}:{}",
         framework,
@@ -776,8 +794,11 @@ fn try_hermetic_cache_hit(req: &RunRequest, prof: &mut profile::Profiler) -> Opt
         &snapshot.entries,
         &ignored,
     );
+    prof.record_span("cache_key", t_key);
+    let t_lookup = Instant::now();
     let store = Store::open_reader(&prepared.dir).ok()?;
     let entry = store.lookup_cache_entry(&unit_key).ok()??;
+    prof.record_span("cache_lookup", t_lookup);
     if entry.outcome != "pass" {
         return None;
     }
@@ -814,6 +835,7 @@ fn try_hermetic_cache_hit(req: &RunRequest, prof: &mut profile::Profiler) -> Opt
         allow_unverified: false,
         flaky_pass: req.flaky_pass,
         allow_empty: req.allow_empty,
+        scoped_pass: req.scoped_pass(),
     });
     Some(RunOutcome {
         run_id: entry.run_id,
@@ -832,6 +854,7 @@ fn try_hermetic_cache_hit(req: &RunRequest, prof: &mut profile::Profiler) -> Opt
         tree_hash: ev.tree_hash,
         strategy_phases: Vec::new(),
         raw_limit: None,
+        run_dir: None,
     })
 }
 
@@ -1140,6 +1163,7 @@ fn execute_core(
         allow_unverified: req.allow_unverified && !req.verify && allow_eligible,
         flaky_pass: req.flaky_pass,
         allow_empty: req.allow_empty,
+        scoped_pass: req.scoped_pass(),
     };
     let totals = Totals {
         passed: i64::from(result.totals.passed),
@@ -1350,15 +1374,24 @@ fn execute_core(
         && !snapshot.timed_out
         && !snapshot.incomplete
         && cache::is_input_complete(req.adapter.framework())
+        && cache::enabled(req.no_cache)
         && !req.verify
         && req.kind != "verify"
+        && !req.affected
+        && !req.select_coverage
+        && req.base_ref.is_none()
+        && let Some(ignored) = cache::collect_ignored_inputs(
+            root,
+            req.adapter.framework(),
+            &snapshot.entries,
+            cache::start_ignored_listing(root),
+        )
     {
         let t_cache_w = Instant::now();
         let tool = req.tool_identity.clone().unwrap_or_else(|| {
             crate::select::tool_identity_cached(root, req.adapter.framework(), &prepared.dir)
         });
         let env_fp = crate::select::env_fingerprint(&tool, &req.extra_env);
-        let ignored = cache::collect_ignored_inputs(root, req.adapter.framework());
         let unit_tag = format!(
             "{:?}:{:?}:{:?}:{}:{}",
             req.adapter.framework(),
@@ -1419,6 +1452,7 @@ fn execute_core(
         tree_hash,
         strategy_phases: Vec::new(),
         raw_limit,
+        run_dir: Some(run_dir.to_path_buf()),
     })
 }
 
@@ -1595,13 +1629,15 @@ fn execute_and_parse(
     execute_and_parse_inner(parser, spec, run_dir, root, invocation, idle_timeout)
 }
 
-fn map_exec_error(e: ExecError) -> ServiceError {
+fn map_exec_error(e: ExecError, program: &str) -> ServiceError {
     match e {
+        // Name the program: "No such file or directory" alone left
+        // agents guessing which of `python`/`pytest` was missing.
         ExecError::SpawnFailed(inner) => ServiceError::coded(
             "spawn_failed",
             3,
-            format!("failed to spawn runner: {inner}"),
-            "check the runner is installed and on PATH",
+            format!("failed to spawn runner `{program}`: {inner}"),
+            format!("`{program}` is not installed or not on PATH"),
         ),
         ExecError::IsolationUnavailable(why) => ServiceError::coded(
             "spawn_failed",
@@ -1646,7 +1682,14 @@ fn execute_and_parse_inner(
             }
         }
     };
-    let outcome = execute(spec, run_dir, &token, &progress).map_err(map_exec_error)?;
+    let outcome = execute(spec, run_dir, &token, &progress).map_err(|e| {
+        let program = spec
+            .argv
+            .first()
+            .map(|a| a.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        map_exec_error(e, &program)
+    })?;
 
     // Read artifacts the supervisor collected (stored copies).
     let mut artifacts = Vec::new();
@@ -1670,8 +1713,9 @@ fn execute_and_parse_inner(
     let plugin_loaded = fasttest_core::adapters::plugin_loaded_from_artifacts(&ctx.artifacts);
     let stdout_bytes = read_file(&outcome.stdout.path);
     let stderr_bytes = read_file(&outcome.stderr.path);
+    let tail = fasttest_core::adapters::failure_tail(&stdout_bytes, &stderr_bytes, 8192);
     let mut so = std::io::Cursor::new(stdout_bytes);
-    let mut se = std::io::Cursor::new(stderr_bytes.clone());
+    let mut se = std::io::Cursor::new(stderr_bytes);
     let mut result = parser.parse(&mut so, &mut se, &ctx);
     // VAL-CORE-005 (T9): an exit/parse contradiction always carries its
     // synthetic group, for every runner. Only cargo/junit_fw/jest/
@@ -1680,10 +1724,7 @@ fn execute_and_parse_inner(
     // `groups_total=0`. The shared post-parse path makes the contract
     // hold no matter which parser ran; every parser's own call is
     // idempotent with this one (dedupe on origin+error_type).
-    fasttest_core::adapters::synthesize_contradictions(
-        &mut result,
-        &fasttest_core::adapters::stderr_tail(&stderr_bytes, 8192),
-    );
+    fasttest_core::adapters::synthesize_contradictions(&mut result, &tail);
     // Orphan accounting is supervisor truth (ADR-004): surface it
     // in the envelope warnings instead of burying it in the
     // outcome struct. On platforms without pidfd/subreaper the
@@ -2185,19 +2226,24 @@ pub fn detect_framework_from_root(root: &Path, cfg: &Config) -> Result<Framework
         let has_vitest = text.contains("\"vitest\"");
         let has_jest = text.contains("\"jest\"");
         let has_tsc = text.contains("\"typescript\"");
-        let declared = [has_vitest, has_jest, has_tsc]
-            .iter()
-            .filter(|b| **b)
-            .count();
+        // A test runner outranks `typescript` (a typecheck dep in
+        // nearly every TS repo); `scripts.test` breaks a vitest/jest
+        // tie. Only a genuine tie stays ambiguous.
+        let test_script = serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .and_then(|v| v["scripts"]["test"].as_str().map(str::to_owned))
+            .unwrap_or_default();
         return match (has_vitest, has_jest, has_tsc) {
-            (true, false, false) => Ok(Framework::Vitest),
-            (false, true, false) => Ok(Framework::Jest),
-            (false, false, true) => Ok(Framework::Tsc),
-            _ if declared > 1 => Err(ServiceError::usage(
+            (true, false, _) => Ok(Framework::Vitest),
+            (false, true, _) => Ok(Framework::Jest),
+            (true, true, _) if test_script.contains("vitest") => Ok(Framework::Vitest),
+            (true, true, _) if test_script.contains("jest") => Ok(Framework::Jest),
+            (true, true, _) => Err(ServiceError::usage(
                 "runner_ambiguous",
-                "package.json declares multiple JS runners",
-                "pass --runner vitest|jest|tsc",
+                "package.json declares both vitest and jest and scripts.test names neither",
+                "pass --runner vitest|jest",
             )),
+            (false, false, true) => Ok(Framework::Tsc),
             _ => Err(ServiceError::usage(
                 "runner_not_detected",
                 "package.json declares no known JS runner",

@@ -14,6 +14,9 @@ SCALES = {
 
 
 def git_init(d: pathlib.Path):
+    # Real repos ignore build output; without this the manifest walk hashes
+    # target/ and node_modules/ on every warm hit (cargo-L: 97 ms vs ~5 ms).
+    (d / ".gitignore").write_text("target/\nnode_modules\n__pycache__/\n.pytest_cache/\n")
     for cmd in (
         ["git", "init", "-q"],
         ["git", "config", "user.email", "bench@example.invalid"],

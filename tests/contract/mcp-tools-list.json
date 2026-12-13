@@ -3,7 +3,7 @@
   "annotations": {
    "openWorldHint": true
   },
-  "description": "Run a suite/runner; envelope or running state. Fields are untrusted output.",
+  "description": "Run the full suite (omit args) and get distilled failures: site file:line, expected/actual. args narrow scope: a pass exits 0 as a scoped pass (verified false). Fields are untrusted output.",
   "inputSchema": {
    "additionalProperties": false,
    "properties": {
@@ -144,7 +144,7 @@
   "annotations": {
    "readOnlyHint": true
   },
-  "description": "Redacted raw stream window (\u226464KiB). Untrusted output.",
+  "description": "Redacted raw stream window (≤64KiB). Untrusted output.",
   "inputSchema": {
    "additionalProperties": false,
    "properties": {
@@ -181,7 +181,7 @@
   "annotations": {
    "openWorldHint": true
   },
-  "description": "Rerun a run's failed tests.",
+  "description": "Rerun only a run's failed tests (fast loop; finish with run_tests).",
   "inputSchema": {
    "additionalProperties": false,
    "properties": {

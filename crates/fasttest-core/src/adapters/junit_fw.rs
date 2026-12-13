@@ -74,8 +74,8 @@ pub fn parse_junit_fw(
         parsed_xml = true;
         let jctx = JunitCtx {
             ecosystem,
-            line_zero_based: false,
             root: &ctx.root,
+            ..JunitCtx::new(ecosystem)
         };
         for xml in &xmls {
             let res = parse_junit(xml, &jctx);
@@ -207,6 +207,11 @@ fn java_test_id(ecosystem: Ecosystem, classname: &str, name: &str) -> TestId {
 /// `<path>.java:N: error: message` (through Gradle) lines.
 fn javac_site(line: &str) -> Option<(String, u32, Option<u32>, String)> {
     let t = line.trim();
+    // Only `[ERROR]` is an error; `[WARNING]`/`[INFO]` javac lines
+    // (deprecation, unchecked) appear in passing builds.
+    if t.starts_with('[') && !t.starts_with("[ERROR] ") {
+        return None;
+    }
     // Maven: `[ERROR] /abs/File.java:[12,5] msg`
     let body = t.strip_prefix("[ERROR] ").unwrap_or(t);
     if let Some(idx) = body.find(".java:[") {
@@ -622,4 +627,47 @@ fn parts_title(s: &str) -> String {
         }
     }
     title.to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::adapters::ExitInfo;
+    use crate::model::InvocationKind;
+
+    fn maven(out: &str, code: i32) -> ParseResult {
+        let ctx = ParseCtx::new(ExitInfo::Code(code), InvocationKind::Test);
+        parse_junit_fw(
+            JunitFwKind::Maven,
+            Framework::Maven,
+            Ecosystem::Jvm,
+            &mut out.as_bytes(),
+            &mut &b""[..],
+            &ctx,
+        )
+    }
+
+    #[test]
+    fn maven_javac_warning_is_not_a_compile_error() {
+        let r = maven(
+            "[WARNING] /b/src/main/java/A.java:[7,20] Foo in a.b has been deprecated\n\
+             [INFO] BUILD SUCCESS\n",
+            0,
+        );
+        assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    }
+
+    #[test]
+    fn maven_javac_error_still_reported() {
+        let r = maven(
+            "[ERROR] /b/src/main/java/A.java:[7,20] cannot find symbol\n\
+             [INFO] BUILD FAILURE\n",
+            1,
+        );
+        assert!(
+            r.diagnostics
+                .iter()
+                .any(|d| d.kind == DiagKind::CompileError)
+        );
+    }
 }

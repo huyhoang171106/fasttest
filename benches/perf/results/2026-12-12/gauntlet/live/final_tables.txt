@@ -1,0 +1,18 @@
+## by_agent
+droid        pass 1.00/1.00 floc 0.38/0.00 turns 9.5/9.0 wall 68.9/62.6s tok 193k/189k
+omp          pass 1.00/1.00 floc 0.12/0.12 turns 9.0/14.5 wall 94.8/72.3s tok 308k/483k
+opencode     pass 0.88/0.88 floc 0.12/0.12 turns 12.5/16.5 wall 83.3/85.9s tok 478k/596k
+pi           pass 0.88/1.00 floc 0.00/0.75 turns 9.0/8.0 wall 65.9/57.6s tok 90k/54k
+prime-agent  pass 1.00/1.00 floc 0.25/0.25 turns 14.5/11.0 wall 79.6/66.8s tok 403k/305k
+## by_repo
+bat          pass 1.00/1.00 floc 0.00/0.20 turns 8.5/8.0 wall 103.7/102.1s tok 245k/238k
+httpx        pass 0.80/0.90 floc 0.40/0.40 turns 13.5/14.0 wall 99.3/68.3s tok 378k/404k
+hugo         pass 1.00/1.00 floc 0.10/0.20 turns 10.5/8.5 wall 59.7/43.1s tok 301k/250k
+immer        pass 1.00/1.00 floc 0.20/0.20 turns 13.5/15.0 wall 64.1/86.9s tok 360k/356k
+## paired p
+{'passed': (0.0, [0.0, 0.0], 1.0), 'first_loc': (0.0, [0.0, 0.0], 0.4579), 'turns': (-1.0, [-2.0, 1.0], 0.9185), 'wall_clock_ms': (-5629.5, [-20598.5, 4054.0], 0.134), 'total_tokens': (-28551.5, [-52806.0, 6158.0], 0.4317), 'input_uncached': (-258.0, [-1312.5, 1384.5], 0.9518), 'input_cached': (-29237.5, [-51826.5, 7121.0], 0.4317), 'reasoning_tokens': (0.0, [0.0, 0.0], 0.1491), 'output_tokens': (-184.5, [-365.0, -37.5], 0.0529)}
+## ref droid+prime-agent
+bare      n=16 pass 1.000 floc 0.312 turns 12.0 wall 68.9s tok 297k unc 10217 cach 282764 reas 87 out 1802
+fasttest  n=16 pass 1.000 floc 0.125 turns 10.0 wall 63.3s tok 249k unc 8981 cach 237302 reas 200 out 1704
+headroom  n=16 pass 0.938 floc 0.312 turns 12.0 wall 97.8s tok 318k unc 11034 cach 305305 reas 107 out 1682
+rtk       n=16 pass 0.938 floc 0.312 turns 14.5 wall 67.9s tok 375k unc 12080 cach 360344 reas 146 out 1946

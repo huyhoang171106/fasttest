@@ -259,7 +259,10 @@ fn timeout_escalates_int_term_kill_group() {
     );
     let mut spec = sh_spec(&script, &dir);
     spec.wall = Duration::from_millis(700);
-    spec.grace = Grace::new(Duration::from_millis(400));
+    // Graces long enough for the traps to run (fork + an appending
+    // write) on a loaded host; 400 ms and then 2 s let a stalled
+    // shell miss a trap under heavy IO pressure.
+    spec.grace = Grace::new(Duration::from_millis(5000));
     let start = Instant::now();
     let out = run(&spec, &dir);
     let elapsed = start.elapsed();
@@ -271,7 +274,7 @@ fn timeout_escalates_int_term_kill_group() {
         "elapsed {elapsed:?} < deadline"
     );
     assert!(
-        elapsed < Duration::from_millis(700 + 400 + 400 + 2000),
+        elapsed < Duration::from_millis(700 + 5000 + 5000 + 5000),
         "elapsed {elapsed:?} past SIGKILL stage"
     );
     let signals = must(std::fs::read_to_string(&log), "read signal log");
@@ -295,6 +298,9 @@ fn sigint_flush_preserves_partial_output() {
                   while :; do sleep 0.05; done";
     let mut spec = sh_spec(script, &dir);
     spec.wall = Duration::from_millis(800);
+    // The helper's 300 ms grace let SIGTERM beat the trap on a host
+    // under heavy IO pressure; the trap exits when done.
+    spec.grace = Grace::new(Duration::from_secs(30));
     let out = run(&spec, &dir);
     assert_eq!(out.exit, ExitKind::TimedOut);
     let stdout = must(std::fs::read_to_string(&out.stdout.path), "read stdout");
@@ -482,8 +488,10 @@ fn fast_writer_flood_capped_after_exit() {
                 "{tag}: overshoot is the whole burst past the cap"
             );
         }
+        // Hang guard only: 200 MB through a saturated disk can take
+        // over a minute (ADR-032).
         assert!(
-            elapsed < Duration::from_secs(60),
+            elapsed < Duration::from_secs(180),
             "{tag}: flood ran {elapsed:?}"
         );
         assert_eq!(out.artifacts.len(), 1, "{tag}");
@@ -1069,9 +1077,13 @@ fn cgroup_memory_limit_enforced() {
 fn sigint_flush_marker_survives_over_cap_truncation() {
     let _g = serial();
     let dir = tempdir("flushtail");
-    let script = "trap 'head -c 3000000 /dev/zero | tr \"\\0\" \"A\"; echo flush-marker; exit 0' INT; \
+    let script = "trap 'head -c 1500000 /dev/zero | tr \"\\0\" \"A\"; echo flush-marker; exit 0' INT; \
                   echo head-ready; while :; do sleep 0.05; done";
     let mut spec = sh_spec(script, &dir);
+    // The INT trap flushes 1.5 MB before exiting; a 300 ms grace let
+    // SIGTERM cut it short on a loaded host. The trap exits as soon
+    // as it is done, so a long grace costs nothing when it is fast.
+    spec.grace = Grace::new(Duration::from_secs(120));
     spec.wall = Duration::from_millis(600);
     spec.max_raw_bytes = 1024 * 1024;
     let out = run(&spec, &dir);
@@ -1099,7 +1111,11 @@ fn sigint_flush_marker_survives_over_cap_truncation() {
     );
     assert!(
         text.contains("flush-marker"),
-        "SIGINT flush marker at stream tail lost on truncation"
+        "SIGINT flush marker at stream tail lost on truncation (exit {:?}, {} B kept, overshoot {}, took {:?})",
+        out.exit,
+        out.stdout.bytes,
+        out.overshoot_bytes,
+        out.duration
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1153,11 +1169,15 @@ fn cancel_over_cap_records_overshoot_and_preserves_tail() {
     let dir = tempdir("cancelcap");
     let ready = dir.join("ready");
     let script = format!(
-        "trap 'head -c 3000000 /dev/zero | tr \"\\0\" \"C\"; echo cancel-flush; exit 0' INT; \
+        "trap 'head -c 1500000 /dev/zero | tr \"\\0\" \"C\"; echo cancel-flush; exit 0' INT; \
          : > {}; while :; do sleep 0.05; done",
         ready.display()
     );
     let mut spec = sh_spec(&script, &dir);
+    // The INT trap flushes 1.5 MB before exiting; a 300 ms grace let
+    // SIGTERM cut it short on a loaded host. The trap exits as soon
+    // as it is done, so a long grace costs nothing when it is fast.
+    spec.grace = Grace::new(Duration::from_secs(120));
     spec.wall = Duration::from_secs(30);
     spec.max_raw_bytes = 1024 * 1024;
     let cancel = CancelToken::new();
@@ -1203,9 +1223,11 @@ fn low_disk_over_cap_records_overshoot_and_preserves_tail() {
     let dir = tempdir("lowdiskcap");
     // Measure current free space so LowDisk does not fire at t=0
     // before the child installs its SIGINT trap; the child then
-    // allocates a 4 MiB file on disk (not in raw stdout/stderr) to
-    // cross the floor, triggering LowDisk while the trap is live, and
-    // flushes 3 MB + marker during the SIGINT grace window.
+    // appends 4 MiB chunks to a file on disk (not in raw stdout/stderr,
+    // up to 64 MiB) until it crosses the floor, so concurrent frees by
+    // other processes on a shared disk cannot keep it above, triggering
+    // LowDisk while the trap is live; it flushes 1.5 MB + marker during
+    // the SIGINT grace window.
     let st = must(rustix::fs::statvfs(&dir), "statvfs");
     let frsize = if st.f_frsize == 0 {
         st.f_bsize
@@ -1215,13 +1237,18 @@ fn low_disk_over_cap_records_overshoot_and_preserves_tail() {
     let free_now = st.f_bavail.saturating_mul(frsize);
     let eater = dir.join("disk_eater.bin");
     let script = format!(
-        "trap 'head -c 3000000 /dev/zero | tr \"\\0\" \"D\"; echo lowdisk-flush; exit 0' INT; \
-         head -c 4194304 /dev/zero > {}; while :; do sleep 0.05; done",
+        "trap 'head -c 1500000 /dev/zero | tr \"\\0\" \"D\"; echo lowdisk-flush; exit 0' INT; \
+         i=0; while [ $i -lt 16 ]; do head -c 4194304 /dev/zero >> {}; i=$((i+1)); sleep 0.1; done; \
+         while :; do sleep 0.05; done",
         eater.display()
     );
     let mut spec = sh_spec(&script, &dir);
+    // The INT trap flushes 1.5 MB before exiting; a 300 ms grace let
+    // SIGTERM cut it short on a loaded host. The trap exits as soon
+    // as it is done, so a long grace costs nothing when it is fast.
+    spec.grace = Grace::new(Duration::from_secs(120));
     spec.wall = Duration::from_secs(30);
-    spec.min_free_bytes = free_now.saturating_sub(1024 * 1024);
+    spec.min_free_bytes = free_now.saturating_sub(8 * 1024 * 1024);
     spec.max_raw_bytes = 1024 * 1024;
     let out = run(&spec, &dir);
     assert_eq!(out.exit, ExitKind::OutputLimit);

@@ -346,7 +346,10 @@ fn pragmas_are_wal_normal_busy_fk() {
         Some("wal".to_owned())
     );
     assert_eq!(store.pragma_i64("synchronous").ok().flatten(), Some(1)); // NORMAL
-    assert_eq!(store.pragma_i64("busy_timeout").ok().flatten(), Some(5000));
+    assert_eq!(
+        store.pragma_i64("busy_timeout").ok().flatten(),
+        Some(30_000)
+    );
     assert_eq!(store.pragma_i64("foreign_keys").ok().flatten(), Some(1));
 
     // Independent raw dump (fresh connection inherits WAL from the DB

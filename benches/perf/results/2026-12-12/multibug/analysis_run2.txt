@@ -1,0 +1,53 @@
+{
+ "overall": {
+  "bare": {
+   "n": 18,
+   "pass_rate": 0.8333,
+   "first_loc": 0.3889,
+   "turns_med": 14.0,
+   "turns_iqr": 3.0,
+   "turns_ci95": [
+    13.0,
+    16.0
+   ],
+   "wall_ms_med": 86154.0,
+   "wall_ms_iqr": 44713.0,
+   "wall_ms_ci95": [
+    74789.0,
+    115125.0
+   ],
+   "tokens_med": 269301.5,
+   "tokens_iqr": 136476.0,
+   "tokens_ci95": [
+    218604.5,
+    352518.5
+   ],
+   "input_uncached_med": 17885.0,
+   "input_cached_med": 247762.0,
+   "reasoning_tokens_med": 1676.0,
+   "output_tokens_med": 2062.5,
+   "composite_score": 51.909,
+   "raw_fallbacks_total": 0,
+   "wrapper_errors_total": 0,
+   "model_verified_rate": 1.0
+  },
+  "fasttest": {
+   "n": 18,
+   "pass_rate": 0.9444,
+   "first_loc": 0.5556,
+   "turns_med": 15.0,
+   "turns_iqr": 5.8,
+   "turns_ci95": [
+    13.0,
+    18.0
+   ],
+   "wall_ms_med": 87059.0,
+   "wall_ms_iqr": 39042.8,
+   "wall_ms_ci95": [
+    64710.0,
+    98813.5
+   ],
+   "tokens_med": 232132.5,
+   "tokens_iqr": 188075.5,
+   "tokens_ci95": [
+    161458.0

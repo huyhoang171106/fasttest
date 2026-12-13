@@ -1,0 +1,98 @@
+[
+ {
+  "id": "gx_bat_tabs",
+  "repo": "bat",
+  "eco": "cargo",
+  "bare_cmd": [
+   "cargo",
+   "test",
+   "--test",
+   "integration_tests"
+  ],
+  "target_files": [
+   "src/preprocessor.rs"
+  ],
+  "mutations": [
+   {
+    "file": "src/preprocessor.rs",
+    "old": "            }\n            let spaces = width - (*cursor % width);",
+    "new": "            }\n            let spaces = width - (*cursor % width) + 1;"
+   }
+  ],
+  "bare_cmd_str": "cargo test --test integration_tests",
+  "prompt": "There is a bug in this repository causing tests in `integration_tests` to fail. Run the test suite, find the root cause in the source code (do not modify tests), fix it, and verify the tests pass."
+ },
+ {
+  "id": "gx_hugo_sanitize",
+  "repo": "hugo",
+  "eco": "go",
+  "bare_cmd": [
+   "go",
+   "test",
+   "-v",
+   "./common/paths/",
+   "./helpers/"
+  ],
+  "target_files": [
+   "common/paths/path.go"
+  ],
+  "mutations": [
+   {
+    "file": "common/paths/path.go",
+    "old": "wasHyphen = r == '-'",
+    "new": "wasHyphen = r == '_'"
+   }
+  ],
+  "bare_cmd_str": "go test -v ./common/paths/ ./helpers/",
+  "prompt": "There is a bug in this repository causing tests in `common/paths` to fail. Run the test suite, find the root cause in the source code (do not modify tests), fix it, and verify the tests pass."
+ },
+ {
+  "id": "gx_httpx_utils",
+  "repo": "httpx",
+  "eco": "pytest",
+  "bare_cmd": [
+   "pytest",
+   "tests",
+   "-v"
+  ],
+  "target_files": [
+   "httpx/_utils.py"
+  ],
+  "mutations": [
+   {
+    "file": "httpx/_utils.py",
+    "old": "        return \"true\"\n",
+    "new": "        return \"True\"\n"
+   },
+   {
+    "file": "httpx/_utils.py",
+    "old": "return value[1:-1] if value[0] == value[-1] == '\"' else value",
+    "new": "return value[1:] if value[0] == value[-1] == '\"' else value"
+   }
+  ],
+  "bare_cmd_str": "pytest tests -v",
+  "prompt": "There is a bug in this repository causing tests in `tests` to fail. Run the test suite, find the root cause in the source code (do not modify tests), fix it, and verify the tests pass."
+ },
+ {
+  "id": "gx_immer_is",
+  "repo": "immer",
+  "eco": "vitest",
+  "bare_cmd": [
+   "npx",
+   "vitest",
+   "run"
+  ],
+  "target_files": [
+   "src/utils/common.ts"
+  ],
+  "mutations": [
+   {
+    "file": "src/utils/common.ts",
+    "old": "return x !== 0 || 1 / x === 1 / y",
+    "new": "return x !== 0 && 1 / x === 1 / y"
+   }
+  ],
+  "bare_cmd_str": "npx vitest run",
+  "prompt": "There is a bug in this repository causing tests to fail. Run the test suite, find the root cause in the source code (do not modify tests), fix it, and verify the tests pass."
+ }
+]

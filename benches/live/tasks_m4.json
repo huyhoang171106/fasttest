@@ -1,0 +1,93 @@
+[
+ {
+  "id": "m4_bat_decorations",
+  "repo": "bat",
+  "eco": "cargo",
+  "bare_cmd": [
+   "cargo",
+   "test",
+   "--test",
+   "integration_tests"
+  ],
+  "target_files": [
+   "src/decorations.rs"
+  ],
+  "mutations": [
+   {
+    "file": "src/decorations.rs",
+    "old": "let plain: String = format!(\"{line_number:4}\");",
+    "new": "let plain: String = format!(\"{line_number:<4}\");"
+   }
+  ],
+  "bare_cmd_str": "cargo test --test integration_tests",
+  "prompt": "There is a bug in this repository causing tests in `integration_tests` to fail. Run the test suite, find the root cause in the source code (do not modify tests), fix it, and verify the tests pass."
+ },
+ {
+  "id": "m4_hugo_paths",
+  "repo": "hugo",
+  "eco": "go",
+  "bare_cmd": [
+   "go",
+   "test",
+   "-v",
+   "./common/paths/",
+   "./helpers/"
+  ],
+  "target_files": [
+   "common/paths/path.go"
+  ],
+  "mutations": [
+   {
+    "file": "common/paths/path.go",
+    "old": "name = base[:strings.LastIndex(base, \".\")]",
+    "new": "name = base[:strings.Index(base, \".\")]"
+   }
+  ],
+  "bare_cmd_str": "go test -v ./common/paths/ ./helpers/",
+  "prompt": "There is a bug in this repository causing tests in `common/paths` to fail. Run the test suite, find the root cause in the source code (do not modify tests), fix it, and verify the tests pass."
+ },
+ {
+  "id": "m4_httpx_urlparse",
+  "repo": "httpx",
+  "eco": "pytest",
+  "bare_cmd": [
+   "pytest",
+   "tests",
+   "-v"
+  ],
+  "target_files": [
+   "httpx/_urlparse.py"
+  ],
+  "mutations": [
+   {
+    "file": "httpx/_urlparse.py",
+    "old": "f\"%{byte:02X}\"",
+    "new": "f\"%{byte:02x}\""
+   }
+  ],
+  "bare_cmd_str": "pytest tests -v",
+  "prompt": "There is a bug in this repository causing tests in `tests` to fail. Run the test suite, find the root cause in the source code (do not modify tests), fix it, and verify the tests pass."
+ },
+ {
+  "id": "m4_immer_patches",
+  "repo": "immer",
+  "eco": "vitest",
+  "bare_cmd": [
+   "npx",
+   "vitest",
+   "run"
+  ],
+  "target_files": [
+   "src/plugins/patches.ts"
+  ],
+  "mutations": [
+   {
+    "file": "src/plugins/patches.ts",
+    "old": "has(base_, key) ? REPLACE : ADD",
+    "new": "has(base_, key) ? ADD : REPLACE"
+   }
+  ],
+  "bare_cmd_str": "npx vitest run",
+  "prompt": "There is a bug in this repository causing tests in `__tests__` to fail. Run the test suite, find the root cause in the source code (do not modify tests), fix it, and verify the tests pass."
+ }
+]

@@ -85,6 +85,11 @@ impl Adapter for CargoAdapter {
         // ADR-009 graph-tier selection (`-p <pkg>` pairs).
         argv.extend(req.selector_args.iter().cloned());
         argv.extend(req.user_args.iter().cloned());
+        // Every failing test binary in one run: plain `cargo test`
+        // stops at the first, hiding the other bugs (ADR-030).
+        if d.subcommand == "test" && !argv.iter().any(|a| a == "--no-fail-fast") {
+            argv.push(os("--no-fail-fast"));
+        }
         let mut s = spec(argv, req);
         // cargo test: merged streams keep crate attribution (ADR-021).
         s.merge_streams = d.subcommand == "test";
@@ -97,42 +102,8 @@ impl Adapter for CargoAdapter {
         ids: &[TestId],
         _run_dir: &Path,
     ) -> Result<CommandSpec, PlanError> {
-        if ids.is_empty() {
-            return Err(PlanError::Message("no ids to rerun".to_owned()));
-        }
-        let any_doctest = ids.iter().any(is_doctest_id);
-        let all_doctest = ids.iter().all(is_doctest_id);
-        if any_doctest && !all_doctest {
-            return Err(PlanError::RejectedId(
-                "mixed unit and doctest ids cannot rerun in one invocation".to_owned(),
-            ));
-        }
-        for id in ids {
-            // Names travel after `-- --exact`, but a leading-dash name
-            // is still rejected: libtest would parse it as a flag
-            // before filters in some positions (T11).
-            validate_rerun_segment(&id.name, false)?;
-        }
-        let mut argv: Vec<OsString> = vec![os("cargo"), os("test")];
-        if all_doctest {
-            argv.push(os("--doc"));
-        }
-        argv.push(os("--message-format=json"));
-        if let Some(krate) = common_crate(ids)
-            && !all_doctest
-        {
-            argv.push(os("-p"));
-            argv.push(os(&krate));
-        }
-        argv.push(os("--"));
-        argv.push(os("--exact"));
-        for id in ids {
-            argv.push(os(&libtest_name(id)));
-        }
-        let mut s = base.clone();
-        s.argv = argv;
+        let mut s = plan_cargo_rerun(&["cargo", "test"], base, ids, true)?;
         s.merge_streams = true;
-        s.artifacts.clear();
         Ok(s)
     }
 
@@ -171,5 +142,103 @@ impl Adapter for CargoAdapter {
         static PARSER: fasttest_core::adapters::cargo::CargoParser =
             fasttest_core::adapters::cargo::CargoParser;
         &PARSER
+    }
+}
+
+/// Shared rerun planner for `cargo test` and `igl test`.
+///
+/// Cargo cannot combine `--doc` and unit/integration `--exact` filters in one
+/// invocation, so when a run fails both unit/integration tests and doctests,
+/// rerun the non-doctest failures with `--lib --tests` (which skips doctests);
+/// `fasttest rerun` exits 7 (`unverified pass`) and requires a full `fasttest run`
+/// afterward, so doctests are still verified before green.
+pub(crate) fn plan_cargo_rerun(
+    prefix: &[&str],
+    base: &CommandSpec,
+    ids: &[TestId],
+    include_pkg: bool,
+) -> Result<CommandSpec, PlanError> {
+    if ids.is_empty() {
+        return Err(PlanError::Message("no ids to rerun".to_owned()));
+    }
+    let non_doctest: Vec<&TestId> = ids.iter().filter(|id| !is_doctest_id(id)).collect();
+    let all_doctest = non_doctest.is_empty();
+    let mixed = !all_doctest && non_doctest.len() < ids.len();
+    let selected: Vec<&TestId> = if mixed {
+        non_doctest
+    } else {
+        ids.iter().collect()
+    };
+    for id in &selected {
+        // Names travel after `-- --exact`, but a leading-dash name
+        // is still rejected: libtest would parse it as a flag
+        // before filters in some positions (T11).
+        validate_rerun_segment(&id.name, false)?;
+    }
+    let mut argv: Vec<OsString> = prefix.iter().map(|s| os(s)).collect();
+    if all_doctest {
+        argv.push(os("--doc"));
+    } else if mixed {
+        argv.push(os("--lib"));
+        argv.push(os("--tests"));
+    }
+    argv.push(os("--message-format=json"));
+    let owned: Vec<TestId> = selected.iter().map(|id| (*id).clone()).collect();
+    if include_pkg
+        && !all_doctest
+        && let Some(krate) = common_crate(&owned)
+    {
+        argv.push(os("-p"));
+        argv.push(os(&krate));
+    }
+    argv.push(os("--"));
+    argv.push(os("--exact"));
+    for id in selected {
+        argv.push(os(&libtest_name(id)));
+    }
+    let mut s = base.clone();
+    s.argv = argv;
+    s.artifacts.clear();
+    Ok(s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn mixed_unit_and_doctest_rerun_targets_non_doctests() {
+        let base = CommandSpec::new(vec![os("cargo"), os("test")], PathBuf::from("/tmp"));
+        let ids = vec![
+            TestId {
+                ecosystem: fasttest_core::Ecosystem::Rust,
+                file: "tests/test.rs".into(),
+                suite: vec!["serde_json".into()],
+                name: "tests::test_eq".into(),
+                params: String::new(),
+            },
+            TestId {
+                ecosystem: fasttest_core::Ecosystem::Rust,
+                file: "src/lib.rs".into(),
+                suite: vec!["serde_json".into()],
+                name: "src/lib.rs - foo (line 10)".into(),
+                params: String::new(),
+            },
+        ];
+        let args: Vec<String> = CargoAdapter
+            .rerun(&base, &ids, Path::new("/tmp"))
+            .map(|spec| {
+                spec.argv
+                    .iter()
+                    .map(|a| a.to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert!(args.contains(&"--lib".to_owned()), "{args:?}");
+        assert!(args.contains(&"--tests".to_owned()), "{args:?}");
+        assert!(!args.contains(&"--doc".to_owned()), "{args:?}");
+        assert!(args.contains(&"tests::test_eq".to_owned()), "{args:?}");
+        assert!(!args.iter().any(|a| a.contains("(line 10)")), "{args:?}");
     }
 }

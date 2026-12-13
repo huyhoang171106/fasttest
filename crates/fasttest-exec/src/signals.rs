@@ -8,9 +8,37 @@
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixDatagram;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use signal_hook::SigId;
 use signal_hook::low_level::pipe::register;
+
+/// SIGINT/SIGTERM seen before the first [`SignalSource`] existed.
+static EARLY: OnceLock<[(i32, Arc<AtomicBool>); 2]> = OnceLock::new();
+
+/// Catch SIGINT/SIGTERM from process start instead of dying by the
+/// default action: a cancel that lands while a detached supervisor is
+/// still preparing (store, manifest, cache) is re-raised once
+/// [`SignalSource::install`] runs, so the run ends as cancelled and
+/// still writes its terminal state (ADR-032).
+pub fn arm_early_cancel() -> io::Result<()> {
+    let flags = [
+        (
+            signal_hook::consts::SIGINT,
+            Arc::new(AtomicBool::new(false)),
+        ),
+        (
+            signal_hook::consts::SIGTERM,
+            Arc::new(AtomicBool::new(false)),
+        ),
+    ];
+    for (sig, flag) in &flags {
+        signal_hook::flag::register(*sig, flag.clone())?;
+    }
+    let _ = EARLY.set(flags);
+    Ok(())
+}
 
 pub(crate) struct SignalSource {
     read: UnixDatagram,
@@ -42,6 +70,11 @@ impl SignalSource {
         // lands as a readable empty datagram here. Drain those
         // registration probes so they are not mistaken for signals.
         src.drain();
+        for (sig, flag) in EARLY.get().into_iter().flatten() {
+            if flag.swap(false, Ordering::SeqCst) {
+                signal_hook::low_level::raise(*sig)?;
+            }
+        }
         Ok(src)
     }
 
@@ -73,6 +106,29 @@ impl Drop for SignalSource {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    /// Regression (ADR-032): SIGTERM before `install` must neither kill
+    /// the process nor be lost.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn early_sigterm_is_replayed_on_install() {
+        use rustix::process::{Signal, getpid, kill_process};
+        if let Err(e) = arm_early_cancel() {
+            panic!("arm: {e}");
+        }
+        let _ = kill_process(getpid(), Signal::TERM);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !EARLY.get().is_some_and(|f| f[1].1.load(Ordering::SeqCst))
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let src = match SignalSource::install() {
+            Ok(s) => s,
+            Err(e) => panic!("install: {e}"),
+        };
+        assert!(src.drain() >= 1, "early SIGTERM was not replayed");
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
