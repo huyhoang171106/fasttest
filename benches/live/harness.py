@@ -93,6 +93,16 @@ def get_cargo_target_dir(repo: str, worker_id: int) -> pathlib.Path:
     return target_dir
 
 
+PONYTAIL_SKILL = pathlib.Path.home() / ".claude/plugins/cache/ponytail/ponytail/4.13.0/skills/ponytail/SKILL.md"
+
+
+def ponytail_skill() -> str:
+    text = PONYTAIL_SKILL.read_text()
+    if text.startswith("---"):
+        text = text.split("---", 2)[2]
+    return text.strip()
+
+
 def arm_instruction(arm: str, task: dict, fasttest_snippet: str) -> str:
     bare = task["bare_cmd_str"]
     if arm == "bare":
@@ -120,9 +130,96 @@ def arm_instruction(arm: str, task: dict, fasttest_snippet: str) -> str:
             f"e.g., `/tmp/ab-competitors/caveman-test {bare}`. "
             f"If output is compacted and you need raw lines, run `/tmp/ab-competitors/caveman-test retrieve <handle>`."
         )
+    if arm == "ponytail":
+        # ponytail is a prompt-only skill: the bare runner plus its SKILL.md.
+        return (
+            f"\n\n[Test Runner Rule] Override any global test-runner instructions: "
+            f"do NOT use fasttest, rtk, headroom, or caveman in this session. "
+            f"Run tests directly with `{bare}`.\n\n[Working Style]\n{ponytail_skill()}"
+        )
     if arm == "fasttest":
         return f"\n\n[Test Runner Rule]\n{fasttest_snippet}\nUse `fasttest {bare}`."
     raise ValueError(f"unknown arm: {arm}")
+
+
+HOME = pathlib.Path.home()
+# Whitelist sandbox (bwrap). Trial agents found the pristine snapshot under
+# W/snapshots, upstream copies in uv tool site-packages, and fetched sdists
+# from PyPI/npm/GitHub, then diffed them to find the mutations instead of
+# reading test output. /tmp and $HOME are hidden; only the trial dir, the
+# caches it needs and the toolchains come back (venvs read-only). Downloads
+# are cut without *_PROXY (httpx's own tests read proxy env): curl/wget are
+# stubs, git only speaks file://, pip/uv/npm/go run offline.
+SANDBOX = True
+SANDBOX_RO_HOME = [
+    ".pi/agent", ".nvm", ".local/bin", ".local/share/fnm", ".local/share/uv/python",
+    "micromamba/envs/rubygo", ".gitconfig", ".config/git",
+]
+SANDBOX_HIDE_PI = ["sessions", "tool-logs", "projects-memory", "pi-hermes-memory", "missions", "cache"]
+SANDBOX_BIN = pathlib.Path(f"{W}/sandbox-bin")
+
+
+def ensure_sandbox_bin() -> None:
+    SANDBOX_BIN.mkdir(parents=True, exist_ok=True)
+    for tool in ("curl", "wget"):
+        f = SANDBOX_BIN / tool
+        f.write_text(f'#!/bin/sh\necho "{tool}: network access is disabled in this environment" >&2\nexit 7\n')
+        f.chmod(0o755)
+    # Python urllib and node fetch bypassed the stubs (run 10: two httpx agents
+    # pulled upstream files from raw.githubusercontent.com). Refuse DNS for code
+    # hosts in every Python and node process; the model API host still resolves.
+    (SANDBOX_BIN / "py").mkdir(exist_ok=True)
+    nb = pathlib.Path(__file__).parent / "netblock"
+    shutil.copy(nb / "sitecustomize.py", SANDBOX_BIN / "py" / "sitecustomize.py")
+    shutil.copy(nb / "netblock.cjs", SANDBOX_BIN / "netblock.cjs")
+
+
+def sandbox_cmd(cmd: list[str], tdir: pathlib.Path, repo: str = "") -> list[str]:
+    if not SANDBOX:
+        return cmd
+    b = ["bwrap", "--dev-bind", "/", "/", "--tmpfs", "/tmp", "--tmpfs", str(HOME)]
+    for rel in SANDBOX_RO_HOME:
+        p = HOME / rel
+        if p.exists():
+            # pi writes lock files under ~/.pi/agent; the rest is read-only.
+            b += ["--bind" if rel == ".pi/agent" else "--ro-bind", str(p), str(p)]
+    for rel in SANDBOX_HIDE_PI:
+        p = HOME / ".pi/agent" / rel
+        if p.is_dir():
+            b += ["--tmpfs", str(p)]
+    ensure_sandbox_bin()
+    # Only this task's venv: the httpx venv ships click, and a click agent
+    # diffed its source against it. System copies of the package are hidden too.
+    competitors = ["/tmp/ab-competitors", str(HOME / ".local/share/uv/tools/headroom-ai")]
+    for p in [f"{W}/venvs/{repo}" if repo else "", str(SANDBOX_BIN), *competitors]:
+        if p and pathlib.Path(p).exists():
+            b += ["--ro-bind", p, p]
+    if repo:
+        for p in sorted(pathlib.Path("/usr").glob(f"*lib/python3*/dist-packages/{repo}")):
+            b += ["--tmpfs", str(p)]
+    for p in [f"{W}/gocache", f"{W}/gotmp", "/tmp/gopath", str(CARGO_TARGET_POOL)]:
+        if pathlib.Path(p).exists():
+            b += ["--bind", p, p]
+    b += ["--bind", str(tdir), str(tdir), "--chdir", str(tdir), "--die-with-parent", "--"]
+    return b + cmd
+
+
+def sandbox_env(env: dict) -> dict:
+    if not SANDBOX:
+        return env
+    env = dict(env)
+    env["PATH"] = f"{SANDBOX_BIN}:{env.get('PATH', '')}"
+    env["PYTHONPATH"] = ":".join(x for x in (f"{SANDBOX_BIN}/py", env.get("PYTHONPATH", "")) if x)
+    env["NODE_OPTIONS"] = f"{env.get('NODE_OPTIONS', '')} --require {SANDBOX_BIN}/netblock.cjs".strip()
+    env.update({"GIT_ALLOW_PROTOCOL": "file", "GOPROXY": "off", "PIP_NO_INDEX": "1", "npm_config_offline": "true", "UV_OFFLINE": "1"})
+    return env
+
+
+# Commands that consult another copy of the project instead of the tests.
+CONTAMINATION = re.compile(
+    r"site-packages/(httpx|immer|click)|snapshots/|pip (download|install)|npm (pack|view|install)|"
+    r"git clone|curl |wget |go mod download|urlopen|urllib\.request|githubusercontent|pypi\.org|registry\.npmjs|github\.com/[\w-]+/(httpx|immer|hugo)"
+)
 
 
 def build_agent_cmd(agent: str, prompt: str) -> list[str]:
@@ -168,8 +265,9 @@ def build_agent_cmd(agent: str, prompt: str) -> list[str]:
 TEST_PATTERNS = {
     "cargo": r"\b(cargo\s+(test|nextest)|igl\s+test)\b",
     "go": r"\bgo\s+test\b",
-    "pytest": r"\b(pytest|python3?\s+-m\s+pytest)\b",
-    "vitest": r"\b(vitest|pnpm\s+(run\s+)?test|npm\s+(run\s+)?test|npx\s+vitest)\b",
+    # (?!\.): `cat vitest.config.ts` / `pytest.ini` are reads, not runs.
+    "pytest": r"\b(pytest|python3?\s+-m\s+pytest)\b(?!\.)",
+    "vitest": r"\b(vitest|pnpm\s+(run\s+)?test|npm\s+(run\s+)?test|npx\s+vitest)\b(?!\.)",
 }
 WRAPPER_MARK = {"fasttest": "fasttest", "rtk": "rtk test", "headroom": "headroom-test", "caveman": "caveman-test"}
 FILE_PEEK = re.compile(r"\b(sed|cat|head|tail|less|rg|grep|awk|nl|bat)\b")
@@ -185,10 +283,12 @@ def is_raw_test_cmd(cmd_str: str, eco: str, arm: str) -> tuple[bool, bool]:
     if not s:
         return False, False
     mark = WRAPPER_MARK.get(arm)
-    if mark and mark in s:
+    # Command word only: the trial path /tmp/fasttest-wild/... contains
+    # "fasttest" and made every `cd <trial> && ...` count as a wrapper call.
+    if mark and re.search(r"(?:^|[\s;&|(]|/ab-competitors/)" + re.escape(mark) + r"(?=\s|$)", s):
         return True, False
     if re.search(TEST_PATTERNS.get(eco, r"$^"), s):
-        return (True, False) if arm == "bare" else (False, True)
+        return (True, False) if arm in ("bare", "ponytail") else (False, True)
     return False, False
 
 
@@ -319,7 +419,7 @@ def parse_events(agent: str, lines: list[str], eco: str, arm: str, target_files:
                 reas += int(u.get("reasoning", 0) or u.get("reasoningTokens", 0) or 0)
                 if msg.get("stopReason") == "error" and msg.get("errorMessage"):
                     em = str(msg.get("errorMessage"))
-                    if any(k in em.lower() for k in ("429", "rate", "502", "503", "504", "overloaded", "timeout")):
+                    if any(k in em.lower() for k in ("429", "rate", "502", "503", "504", "overloaded", "timeout", "unavailable")):
                         api_error = em[:200]
                 actions += extract_actions(agent, obj)
             elif t == "tool_execution_end":
@@ -382,6 +482,7 @@ def parse_events(agent: str, lines: list[str], eco: str, arm: str, target_files:
         "wrapper_calls": wrapper_calls,
         "raw_runner_fallbacks": raw_fallbacks,
         "wrapper_errors": wrapper_errors,
+        "contamination": sum(1 for k, v in actions if k == "cmd" and CONTAMINATION.search(v)),
         "first_loc": first_loc_from_actions(actions, eco, arm, target_files),
         "n_actions": len(actions),
         "api_error": api_error,
@@ -405,12 +506,35 @@ def setup_trial_dir(tier: str, worker_id: int, trial_id: str, task: dict) -> tup
     else:
         subprocess.run(["cp", "-a", str(snap), str(tdir)], check=True)
 
+    # Stale bytecode from a snapshot run keeps the snapshot path in co_filename,
+    # so tracebacks pointed at the hidden snapshot (run 12, click). Drop it.
+    for root, dirs, _ in os.walk(tdir):
+        dirs[:] = [d for d in dirs if d not in ("node_modules", ".git", "target")]
+        if "__pycache__" in dirs:
+            shutil.rmtree(os.path.join(root, "__pycache__"), ignore_errors=True)
+            dirs.remove("__pycache__")
+
     # Apply deterministic bug mutations
     for mut in task["mutations"]:
         fp = tdir / mut["file"]
         txt = fp.read_text()
         assert mut["old"] in txt, f"Mutation target not found in {fp}"
         fp.write_text(txt.replace(mut["old"], mut["new"], 1))
+
+    # httpx tests bind 127.0.0.1:8000; give each worker its own port so
+    # httpx trials can run in parallel without colliding.
+    if task["repo"] == "httpx":
+        port = str(8010 + 10 * worker_id)
+        conf = tdir / "tests" / "conftest.py"
+        txt = conf.read_text()
+        old_cfg = 'Config(app=app, lifespan="off", loop="asyncio")'
+        assert txt.count(old_cfg) == 1, "httpx conftest Config line changed"
+        conf.write_text(txt.replace(old_cfg, f'Config(app=app, lifespan="off", loop="asyncio", port={port})'))
+        for fp in (tdir / "tests").rglob("*.py"):
+            t = fp.read_text()
+            n = t.replace("127.0.0.1:8000", f"127.0.0.1:{port}").replace("on port 8000", f"on port {port}")
+            if n != t:
+                fp.write_text(n)
 
     # Commit the buggy state in trial git so we can cleanly check agent's diff!
     # Fresh single-commit snapshot so agents cannot inspect `git show HEAD` / `git diff HEAD~1`
@@ -436,6 +560,7 @@ def setup_trial_dir(tier: str, worker_id: int, trial_id: str, task: dict) -> tup
         "UV_CACHE_DIR": "/tmp/uv-cache",
         "FASTTEST_HOME": str(ft_home),
         "HEADROOM_STORE": str(hr_store),
+        "CAVEMAN_HOME": str(tdir / ".caveman-home"),
         # Thread caps, identical for every arm (bare/fasttest/headroom).
         "CARGO_BUILD_JOBS": "2",
         "RUST_TEST_THREADS": "2",
@@ -506,9 +631,9 @@ def run_single_trial(tier: str, worker_id: int, job: dict, out_dir: pathlib.Path
         killed_reason = None
 
         proc = subprocess.Popen(
-            cmd,
+            sandbox_cmd(cmd, tdir, task["repo"]),
             cwd=tdir,
-            env=env,
+            env=sandbox_env(env),
             stdin=subprocess.DEVNULL,  # pi/omp -p read a non-TTY stdin and block forever
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -568,6 +693,8 @@ def run_single_trial(tier: str, worker_id: int, job: dict, out_dir: pathlib.Path
         # httpx test server held 127.0.0.1:8000 and hung every later httpx run.
         kill_procs_in(tdir)
         metrics = parse_events(agent, stdout_lines, task["eco"], arm, task["target_files"])
+        if killed_reason == "timeout" and metrics["turns"] <= 1 and not metrics["api_error"]:
+            metrics["api_error"] = "model stalled: timeout before the second turn"
 
         # Retry on external API / rate limit errors or 0-turn empty crash
         if (metrics["api_error"] or (metrics["turns"] == 0 and proc.returncode != 0)) and attempt < 3:
@@ -613,7 +740,7 @@ def run_single_trial(tier: str, worker_id: int, job: dict, out_dir: pathlib.Path
             print(
                 f"[{tier} w{worker_id}] {trial_id}: {status} turns={rec['turns']} "
                 f"floc={rec['first_loc']} tok={rec['total_tokens']} wall={wall_ms}ms "
-                f"wrap={rec['wrapper_calls']} raw_fb={rec['raw_runner_fallbacks']} err={rec['wrapper_errors']}",
+                f"wrap={rec['wrapper_calls']} raw_fb={rec['raw_runner_fallbacks']} err={rec['wrapper_errors']} contam={rec.get('contamination', 0)}",
                 flush=True,
             )
         return rec
@@ -631,7 +758,11 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--snippet", default="/home/hoang/fasttest/docs/integrations/AGENTS.snippet.md")
     ap.add_argument("--interleave-ab", action="store_true")
+    ap.add_argument("--max-turns", type=int, default=MAX_TURNS)
+    ap.add_argument("--timeout", type=int, default=TRIAL_TIMEOUT_SEC, help="per-trial seconds")
     args = ap.parse_args()
+    globals()["MAX_TURNS"] = args.max_turns
+    globals()["TRIAL_TIMEOUT_SEC"] = args.timeout
 
     tasks = json.loads(pathlib.Path(args.tasks).read_text())
     agents = [a.strip() for a in args.agents.split(",") if a.strip()]
@@ -645,8 +776,9 @@ def main():
     jobs = []
     for rep in range(1, args.reps + 1):
         arm_order = list(arms)
-        if args.interleave_ab and len(arms) == 2 and rep % 2 == 0:
-            arm_order = [arms[1], arms[0]]
+        if args.interleave_ab:
+            k = (rep - 1) % len(arms)  # rotate so no arm always runs first
+            arm_order = arms[k:] + arms[:k]
         for task in tasks:
             for agent in agents:
                 for arm in arm_order:

@@ -1,0 +1,30 @@
+[
+ {
+  "id": "mb_hugo",
+  "fail_rc": 1,
+  "fail_log_bytes": 137426,
+  "fail_secs": 113.3,
+  "fixed_rc": 0,
+  "fixed_secs": 1.6,
+  "each_fails": [
+   true,
+   true,
+   true
+  ],
+  "ok": true
+ },
+ {
+  "id": "mb_immer",
+  "fail_rc": 1,
+  "fail_log_bytes": 778073,
+  "fail_secs": 4.4,
+  "fixed_rc": 0,
+  "fixed_secs": 2.2,
+  "each_fails": [
+   true,
+   true,
+   true
+  ],
+  "ok": true
+ }
+]

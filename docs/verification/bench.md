@@ -1064,3 +1064,163 @@ The full tables, method and caveats are in [final-scorecard.md](final-scorecard.
   | median tokens | 308k | 275k |
 
   None of these differences is significant (p ≥ 0.053). On the droid and prime-agent reference, fasttest beats headroom and rtk on pass rate, turns, wall and tokens. It loses on first_loc: 0.125 against 0.312. No Phase 4 pivot was made.
+## 2026-12-12/13: Multi-bug live A/B on hugo and immer, clean pi
+
+Tasks: hugo and immer, 3 independent mutations each (`benches/live/tasks_multibug_hi.json`). `preflight.py` checks that each mutation fails the suite on its own. Agent: clean pi (`-ne -ns -np -nc --no-mcp --no-themes`), `openkodo/deepseek-v4.1-flash-1017` at high effort. Results are under `benches/perf/results/2026-12-12/` and `2026-12-13/`. The click and httpx tasks and their results were deleted on 2026-12-13 at the maintainer's request, and every table below covers hugo and immer only.
+
+Sandbox (from run 6 on): pi runs under `bwrap`. `/tmp` and `$HOME` are hidden except for a whitelist. A trial sees only its own venv. `curl` and `wget` are stubs, git is limited to `file://`, Go, pip, uv and npm run offline, and `benches/live/netblock/` refuses DNS for code hosts in Python and node. Runs 1–5 were contaminated: agents diffed against pristine copies. They are discarded.
+
+Max 100 turns, 900 s timeout, 10 reps per task, AB/BA interleave. A trial with an API error is retried, not scored.
+
+| run | fasttest build | pairs | bare tokens med | fasttest tokens med | ratio | turns bare / fasttest | fasttest wins | sign p |
+|---|---|---:|---:|---:|---:|---|---:|---:|
+| 7 | ADR-036 without `from:`/`test:` | 20 | 331k | 194k | 1.70× | 15.2 / 15.9 | 14/20 | 0.12 |
+| 9 | + text-sized pages, multi-cause `next:` | 20 | 357k | 285k | 1.25× | 18.1 / 16.7 | 12/20 | 0.50 |
+| 10 | + `passes:` line | 19 | 396k | 263k | 1.50× | 17.4 / 14.0 | 16/19 | 0.004 |
+| 11 | same, network-blocked sandbox | 20 | 367k | 278k | 1.32× | 16.9 / 14.4 | 17/20 | 0.003 |
+| 12 | same | 20 | 370k | 289k | 1.28× | 15.9 / 15.3 | 17/20 | 0.003 |
+| 14 | same, plus a targeted-read hint in the snippet (reverted) | 20 | 374k | 200k | 1.87× | 18.1 / 16.9 | 18/20 | 0.0004 |
+
+Per task, runs 10–14: hugo 1.4–1.8× (9–10 of 10 pairs in runs 11, 12 and 14), immer 1.4–1.85×. Run 10 excludes one hugo pair: its fasttest trial hit "model unavailable". Every scored trial passed.
+
+Oracle ceiling (`oracle/oracle_live.jsonl`): bare pi with the exact bug lines named in the prompt, 4 reps per task. No test tool can tell the agent more than this.
+
+| task | oracle tokens (4 trials) | bare tokens med (runs 9–14) | bare ÷ oracle |
+|---|---|---:|---:|
+| hugo | 88k, 106k, 115k, 123k | 210–248k | ~2× (median), 2.8× at best |
+| immer | 39k, 70k, 142k, 162k | 655–817k | ~6.5× |
+
+Output size of one full test run, raw vs the fasttest summary: hugo 137,115 B vs 3,864 B (~35×), immer 778,082 B vs 3,787 B (~205×).
+
+How to read it:
+- Per run of the tests, fasttest's output is 35–205× smaller. Per whole trial, it uses 1.3–1.9× fewer tokens than bare.
+- In the fasttest arm, test output is 4–9k chars per trial. Reading source is 39–99k chars, which is 75–93% of what the agent reads. The rest of the gap to the oracle is source reading, which test output cannot remove.
+- Two attempts to cut source reading did not help, and both were reverted: suspect lines (ADR-037) and a targeted-read hint (run 14: immer agents still `cat` a median of 6.5 whole files).
+
+### 2026-12-13: fasttest vs other tools, hugo and immer
+
+Same sandbox, model and settings as the runs above. Six arms, 10 reps per task, 120 trials, no API errors (`benches/perf/results/2026-12-13/cmp/cmp_live.jsonl`). Arms:
+- `bare`: the raw test command.
+- `fasttest`: the fasttest snippet.
+- `rtk` (1.3.0): `rtk test <cmd>`.
+- `headroom`: the `headroom-test` wrapper.
+- `caveman`: the `caveman-test` wrapper around caveman-engine.
+- `ponytail`: the raw test command plus the ponytail 4.13.0 skill text in the system prompt.
+
+Each competitor arm called its wrapper in 10/10 trials per task, checked in the transcripts. The `wrapper_calls` field reads 0 for headroom and caveman, because the harness did not count path-prefixed wrappers until a fix made during this run.
+
+Median total tokens per trial, the ratio to bare, and pass counts:
+
+| arm | hugo | immer | both tasks | pass | wins vs bare (sign p) | wins vs fasttest (sign p) |
+|---|---:|---:|---:|---:|---:|---:|
+| bare | 282k | 618k | 372k | 20/20 | – | 4/20 (0.012) |
+| **fasttest** | **174k (1.62×)** | **490k (1.26×)** | **342k** | 20/20 | **16/20 (0.012)** | – |
+| caveman | 196k (1.43×) | 539k (1.15×) | 384k | 19/20 | 12/20 (0.50) | 7/20 (0.26) |
+| ponytail | 232k (1.21×) | 648k (0.95×) | 364k | 20/20 | 15/20 (0.041) | 5/20 (0.041) |
+| rtk | 267k (1.05×) | 635k (0.97×) | 406k | 20/20 | 9/20 (0.82) | 6/20 (0.12) |
+| headroom | 311k (0.91×) | 852k (0.73×) | 564k | 19/20 | 7/20 (0.26) | 3/20 (0.003) |
+
+How to read it:
+- fasttest is the only arm with the lowest median on both tasks. It is the only test-output tool that beats bare at p < 0.05 over paired trials.
+- ponytail also beats bare on pairs (15/20, p = 0.041), but fasttest beats ponytail by the same margin (15/20, p = 0.041).
+- caveman is the closest competitor: it is close to fasttest on immer (5/10 pairs) but loses 8/10 pairs on hugo.
+- rtk and headroom are at or above bare on tokens. headroom also took the most turns (median 18 on hugo, 21 on immer).
+- Each pair is one task and one rep, run close together in time. With N = 10 per task, only differences of about 1.3× and more are stable.
+
+Characters of test-command output per trial, median, from the same 120 transcripts. A test command is a call to the runner or the arm's wrapper. The total covers every tool result: source reads, `ls`, `git` and test output.
+
+| arm | hugo test output | hugo all tool output | immer test output | immer all tool output |
+|---|---:|---:|---:|---:|
+| bare | 17.3k | 74k | 27.1k | 127k |
+| fasttest | 3.9k | 46k | 11.1k | 108k |
+| caveman | 1.9k | 40k | 25.3k | 137k |
+| headroom | 10.0k | 59k | 42.2k | 155k |
+| rtk | 18.4k | 58k | 33.4k | 154k |
+| ponytail | 18.7k | 63k | 31.7k | 135k |
+
+In the fasttest arm, test output is 8% (hugo) and 10% (immer) of what the agent reads. Even with zero test output, total tokens could fall by about another 10% at most. The rest comes from reading source, which a test-output tool does not control.
+
+Ceiling check against the oracle run (bare pi with the exact bug lines in the prompt, 4/4 passed per task, median 111k tokens on hugo and 107k on immer):
+- hugo: bare ÷ oracle = 2.53×. No test-output tool can cut more than 2.53× here, because even perfect localization stops at the oracle. fasttest reaches 1.62×, about half of that bound on a log scale.
+- immer: bare ÷ oracle = 5.79×, fasttest reaches 1.26×. The gap is the `is()` bug in `common.ts`. Its failing assertions have no stack frame in `is()`, and `is()` runs in every test, so coverage ranking does not single it out either (ADR-037).
+
+### Run 15: Go package paths and the `subject:` line (ADR-036 amendment, 2026-12-13)
+
+Same sandbox and settings. hugo only, bare vs fasttest, 10 reps, no API errors (`2026-12-13/mb15/mb15_live.jsonl`). The binary resolves bare Go site names through `go.mod` and adds a `subject:` line that names the function the failing test covers.
+
+| task | pairs | bare tokens med | fasttest tokens med | ratio | turns bare / fasttest | fasttest wins | sign p |
+|---|---:|---:|---:|---:|---|---:|---:|
+| hugo | 10 | 241k | **115k** | **2.10×** | 12 / 9 | 9/10 | 0.021 |
+
+All 20 trials passed. The `subject:` line appeared in 10/10 fasttest trials. The fasttest median of 115k is the lowest of any hugo run: earlier runs were 122k–174k, 174k in the comparison run. It is close to the oracle median (111k). Median tool calls per fasttest trial fell from 17 (comparison run) to 14. Bare varies between runs (241k here, 282k in the comparison run), so only the paired ratio inside one run counts. N = 10 is one run; confirm with a second run before quoting 2.1× as stable.
+
+Run 16 repeats run 15 with the same binary (`2026-12-13/mb16/mb16_live.jsonl`, no API errors, all 20 trials passed).
+
+| run | pairs | bare tokens med | fasttest tokens med | ratio | turns bare / fasttest | fasttest wins | sign p |
+|---|---:|---:|---:|---:|---|---:|---:|
+| 15 | 10 | 241k | 115k | 2.10× | 12 / 9 | 9/10 | 0.021 |
+| 16 | 10 | 221k | 126k | 1.76× | 14.5 / 9 | 10/10 | 0.002 |
+| 15 + 16 | 20 | 230k | 123k | **1.87×** | 13.5 / 9 | **19/20** | < 0.0001 |
+
+Before this change, hugo ran at 1.55–1.81× (runs 11, 12, 14 and the comparison run), and the fasttest median was 122k–174k. After it, the pooled fasttest median is 123k and the median turn count is 9 in both runs, against 10–11 before. Read it as a modest, repeatable gain of about 10–15%, not a step change. The run 15 figure of 2.1× was partly noise.
+
+Where the immer turns go (comparison run, turn of the edit that fixed each bug, median of 10):
+
+| arm | `isSet` in `isDraftable` | `is()` (`\|\|` → `&&`) | total turns |
+|---|---:|---:|---:|
+| bare | 8.5 | 17 | 19.5 |
+| fasttest | 9.5 | 16 | 18 |
+
+fasttest's first group already names the `isSet` bug (`Got '[object Set]'`, with `from:` on the `die(1, base)` branch), and trace r7 shows the model knew it by turn 5. It still read 6 more source files before its first edit, because the prompt asks for every bug. The `is()` bug then takes another 3–10 turns in both arms, since no failing stack passes through `is()`. Neither cost comes from test output, so a test-output tool has little left to cut on immer.
+
+### Run 17: `guard:` and `def:` lines (immer)
+
+Run 17 is immer only: pi, bare vs fasttest, 10 reps, interleaved. Results: `benches/perf/results/2026-12-13/mb17/`. All 20 trials passed. All 10 fasttest transcripts show the `guard:` line.
+
+| | bare | fasttest |
+|---|---:|---:|
+| median tokens | 597k | 350k (**1.70×**) |
+| median turns | 18 | 15 |
+| turn of `isSet` fix (median) | 9.5 | 8 |
+| turn of `is()` fix (median) | 15 | 12.5 |
+| pairs won by fasttest | | 8/10 (sign test p=0.11) |
+
+In the comparison run, the same task gave 1.26× (618k vs 490k). The `contam` flag fired in 36 of the 40 trials from runs 17 and cmp combined: agents tried `npm pack immer@…` or `curl` to fetch upstream immer. No fetch succeeded; netblock refused all of them. So the agents had no upstream copy to compare against.
+
+Run 18 repeated run 17 to confirm it (`benches/perf/results/2026-12-13/mb18/`). Each run had 20 trials, with 0 API errors. All 10 fasttest transcripts show `guard:`.
+
+| immer | bare | fasttest | ratio | fasttest wins | sign test |
+|---|---:|---:|---:|---:|---:|
+| run 18 | 749k | 394k | 1.90× | 8/10 | p=0.11 |
+| runs 17+18 pooled | 650k | 366k | **1.78×** | 16/20 | p=0.012 |
+
+Median turns, pooled: bare 19.5, fasttest 15.5. All 40 trials passed. Before the `guard:` line, immer gave 1.26× (comparison run).
+
+### 2026-12-13: comparison rerun with `subject:`, `guard:` and `def:` (cmp2)
+
+This rerun used the same 6 arms, the same tasks and the same settings as the first comparison: 120 trials, 0 API errors. Results: `benches/perf/results/2026-12-13/cmp2/`. Median tokens:
+
+| arm | hugo | immer | wins vs bare (20 pairs) | wins vs fasttest |
+|---|---:|---:|---:|---:|
+| bare | 254k | 579k | – | 3/20 |
+| fasttest | **112k (2.26×)** | 533k (1.09×) | 17/20, p=0.003 | – |
+| ponytail | 220k (1.15×) | 538k (1.08×) | 15/20, p=0.041 | 5/20 |
+| rtk | 349k (0.73×) | 524k (1.11×) | 11/20 | 7/20 |
+| caveman | 218k (1.17×) | 664k (0.87×) | 7/20 | 2/20 |
+| headroom | 350k (0.73×) | 842k (0.69×) | 4/20 | 1/20 |
+
+Caveman failed 2 hugo trials. All other trials passed.
+
+Immer varies a lot from run to run. All 10 fasttest immer transcripts show `guard:`, but in r5 the agent paged through `fasttest failures` 3 times, tried `npm pack` and `curl` for upstream, and read 5 source files before its first edit (27 turns). Over runs 17, 18 and cmp2 pooled (30 pairs), immer gives bare 607k vs fasttest 413k: **1.47×**, 23/30 wins, sign test p=0.005. Hugo, pooled over runs 15, 16 and cmp2 (30 pairs), gives bare 240k vs fasttest 112k: **2.13×**, 29/30 wins, sign test p<0.0001. The oracle median is 111k, so fasttest on hugo now matches an agent that is told the exact bug lines.
+
+### Run 19: thrown errors fold across sites in `failures` pages (immer)
+
+Run 19 is immer only: pi, bare vs fasttest, 15 reps, interleaved. Results: `benches/perf/results/2026-12-13/mb19/`. All 30 trials passed, with 0 API errors.
+
+| | bare | fasttest |
+|---|---:|---:|
+| median tokens | 670k | 487k (1.38×) |
+| median turns | 20 | 17 |
+| pairs won by fasttest | | 12/15 (sign test p=0.035) |
+
+`failures` output per trial went down. In cmp2 it reached up to 6 calls and 35k characters. In run 19 the most was 4 calls (`--page 2`, `--page 3`) and about 10k characters. Total tokens did not move with it, because source reads (100–230k characters per trial) still dominate. Pooled over runs 17, 18, cmp2 and 19 (45 pairs), immer gives bare 635k vs fasttest 421k: **1.51×**, 35/45 wins, sign test p=0.0002, and all 90 trials passed.

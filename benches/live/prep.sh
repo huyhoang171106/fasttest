@@ -31,6 +31,14 @@ if [[ $step == all || $step == httpx ]]; then
   (cd "$SNAP/httpx" && "${LOW[@]}" uv pip install -q -p "$VENV/httpx/bin/python" -r requirements.txt \
      && uv pip uninstall -q -p "$VENV/httpx/bin/python" httpx || true)
 fi
+if [[ $step == all || $step == click ]]; then
+  [[ -d $SNAP/click/.git ]] || "${LOW[@]}" git clone -q --depth 1 --branch 8.1.8 https://github.com/pallets/click "$SNAP/click"
+  [[ -x $VENV/click/bin/python ]] || uv venv -q -p 3.12 "$VENV/click"
+  "${LOW[@]}" uv pip install -q -p "$VENV/click/bin/python" "pytest<9"
+  # src layout without installing click: tests import the trial dir's src/.
+  echo "import os, sys; sys.path.insert(0, os.path.join(os.getcwd(), 'src'))" \
+    > "$("$VENV/click/bin/python" -c 'import site; print(site.getsitepackages()[0])')/trialsrc.pth"
+fi
 if [[ $step == all || $step == immer ]]; then
   clone immer https://github.com/immerjs/immer
   (cd "$SNAP/immer" && "${LOW[@]}" npx -y yarn@1 install --frozen-lockfile --ignore-scripts --silent)
