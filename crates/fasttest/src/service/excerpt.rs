@@ -97,6 +97,51 @@ fn cap(l: &str) -> String {
     format!("{}…", &l[..end])
 }
 
+/// `go test -json` events carry the human output in `Output`; the
+/// event envelope itself is noise. Non-output events are dropped and
+/// every other line passes through unchanged. Cargo
+/// `--message-format json` lines are noise too, except a compiler
+/// message, which renders as its human text.
+fn go_json_output(line: &str) -> Option<String> {
+    if ["{\"reason\"", "{\"executable\"", "{\"cfgs\"", "{\"error\""]
+        .iter()
+        .any(|p| line.starts_with(p))
+    {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
+            return Some(line.to_owned());
+        };
+        return v
+            .pointer("/message/rendered")
+            .and_then(|r| r.as_str())
+            .map(|r| r.trim_end().to_owned());
+    }
+    if !(line.starts_with("{\"Time\"") || line.starts_with("{\"Action\"")) {
+        return Some(line.to_owned());
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
+        return Some(line.to_owned());
+    };
+    let out = v
+        .get("Output")
+        .and_then(|o| o.as_str())?
+        .trim_end_matches('\n');
+    // Progress frames of passing tests drown the failure lines.
+    let t = out.trim_start();
+    let progress = [
+        "=== RUN",
+        "=== PAUSE",
+        "=== CONT",
+        "--- PASS",
+        "--- SKIP",
+        "PASS",
+        "ok  ",
+    ];
+    if progress.iter().any(|p| t.starts_with(p)) {
+        return None;
+    }
+    Some(out.to_owned())
+}
+
 /// Raw lines from `run_dir/{stdout,stderr}` worth showing, in output
 /// order with `…` between gaps, at most `budget` bytes once indented.
 /// Lines already in `shown` are skipped.
@@ -108,9 +153,10 @@ pub(crate) fn raw_excerpt(run_dir: &Path, shown: &str, budget: usize) -> Vec<Str
         raw_bytes += text.len();
         lines.extend(
             text.lines()
-                .map(|l| strip_ts(l).trim_end())
+                .filter_map(go_json_output)
+                .map(|l| strip_ts(&l).trim_end().to_owned())
                 .filter(|l| !decoration(l))
-                .map(cap),
+                .map(|l| cap(&l)),
         );
     }
     select(&lines, shown, budget, raw_bytes < SMALL_LOG)
@@ -273,6 +319,24 @@ mod tests {
         assert!(decoration("    |"));
         assert!(decoration("  ^^^^ --- "));
         assert!(!decoration("    |  ---- borrow here"));
+    }
+
+    #[test]
+    fn go_json_events_render_their_output() {
+        let ev = r#"{"Time":"2026-01-01T00:00:00Z","Action":"output","Package":"p","Test":"T","Output":"    x_test.go:9: want 1, got 2\n"}"#;
+        assert_eq!(
+            go_json_output(ev).as_deref(),
+            Some("    x_test.go:9: want 1, got 2")
+        );
+        let pass = r#"{"Time":"2026-01-01T00:00:00Z","Action":"pass","Package":"p","Test":"T"}"#;
+        assert_eq!(go_json_output(pass), None);
+        let art = r#"{"reason":"compiler-artifact","executable":null}"#;
+        assert_eq!(go_json_output(art), None);
+        let msg = r#"{"reason":"compiler-message","message":{"rendered":"error[E0308]: bad\n"}}"#;
+        assert_eq!(go_json_output(msg).as_deref(), Some("error[E0308]: bad"));
+        let run = r#"{"Action":"output","Output":"=== RUN   TestX\n"}"#;
+        assert_eq!(go_json_output(run), None);
+        assert_eq!(go_json_output("plain line").as_deref(), Some("plain line"));
     }
 
     #[test]

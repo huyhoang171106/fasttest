@@ -397,6 +397,228 @@ fn failures_detail_raw_pagination_and_redaction() {
 }
 
 #[test]
+fn failures_index_keeps_long_test_labels_short() {
+    // Live A/B trace (ADR-036): vitest describe chains made labels about
+    // 200 chars, so one page held 3 groups. The index keeps label tails.
+    let fx = Fixture::new("failures-labels");
+    fx.write("pyproject.toml", "[project]\nname = \"x\"\n");
+    let long = "very_long_describe_chain_segment_".repeat(6);
+    let mut body = String::new();
+    for i in 0..12 {
+        body.push_str(&format!(
+            "\ndef test_{long}{i}():\n    assert {i} == -1, 'distinct_{i}'\n"
+        ));
+    }
+    fx.write("test_labels.py", &body);
+    assert_eq!(fx.ft(&["run", "--json"]).exit, 1);
+    let env = fx.ft(&["failures", "last", "--json"]).json();
+    let data = get(&env, "data");
+    assert!(get_u64(data, "groups_shown") >= 10, "{env}");
+    let groups = get(data, "groups")
+        .as_array()
+        .unwrap_or_else(|| panic!("{env}"));
+    for g in groups {
+        for t in get(g, "tests").as_array().into_iter().flatten() {
+            let label = t.as_str().unwrap_or_default();
+            assert!(label.chars().count() <= 100, "label not capped: {label}");
+        }
+    }
+    let reference = get_str(&groups[0], "ref").to_owned();
+    let detail = fx.ft(&["detail", &reference, "--json"]);
+    assert!(
+        detail.stdout.contains(&long),
+        "detail keeps the full label: {}",
+        detail.stdout
+    );
+    fx.cleanup();
+}
+
+#[test]
+fn failures_text_names_the_next_page() {
+    // Live A/B trace (ADR-036): agents saw "groups 50 (page 1)" with 11
+    // rows, assumed the list was complete, and spent ~10 turns digging
+    // through raw output. The text page must say how to get the rest.
+    let fx = Fixture::new("failures-pages");
+    fx.write("pyproject.toml", "[project]\nname = \"x\"\n");
+    let mut body = String::new();
+    for i in 0..90 {
+        body.push_str(&format!(
+            "\ndef test_case_{i}():\n    assert {i} == -1, 'distinct_{i}'\n"
+        ));
+    }
+    fx.write("test_pages.py", &body);
+    let out = fx.ft(&["run", "--json"]);
+    assert_eq!(out.exit, 1, "run: {}", out.stdout);
+    let env = fx.ft(&["failures", "last", "--json"]).json();
+    let data = get(&env, "data");
+    let pages = get_u64(data, "groups_total").div_ceil(get_u64(data, "page_size"));
+    assert!(pages >= 2, "fixture must span pages: {env}");
+
+    let first = fx.ft(&["failures", "last"]);
+    assert!(
+        first.stdout.contains(&format!(
+            "page 1/{pages}: next `fasttest failures --page 2`"
+        )),
+        "{}",
+        first.stdout
+    );
+    let last = fx.ft(&["failures", "last", "--page", &pages.to_string()]);
+    assert!(
+        !last.stdout.contains("next `fasttest failures"),
+        "{}",
+        last.stdout
+    );
+    fx.cleanup();
+}
+
+#[test]
+fn failures_pages_fold_one_thrown_error_and_every_page_fits() {
+    // Live A/B trace (immer, cmp2): 29 of 83 groups were one thrown
+    // `Got '[object Set]'` error at 29 test sites; the agent paged 6
+    // pages. The text folds such a throw across sites, and each later
+    // page (which folds less than page 1) must still fit 4 KiB.
+    let fx = Fixture::new("failures-thrown-fold");
+    fx.write("pyproject.toml", "[project]\nname = \"x\"\n");
+    let mut body = String::new();
+    for i in 0..40 {
+        body.push_str(&format!(
+            "\ndef test_thrown_{i}():\n    raise ValueError('produce can only be called on draftable things')\n"
+        ));
+    }
+    for i in 0..60 {
+        body.push_str(&format!(
+            "\ndef test_case_{i}_with_a_fairly_long_name():\n    assert {i} == -1, 'distinct_{i}'\n"
+        ));
+    }
+    fx.write("test_pages.py", &body);
+    let out = fx.ft(&["run", "--json"]);
+    assert_eq!(out.exit, 1, "run: {}", out.stdout);
+    let first = fx.ft(&["failures", "last"]);
+    assert!(
+        first.stdout.contains("(+39 similar at 40 sites)"),
+        "{}",
+        first.stdout
+    );
+    let env = fx.ft(&["failures", "last", "--json"]).json();
+    let data = get(&env, "data");
+    let pages = get_u64(data, "groups_total").div_ceil(get_u64(data, "page_size"));
+    for p in 1..=pages {
+        let page = fx.ft(&["failures", "last", "--page", &p.to_string()]);
+        assert!(page.stdout.len() <= 4096, "page {p}: {}", page.stdout.len());
+    }
+    fx.cleanup();
+}
+
+#[test]
+fn failures_text_page_is_sized_by_the_text_it_prints() {
+    // Live A/B trace (run 8, httpx): pages were sized by the JSON view
+    // (five ~100-char test labels each, ~10 groups per 4 KiB), but the
+    // text page prints one short row per group. The agent paged 5
+    // times through 200-800 byte pages to see 50 groups.
+    let fx = Fixture::new("failures-text-pages");
+    fx.write("pyproject.toml", "[project]\nname = \"x\"\n");
+    let mut body = String::from("import pytest\n");
+    for i in 0..24 {
+        body.push_str(&format!(
+            "\n@pytest.mark.parametrize('case_with_a_long_parameter_label', range(5))\n\
+             def test_group_{i}_with_a_fairly_long_name(case_with_a_long_parameter_label):\n    \
+             assert {i} == -1, 'distinct_{i}'\n"
+        ));
+    }
+    fx.write("test_pages.py", &body);
+    let out = fx.ft(&["run", "--json"]);
+    assert_eq!(out.exit, 1, "run: {}", out.stdout);
+    let env = fx.ft(&["failures", "last", "--json"]).json();
+    let data = get(&env, "data");
+    // 24 causes x 5 parametrized groups; the text folds each cause's
+    // groups into one row, so all 120 fit one page (pre-fix: 12).
+    assert_eq!(get_u64(data, "groups_total"), 120, "{env}");
+    assert_eq!(get_u64(data, "page_size"), 120, "{env}");
+    let text = fx.ft(&["failures", "last"]);
+    assert!(
+        !text.stdout.contains("next `fasttest failures"),
+        "{}",
+        text.stdout
+    );
+    assert!(text.stdout.len() <= 4096, "{}", text.stdout.len());
+    fx.cleanup();
+}
+
+#[test]
+fn failures_list_is_a_dense_index_with_error_headlines() {
+    // Live A/B regression (ADR-035): pytest messages start with a long
+    // source dump, so a page sized on full messages + snippets held 2 of
+    // 50 groups and each line showed `@pytest.mark.anyio` instead of the
+    // `E` line. An agent needs the breadth of failures on one page.
+    let fx = Fixture::new("failures-index");
+    fx.write("pyproject.toml", "[project]\nname = \"x\"\n");
+    let mut body = String::from("import pytest\n");
+    for i in 0..12 {
+        body.push_str(&format!(
+            "\n@pytest.mark.parametrize('v', [1])\ndef test_case_{i}(v):\n"
+        ));
+        for j in 0..30 {
+            body.push_str(&format!(
+                "    filler_{j} = v + {j}  # padding the source dump\n"
+            ));
+        }
+        body.push_str(&format!("    assert v == {}, 'marker_{i}'\n", i + 2));
+    }
+    fx.write("test_many.py", &body);
+    let out = fx.ft(&["run", "--json"]);
+    assert_eq!(out.exit, 1, "run: {}", out.stdout);
+
+    let out = fx.ft(&["failures", "last", "--json"]);
+    assert_eq!(out.exit, 0, "failures: {}", out.stdout);
+    let env = out.json();
+    let data = get(&env, "data");
+    assert_eq!(get_u64(data, "groups_total"), 12, "{env}");
+    assert!(
+        get_u64(data, "groups_shown") >= 10,
+        "page 1 must list most groups, got {}: {env}",
+        get_u64(data, "groups_shown")
+    );
+    assert!(
+        out.stdout.len() <= 4096,
+        "failures page stays within the summary budget: {} bytes",
+        out.stdout.len()
+    );
+    let groups = get(data, "groups")
+        .as_array()
+        .unwrap_or_else(|| panic!("{env}"));
+    for g in groups {
+        let message = get_str(g, "message");
+        assert!(
+            message.contains("AssertionError") && message.contains("marker_"),
+            "message is the E headline, not the source dump: {message}"
+        );
+        assert!(
+            !message.contains("filler_"),
+            "source dump leaked: {message}"
+        );
+    }
+    let reference = get_str(&groups[0], "ref").to_owned();
+
+    let text = fx.ft(&["failures", "last"]);
+    assert!(
+        text.stdout.contains("AssertionError: marker_"),
+        "{}",
+        text.stdout
+    );
+    assert!(!text.stdout.contains("@pytest.mark"), "{}", text.stdout);
+
+    let out = fx.ft(&["detail", &reference, "--json"]);
+    assert_eq!(out.exit, 0, "detail: {}", out.stdout);
+    let env = out.json();
+    let full = get_str(get(&env, "data"), "message");
+    assert!(
+        full.contains("filler_") && full.contains("marker_"),
+        "detail keeps the full message: {full}"
+    );
+    fx.cleanup();
+}
+
+#[test]
 fn redaction_covers_summary_and_raw() {
     let fx = Fixture::new("redact");
     fx.write("pyproject.toml", "[project]\nname = \"x\"\n");
@@ -456,15 +678,12 @@ fn redaction_covers_summary_and_raw() {
         .as_array()
         .unwrap_or_else(|| panic!("failures groups in {env}"));
     assert_eq!(groups.len(), 1, "one group expected in {env}");
-    let fail_snippet = snippet_lines(&groups[0]["snippet"]);
+    // ADR-035: the failures list is an index without snippets; the
+    // snippet redaction is exercised through `detail` below.
     assert!(
-        fail_snippet.contains("test_leak"),
-        "failures snippet not exercised (want source lines): {:?}",
+        groups[0]["snippet"].is_null(),
+        "failures list carries no snippet: {:?}",
         groups[0]["snippet"]
-    );
-    assert!(
-        !fail_snippet.contains("supersecretvalue123"),
-        "secret in failures snippet lines: {fail_snippet}"
     );
     let reference = get_str(&groups[0], "ref").to_owned();
 

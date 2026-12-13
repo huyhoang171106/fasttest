@@ -159,9 +159,9 @@ impl Adapter for VitestAdapter {
             }
             // vitest CLI: positional file filters + `-t` name
             // pattern (regex — escaped here, T11 second surface).
-            // `-t` matches the full name with suites joined by
-            // " > " (live-verified against vitest 5: "math fails"
-            // matches nothing, "math > fails" matches).
+            // `-t` matches the full name; vitest 5 joins suites with
+            // " > ", vitest 3 (and jest) with " " (live-verified), so
+            // the pattern accepts either separator.
             let mut full = id.suite.join(" > ");
             if !full.is_empty() {
                 full.push_str(" > ");
@@ -174,7 +174,7 @@ impl Adapter for VitestAdapter {
             if !files.contains(&id.file) {
                 files.push(id.file.clone());
             }
-            patterns.push(regex_escape(&full));
+            patterns.push(full_name_pattern(&id.suite, &id.name));
         }
         let binary = find_bin(&base.cwd, "vitest");
         let mut argv: Vec<OsString> = vec![
@@ -235,6 +235,18 @@ impl Adapter for VitestAdapter {
 }
 
 /// Escape regex metacharacters for a vitest `-t` pattern.
+/// `-t` pattern for one test: escaped suite and name parts joined by
+/// a separator group that matches both " > " and " ".
+pub(crate) fn full_name_pattern(suite: &[String], name: &str) -> String {
+    suite
+        .iter()
+        .map(String::as_str)
+        .chain(std::iter::once(name))
+        .map(regex_escape)
+        .collect::<Vec<_>>()
+        .join("(?: > | )")
+}
+
 pub(crate) fn regex_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -357,7 +369,7 @@ mod tests {
             .position(|a| a == "--")
             .unwrap_or_else(|| panic!("-- present"));
         assert_eq!(strs[dd + 1], "tests/x.test.ts");
-        // Suite/name joined with " > " (vitest full-name form) and
+        // Suite/name joined so both " > " (vitest 5) and " " (vitest 3) match, and
         // `-t` placed before `--` (after `--` it is a filename).
         let t_pos = strs
             .iter()
@@ -366,7 +378,7 @@ mod tests {
         assert!(t_pos < dd, "-t must precede --: {strs:?}");
         assert!(
             strs.iter()
-                .any(|a| a.contains("math \\(suite\\) > adds 1\\+1\\?")),
+                .any(|a| a.contains("math \\(suite\\)(?: > | )adds 1\\+1\\?")),
             "{strs:?}"
         );
         assert!(
@@ -404,5 +416,17 @@ mod tests {
         assert_eq!(d.kind, DetectionKind::Exact);
         assert_eq!(d.framework, Framework::Vitest);
         assert_eq!(d.args_from, 3);
+    }
+
+    #[test]
+    fn full_name_pattern_accepts_vitest3_and_vitest5_separators() {
+        // vitest 3.2 `-t "a > b > c"` matched 0 tests on immer (live), so
+        // `fasttest rerun` returned no_tests; vitest 3 joins with " ".
+        let suite = vec!["regressions proxy (no freeze)".to_owned()];
+        assert_eq!(
+            full_name_pattern(&suite, "#646 set"),
+            "regressions proxy \\(no freeze\\)(?: > | )#646 set"
+        );
+        assert_eq!(full_name_pattern(&[], "solo"), "solo");
     }
 }

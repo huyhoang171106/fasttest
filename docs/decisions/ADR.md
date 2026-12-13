@@ -908,6 +908,77 @@ fail before its fix.
 - **Tests.** `cache::tests` (`out_of_tree_path_inputs_are_non_hermetic`, `pytest_inputs_track_installed_packages`, `js_without_install_marker_is_non_hermetic`, `ignored_dirs_are_walked_except_owned_and_capped`), `cli_contract::history::hermetic_cache_default_on_keys_ignored_inputs_and_opts_out` (default hit replays the stored run, `--no-cache` and `FASTTEST_CACHE=0` re-run, a gitignored input change re-runs and fails), golden `tests/contract/help-run.txt`. `history::gc_prunes_oldest_and_raw_pruned_is_error` now passes `--no-cache` on its second identical run, which would otherwise replay the first.
 - **Evidence.** `docs/verification/bench.md`, "M3 hermetic cache default-on".
 
+## ADR-035: `failures` is a dense index; `detail` carries the full message
+- **Problem.** In a live multi-bug A/B (pi, httpx with 3 bugs in 2 files, 52 failing tests in 50 groups), the fasttest arm passed 1/6 against 6/6 for bare. `fasttest failures` sized its page on each group's full JSON: the pytest message, up to 1 KiB of source dump, plus the snippet. Page 1 held 2 of 50 groups. The text line printed the message's first line, which for pytest is source such as `@pytest.mark.anyio`, not the error. Agents could not see how widely the failures were spread, so they fell back to raw pytest.
+- **Decision.**
+  - Each `failures` group carries `message` = the error headline: pytest's first `E` line, a Rust panic reason, or the first non-empty line, capped at 300 bytes. `snippet` is `null`. The page is still sized on these views against the summary budget, so a 4 KiB page now holds about 11 groups (httpx: 11 of 50, previously 2).
+  - `detail` gains an additive `message` field: the full representative message, capped at 4 KiB. Its text output prints the headline. `detail` keeps the snippet, so nothing that `failures` drops is lost.
+  - `schema_version` stays 2. The envelope shape is unchanged: `snippet` was already nullable (DB-only fallback, out-of-root sources), `message` was already a capped string, and `detail.message` is additive, as in ADR-011.
+- **Rejected.** Sizing pages on the text rendering while keeping full JSON views: MCP `structuredContent` would grow to tens of KiB per page. Merging groups that share a site and error type: that changes fingerprints (ADR-006).
+- **Tests.** `cli_contract::failures_list_is_a_dense_index_with_error_headlines` (12 pytest groups with long source dumps: ≥10 per page, headline messages, page ≤ 4 KiB, `detail` keeps the full message; fails before the fix with 2/12). `redaction_covers_summary_and_raw` now asserts the list snippet is null and checks snippet redaction through `detail`.
+- **Evidence.** `benches/perf/results/2026-12-12/multibug/`.
+
+## ADR-036: Text summaries roll failures up by cause and list every cause
+
+Status: accepted (2026-12-12)
+
+**Problem.** In the multi-bug live A/B (3 bugs per task), the trace showed fasttest agents spending 5–13 turns discovering the failures. The httpx run had 50 groups but only 11 causes. The run text showed 8 groups, then "+42 more groups". In 4 of 6 trials those 8 groups included the same `_auth.py:258 KeyError` group several times. pytest leaves `error_type` empty, and the old "same cause" merge required it. On immer, all 8 slots went to one library bug that showed up at 8 test lines, which hid the other two bugs. `fasttest failures` printed "groups 50 (page 1)" over 11 rows without saying how to reach page 2. Agents then tried `--all` (which does not exist), piped `raw` through grep, or paged by hand. The go raw excerpt printed `go test -json` envelopes.
+
+**Decision.** These are text-only changes. JSON envelopes, groups and fingerprints (ADR-006) do not change, so `schema_version` stays 2.
+- Run text keys a cause as (origin, kind, anchor, masked headline), and applies this to test failures only.
+  - The anchor is the site. When the site is a test file, the anchor is the first source frame instead.
+  - The masked headline replaces quoted literals and digit runs.
+- Run text details causes until about 1.9 KB once there are more than 4 causes. It then lists each remaining cause on one line under `more causes:` (`xN site headline (+k similar)`) while the budget lasts.
+- `failures` text merges the rows on a page by (kind, site, masked headline). It ends with `page P/N: next \`fasttest failures --page P+1\`` when more pages exist.
+- The raw excerpt decodes go `-json` events to their `Output` and drops pass/run/pause progress frames. Cargo JSON messages are dropped, except compiler messages, which render as their `rendered` text.
+- `failures` index entries cap each test label to its last 100 chars (`…` prefix). Vitest describe chains made each label about 200 chars, so a 4 KB page held 3 groups, and the immer agent paged through 13 pages. `detail` keeps the full labels. Only string lengths change, not the shape.
+- A detailed cause from a pytest long traceback adds an `args:` line: the crashing frame's argument values, without `self`, capped at 240 chars. In the trace, `challenge = _DigestAuthChallenge(algorithm='MD5"', …)` and `request = Request('GET', '//example.org/')` pointed at upstream bugs that never appear in the stack.
+- `src:` for pytest picks the caller nearest the crash. pytest prints frames outermost first, so this is the last matching frame. Before, it was the outermost frame, e.g. `client.get` → `return await self.request(`, which says nothing.
+- Go quicktest prints `got:` on one line and its value on the next. Detail lines now join each bare `label:` with its value and drop the `stack:` section. `detail` text also prints the message body (pytest `E` lines, otherwise the message, up to 40 lines) and the `args:` line. Before, `detail` showed only the headline and the label. In a trace, the hugo agent spent 6 turns grepping the go JSON in `raw` for `got "/test" want "/test/"`.
+
+- Bug fix (rerun, vitest/jest): `-t` joined suites with ` > `, which only vitest 5 accepts. vitest 3.2 and jest join the full name with a space, so on immer `fasttest rerun` matched 0 tests and returned `no_tests`; the agent then reran the whole suite. The pattern now joins the escaped parts with `(?: > | )`. Checked live on vitest 3.2.6: 2/2 matched, against 0 before.
+- `from:` line (2026-12-12): when the `src:` frame is a bare `throw`/`raise` (an error helper such as immer's `die()`), the text summary also prints the caller one frame out (`from: src/core/immerClass.ts:135 | } else die(1, base)`). The helper's line only repeats the message; the caller holds the check that failed. Found by tracing live immer trials, where the model read unrelated plugins before reaching `isDraftable`. Text output only; the JSON schema is unchanged.
+- `test:` code (2026-12-12): the `test:` frame now carries its source line, prefixed by an enclosing `with ...:` header (`test: tests/client/test_async_client.py:36 | with pytest.raises((httpx.UnsupportedProtocol, httpx.LocalProtocolError)): await client.get(url)`). When the crash is an unexpected exception, the expected one was otherwise invisible; a traced httpx trial spent 13 turns reading transport code for it. Text output only.
+- Text-sized `failures` pages (2026-12-12): a page holds the largest prefix of groups whose *text rows* fit the summary budget. A group that folds into a row already on the page costs nothing. The JSON page keeps the 64 KiB cap. Before this, pages were sized by the JSON view, and its five test labels made each view about 400 bytes. In run 8, the httpx agent paged 5 times through text pages of 200–800 bytes to see 50 groups. Only the value of `page_size` changes, not the envelope shape, so `schema_version` stays 2.
+- Multi-cause `next:` (2026-12-12): when the summary shows more than one cause, a second line follows `next:`. It reads: `one bug often fails many groups: fix what the sites show, and if a cause is unclear, fix the top one and rerun before reading more code`. In run 8 on immer (314 failures, 50 groups), the agent `cat`-ed 14 whole source files before its first edit. One fix plus a rerun left 21 failures in 3 groups.
+- `passes:` line (2026-12-12): each of the top three detailed causes can get a `passes:` line. It lists the variants of the failing test that pass: same file and name, differing in exactly one suite part or in the params. The part chosen is the one with the most variants. Up to 3 values are shown, each capped at 100 chars, followed by `(P of N variants pass)`. Tests that only share a suite are not variants. The line uses outcomes the run already parsed.
+  - httpx: `test_get_invalid_url[asyncio-no-host]` → `passes: [asyncio-scheme-not-http(s)], [asyncio-no-scheme], … (4 of 6 variants pass)`.
+  - immer: pop/shift → `passes: [base functionality - array-plugin=true:…] (1 of 9 variants pass)`.
+  - In the run 8 trace the agent worked this contrast out for itself ("fails in 8 of 9 configs").
+
+- Go package paths and `subject:` line (2026-12-13): go prints `t.Errorf` sites as a bare file name (`path_test.go:182`), relative to the test's package dir. Run text now resolves the name through `go.mod` (`module` + the package import path) to a repo path (`common/paths/path_test.go:182`), so the site's code lines show as for other runners. When the site is a `_test.go` file, a `subject:` line names the function the test is named after (`TestDir/sub` → `subject: common/paths/path.go:276 | func Dir(s string) string`). It looks in the package's non-test files, plain functions before methods, then the lower-case name. Text only: the stored site and fingerprints do not change. In the cmp hugo trace (`mb_hugo__pi__fasttest__r9`), the agent spent turns 4, 6, 7 and 9 of 13 grepping for `func Dir`, `func MakePath` and `func AddContextRoot`. Test: `render::tests::go_bare_site_resolves_to_package_dir_and_names_the_subject`.
+
+- `guard:` and `def:` lines (2026-12-13): when the `from:` line is a bare `else` branch (`} else die(1, base)`), the text also prints the `if` header at the same indent above it (`guard: src/core/immerClass.ts:106 | if (isDraftable(base)) {`). If the condition starts with a call, it then prints where that function is defined (`def: src/utils/common.ts:46 | export function isDraftable(value: any): boolean`). The search covers the guard file's top-level dir, same extension, non-test files, at most 500 entries. In the comparison-run immer trace (`mb_immer__pi__fasttest__r7`), the summary showed only the `else`, and the agent read 6 source files before editing `isDraftable`. Text only. Test: `render::tests::else_branch_caller_names_its_guard_and_the_guard_callee_definition`.
+
+- Thrown errors fold across sites in `failures` pages (2026-12-13): a group whose headline is at least 40 characters and is not an assertion (`AssertionError`, `expected…`, `assert…`) folds with groups of the same kind and masked headline at other sites. The row reads `(+N similar at K sites)`. Assertion texts still fold per site only, because the same comparison at two sites is often two causes. Page size now shrinks until every page, not only the first, fits the text budget, since later pages fold less. In the cmp2 immer traces, agents paged up to 6 `failures` pages (21–36k characters kept in context for the rest of the trial), and 29 of the 83 groups were one `Got '[object Set]'` throw. After the change, the same run has 3 pages totalling 9.3k characters. JSON views, refs and fingerprints do not change. Tests: `render::tests::failures_page_folds_one_thrown_error_across_sites_but_not_assertions`, `cli_contract::failures_pages_fold_one_thrown_error_and_every_page_fits`.
+
+**Rejected.**
+- A `failures --all` flag: it is a new public CLI flag, and the one-line cause list makes it unnecessary.
+- Merging groups in the store: that would change fingerprints (ADR-006).
+- Masking inside the fingerprint: same reason.
+
+**Tests.**
+- `render::tests::render_run_text_rolls_untyped_causes_up_and_lists_every_cause`: 12 causes × 4 untyped groups; every cause site appears within 4 KB.
+- `mask_literals_keys_one_cause_with_different_values`.
+- `cli_contract::failures_text_names_the_next_page`.
+- `excerpt::tests::go_json_events_render_their_output` (also covers cargo JSON).
+- `render::tests::crash_args_reads_pytest_frame_locals`.
+- `render::tests::quicktest_got_want_fit_in_details_and_detail_body`.
+- `adapters::vitest::tests::full_name_pattern_accepts_vitest3_and_vitest5_separators`.
+- `render::tests::throw_helper_frame_also_names_its_caller`.
+- `render::tests::test_frame_code_shows_the_expected_raise`.
+- `cli_contract::failures_index_keeps_long_test_labels_short`.
+- `cli_contract::failures_text_page_is_sized_by_the_text_it_prints`: 120 groups in 24 causes, all on one text page (12 before the fix).
+- `render::tests::next_line_says_fix_the_top_cause_and_rerun_when_causes_are_many`.
+- `render::tests::passing_variants_names_the_params_and_configs_that_pass`.
+
+**Evidence.** On the multibug repos:
+- httpx: 8 groups + "+42" → all 11 causes.
+- hugo: 8 groups, mostly TestRelURL subtests → all 4 causes.
+- immer: 1 cause repeated 8 times → 16 distinct causes.
+
+The live result is in `docs/verification/bench.md`.
+
 ## Index of superseded drafts
 | Old | Status |
 |---|---|
@@ -923,3 +994,29 @@ fail before its fix.
 
 ## Unresolved (need a human decision)
 See `docs/decisions/OPEN.md`.
+
+## ADR-037: Suspect lines for failing pytest runs (spectrum-based fault localization)
+
+Status: rejected after measurement (2026-12-13); the code was removed
+
+**Problem.** After ADR-036, test output stopped being the main cost of a live trial. Per trial (runs 12 and 12c), test output in the fasttest arm is 3.8–9.3k chars. Source the agent reads to find the bug is 39–97k chars: 75–93% of what the agent reads. When the oracle gives the agent the bug's lines, tokens drop 2–6.5×. A shorter summary cannot reach that gain; pointing at the right lines can.
+
+**Decision.** When a pytest run fails with at least one group, fasttest reruns the same command once under coverage.py, with `dynamic_context = test_function`.
+- The rerun only happens when the first run took at most 60 s. It has a limit of 2× that time plus 30 s.
+- It uses its own rcfile, data file and JUnit file in `runs/<id>/suspects/`, and adds `-p no:cacheprovider -p no:cov`.
+- Each source line a failing test ran gets an Ochiai score: `ef / sqrt(nf × (ef + ep))`. Files under `test`/`tests`/`testing`, `test_*.py`, `*_test.py`, `conftest.py` and site-packages are skipped.
+- Lines of one file with the same score and at most 3 lines apart merge into one range. The top 6 ranges go to `runs/<id>/suspects.txt`.
+- The text summary prints them before the raw excerpt: `suspects: src/click/types.py:603-612, … (lines run mostly by failing tests)`.
+- Text output only. JSON, groups and fingerprints do not change, so `schema_version` stays 2.
+- The step is skipped without a message when coverage.py is not importable by the run's interpreter, or when the launcher is neither `python -m pytest` nor a `pytest` script with a python shebang.
+
+**Evidence.** On click 8.1.8 with the 3 multibug mutations, two of the three mutated lines fall in the ranges shown (`types.py:603-612`, `formatting.py:74`). The third (`shell_completion.py:499`) is also run by many passing tests, so it ranks low. The whole command took 3.9 s, against 1.2 s for the test run.
+
+**Rejected.**
+- Running the first pass under coverage: it would slow every run, passing ones included.
+- vitest/jest/go for now: they lack cheap per-test coverage contexts; revisit if pytest results hold.
+- A config key or flag to turn it off: it would be a new public contract. The time gate and the coverage.py requirement already bound the cost.
+
+**Risk.** The tests run twice. A suite with external side effects (a shared DB, network calls) repeats them once on failure.
+
+**Outcome.** Run 13 on click (10 pairs, `mb13c`): bare 202k against fasttest 239k median tokens, 0.84×, fasttest won 3/10 pairs (sign p 0.34). The `suspects:` line appeared in every fasttest trial. Traces show it did not change where turns went. Agents found the types.py and formatting.py bugs quickly in both arms. Most turns went to the `shell_completion.py` bug, which SBFL ranks low because passing tests run that line too. The feature adds run time, runs side effects twice and showed no gain, so it was removed. Revisit only with a localization method that ranks such lines.

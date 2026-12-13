@@ -15,7 +15,7 @@ use fasttest_exec::{ArtifactSpec, CommandSpec};
 
 use crate::adapters::pytest::{is_inside_root, resolve_inside_root};
 use crate::adapters::tsc::find_bin;
-use crate::adapters::vitest::regex_escape;
+use crate::adapters::vitest::full_name_pattern;
 use crate::adapters::{
     Adapter, Detection, DetectionKind, FlagRule, ManifestSnapshot, PlanError, PlanReq, flag,
     flag_value, has_flag, os, program_name, spec, validate_rerun_segment,
@@ -134,7 +134,7 @@ impl Adapter for JestAdapter {
             if !files.contains(&id.file) {
                 files.push(id.file.clone());
             }
-            patterns.push(regex_escape(&full));
+            patterns.push(full_name_pattern(&id.suite, &id.name));
         }
         let binary = find_bin(&base.cwd, "jest");
         let mut argv: Vec<OsString> = vec![
