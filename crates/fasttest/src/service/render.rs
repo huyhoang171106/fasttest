@@ -2138,11 +2138,8 @@ mod tests {
         assert!(!plain.contains(" flaky"), "{plain}");
         outcome.groups[0].is_flaky = true;
         let text = render_run_text("run", &outcome, None, &[], &[]);
-        let line = text
-            .lines()
-            .find(|l| l.contains("tests/test_a.py:3"))
-            .expect(&text);
-        assert!(line.ends_with(" flaky"), "{text}");
+        let line = text.lines().find(|l| l.contains("tests/test_a.py:3"));
+        assert!(line.is_some_and(|l| l.ends_with(" flaky")), "{text}");
     }
 
     fn py_diag(test: &str, msg: &str) -> fasttest_core::Diagnostic {
@@ -2476,9 +2473,14 @@ mod tests {
             rec(id(&[], "test_other", "no-scheme"), true),
         ];
         let failing = id(&[], "test_get_invalid_url", "no-host");
-        let (passing, pass, total) = passing_variants(&outcomes, &failing).unwrap();
-        assert_eq!(passing, vec!["no-scheme", "invalid-scheme"]);
-        assert_eq!((pass, total), (2, 4));
+        assert_eq!(
+            passing_variants(&outcomes, &failing),
+            Some((
+                vec!["no-scheme".to_owned(), "invalid-scheme".to_owned()],
+                2,
+                4
+            ))
+        );
         // immer: one describe config of nine passes.
         let mut outcomes = Vec::new();
         for c in 0..9 {
@@ -2486,9 +2488,10 @@ mod tests {
             outcomes.push(rec(id(&[&format!("cfg{c}"), "maps"], "pop", ""), true));
         }
         let failing = id(&["cfg0", "arrays"], "pop", "");
-        let (passing, pass, total) = passing_variants(&outcomes, &failing).unwrap();
-        assert_eq!(passing, vec!["cfg4"]);
-        assert_eq!((pass, total), (1, 9));
+        assert_eq!(
+            passing_variants(&outcomes, &failing),
+            Some((vec!["cfg4".to_owned()], 1, 9))
+        );
         // Other tests in the same suite are not variants.
         let outcomes = vec![
             rec(id(&["s"], "a", ""), false),

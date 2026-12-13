@@ -226,12 +226,15 @@ mod tests {
                 params: String::new(),
             },
         ];
-        let spec = CargoAdapter.rerun(&base, &ids, Path::new("/tmp")).unwrap();
-        let args: Vec<String> = spec
-            .argv
-            .iter()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
+        let args: Vec<String> = CargoAdapter
+            .rerun(&base, &ids, Path::new("/tmp"))
+            .map(|spec| {
+                spec.argv
+                    .iter()
+                    .map(|a| a.to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
         assert!(args.contains(&"--lib".to_owned()), "{args:?}");
         assert!(args.contains(&"--tests".to_owned()), "{args:?}");
         assert!(!args.contains(&"--doc".to_owned()), "{args:?}");
