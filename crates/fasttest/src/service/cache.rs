@@ -455,6 +455,9 @@ fn compute_unit_key_with_env(
     ignored_inputs: &[(String, String)],
 ) -> String {
     let mut h = Sha256::new();
+    // Key version: v2 drops entries that older binaries wrote from
+    // rerun passes under the full run's key.
+    h.update(b"v2\0");
     h.update(scope_key.as_bytes());
     h.update(b"\0");
     h.update(unit.as_bytes());

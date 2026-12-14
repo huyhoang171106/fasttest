@@ -741,20 +741,27 @@ struct CachedOutcomeEvidence {
     tree_hash: Option<String>,
 }
 
+/// Whether a request may read or write the hermetic cache (ADR-034).
+/// Only `run` qualifies: a rerun narrows the suite through its
+/// adapter argv, which the key does not see, so its pass would
+/// replay as the full run's.
+fn cache_eligible(req: &RunRequest) -> bool {
+    req.kind == "run"
+        && !req.verify
+        && !req.affected
+        && !req.select_coverage
+        && req.base_ref.is_none()
+        && cache::is_input_complete(req.adapter.framework())
+}
+
 fn try_hermetic_cache_hit(req: &RunRequest, prof: &mut profile::Profiler) -> Option<RunOutcome> {
     if !cache::enabled(req.no_cache) {
         return None;
     }
-    let framework = req.adapter.framework();
-    if req.verify
-        || req.kind == "verify"
-        || req.affected
-        || req.select_coverage
-        || req.base_ref.is_some()
-        || !cache::is_input_complete(framework)
-    {
+    if !cache_eligible(req) {
         return None;
     }
+    let framework = req.adapter.framework();
     let t_cache = Instant::now();
     let root = std::fs::canonicalize(&req.root).ok()?;
     let request = StateDirRequest {
@@ -1373,13 +1380,8 @@ fn execute_core(
     if status.verdict() == fasttest_core::Verdict::Passed
         && !snapshot.timed_out
         && !snapshot.incomplete
-        && cache::is_input_complete(req.adapter.framework())
         && cache::enabled(req.no_cache)
-        && !req.verify
-        && req.kind != "verify"
-        && !req.affected
-        && !req.select_coverage
-        && req.base_ref.is_none()
+        && cache_eligible(req)
         && let Some(ignored) = cache::collect_ignored_inputs(
             root,
             req.adapter.framework(),
