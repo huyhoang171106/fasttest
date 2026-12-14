@@ -51,6 +51,39 @@ fn rerun_pytest_exact_live() {
     fx.cleanup();
 }
 
+/// Regression: a passing rerun wrote its narrowed pass into the
+/// hermetic cache under the full run's key (the rerun selection is
+/// not in the key), so the next full `run` replayed "1 passed" as a
+/// verified exit 0 while the suite has 2 tests. Only `run` caches
+/// (ADR-034).
+#[test]
+fn rerun_pass_is_not_replayed_as_full_run() {
+    let fx = super::common::run_pytest_fixture("rerunnocache");
+    let out = fx.ft(&["run", "--json"]);
+    assert_eq!(out.exit, 1);
+    fx.write(
+        "test_math.py",
+        "def test_add():\n    assert 1 + 1 == 2\n\ndef test_fail():\n    assert 1 + 1 == 2\n",
+    );
+    let out = fx.ft(&["rerun", "last", "--json"]);
+    assert_eq!(out.exit, 7, "rerun: {}", out.stdout);
+    let rerun_id = get_str(&out.json(), "run_id").to_owned();
+    let out = fx.ft(&["run", "--json"]);
+    assert_eq!(out.exit, 0, "full run: {}", out.stdout);
+    let env = out.json();
+    assert_ne!(
+        get_str(&env, "run_id"),
+        rerun_id,
+        "full run replayed the rerun"
+    );
+    assert_eq!(
+        totals(&env),
+        (2, 0, 0),
+        "full run must cover the whole suite"
+    );
+    fx.cleanup();
+}
+
 /// VAL-ADAPT1-004/011 regression (scrutiny round 1): same-name
 /// parametrized tests in two classes (`test_check[bad]` in both)
 /// keep distinct TestIds, so one rerun executes exactly the two

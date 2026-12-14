@@ -1020,3 +1020,17 @@ Status: rejected after measurement (2026-12-13); the code was removed
 **Risk.** The tests run twice. A suite with external side effects (a shared DB, network calls) repeats them once on failure.
 
 **Outcome.** Run 13 on click (10 pairs, `mb13c`): bare 202k against fasttest 239k median tokens, 0.84×, fasttest won 3/10 pairs (sign p 0.34). The `suspects:` line appeared in every fasttest trial. Traces show it did not change where turns went. Agents found the types.py and formatting.py bugs quickly in both arms. Most turns went to the `shell_completion.py` bug, which SBFL ranks low because passing tests run that line too. The feature adds run time, runs side effects twice and showed no gain, so it was removed. Revisit only with a localization method that ranks such lines.
+
+## ADR-038: Only `run` reads or writes the hermetic cache; key version v2
+
+Status: accepted (2026-12-15)
+
+**Problem.** A passing `rerun` wrote its pass into the hermetic cache (ADR-034). A rerun narrows the suite through the adapter's argv, which the key does not include, so the entry landed under the same key as a full `run` of the same tree. The next `fasttest pytest` replayed it as a verified pass: on a 53-test demo, `ok 12 passed (0ms)`, exit 0. That is a false green, which breaks V1 (ADR-007).
+
+**Decision.**
+- One predicate, `cache_eligible`, gates both the lookup and the write. It requires `kind == "run"`, plus the earlier exclusions (`verify`, `--affected`, `--select=coverage`, `--base`, input-incomplete frameworks). This matches what ADR-034 already said ("on by default for `run`"). The two gates had drifted apart before, which is how the write side missed the rerun case.
+- The cache key gets a `v2` prefix, so entries that older binaries wrote from a rerun never replay. The key is an internal digest, not a public contract: the DB schema and `schema_version` do not change.
+
+**Rejected.** Adding the rerun's selected test ids to the key. A cached rerun pass is never worth replaying: it is unverified and the agent's next step is a full run anyway.
+
+**Tests.** `cli_contract::rerun::rerun_pass_is_not_replayed_as_full_run` (fail, fix, `rerun` exits 7, then `run` must run both tests with a new run id). Before the fix, `run` returned the rerun's run id.
