@@ -93,6 +93,7 @@ fn run_text(
     outcome: &crate::service::RunOutcome,
     cfg: &Config,
     secrets: &[String],
+    summary_max_bytes: usize,
 ) -> String {
     let id = fasttest_core::RunId::new(run_id.to_owned());
     let dir = read::resolve_dir(&shared.root, shared.state_dir.clone());
@@ -109,7 +110,7 @@ fn run_text(
         kind,
         outcome,
         Some(&shared.root),
-        cfg.summary_max_bytes,
+        summary_max_bytes,
         RenderSurface::Mcp,
         &merged,
         &patterns,
@@ -362,7 +363,7 @@ fn wait_for_run(
                 envelope, outcome, ..
             }) => {
                 forget_run(shared, run_id);
-                let text = run_text(shared, run_id, command, &outcome, cfg, secrets);
+                let text = run_text(shared, run_id, command, &outcome, cfg, secrets, summary_max);
                 return Some(ok_result(&envelope, &text));
             }
             Ok(RunStatusView::Abandoned { kind, .. }) => {
@@ -682,7 +683,15 @@ fn get_run_status(
                 ..
             }) => {
                 forget_run(shared, &run_id);
-                let text = run_text(shared, &run_id, &kind, &outcome, &cfg, &secrets);
+                let text = run_text(
+                    shared,
+                    &run_id,
+                    &kind,
+                    &outcome,
+                    &cfg,
+                    &secrets,
+                    cfg.summary_max_bytes,
+                );
                 return CallOutcome::Result(ok_result(&envelope, &text));
             }
             Ok(RunStatusView::Abandoned { kind, .. }) => {
@@ -1137,4 +1146,121 @@ pub fn tools_list() -> Value {
             ),
         ]
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn run_text_respects_per_call_summary_max_bytes() {
+        let dir = std::env::temp_dir().join(format!("ft-mcp-tools-max-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let shared = Shared {
+            root: dir.clone(),
+            state_dir: None,
+            suppressed: std::sync::Arc::new(
+                std::sync::Mutex::new(std::collections::HashSet::new()),
+            ),
+            active: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            run_gate: std::sync::Arc::new(std::sync::Mutex::new(())),
+        };
+        let cfg = Config::default();
+        assert_eq!(cfg.summary_max_bytes, 4096);
+
+        let mut diags = Vec::new();
+        for i in 0..6u32 {
+            diags.push(fasttest_core::Diagnostic {
+                origin: fasttest_core::Origin::Test,
+                kind: fasttest_core::DiagKind::TestFailure,
+                test: Some(fasttest_core::TestId {
+                    ecosystem: fasttest_core::Ecosystem::Python,
+                    file: format!("tests/test_{i}.py"),
+                    suite: vec![],
+                    name: format!("test_case_{i}"),
+                    params: String::new(),
+                }),
+                error_type: Some("AssertionError".to_owned()),
+                message: format!("AssertionError: failure {i} {}", "x".repeat(400)),
+                site: Some(fasttest_core::Site {
+                    file: format!("tests/test_{i}.py"),
+                    line: 10 + i,
+                    col: None,
+                    symbol: None,
+                }),
+                frames: Vec::new(),
+                raw_span: None,
+                evidence: fasttest_core::adapters::common::parsed_evidence(),
+            });
+        }
+        let totals = fasttest_core::TestTotals {
+            passed: 0,
+            failed: 6,
+            ..fasttest_core::TestTotals::default()
+        };
+        let status = fasttest_core::RunStatus::derive(fasttest_core::DeriveInput {
+            scope_kind: fasttest_core::ScopeKind::Full,
+            candidate_verdict: fasttest_core::Verdict::Failed,
+            min_evidence: fasttest_core::Evidence::Structured,
+            exit_agreement: fasttest_core::ExitAgreement::Agrees,
+            invocation: fasttest_core::InvocationKind::Test,
+            tests_run: 6,
+            error_diagnostics: 0,
+            doctests_complete: true,
+            plugin_loaded: false,
+            allow_unverified: false,
+            flaky_pass: false,
+            allow_empty: false,
+            scoped_pass: false,
+        });
+        let outcome = crate::service::RunOutcome {
+            run_id: fasttest_core::RunId::new("01TESTRUN00000000000000001".to_owned()),
+            status,
+            result: fasttest_core::ParseResult {
+                diagnostics: Vec::new(),
+                outcomes: Vec::new(),
+                totals,
+                candidate_verdict: fasttest_core::Verdict::Failed,
+                exit_agreement: fasttest_core::ExitAgreement::Agrees,
+                min_evidence: fasttest_core::Evidence::Structured,
+                doctests_complete: true,
+                incomplete: false,
+                warnings: Vec::new(),
+                lint_warnings: 0,
+            },
+            groups: fasttest_core::group_diagnostics(diags, None, "pytest"),
+            framework: fasttest_core::Framework::Pytest,
+            invocation: fasttest_core::InvocationKind::Test,
+            argv: vec!["pytest".to_owned()],
+            duration_ms: 120,
+            stdout_bytes: 0,
+            stderr_bytes: 0,
+            warnings: Vec::new(),
+            recovered_runs: Vec::new(),
+            scope: fasttest_core::Scope::Full {
+                reasons: Vec::new(),
+            },
+            tree_hash: None,
+            strategy_phases: Vec::new(),
+            raw_limit: None,
+            run_dir: None,
+        };
+
+        let text = run_text(
+            &shared,
+            outcome.run_id.as_str(),
+            "run",
+            &outcome,
+            &cfg,
+            &[],
+            1024,
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            text.len() <= 1024,
+            "run_text exceeded per-call 1024 B cap: {} B\n{text}",
+            text.len()
+        );
+        assert!(text.contains("next:"), "missing next hint:\n{text}");
+    }
 }

@@ -62,7 +62,14 @@ impl SnippetCache {
             let loaded = std::fs::canonicalize(&joined)
                 .ok()
                 .and_then(|canon_cand| confine_path(canon_root, &canon_cand).ok())
-                .and_then(|confined| std::fs::read(confined).ok());
+                .filter(|confined| {
+                    std::fs::metadata(confined).is_ok_and(|m| {
+                        m.is_file()
+                            && m.len() <= fasttest_core::distill::MAX_SNIPPET_SOURCE_BYTES as u64
+                    })
+                })
+                .and_then(|confined| std::fs::read(confined).ok())
+                .filter(|b| b.len() <= fasttest_core::distill::MAX_SNIPPET_SOURCE_BYTES);
             self.files.insert(file.to_owned(), loaded);
             self.files.get(file).and_then(|v| v.as_ref())?
         };
@@ -82,7 +89,14 @@ pub(crate) fn snippet_for_site(root: &Path, file: &str, line: u32) -> Option<Sni
     let canon_root = std::fs::canonicalize(root).ok()?;
     let canon_candidate = std::fs::canonicalize(&joined).ok()?;
     let confined = confine_path(&canon_root, &canon_candidate).ok()?;
+    let meta = std::fs::metadata(&confined).ok()?;
+    if !meta.is_file() || meta.len() > fasttest_core::distill::MAX_SNIPPET_SOURCE_BYTES as u64 {
+        return None;
+    }
     let bytes = std::fs::read(confined).ok()?;
+    if bytes.len() > fasttest_core::distill::MAX_SNIPPET_SOURCE_BYTES {
+        return None;
+    }
     extract_snippet(&bytes, line).ok()
 }
 
@@ -546,10 +560,15 @@ pub enum RenderSurface {
 /// `CollectionError` + `TestFailure`.
 fn is_thrown_error(headline: &str) -> bool {
     let lower = headline.to_ascii_lowercase();
-    headline.len() >= 40
-        && !headline.contains("AssertionError")
-        && !lower.starts_with("expected")
-        && !lower.starts_with("assert")
+    let stripped = lower.strip_prefix("error: ").unwrap_or(&lower);
+    headline.chars().count() >= 40
+        && !lower.contains("assertion")
+        && !lower.contains("expect(")
+        && !lower.contains("expected ")
+        && !lower.contains("expected:")
+        && !lower.contains("not equal")
+        && !stripped.starts_with("assert")
+        && !stripped.starts_with("expected")
 }
 
 /// Tail-truncate a string to `max_chars` (preserving the leaf suffix).
@@ -574,11 +593,23 @@ fn head_truncate(s: &str, max_chars: usize) -> String {
     }
 }
 
-/// Short leaf test name: last segment after `::` or ` > `, clipped to `max_chars`.
-fn leaf_test_name(label: &str, max_chars: usize) -> String {
-    let after_colons = label.rsplit("::").next().unwrap_or(label);
-    let leaf = after_colons.rsplit(" > ").next().unwrap_or(after_colons);
-    head_truncate(leaf.trim(), max_chars)
+/// Short leaf test name from `TestId`: last segment of `t.name` after `::` or ` > `,
+/// with `[params]` appended when non-empty. Callers must redact before truncating.
+fn leaf_test_name(t: &fasttest_core::TestId) -> String {
+    let after_colons = t.name.rsplit("::").next().unwrap_or(&t.name);
+    let leaf = after_colons
+        .rsplit(" > ")
+        .next()
+        .unwrap_or(after_colons)
+        .trim();
+    if leaf.is_empty() {
+        return String::new();
+    }
+    if t.params.is_empty() {
+        leaf.to_owned()
+    } else {
+        format!("{leaf}[{}]", t.params)
+    }
 }
 
 /// The `failures` text row a group view renders to: its fold key
@@ -937,8 +968,9 @@ fn thrower_caller(
         || t.contains(".expect(")
         || t.contains("t.Fatal")
         || t.contains("t.Error")
-        || t.starts_with("assert(")
-        || t.contains("assert(");
+        || t.contains("assert(")
+        || t.contains("assert!(")
+        || t.starts_with("assert ");
     if !is_helper {
         return None;
     }
@@ -958,7 +990,11 @@ fn else_guard(root: &Path, cache: &mut SnippetCache, loc: &str) -> Option<(Strin
     let at = *lines.get(line.checked_sub(1)?)?;
     let t = at.trim_start();
     let indent = at.len() - t.len();
-    let is_else = t.starts_with("} else") || t.starts_with("else");
+    let is_else = t == "else"
+        || t.starts_with("else ")
+        || t.starts_with("else{")
+        || t.starts_with("else:")
+        || t.starts_with("} else");
     if is_else {
         if t.contains("else if") {
             return None;
@@ -974,8 +1010,7 @@ fn else_guard(root: &Path, cache: &mut SnippetCache, loc: &str) -> Option<(Strin
                 return None;
             }
             if li == indent && (lt.starts_with("if ") || lt.starts_with("if(")) {
-                let code: String = lt.chars().take(120).collect();
-                return Some((format!("{file}:{}", i + 1), code));
+                return Some((format!("{file}:{}", i + 1), lt.to_owned()));
             }
         }
         return None;
@@ -990,8 +1025,7 @@ fn else_guard(root: &Path, cache: &mut SnippetCache, loc: &str) -> Option<(Strin
         let li = l.len() - lt.len();
         if li < indent {
             if lt.starts_with("if ") || lt.starts_with("if(") {
-                let code: String = lt.chars().take(120).collect();
-                return Some((format!("{file}:{}", i + 1), code));
+                return Some((format!("{file}:{}", i + 1), lt.to_owned()));
             }
             return None;
         }
@@ -1064,7 +1098,7 @@ fn guard_callee_def(root: &Path, guard_file: &str, code: &str) -> Option<(String
             for (i, l) in text.lines().enumerate() {
                 let lt = l.trim_start();
                 if starts.iter().any(|s| lt.starts_with(s.as_str())) {
-                    let sig: String = lt.trim_end_matches('{').trim().chars().take(120).collect();
+                    let sig = lt.trim_end_matches('{').trim().to_owned();
                     return Some((format!("{rel}:{}", i + 1), sig));
                 }
             }
@@ -1086,18 +1120,24 @@ fn src_frames(
 ) -> Vec<(String, Option<String>)> {
     let mut found: Vec<(String, Option<String>)> = Vec::new();
     let root_prefix = format!("{}/", root.display());
+    let canon_prefix = cache
+        .canon_root
+        .as_ref()
+        .map(|p| format!("{}/", p.display()));
+    fn norm_path<'a>(p: &'a str, root_prefix: &str, canon_prefix: Option<&str>) -> &'a str {
+        let p = p.strip_prefix(root_prefix).unwrap_or(p);
+        let p = canon_prefix.and_then(|cp| p.strip_prefix(cp)).unwrap_or(p);
+        p.trim_start_matches("./")
+    }
+    let norm_site = norm_path(site_file, &root_prefix, canon_prefix.as_deref());
 
     // 1. Structured `FrameOrigin::User` frames first.
     for f in frames {
         if f.origin != fasttest_core::FrameOrigin::User || f.line == 0 {
             continue;
         }
-        let rel = f
-            .file
-            .strip_prefix(&root_prefix)
-            .unwrap_or(f.file.as_str())
-            .trim_start_matches("./");
-        if rel.is_empty() || rel == site_file || is_test_path(rel) {
+        let rel = norm_path(&f.file, &root_prefix, canon_prefix.as_deref());
+        if rel.is_empty() || rel == norm_site || is_test_path(rel) {
             continue;
         }
         if let Some(snip) = cache.snippet_for_site(root, rel, f.line) {
@@ -1130,8 +1170,8 @@ fn src_frames(
             if tok.is_empty() || !tok.contains(':') {
                 continue;
             }
-            // Strip absolute root prefix if present
-            let rel = tok.strip_prefix(&root_prefix).unwrap_or(tok);
+            // Strip absolute root / canonical root prefix if present
+            let rel = norm_path(tok, &root_prefix, canon_prefix.as_deref());
             let Some((file, rest)) = rel.split_once(':') else {
                 continue;
             };
@@ -1139,7 +1179,7 @@ fn src_frames(
             let Ok(line_no) = line_str.parse::<u32>() else {
                 continue;
             };
-            if line_no == 0 || file == site_file || is_test_path(file) {
+            if line_no == 0 || file == norm_site || is_test_path(file) {
                 continue;
             }
             if !matches!(
@@ -1612,7 +1652,11 @@ fn cause_key(
     if matches!(
         rep.kind,
         fasttest_core::DiagKind::TestFailure | fasttest_core::DiagKind::CollectionError
-    ) && is_thrown_error(&headline)
+    ) && rep
+        .error_type
+        .as_deref()
+        .is_none_or(|e| !e.to_ascii_lowercase().contains("assert"))
+        && is_thrown_error(&headline)
     {
         let normalized = headline.strip_prefix("Error: ").unwrap_or(&headline);
         return Some(format!("thrown|{}", mask_literals(normalized)));
@@ -1811,8 +1855,23 @@ fn select_diverse_order(
         seen_ska.insert((s.site_file.clone(), s.kind, s.src_anchor.clone()));
     };
 
+    let is_high = |k: fasttest_core::DiagKind| {
+        matches!(
+            k,
+            fasttest_core::DiagKind::CompileError
+                | fasttest_core::DiagKind::TypeError
+                | fasttest_core::DiagKind::CollectionError
+                | fasttest_core::DiagKind::Crash
+                | fasttest_core::DiagKind::SuiteError
+                | fasttest_core::DiagKind::ParseError
+        )
+    };
+
+    let first_idx = (0..clusters.len())
+        .find(|&i| is_high(sigs[i].kind))
+        .unwrap_or(0);
     take_idx(
-        0,
+        first_idx,
         &mut picked,
         &mut used,
         &mut seen_headlines,
@@ -1822,10 +1881,12 @@ fn select_diverse_order(
     );
 
     while picked.len() < limit {
+        let high_left = (0..clusters.len()).any(|i| !used[i] && is_high(sigs[i].kind));
+        let eligible = |i: usize| !used[i] && (!high_left || is_high(sigs[i].kind));
         // Pass 1: unseen (site_file, kind, src_anchor) AND unseen headline.
         let best = (0..clusters.len())
             .find(|&i| {
-                !used[i]
+                eligible(i)
                     && !seen_site_kind_anchor.contains(&(
                         sigs[i].site_file.clone(),
                         sigs[i].kind,
@@ -1836,7 +1897,7 @@ fn select_diverse_order(
             // Pass 2: any novel headline, src_anchor, or site_file.
             .or_else(|| {
                 (0..clusters.len()).find(|&i| {
-                    !used[i]
+                    eligible(i)
                         && (!seen_headlines.contains(&sigs[i].headline)
                             || (!sigs[i].src_anchor.is_empty()
                                 && !seen_anchors.contains(&sigs[i].src_anchor))
@@ -1845,7 +1906,7 @@ fn select_diverse_order(
                 })
             })
             // Pass 3: next unpicked in rank order.
-            .or_else(|| (0..clusters.len()).find(|&i| !used[i]));
+            .or_else(|| (0..clusters.len()).find(|&i| eligible(i)));
 
         let Some(next_i) = best else {
             break;
@@ -2049,16 +2110,10 @@ pub fn render_run_text_for(
         if let (Some(r), Some(c), Some(s)) = (root, cache.as_mut(), rep.site.as_ref()) {
             let file = site_file.as_deref().unwrap_or(&s.file);
             for (is_hl, trimmed) in site_context_lines(r, c, file, s.line, ci < 3) {
-                let clipped: String = if trimmed.chars().count() > 140 {
-                    format!("{}…", trimmed.chars().take(140).collect::<String>())
-                } else {
-                    trimmed
-                };
+                let safe = derived_text(&trimmed, secrets, patterns);
+                let clipped = head_truncate(&safe, 140);
                 let mark = if is_hl { '>' } else { '|' };
-                block.push_str(&format!(
-                    "    {mark} {}\n",
-                    derived_text(&clipped, secrets, patterns)
-                ));
+                block.push_str(&format!("    {mark} {clipped}\n"));
             }
             if let Some((frame, frame_line)) =
                 causal_src_frame(r, c, &rep.frames, &rep.message, &s.file)
@@ -2072,15 +2127,12 @@ pub fn render_run_text_for(
                     frame_line.as_deref(),
                 );
                 if let Some(fl) = frame_line.filter(|l| !l.is_empty()) {
-                    let clipped: String = if fl.chars().count() > 120 {
-                        format!("{}…", fl.chars().take(120).collect::<String>())
-                    } else {
-                        fl
-                    };
+                    let safe = derived_text(&fl, secrets, patterns);
+                    let clipped = head_truncate(&safe, 120);
                     block.push_str(&format!(
                         "    src: {} | {}\n",
                         derived_text(&frame, secrets, patterns),
-                        derived_text(&clipped, secrets, patterns)
+                        clipped
                     ));
                 } else {
                     block.push_str(&format!(
@@ -2089,24 +2141,30 @@ pub fn render_run_text_for(
                     ));
                 }
                 if let Some((cf, cl)) = caller {
-                    let cl: String = cl.unwrap_or_default().chars().take(120).collect();
+                    let safe_cl =
+                        derived_text(cl.as_deref().unwrap_or_default(), secrets, patterns);
+                    let cl = head_truncate(&safe_cl, 120);
                     block.push_str(&format!(
                         "    from: {} | {}\n",
                         derived_text(&cf, secrets, patterns),
-                        derived_text(&cl, secrets, patterns)
+                        cl
                     ));
                     if let Some((gl, gc)) = else_guard(r, c, &cf) {
+                        let safe_gc = derived_text(&gc, secrets, patterns);
+                        let clipped_gc = head_truncate(&safe_gc, 120);
                         block.push_str(&format!(
                             "    guard: {} | {}\n",
                             derived_text(&gl, secrets, patterns),
-                            derived_text(&gc, secrets, patterns)
+                            clipped_gc
                         ));
                         let gfile = gl.rsplit_once(':').map_or(gl.as_str(), |(f, _)| f);
                         if let Some((dl, dc)) = guard_callee_def(r, gfile, &gc) {
+                            let safe_dc = derived_text(&dc, secrets, patterns);
+                            let clipped_dc = head_truncate(&safe_dc, 120);
                             block.push_str(&format!(
                                 "    def: {} | {}\n",
                                 derived_text(&dl, secrets, patterns),
-                                derived_text(&dc, secrets, patterns)
+                                clipped_dc
                             ));
                         }
                     }
@@ -2179,12 +2237,9 @@ pub fn render_run_text_for(
                 .take(3)
                 .map(|v| {
                     let v = if v.is_empty() { "(none)" } else { v.as_str() };
-                    let v: String = if v.chars().count() > 100 {
-                        format!("{}…", v.chars().take(100).collect::<String>())
-                    } else {
-                        v.to_owned()
-                    };
-                    derived_text(&format!("[{v}]"), secrets, patterns)
+                    let safe = derived_text(v, secrets, patterns);
+                    let clipped = head_truncate(&safe, 100);
+                    format!("[{clipped}]")
                 })
                 .collect();
             let more = if passing.len() > 3 {
@@ -2209,7 +2264,14 @@ pub fn render_run_text_for(
                 let Some(t) = m.occurrences.iter().find_map(|o| o.test.as_ref()) else {
                     continue;
                 };
-                let leaf = derived_text(&leaf_test_name(&test_label(t), 50), secrets, patterns);
+                let raw_leaf = leaf_test_name(t);
+                if raw_leaf.is_empty() {
+                    continue;
+                }
+                let leaf = head_truncate(&derived_text(&raw_leaf, secrets, patterns), 50);
+                if leaf.is_empty() {
+                    continue;
+                }
                 let candidate_tail = if labels.is_empty() {
                     format!(" [{leaf}]")
                 } else {
@@ -2280,11 +2342,16 @@ pub fn render_run_text_for(
                 .find_map(|o| o.test.as_ref())
                 .or(rep.test.as_ref())
                 .map(|t| {
-                    let leaf = derived_text(&leaf_test_name(&test_label(t), 44), secrets, patterns);
-                    if leaf.is_empty() {
+                    let raw_leaf = leaf_test_name(t);
+                    if raw_leaf.is_empty() {
                         String::new()
                     } else {
-                        format!(" [{leaf}]")
+                        let leaf = head_truncate(&derived_text(&raw_leaf, secrets, patterns), 44);
+                        if leaf.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" [{leaf}]")
+                        }
                     }
                 })
                 .unwrap_or_default();
@@ -3340,5 +3407,123 @@ mod tests {
             "{cli_fail}"
         );
         assert!(mcp_fail.contains("`get_failures` (page 2)"), "{mcp_fail}");
+    }
+
+    #[test]
+    fn review_t3_redacts_before_truncating_leaf_and_site_snippet() {
+        let dir = std::env::temp_dir().join(format!("ft-render-t3-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("src")).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let secret = "super_secret_production_token_9999";
+        let padding = "a".repeat(130);
+        std::fs::write(
+            dir.join("src/leak.py"),
+            format!("x = \"{padding}{secret}\"\nassert False\n"),
+        )
+        .unwrap_or_else(|e| panic!("write: {e}"));
+
+        let mut d1 = py_diag(
+            &format!("test_auth_header[key={secret}]"),
+            "AssertionError: bad auth",
+        );
+        d1.site = Some(fasttest_core::Site {
+            file: "src/leak.py".to_owned(),
+            line: 1,
+            col: None,
+            symbol: None,
+        });
+        let mut outcome = sample_outcome(0, Vec::new());
+        outcome.groups = fasttest_core::group_diagnostics(vec![d1], None, "pytest");
+        let text = render_run_text_for(
+            "run",
+            &outcome,
+            Some(&dir),
+            4096,
+            RenderSurface::Cli,
+            &[],
+            &[secret],
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            !text.contains("super_secret"),
+            "partial secret leaked before truncation:\n{text}"
+        );
+    }
+
+    #[test]
+    fn review_t4_snippet_cache_rejects_files_over_2mib() {
+        let dir = std::env::temp_dir().join(format!("ft-render-t4-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let big = vec![b'x'; fasttest_core::distill::MAX_SNIPPET_SOURCE_BYTES + 16];
+        std::fs::write(dir.join("bundle.js"), &big).unwrap_or_else(|e| panic!("write: {e}"));
+        let mut c = SnippetCache::new(&dir);
+        let loaded = c.load(&dir, "bundle.js");
+        let snip = snippet_for_site(&dir, "bundle.js", 1);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(loaded.is_none(), "expected >2MiB file to be rejected");
+        assert!(snip.is_none(), "expected >2MiB snippet to be rejected");
+    }
+
+    #[test]
+    fn review_b4_jest_assertions_do_not_fold_across_sites() {
+        let msg = "Error: expect(received).toBe(expected) // Object.is equality";
+        let mut d1 = py_diag("test_auth", msg);
+        d1.site = Some(fasttest_core::Site {
+            file: "auth.test.js".to_owned(),
+            line: 10,
+            col: None,
+            symbol: None,
+        });
+        let mut d2 = py_diag("test_cart", msg);
+        d2.site = Some(fasttest_core::Site {
+            file: "cart.test.js".to_owned(),
+            line: 25,
+            col: None,
+            symbol: None,
+        });
+        let mut outcome = sample_outcome(0, Vec::new());
+        outcome.groups = fasttest_core::group_diagnostics(vec![d1, d2], None, "jest");
+        let text = render_run_text_for("run", &outcome, None, 4096, RenderSurface::Cli, &[], &[]);
+        assert!(text.contains("auth.test.js:10"), "{text}");
+        assert!(text.contains("cart.test.js:25"), "{text}");
+    }
+
+    #[test]
+    fn review_w1_diverse_order_keeps_compile_errors_before_test_failures() {
+        let mut diags = Vec::new();
+        for i in 0..2u32 {
+            let mut d = py_diag(
+                &format!("build_{i}"),
+                &format!("error[E0425]: cannot find `v{i}`"),
+            );
+            d.origin = fasttest_core::Origin::Build;
+            d.kind = fasttest_core::DiagKind::CompileError;
+            d.site = Some(fasttest_core::Site {
+                file: "src/lib.rs".to_owned(),
+                line: 10 + i * 20,
+                col: None,
+                symbol: None,
+            });
+            diags.push(d);
+        }
+        for i in 0..8u32 {
+            let mut d = py_diag(&format!("test_{i}"), &format!("assert {i} == 999"));
+            d.site = Some(fasttest_core::Site {
+                file: format!("tests/t{i}.rs"),
+                line: 5,
+                col: None,
+                symbol: None,
+            });
+            diags.push(d);
+        }
+        let mut outcome = sample_outcome(0, Vec::new());
+        outcome.groups = fasttest_core::group_diagnostics(diags, None, "cargo");
+        let text = render_run_text_for("run", &outcome, None, 4096, RenderSurface::Cli, &[], &[]);
+        let p1 = text.find("src/lib.rs:10").unwrap_or(usize::MAX);
+        let p2 = text.find("src/lib.rs:30").unwrap_or(usize::MAX);
+        let t0 = text.find("tests/t0.rs:5").unwrap_or(usize::MAX);
+        assert!(
+            p1 < t0 && p2 < t0,
+            "CompileErrors must precede TestFailures:\n{text}"
+        );
     }
 }
