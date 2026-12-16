@@ -97,27 +97,55 @@ fn is_runner_noise(l: &str) -> bool {
     if t.is_empty() {
         return true;
     }
-    const BANNERS: &[&str] = &[
-        "JSON report written to ",
-        "Start at ",
-        "Duration ",
-        "Test Files ",
-        "RUN  v",
-    ];
-    if BANNERS.iter().any(|p| t.starts_with(p)) {
+    if t.starts_with("JSON report written to ") {
         return true;
     }
-    if t.starts_with('↓')
-        || t.starts_with("--- SKIP:")
-        || t.starts_with("SKIP ")
-        || t == "SKIP"
-    {
+    if let Some(rest) = t.strip_prefix("Start at ") {
+        let b = rest.trim_start().as_bytes();
+        return b.len() >= 8
+            && b[0].is_ascii_digit()
+            && b[1].is_ascii_digit()
+            && b[2] == b':'
+            && b[3].is_ascii_digit()
+            && b[4].is_ascii_digit()
+            && b[5] == b':'
+            && b[6].is_ascii_digit()
+            && b[7].is_ascii_digit()
+            && score(l) == 0;
+    }
+    if let Some(rest) = t.strip_prefix("Duration ") {
+        let rest = rest.trim_start();
+        let (tok, after) = match rest.find(|c: char| c.is_ascii_whitespace()) {
+            Some(i) => (&rest[..i], rest[i..].trim_start()),
+            None => (rest, ""),
+        };
+        return is_timing_token(tok)
+            && (after.is_empty() || after.starts_with('('))
+            && score(l) == 0;
+    }
+    if let Some(rest) = t.strip_prefix("Test Files ") {
+        return rest
+            .trim_start()
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_digit);
+    }
+    if let Some(rest) = t.strip_prefix("RUN  v") {
+        return rest.as_bytes().first().is_some_and(u8::is_ascii_digit);
+    }
+    if t.starts_with("↓ ") {
+        return score(l) < 3;
+    }
+    if t.starts_with("--- SKIP:") || t == "SKIP" {
         return true;
     }
-    score(l) == 0
-        && (t.ends_with(" skipped")
-            || t.ends_with(" (skipped)")
-            || t.ends_with("... skipped"))
+    if t.starts_with("SKIP  ") || t.starts_with("SKIP\t") {
+        return score(l) == 0;
+    }
+    t.ends_with("... skipped")
+        && !t.starts_with(['+', '-', '|', '>'])
+        && fasttest_core::adapters::generic::find_location(t).is_none()
+        && score(l) == 0
 }
 
 fn is_timing_token(tok: &str) -> bool {
@@ -126,11 +154,13 @@ fn is_timing_token(tok: &str) -> bool {
         .or_else(|| tok.strip_suffix('s'))
         .unwrap_or("");
     !num.is_empty()
-        && num.bytes().any(|b| b.is_ascii_digit())
+        && !num.starts_with('.')
+        && !num.ends_with('.')
         && num.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        && num.bytes().filter(|&b| b == b'.').count() <= 1
 }
 
-fn strip_trailing_timing(s: &str) -> &str {
+fn strip_trailing_timing(s: &str, strip_bare: bool) -> &str {
     let s = s.trim_end();
     if let Some(open) = s.rfind('(')
         && s.ends_with(')')
@@ -138,7 +168,8 @@ fn strip_trailing_timing(s: &str) -> &str {
     {
         return s[..open].trim_end();
     }
-    if let Some(ws) = s.rfind(|c: char| c.is_whitespace())
+    if strip_bare
+        && let Some(ws) = s.rfind(|c: char| c.is_ascii_whitespace())
         && is_timing_token(&s[ws + 1..])
     {
         return s[..ws].trim_end();
@@ -150,17 +181,21 @@ fn strip_trailing_timing(s: &str) -> &str {
 /// strip common gutter/bullet prefixes and trailing timing tokens.
 fn normalize_for_dedup(l: &str) -> &str {
     let mut s = l.trim();
+    let mut has_status_prefix = false;
     loop {
         let next = if let Some(rest) = s.strip_prefix("E ") {
             rest.trim_start()
-        } else if let Some(rest) = s.strip_prefix(['|', '>', '×', '✗', '→', '❯', '●']) {
+        } else if let Some(rest) = s.strip_prefix(['|', '>']) {
+            rest.trim_start()
+        } else if let Some(rest) = s.strip_prefix(['×', '✗', '→', '❯', '●']) {
+            has_status_prefix = true;
             rest.trim_start()
         } else {
             break;
         };
         s = next;
     }
-    strip_trailing_timing(s)
+    strip_trailing_timing(s, has_status_prefix)
 }
 
 fn cap(l: &str) -> String {
@@ -244,14 +279,9 @@ pub(crate) fn raw_excerpt(run_dir: &Path, shown: &str, budget: usize) -> Vec<Str
 fn select(lines: &[String], shown: &str, budget: usize, small: bool) -> Vec<String> {
     const INDENT: usize = 4;
     let n = lines.len();
-    let shown_norm: Vec<&str> = shown
-        .lines()
-        .map(normalize_for_dedup)
-        .filter(|s| s.len() >= 12)
-        .collect();
     let dup = |l: &str| {
         let t = normalize_for_dedup(l);
-        t.len() >= 12 && (shown.contains(t) || shown_norm.iter().any(|s| s.contains(t)))
+        t.len() >= 12 && shown.contains(t)
     };
     if small {
         let start = (0..n)
@@ -441,10 +471,30 @@ mod tests {
         assert!(is_runner_noise("Test Files  4 failed | 12 passed (16)"));
         assert!(is_runner_noise("RUN  v2.1.8 /repo"));
 
-        // Actual failure/assertion lines mentioning "skipped" must be kept.
+        // Actual failure/assertion/diff/SQL lines must be kept.
         assert!(!is_runner_noise("AssertionError: expected 0 skipped"));
         assert!(!is_runner_noise("Error: unexpected nil pointer"));
         assert!(!is_runner_noise("stderr: connection refused on port 5432"));
+        assert!(!is_runner_noise(
+            "  Duration mismatch: expected 5s, got 10s"
+        ));
+        assert!(!is_runner_noise("  Start at index 5 failed: out of bounds"));
+        assert!(!is_runner_noise(
+            "  Test Files failed to compile: SyntaxError: bad token"
+        ));
+        assert!(!is_runner_noise(
+            "  SKIP failed: cleanup error: connection reset"
+        ));
+        assert!(!is_runner_noise("    SKIP LOCKED"));
+        assert!(!is_runner_noise(
+            "  ↓ AssertionError: expected ↑ Ascending, got ↓ Descending"
+        ));
+        assert!(!is_runner_noise(
+            "    parser_test.go:19: want 0, got 2 skipped"
+        ));
+        assert!(!is_runner_noise("- 0 skipped"));
+        assert!(!is_runner_noise("+ 1 skipped"));
+        assert!(!is_runner_noise("  43 |     // handle skipped"));
     }
 
     #[test]
@@ -455,7 +505,7 @@ mod tests {
             "    × failed to parse config\n",
         );
         let ls = v(&[
-            "  > const next = produce(base, d => { 7ms",
+            "  > const next = produce(base, d => {",
             "      url_test.go:63: Expected \"/a/\", got \"/a\" (0.00s)",
             "  → failed to parse config 12ms",
             "  stderr: unseen diagnostic detail here",
@@ -465,13 +515,40 @@ mod tests {
     }
 
     #[test]
+    fn strip_trailing_timing_handles_multibyte_whitespace_and_distinct_durations() {
+        // Multibyte Unicode whitespace must not panic in strip_trailing_timing.
+        assert_eq!(
+            normalize_for_dedup("× AssertionError: expected '10\u{00a0}USD'"),
+            "AssertionError: expected '10\u{00a0}USD'"
+        );
+        assert_eq!(
+            normalize_for_dedup("× expected 10\u{202f}items"),
+            "expected 10\u{202f}items"
+        );
+        assert_eq!(
+            normalize_for_dedup("× エラー\u{3000}詳細"),
+            "エラー\u{3000}詳細"
+        );
+        assert!(!is_timing_token("1.2.3s"));
+        assert!(!is_timing_token(".5s"));
+        assert!(!is_timing_token("5.s"));
+
+        // Distinct failure lines ending in duration literals must both survive.
+        let shown = "    timeout_test.go:63: expected duration 10s\n";
+        let ls = v(&[
+            "    timeout_test.go:63: expected duration 10s",
+            "    timeout_test.go:63: expected duration 60s",
+        ]);
+        let out = select(&ls, shown, 4000, false);
+        assert_eq!(out, v(&["    timeout_test.go:63: expected duration 60s"]));
+    }
+
+    #[test]
     fn raw_excerpt_filters_noise_and_preserves_unseen_stderr() {
-        let dir = std::env::temp_dir().join(format!(
-            "fasttest-excerpt-test-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("fasttest-excerpt-noise-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("create_dir_all: {e}"));
         std::fs::write(
             dir.join("stdout"),
             concat!(
@@ -486,12 +563,9 @@ mod tests {
                 "JSON report written to /tmp/report.json\n",
             ),
         )
-        .unwrap();
-        std::fs::write(
-            dir.join("stderr"),
-            "fatal: unseen stderr failure line\n",
-        )
-        .unwrap();
+        .unwrap_or_else(|e| panic!("write stdout: {e}"));
+        std::fs::write(dir.join("stderr"), "fatal: unseen stderr failure line\n")
+            .unwrap_or_else(|e| panic!("write stderr: {e}"));
         let shown = "  AssertionError: already shown failure\n";
         let out = raw_excerpt(&dir, shown, 2000);
         let _ = std::fs::remove_dir_all(&dir);
