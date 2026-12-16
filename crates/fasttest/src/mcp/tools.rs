@@ -12,7 +12,8 @@ use super::{Shared, WriterTx};
 use crate::config::{CliOverrides, Config};
 use crate::service::detached::{self, McpRunParams, RunStatusView};
 use crate::service::render::{
-    render_error_envelope, render_read_envelope, render_read_text, render_run_text,
+    RenderSurface, render_error_envelope, render_read_envelope, render_read_text_for,
+    render_run_text_for,
 };
 use crate::service::{ServiceError, read};
 
@@ -73,7 +74,7 @@ fn error_result(command: &str, err: &ServiceError) -> Value {
 
 fn read_result(command: &str, result: &read::ReadResult) -> Value {
     let envelope = render_read_envelope(command, result);
-    let mut text = render_read_text(command, result);
+    let mut text = render_read_text_for(command, result, RenderSurface::Mcp);
     if command == "raw"
         && let Some(bytes) = &result.payload_bytes
     {
@@ -104,7 +105,15 @@ fn run_text(
         .map(|dir| read::patterns_for_run(dir, &id, cfg))
         .unwrap_or_else(|_| cfg.redact_extra_patterns.clone());
     let patterns: Vec<&str> = patterns_owned.iter().map(String::as_str).collect();
-    render_run_text(kind, outcome, Some(&shared.root), &merged, &patterns)
+    render_run_text_for(
+        kind,
+        outcome,
+        Some(&shared.root),
+        cfg.summary_max_bytes,
+        RenderSurface::Mcp,
+        &merged,
+        &patterns,
+    )
 }
 
 // -- argument extraction (type errors are usage, exit 2) ---------

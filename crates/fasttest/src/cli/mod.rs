@@ -86,14 +86,22 @@ fn print_run_text(
     outcome: &RunOutcome,
     root: &Path,
     parsed: &Parsed,
+    summary_max_bytes: usize,
     secrets: &[String],
     patterns: &[&str],
 ) {
     if parsed.quiet && !parsed.json {
         return;
     }
-    let text =
-        crate::service::render::render_run_text(command, outcome, Some(root), secrets, patterns);
+    let text = crate::service::render::render_run_text_for(
+        command,
+        outcome,
+        Some(root),
+        summary_max_bytes,
+        crate::service::render::RenderSurface::Cli,
+        secrets,
+        patterns,
+    );
     if !text.is_empty() {
         print_stdout(&text);
     }
@@ -132,7 +140,15 @@ fn emit_outcome(
             &patterns,
         ));
     } else {
-        print_run_text(command, outcome, root, parsed, &secrets, &patterns);
+        print_run_text(
+            command,
+            outcome,
+            root,
+            parsed,
+            cfg.summary_max_bytes,
+            &secrets,
+            &patterns,
+        );
     }
     code
 }
