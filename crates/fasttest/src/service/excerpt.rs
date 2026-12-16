@@ -79,11 +79,88 @@ fn score(line: &str) -> u32 {
     s
 }
 
-/// Blank or pure gutter/underline lines (`|`, `^^^`, `---`) carry no
-/// evidence on their own.
+/// Blank or pure gutter/underline/separator lines (`|`, `^^^`, `---`, `⎯⎯⎯`)
+/// carry no evidence on their own.
 fn decoration(l: &str) -> bool {
-    l.chars()
-        .all(|c| matches!(c, ' ' | '\t' | '|' | '^' | '-' | '=' | '~' | '+'))
+    l.chars().all(|c| {
+        matches!(
+            c,
+            ' ' | '\t' | '|' | '^' | '-' | '=' | '~' | '+' | '⎯' | '─' | '━' | '═'
+        )
+    })
+}
+
+/// Skipped-test lines and runner summary banners/footers carry no failure
+/// signal in `raw:` backfill.
+fn is_runner_noise(l: &str) -> bool {
+    let t = l.trim();
+    if t.is_empty() {
+        return true;
+    }
+    const BANNERS: &[&str] = &[
+        "JSON report written to ",
+        "Start at ",
+        "Duration ",
+        "Test Files ",
+        "RUN  v",
+    ];
+    if BANNERS.iter().any(|p| t.starts_with(p)) {
+        return true;
+    }
+    if t.starts_with('↓')
+        || t.starts_with("--- SKIP:")
+        || t.starts_with("SKIP ")
+        || t == "SKIP"
+    {
+        return true;
+    }
+    score(l) == 0
+        && (t.ends_with(" skipped")
+            || t.ends_with(" (skipped)")
+            || t.ends_with("... skipped"))
+}
+
+fn is_timing_token(tok: &str) -> bool {
+    let num = tok
+        .strip_suffix("ms")
+        .or_else(|| tok.strip_suffix('s'))
+        .unwrap_or("");
+    !num.is_empty()
+        && num.bytes().any(|b| b.is_ascii_digit())
+        && num.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+}
+
+fn strip_trailing_timing(s: &str) -> &str {
+    let s = s.trim_end();
+    if let Some(open) = s.rfind('(')
+        && s.ends_with(')')
+        && is_timing_token(&s[open + 1..s.len() - 1])
+    {
+        return s[..open].trim_end();
+    }
+    if let Some(ws) = s.rfind(|c: char| c.is_whitespace())
+        && is_timing_token(&s[ws + 1..])
+    {
+        return s[..ws].trim_end();
+    }
+    s
+}
+
+/// Normalize a line for deduplication against `shown`: trim whitespace,
+/// strip common gutter/bullet prefixes and trailing timing tokens.
+fn normalize_for_dedup(l: &str) -> &str {
+    let mut s = l.trim();
+    loop {
+        let next = if let Some(rest) = s.strip_prefix("E ") {
+            rest.trim_start()
+        } else if let Some(rest) = s.strip_prefix(['|', '>', '×', '✗', '→', '❯', '●']) {
+            rest.trim_start()
+        } else {
+            break;
+        };
+        s = next;
+    }
+    strip_trailing_timing(s)
 }
 
 fn cap(l: &str) -> String {
@@ -155,7 +232,7 @@ pub(crate) fn raw_excerpt(run_dir: &Path, shown: &str, budget: usize) -> Vec<Str
             text.lines()
                 .filter_map(go_json_output)
                 .map(|l| strip_ts(&l).trim_end().to_owned())
-                .filter(|l| !decoration(l))
+                .filter(|l| !decoration(l) && !is_runner_noise(l))
                 .map(|l| cap(&l)),
         );
     }
@@ -167,11 +244,14 @@ pub(crate) fn raw_excerpt(run_dir: &Path, shown: &str, budget: usize) -> Vec<Str
 fn select(lines: &[String], shown: &str, budget: usize, small: bool) -> Vec<String> {
     const INDENT: usize = 4;
     let n = lines.len();
+    let shown_norm: Vec<&str> = shown
+        .lines()
+        .map(normalize_for_dedup)
+        .filter(|s| s.len() >= 12)
+        .collect();
     let dup = |l: &str| {
-        let t = l.trim();
-        // pytest `E   msg` is shown as `msg` in the group headline.
-        let t = t.strip_prefix("E ").map_or(t, str::trim_start);
-        t.len() >= 12 && shown.contains(t)
+        let t = normalize_for_dedup(l);
+        t.len() >= 12 && (shown.contains(t) || shown_norm.iter().any(|s| s.contains(t)))
     };
     if small {
         let start = (0..n)
@@ -346,5 +426,75 @@ mod tests {
             "error: x"
         );
         assert_eq!(strip_ts("plain"), "plain");
+    }
+
+    #[test]
+    fn filters_skipped_tests_and_runner_banners() {
+        assert!(decoration("⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯"));
+        assert!(is_runner_noise(" ↓ __tests__/base.js > skipped case"));
+        assert!(is_runner_noise("--- SKIP: TestOptional (0.00s)"));
+        assert!(is_runner_noise("SKIP  pkg/foo"));
+        assert!(is_runner_noise("test_feature ... skipped"));
+        assert!(is_runner_noise("JSON report written to /tmp/vitest.json"));
+        assert!(is_runner_noise("Start at 22:05:32"));
+        assert!(is_runner_noise("Duration  3.48s (transform 200ms)"));
+        assert!(is_runner_noise("Test Files  4 failed | 12 passed (16)"));
+        assert!(is_runner_noise("RUN  v2.1.8 /repo"));
+
+        // Actual failure/assertion lines mentioning "skipped" must be kept.
+        assert!(!is_runner_noise("AssertionError: expected 0 skipped"));
+        assert!(!is_runner_noise("Error: unexpected nil pointer"));
+        assert!(!is_runner_noise("stderr: connection refused on port 5432"));
+    }
+
+    #[test]
+    fn normalized_dedup_skips_gutter_and_timing_variants() {
+        let shown = concat!(
+            "    | const next = produce(base, d => {\n",
+            "    > url_test.go:63: Expected \"/a/\", got \"/a\"\n",
+            "    × failed to parse config\n",
+        );
+        let ls = v(&[
+            "  > const next = produce(base, d => { 7ms",
+            "      url_test.go:63: Expected \"/a/\", got \"/a\" (0.00s)",
+            "  → failed to parse config 12ms",
+            "  stderr: unseen diagnostic detail here",
+        ]);
+        let out = select(&ls, shown, 4000, false);
+        assert_eq!(out, v(&["  stderr: unseen diagnostic detail here"]));
+    }
+
+    #[test]
+    fn raw_excerpt_filters_noise_and_preserves_unseen_stderr() {
+        let dir = std::env::temp_dir().join(format!(
+            "fasttest-excerpt-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("stdout"),
+            concat!(
+                "RUN  v2.1.8 /repo\n",
+                " ↓ __tests__/a.js > skipped one\n",
+                "--- SKIP: TestSkip (0.00s)\n",
+                "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯\n",
+                "  × AssertionError: already shown failure 7ms\n",
+                "Test Files  1 failed | 10 passed (11)\n",
+                "Start at 12:00:00\n",
+                "Duration  1.23s\n",
+                "JSON report written to /tmp/report.json\n",
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("stderr"),
+            "fatal: unseen stderr failure line\n",
+        )
+        .unwrap();
+        let shown = "  AssertionError: already shown failure\n";
+        let out = raw_excerpt(&dir, shown, 2000);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(out, v(&["fatal: unseen stderr failure line"]));
     }
 }
