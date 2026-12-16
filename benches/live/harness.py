@@ -2,7 +2,7 @@
 """CPU-safe, parallelized, checkpoint-gated A/B benchmark harness for fasttest.
 
 Supports:
-- 5 agents: prime-agent, pi, droid, omp, opencode (strictly locked to openkodo/deepseek-v4.1-flash-1017, high effort)
+- 5 agents: prime-agent, pi, droid, omp, opencode (strictly locked to openkodo/deepseek-v4.1-flash-1214, high effort)
 - 5 arms: bare, rtk, headroom, caveman, fasttest
 - Dynamic CPU load & RAM admission guard (prevents host crash/OOM)
 - Isolated per-trial workspaces + per-trial FASTTEST_HOME + /tmp caches
@@ -226,13 +226,13 @@ def build_agent_cmd(agent: str, prompt: str) -> list[str]:
     if agent == "prime-agent":
         return [
             "prime-agent", "-p", "--mode", "json",
-            "--provider", "openkodo", "--model", "deepseek-v4.1-flash-1017",
+            "--provider", "openkodo", "--model", "deepseek-v4.1-flash-1214",
             "--thinking", "high", "--no-session", prompt,
         ]
     if agent == "pi":
         return [
             "pi", "-p", "--mode", "json",
-            "--provider", "openkodo", "--model", "deepseek-v4.1-flash-1017",
+            "--provider", "openkodo", "--model", "deepseek-v4.1-flash-1214",
             "--thinking", "high", "--no-session",
             # Clean pi: no user extensions, skills, prompt templates, MCP or
             # AGENTS.md/CLAUDE.md (the global CLAUDE.md carries the fasttest
@@ -243,20 +243,20 @@ def build_agent_cmd(agent: str, prompt: str) -> list[str]:
     if agent == "droid":
         return [
             "droid", "exec", "-o", "stream-json",
-            "-m", "custom:openkodo-deepseek-v4.1-flash-1017",
+            "-m", "custom:openkodo-deepseek-v4.1-flash-1214",
             "-r", "high", "--auto", "high",
             "--no-telemetry", "--no-cloud-sync", prompt,
         ]
     if agent == "omp":
         return [
             "omp", "-p", "--mode", "json",
-            "--model", "openkodo/deepseek-v4.1-flash-1017",
+            "--model", "openkodo/deepseek-v4.1-flash-1214",
             "--thinking", "high", "--no-session", prompt,
         ]
     if agent == "opencode":
         return [
             "opencode", "run",
-            "--model", "9router/openkodo/deepseek-v4.1-flash-1017#high",
+            "--model", "9router/openkodo/deepseek-v4.1-flash-1214#high",
             "--thinking", "--format", "json", "--auto", prompt,
         ]
     raise ValueError(f"unknown agent: {agent}")
@@ -451,7 +451,7 @@ def parse_events(agent: str, lines: list[str], eco: str, arm: str, target_files:
                 inp_c += int((toks.get("cache") or {}).get("read", 0) or 0)
                 out_raw += int(toks.get("output", 0) or 0)
                 reas += int(toks.get("reasoning", 0) or 0)
-                models_seen.add("9router/openkodo/deepseek-v4.1-flash-1017")
+                models_seen.add("9router/openkodo/deepseek-v4.1-flash-1214")
             elif t == "tool_use":
                 actions += extract_actions(agent, obj)
                 st = obj.get("part", {}).get("state", {})
