@@ -48,6 +48,7 @@ extern service ExecFfi {
     fn ft_exec_getenv_into(name: [u8], mut out: [u8]) -> i64 = "ft_exec_getenv_into";
     fn ft_exec_environ_into(mut out: [u8]) -> i64 = "ft_exec_environ_into";
     fn ft_exec_list_dir_into(path: [u8], mut out: [u8]) -> i64 = "ft_exec_list_dir_into";
+    fn ft_exec_realpath(path: [u8], mut out: [u8]) -> i64 = "ft_exec_realpath";
 
     // Signal self-pipe
     fn ft_exec_arm_early_cancel() -> i64 = "ft_exec_arm_early_cancel";
@@ -82,6 +83,22 @@ extern service ExecFfi {
     fn ft_exec_reap_zombies() -> i64 = "ft_exec_reap_zombies";
     fn ft_exec_poll3(pidfd: i64, sig_fd: i64, cancel_fd: i64, timeout_ms: i64) -> i64 = "ft_exec_poll3";
     fn ft_exec_capture_stdout(argv: [u8], cwd: [u8], mut out: [u8]) -> i64 = "ft_exec_capture_stdout";
+}
+
+/// Helper: read a small file (up to max_bytes) into a Vec<u8> via ExecFfi.
+pub fn realpath(path: str) -> Option<str> needs { ExecFfi } {
+    let pb = std.bytes.of_str(path)
+    let buf: Vec<u8> = []
+    std.Vec.resize_u8(mut buf, 4096u64, 0u8)
+    let n = ExecFfi.ft_exec_realpath(pb.view_of(), mut buf.slice_mut(0u64, 4096u64))
+    if n < 0i64 {
+        return .None
+    }
+    try {
+        .Some(std.text.from_utf8_slice(buf[0u64..n.to_u64()])?)
+    } catch {
+        std.Malformed { .. } => .None
+    }
 }
 
 /// Helper: read a small file (up to max_bytes) into a Vec<u8> via ExecFfi.

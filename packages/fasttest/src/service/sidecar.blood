@@ -197,8 +197,12 @@ pub fn invoke(
     let failed_reason = ""
     loop {
         let tw = fasttest_exec.ExecFfi.ft_exec_try_wait(pid)
-        if tw >= 0i64 {
+        if tw > 0i64 {
             raw_status = tw
+            break
+        }
+        if tw < 0i64 {
+            failed_reason = "sidecar wait failed ($tw)"
             break
         }
         let out_len = fasttest_exec.file_len_u64(out_path)
@@ -234,8 +238,9 @@ pub fn invoke(
     let body = fasttest_exec.read_file_str(out_path, SIDECAR_MAX_OUTPUT + 1u64) ?? ""
     let _ = fasttest.select.fs_remove_file(out_path)
     let _ = fasttest.select.fs_remove_file(err_path)
-    if raw_status != 0i64 {
-        return .Err("sidecar exited $raw_status")
+    if raw_status != 1000000i64 {
+        let code = if raw_status > 1000000i64 { raw_status - 1000000i64 } else { raw_status }
+        return .Err("sidecar exited $code")
     }
     parse_response_ids(body)
 }

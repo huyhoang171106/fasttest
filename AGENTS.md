@@ -1,8 +1,6 @@
 # AGENTS.md — fasttest
 
-fasttest is a single Rust binary. It wraps test, build and lint commands (cargo, nextest, igl, pytest, vitest, jest, go, tsc, and more) and distills their output into a small, verified, structured summary. It serves the same capabilities over a CLI and an MCP stdio server.
-
-Status: **designed; implementation has not started.** `PLAN.md` is the authoritative plan.
+fasttest is a single Blood binary (migrated from Rust in ADR-039). It wraps test, build and lint commands (cargo, nextest, igl, pytest, vitest, jest, go, tsc, and more) and distills their output into a small, verified, structured summary. It serves the same capabilities over a CLI and an MCP stdio server.
 
 The words MUST and MUST NOT mark mandatory rules. SHOULD marks a recommendation.
 
@@ -16,7 +14,7 @@ The words MUST and MUST NOT mark mandatory rules. SHOULD marks a recommendation.
 
 ## Mandatory rules
 1. Read the code you change and every caller of a function whose signature you change. Use `rg -n` and `fd`; never use `grep` or `find`.
-2. Use `igl` for Rust: `igl check`, `igl build`, `igl test`, `igl clippy`, `igl fmt`. Fall back to `cargo` only if `igl` fails, and say so in your report.
+2. Use `blood` (v0.0.19+, `PATH="/home/hoang/.blood/bin:$PATH" TMPDIR=/tmp`) for Blood builds and tests: `blood check`, `blood test --release`, `blood build fasttest.main --release -o .blood/release/fasttest`. Never commit `.blood/` build artifacts.
 3. MUST NOT modify anything under `trim-2/`. It is vendored third-party Go code from `JuliusBrussee/caveman`. It is reachable only through the optional sidecar (ADR-016).
 4. MUST NOT read, print, copy or commit `openkodo.txt`, `.env` or any other credential file.
 5. Change only what the task needs. No unrelated refactors, renames or reformatting.
@@ -28,14 +26,15 @@ The words MUST and MUST NOT mark mandatory rules. SHOULD marks a recommendation.
 11. Do not add a dependency without meeting `STANDARDS.md` §2.4.
 12. Do not publish performance or token-reduction numbers unless `docs/verification/bench.md` contains the measurement.
 
-## Layout (planned, created in P0)
+## Layout
 ```
-Cargo.toml (workspace)
-crates/
-  fasttest-core/
-  fasttest-exec/
-  fasttest-store/
-  fasttest/               src/{service,select,config,cli,mcp}/
+workspace.blood
+package.lock
+packages/
+  fasttest_core/          (caps: [], pure core: model, adapters, distill)
+  fasttest_exec/          (Linux process supervisor + pipe/posix_spawnp C FFI shim)
+  fasttest_store/         (SQLite WAL store + artifact layout via libsqlite3 C FFI)
+  fasttest/               src/{service,select,config,cli,mcp,adapters}/
 tests/
   fixtures/<fw>/<case>/
   contract/

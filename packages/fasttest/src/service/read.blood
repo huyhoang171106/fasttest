@@ -480,18 +480,19 @@ pub fn failures(
                     .None => "null"
                 }
                 let msg_s = redact_text(headline_line(g.message), cfg_owned, merged_secrets.view_of())
-                let site_j = match (g.file, g.line) {
-                    (.Some(f), .Some(l)) => json_str(redact_text("$f:$l", cfg_owned, merged_secrets.view_of()))
-                    (.Some(f), .None) => json_str(redact_text(f, cfg_owned, merged_secrets.view_of()))
-                    _ => "null"
+                let site_raw = match (g.file, g.line) {
+                    (.Some(f), .Some(l)) => redact_text("$f:$l", cfg_owned, merged_secrets.view_of())
+                    (.Some(f), .None) => redact_text(f, cfg_owned, merged_secrets.view_of())
+                    _ => ""
                 }
+                let site_j = if site_raw.is_empty() { "null" } else { json_str(site_raw) }
                 let new_s = if is_new { "true" } else { "false" }
                 let fl_s = if is_flaky { "true" } else { "false" }
                 let rg_s = if is_reg { "true" } else { "false" }
                 refs.push(ref_str.clone())
-                let row_key = "${g.origin}:${g.kind}:${msg_s}"
+                let row_key = fasttest.service.failures_row_key(g.kind, site_raw, msg_s)
                 row_keys.push(row_key)
-                row_lens.push(msg_s.len() + 64u64)
+                row_lens.push(48u64 + ref_str.len() + site_raw.len() + msg_s.len())
                 views.push("{\"ref\":${json_str(ref_str)},\"origin\":${json_str(g.origin)},\"kind\":${json_str(g.kind)},\"count\":${g.count},\"new\":$new_s,\"flaky\":$fl_s,\"regression\":$rg_s,\"error_type\":$et_j,\"message\":${json_str(msg_s)},\"site\":$site_j,\"tests\":$tests_j,\"snippet\":null,\"cluster_id\":${json_str(g.cluster)},\"cluster_size\":${g.cluster_size}}")
             }
             let ps = meta_phase_status(meta)
@@ -501,6 +502,7 @@ pub fn failures(
             run_scope = .Some(match sk {
                 .Filtered => .Filtered
                 .Wrap => .Wrap
+                .Rerun => .Rerun { of: meta.parent_run_id ?? "" }
                 _ => fasttest_core.model.Scope.full_plain()
             })
         }
@@ -523,15 +525,16 @@ pub fn failures(
                     .None => "null"
                 }
                 let msg_s = redact_text(fasttest_core.distill.truncate_bytes(r.message, 1024u64), cfg_owned, merged_secrets.view_of())
-                let site_j = match (r.file, r.line) {
-                    (.Some(f), .Some(l)) => json_str(redact_text("$f:$l", cfg_owned, merged_secrets.view_of()))
-                    (.Some(f), .None) => json_str(redact_text(f, cfg_owned, merged_secrets.view_of()))
-                    _ => "null"
+                let site_raw = match (r.file, r.line) {
+                    (.Some(f), .Some(l)) => redact_text("$f:$l", cfg_owned, merged_secrets.view_of())
+                    (.Some(f), .None) => redact_text(f, cfg_owned, merged_secrets.view_of())
+                    _ => ""
                 }
+                let site_j = if site_raw.is_empty() { "null" } else { json_str(site_raw) }
                 let new_s = if is_new { "true" } else { "false" }
                 refs.push(ref_str.clone())
-                row_keys.push("${r.origin}:${r.kind}:${msg_s}")
-                row_lens.push(msg_s.len() + 64u64)
+                row_keys.push(fasttest.service.failures_row_key(r.kind, site_raw, msg_s))
+                row_lens.push(48u64 + ref_str.len() + site_raw.len() + msg_s.len())
                 views.push("{\"ref\":${json_str(ref_str)},\"origin\":${json_str(r.origin)},\"kind\":${json_str(r.kind)},\"count\":${r.count},\"new\":$new_s,\"flaky\":false,\"regression\":false,\"error_type\":$et_j,\"message\":${json_str(msg_s)},\"site\":$site_j,\"tests\":[],\"snippet\":null,\"cluster_id\":${json_str(r.cluster)},\"cluster_size\":${r.cluster_size}}")
             }
         }
@@ -898,11 +901,7 @@ pub fn raw(
         )
     }
     let returned = bytes.len()
-    let content = try {
-        std.text.from_utf8(bytes.clone())?
-    } catch {
-        std.Malformed { .. } => ""
-    }
+    let content = std.text.from_utf8_lossy(bytes.view_of())
     let b64 = base64_encode(bytes.view_of())
     let trunc = if offset + returned < total { "true" } else { "false" }
     let unr = if unredacted { "true" } else { "false" }

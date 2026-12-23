@@ -264,6 +264,17 @@ pub fn Store.open_writer(dir: str) -> Store needs { fasttest_store.StoreFfi } fa
     fasttest_store.layout.ensure_layout(resolved)?
 
     let db_path = db_path_for(dir)
+    if fasttest_store.layout.lstat_kind(db_path) == fasttest_store.KIND_SYMLINK {
+        fail fasttest_store.StoreError.SymlinkRefused { path: db_path }
+    }
+    let wal_path = "${db_path}-wal"
+    if fasttest_store.layout.lstat_kind(wal_path) == fasttest_store.KIND_SYMLINK {
+        fail fasttest_store.StoreError.SymlinkRefused { path: wal_path }
+    }
+    let shm_path = "${db_path}-shm"
+    if fasttest_store.layout.lstat_kind(shm_path) == fasttest_store.KIND_SYMLINK {
+        fail fasttest_store.StoreError.SymlinkRefused { path: shm_path }
+    }
     if fasttest_store.layout.lstat_kind(db_path) == fasttest_store.KIND_FILE {
         if fasttest_store.migrate.looks_corrupt_file(db_path) {
             let backup = rename_corrupt_aside(dir)?

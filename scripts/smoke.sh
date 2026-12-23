@@ -9,23 +9,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-mkdir -p .fasttest
+export PATH="/home/hoang/.blood/bin:$PATH"
+export TMPDIR="${TMPDIR:-/tmp}"
+if [[ ! -d "$TMPDIR" ]]; then
+  export TMPDIR="/tmp"
+fi
+
+mkdir -p .fasttest .blood/release
 {
   echo "== build"
-  if command -v igl >/dev/null 2>&1; then
-    igl build
-  else
-    echo "igl not found: falling back to cargo (AGENTS.md rule 2)"
-    cargo build
-  fi
+  blood build fasttest.main --release -o .blood/release/fasttest
 
   echo "== run"
-  if command -v igl >/dev/null 2>&1; then
-    BIN=.igel/target/debug/fasttest
-  else
-    BIN=target/debug/fasttest
-  fi
-  "$BIN" --help >/dev/null
+  .blood/release/fasttest --help >/dev/null
 
   echo "== smoke OK"
 } 2>&1 | tee .fasttest/smoke.log
