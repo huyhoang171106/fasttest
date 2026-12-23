@@ -1,0 +1,1938 @@
+namespace fasttest.select
+
+// Safe test selection (ADR-009, ARCHITECTURE §6, ADR-024):
+// - Independent of `fasttest.config` so Wave 2a merges with zero conflicts.
+// - Single-spawn git status (`--porcelain=v2 --branch -z --untracked-files=all`)
+//   for `tree_hash`, with direct `.git/HEAD` fast path for `git_head` and
+//   in-Blood directory walk fallback when not a git repo.
+// - Pure-Blood `Cargo.toml` / `go.mod` / `.go` import parsers (zero `cargo metadata`
+//   or `go list` spawns on the hot path).
+// - Content hashing directly in Blood via `std.crypto.sha256`.
+
+pub const MODULE: str = "select"
+
+/// ADR-009 item 5: tree-hash work is time-boxed to 2 s.
+pub const TREE_HASH_BUDGET_MS: u64 = 2000u64
+
+/// P7 coverage tier deferral reason (ADR-024): emitted on every
+/// Full selection produced for an explicit `--select=coverage` request.
+pub const COVERAGE_DEFERRED_REASON: str = "coverage_tier_deferred"
+
+// ---------------------------------------------------------------------------
+// Core helpers: hex, sha256, path, fs
+
+pub fn hex_encode_32(digest: [u8; 32]) -> str {
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.with_capacity(64u64)
+    loop (i: u64 = 0u64) {
+        if i >= 32u64 { break }
+        let b = digest[i]
+        out.push_byte(digits.byte(((b >> 4u8) & 15u8).to_u64()))
+        out.push_byte(digits.byte((b & 15u8).to_u64()))
+        continue(i + 1u64)
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+pub fn sha256_hex_bytes(data: [u8]) -> str {
+    fasttest_core.distill.sha256_hex_bytes(data)
+}
+
+pub fn sha256_hex_str(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    fasttest_core.distill.sha256_hex_bytes(b.view_of())
+}
+
+pub fn format_octal_i64(val: i64) -> str {
+    if val <= 0i64 { return "0" }
+    let digits = "01234567"
+    let rev: Vec<u8> = []
+    loop (v: i64 = val) {
+        if v == 0i64 { break }
+        rev.push(digits.byte((v & 7i64).to_u64()))
+        continue(v >> 3i64)
+    }
+    let out = std.bytes.Bytes.with_capacity(rev.len())
+    loop (i: u64 = rev.len()) {
+        if i == 0u64 { break }
+        let idx = i - 1u64
+        out.push_byte(rev[idx])
+        continue(idx)
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => "0" }
+}
+
+pub fn format_f64_2(v: f64) -> str {
+    let scaled_i = if v < 0.0 {
+        ((v * 100.0) - 0.5).to_i64()
+    } else {
+        ((v * 100.0) + 0.5).to_i64()
+    }
+    let neg = scaled_i < 0i64
+    let abs_i = if neg { -scaled_i } else { scaled_i }
+    let whole = abs_i / 100i64
+    let frac = abs_i % 100i64
+    let prefix = if neg { "-" } else { "" }
+    let frac_str = if frac < 10i64 { "0${frac}" } else { "${frac}" }
+    "${prefix}${whole}.${frac_str}"
+}
+
+pub fn trim_trailing_slash(s: str) -> str {
+    loop (end: u64 = s.len()) {
+        if end == 0u64 { break "" }
+        if s.byte(end - 1u64) == 47u8 {
+            continue(end - 1u64)
+        }
+        let sub: view str = s[0u64..end]
+        break sub.to_owned()
+    }
+}
+
+pub fn join_path(a: str, b: str) -> str {
+    if a.is_empty() { return b.clone() }
+    if b.is_empty() { return a.clone() }
+    if b.starts_with("/") { return b.clone() }
+    let base = trim_trailing_slash(a)
+    if base.is_empty() { "/$b" } else { "$base/$b" }
+}
+
+pub fn dirname(path: str) -> str {
+    loop (i: u64 = path.len()) {
+        if i == 0u64 { break "" }
+        let idx = i - 1u64
+        if path.byte(idx) == 47u8 {
+            let sub: view str = path[0u64..idx]
+            break sub.to_owned()
+        }
+        continue(idx)
+    }
+}
+
+pub fn basename(path: str) -> str {
+    loop (i: u64 = path.len()) {
+        if i == 0u64 { break path.clone() }
+        let idx = i - 1u64
+        if path.byte(idx) == 47u8 {
+            let sub: view str = path[i..path.len()]
+            break sub.to_owned()
+        }
+        continue(idx)
+    }
+}
+
+pub fn extension(path: str) -> str {
+    let base = basename(path)
+    loop (i: u64 = base.len()) {
+        if i == 0u64 { break "" }
+        let idx = i - 1u64
+        if base.byte(idx) == 46u8 {
+            if idx == 0u64 { break "" }
+            let sub: view str = base[i..base.len()]
+            break sub.to_owned()
+        }
+        continue(idx)
+    }
+}
+
+pub fn is_hex_40(s: str) -> bool {
+    if s.len() != 40u64 { return false }
+    loop (i: u64 = 0u64) {
+        if i >= 40u64 { break true }
+        let b = s.byte(i)
+        let ok = (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 70u8) || (b >= 97u8 && b <= 102u8)
+        if !ok { break false }
+        continue(i + 1u64)
+    }
+}
+
+pub fn is_skip_dir(name: str) -> bool {
+    name == ".git"
+        || name == ".fasttest"
+        || name == ".igel"
+        || name == "target"
+        || name == "node_modules"
+        || name == "__pycache__"
+        || name == ".pytest_cache"
+        || name == ".mypy_cache"
+        || name == ".cache"
+        || name == ".venv"
+        || name == "venv"
+}
+
+pub fn is_skipped_rel(rel: str) -> bool {
+    let parts = rel.split("/")
+    for seg in parts {
+        if is_skip_dir(seg) { return true }
+    }
+    false
+}
+
+pub fn slice_contains_str(items: [str], target: str) -> bool {
+    for item in items {
+        if item == target { return true }
+    }
+    false
+}
+
+pub fn push_unique_str(mut out: Vec<str>, s: str) {
+    if !out.contains(s) {
+        out.push(s.clone())
+    }
+}
+
+pub fn sort_dedup_strs(mut items: Vec<str>) -> Vec<str> {
+    items.sort()
+    let out: Vec<str> = []
+    for i in 0u64..items.len() {
+        let item = items[i]
+        if out.is_empty() || out[out.len() - 1u64] != item {
+            out.push(item.clone())
+        }
+    }
+    out
+}
+
+pub fn fs_is_dir(path: str) -> bool needs { fasttest_exec.ExecFfi } {
+    let pb = std.bytes.of_str(path)
+    fasttest_exec.ExecFfi.ft_exec_is_dir(pb.view_of()) == 1i64
+}
+
+pub fn fs_is_file(path: str) -> bool needs { fasttest_exec.ExecFfi } {
+    let pb = std.bytes.of_str(path)
+    fasttest_exec.ExecFfi.ft_exec_is_file(pb.view_of()) == 1i64
+}
+
+pub fn fs_exists(path: str) -> bool needs { fasttest_exec.ExecFfi } {
+    let pb = std.bytes.of_str(path)
+    fasttest_exec.ExecFfi.ft_exec_file_exists(pb.view_of()) == 1i64
+}
+
+pub fn fs_file_mode(path: str) -> Option<i64> needs { fasttest_exec.ExecFfi } {
+    let pb = std.bytes.of_str(path)
+    let m = fasttest_exec.ExecFfi.ft_exec_file_mode(pb.view_of())
+    if m < 0i64 { .None } else { .Some(m) }
+}
+
+pub fn fs_file_mtime_ns(path: str) -> Option<i64> needs { fasttest_exec.ExecFfi } {
+    let pb = std.bytes.of_str(path)
+    let m = fasttest_exec.ExecFfi.ft_exec_file_mtime_ns(pb.view_of())
+    if m < 0i64 { .None } else { .Some(m) }
+}
+
+pub fn fs_remove_file(path: str) -> () needs { fasttest_exec.ExecFfi } {
+    let pb = std.bytes.of_str(path)
+    let _ = fasttest_exec.ExecFfi.ft_exec_remove_all(pb.view_of())
+}
+
+pub fn now_ns() -> i64 needs { fasttest_exec.ExecFfi } {
+    fasttest_exec.ExecFfi.ft_exec_now_ns()
+}
+
+pub fn hash_file_with_deadline(path: str, deadline_ns: i64) -> Option<str> needs { fasttest_exec.ExecFfi } {
+    if now_ns() >= deadline_ns {
+        return .None
+    }
+    let pb = std.bytes.of_str(path)
+    let flen = fasttest_exec.ExecFfi.ft_exec_file_len(pb.view_of())
+    if flen < 0i64 {
+        return .None
+    }
+    let total = flen.to_u64()
+    if total == 0u64 {
+        return .Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+    }
+    let full = std.bytes.Bytes.with_capacity(total)
+    let chunk_cap: u64 = 65536u64
+    let buf: Vec<u8> = []
+    std.Vec.resize_u8(mut buf, chunk_cap, 0u8)
+    let ok = loop (offset: u64 = 0u64) {
+        if offset >= total { break true }
+        if now_ns() >= deadline_ns { break false }
+        let rem = total - offset
+        let want = if rem < chunk_cap { rem } else { chunk_cap }
+        let n = fasttest_exec.ExecFfi.ft_exec_read_file_at(
+            pb.view_of(),
+            offset.to_i64(),
+            mut buf.slice_mut(0u64, want),
+        )
+        if n <= 0i64 { break false }
+        let got = n.to_u64()
+        full.push_bytes(buf.view_of()[0u64..got])
+        continue(offset + got)
+    }
+    if !ok {
+        .None
+    } else {
+        .Some(sha256_hex_bytes(full.view_of()))
+    }
+}
+
+pub fn encode_nul_argv(items: [str]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for s in items {
+        out.push_str(s)
+        out.push_byte(0u8)
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Spawn a single subprocess capturing stdout bytes. Returns `(exit_code, stdout_bytes)`.
+pub fn run_capture_bytes(argv: [str], cwd: str, max_bytes: u64) -> Option<(i64, Vec<u8>)> needs { fasttest_exec.ExecFfi } {
+    let argv_buf = encode_nul_argv(argv)
+    let cwd_buf = std.bytes.of_str(cwd)
+    // Fast path: pipe2 + posix_spawnp directly into an 8 KiB buffer (zero temp files).
+    let fast_cap = if max_bytes < 8192u64 { max_bytes } else { 8192u64 }
+    if fast_cap > 0u64 {
+        let buf: Vec<u8> = []
+        std.Vec.resize_u8(mut buf, fast_cap, 0u8)
+        let packed = fasttest_exec.ExecFfi.ft_exec_capture_stdout(
+            argv_buf.view_of(),
+            cwd_buf.view_of(),
+            mut buf.slice_mut(0u64, fast_cap),
+        )
+        if packed < 0i64 {
+            return .None
+        }
+        let n = (packed & 0xffffffffi64).to_u64()
+        let code = (packed >> 32i64) & 0xffi64
+        if n < fast_cap || fast_cap == max_bytes {
+            buf.truncate(n)
+            return .Some((code, buf))
+        }
+    }
+    let pid = fasttest_exec.ExecFfi.ft_exec_getpid()
+    let ts = fasttest_exec.ExecFfi.ft_exec_now_ns()
+    let out_path = "/tmp/ft-sel-$pid-$ts.out"
+    let err_path = "/tmp/ft-sel-$pid-$ts.err"
+    let out_buf = std.bytes.of_str(out_path)
+    let err_buf = std.bytes.of_str(err_path)
+    let empty_buf = std.bytes.Bytes.new()
+
+    let child = fasttest_exec.ExecFfi.ft_exec_spawn(
+        argv_buf.view_of(),
+        cwd_buf.view_of(),
+        out_buf.view_of(),
+        err_buf.view_of(),
+        empty_buf.view_of(),
+        empty_buf.view_of(),
+        0i64,
+        0i64,
+        0i64,
+        0i64,
+    )
+    if child <= 0i64 {
+        fs_remove_file(out_path)
+        fs_remove_file(err_path)
+        return .None
+    }
+    let st = fasttest_exec.ExecFfi.ft_exec_wait_blocking(child)
+    let exit_code = if st >= 1000000i64 && st < 2000000i64 {
+        st - 1000000i64
+    } else {
+        -1i64
+    }
+    let data = fasttest_exec.read_file_bytes(out_path, max_bytes)
+    fs_remove_file(out_path)
+    fs_remove_file(err_path)
+    match data {
+        .Some(bytes) => .Some((exit_code, bytes))
+        .None => .None
+    }
+}
+
+pub fn run_capture_str(argv: [str], cwd: str, max_bytes: u64) -> Option<(i64, str)> needs { fasttest_exec.ExecFfi } {
+    let .Some((code, bytes)) = run_capture_bytes(argv, cwd, max_bytes) else { return .None }
+    try {
+        .Some((code, std.text.from_utf8(bytes)?))
+    } catch {
+        std.Malformed { .. } => .None
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Fast git helpers
+
+/// Read `.git/HEAD` directly (and follow loose `ref: ...`) without spawning git.
+pub fn git_head_fast(root: str) -> Option<str> needs { fasttest_exec.ExecFfi } {
+    let git_dir = join_path(root, ".git")
+    if !fs_is_dir(git_dir) {
+        return .None
+    }
+    let head_raw = fasttest_exec.read_file_str(join_path(git_dir, "HEAD"), 4096u64) ?? (return .None)
+    let head = head_raw.trim()
+    if head.starts_with("ref:") {
+        let rest: view str = head[4u64..head.len()]
+        let ref_rel = rest.to_owned().trim()
+        let sha_raw = fasttest_exec.read_file_str(join_path(git_dir, ref_rel), 4096u64) ?? (return .None)
+        let sha = sha_raw.trim()
+        if is_hex_40(sha) {
+            return .Some(sha)
+        }
+        return .None
+    }
+    if is_hex_40(head) {
+        return .Some(head)
+    }
+    .None
+}
+
+/// Current git HEAD commit SHA (fast `.git/HEAD` read, fallback to single `git rev-parse HEAD`).
+pub fn git_head(root: str) -> Option<str> needs { fasttest_exec.ExecFfi } {
+    match git_head_fast(root) {
+        .Some(h) => return .Some(h)
+        .None => {}
+    }
+    let .Some((code, out)) = run_capture_str(["git", "-C", root.clone(), "rev-parse", "HEAD"], root, 4096u64) else {
+        return .None
+    }
+    if code != 0i64 { return .None }
+    let trimmed = out.trim()
+    if trimmed.is_empty() { .None } else { .Some(trimmed) }
+}
+
+/// Split a NUL-delimited byte slice into UTF-8 strings (skipping empty items).
+pub fn split_nul_bytes(bytes: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    let len = bytes.len()
+    loop (i: u64 = 0u64, start: u64 = 0u64) {
+        if i >= len {
+            if i > start {
+                let s = try {
+                    std.text.from_utf8_slice(bytes[start..i])?
+                } catch {
+                    std.Malformed { .. } => ""
+                }
+                if !s.is_empty() { out.push(s) }
+            }
+            break
+        }
+        if bytes[i] == 0u8 {
+            if i > start {
+                let s = try {
+                    std.text.from_utf8_slice(bytes[start..i])?
+                } catch {
+                    std.Malformed { .. } => ""
+                }
+                if !s.is_empty() { out.push(s) }
+            }
+            continue(i + 1u64, i + 1u64)
+        }
+        continue(i + 1u64, start)
+    }
+    out
+}
+
+/// Parsed result of a single `git status --porcelain=v2 --branch -z --untracked-files=all` call.
+pub struct GitStatusV2 {
+    pub head_oid: str
+    pub dirty_paths: Vec<str>
+    pub deleted_paths: Vec<str>
+    pub ignored_paths: Vec<str>
+}
+
+pub fn parse_git_status_v2_z(bytes: [u8]) -> GitStatusV2 {
+    let tokens = split_nul_bytes(bytes)
+    let head_oid = ""
+    let dirty: Vec<str> = []
+    let deleted: Vec<str> = []
+    let ignored: Vec<str> = []
+    let n = tokens.len()
+    loop (i: u64 = 0u64) {
+        if i >= n { break }
+        let tok = tokens[i]
+        if tok.starts_with("# branch.oid ") {
+            let oid: view str = tok[13u64..tok.len()]
+            let s = oid.to_owned().trim()
+            if s != "(initial)" {
+                head_oid = s
+            }
+            continue(i + 1u64)
+        }
+        if tok.starts_with("# ") {
+            continue(i + 1u64)
+        }
+        if tok.starts_with("! ") {
+            let p: view str = tok[2u64..tok.len()]
+            let path = p.to_owned()
+            if !path.is_empty() {
+                ignored.push(path)
+            }
+            continue(i + 1u64)
+        }
+        if tok.starts_with("? ") {
+            let p: view str = tok[2u64..tok.len()]
+            let path = p.to_owned()
+            if !path.is_empty() && !is_skipped_rel(path) {
+                dirty.push(path)
+            }
+            continue(i + 1u64)
+        }
+        if tok.starts_with("1 ") {
+            // 1 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <path>
+            let path = extract_nth_space_tail(tok, 8u64)
+            if !path.is_empty() && !is_skipped_rel(path) {
+                let x = if tok.len() > 2u64 { tok.byte(2u64) } else { 46u8 }
+                let y = if tok.len() > 3u64 { tok.byte(3u64) } else { 46u8 }
+                if x == 68u8 || y == 68u8 {
+                    deleted.push(path)
+                } else {
+                    dirty.push(path)
+                }
+            }
+            continue(i + 1u64)
+        }
+        if tok.starts_with("2 ") {
+            // 2 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <X><score> <path>\0<origPath>
+            let path = extract_nth_space_tail(tok, 9u64)
+            if !path.is_empty() && !is_skipped_rel(path) {
+                dirty.push(path)
+            }
+            if i + 1u64 < n {
+                let orig = tokens[i + 1u64]
+                if !orig.is_empty() && !is_skipped_rel(orig) {
+                    deleted.push(orig.clone())
+                }
+                continue(i + 2u64)
+            }
+            continue(i + 1u64)
+        }
+        if tok.starts_with("u ") {
+            // u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>
+            let path = extract_nth_space_tail(tok, 10u64)
+            if !path.is_empty() && !is_skipped_rel(path) {
+                dirty.push(path)
+            }
+            continue(i + 1u64)
+        }
+        continue(i + 1u64)
+    }
+    GitStatusV2 {
+        head_oid
+        dirty_paths: sort_dedup_strs(mut dirty)
+        deleted_paths: sort_dedup_strs(mut deleted)
+        ignored_paths: sort_dedup_strs(mut ignored)
+    }
+}
+
+fn extract_nth_space_tail(s: str, skip_spaces: u64) -> str {
+    let len = s.len()
+    loop (i: u64 = 0u64, seen: u64 = 0u64) {
+        if i >= len { break "" }
+        if seen == skip_spaces {
+            let sub: view str = s[i..len]
+            break sub.to_owned()
+        }
+        if s.byte(i) == 32u8 {
+            continue(i + 1u64, seen + 1u64)
+        }
+        continue(i + 1u64, seen)
+    }
+}
+
+/// Fast single-spawn git status (`git status --porcelain=v2 --branch -z --untracked-files=all --ignored=matching`).
+pub fn git_status_v2(root: str) -> Option<GitStatusV2> needs { fasttest_exec.ExecFfi } {
+    if !fs_exists(join_path(root, ".git")) {
+        return .None
+    }
+    let .Some((code, bytes)) = run_capture_bytes(
+        ["git", "-C", root.clone(), "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--ignored=matching"],
+        root,
+        16777216u64,
+    ) else {
+        return .None
+    }
+    if code != 0i64 {
+        return .None
+    }
+    .Some(parse_git_status_v2_z(bytes.view_of()))
+}
+
+/// Walk a directory tree recursively in Blood, skipping `SKIP_DIRS`.
+pub fn walk_tree(root: str) -> Vec<str> needs { fasttest_exec.ExecFfi } {
+    let out: Vec<str> = []
+    let stack: Vec<str> = [""]
+    loop {
+        if stack.is_empty() { break }
+        let rel_dir = try { stack.pop()? } catch { NotFound { .. } => break }
+        let abs_dir = if rel_dir.is_empty() { root.clone() } else { join_path(root, rel_dir) }
+        let .Some(entries) = fasttest_exec.list_dir_entries(abs_dir) else { continue }
+        for name in entries {
+            if is_skip_dir(name) { continue }
+            let rel = if rel_dir.is_empty() { name.clone() } else { "$rel_dir/$name" }
+            let abs = join_path(root, rel)
+            if fs_is_dir(abs) {
+                stack.push(rel)
+            } else {
+                out.push(rel)
+            }
+        }
+    }
+    sort_dedup_strs(mut out)
+}
+
+// ---------------------------------------------------------------------------
+// Tree manifest / hash
+
+@derive(Eq)
+pub struct TreeSnapshot {
+    pub entries: std.Map<str, fasttest_store.meta.ManifestEntry>
+    pub tree_hash: str
+    pub is_git: bool
+    pub timed_out: bool
+    pub incomplete: bool
+}
+
+/// Compute a fast `tree_hash` AND ignored paths for `root` using at most ONE `git status` spawn.
+pub fn tree_hash_and_ignored_fast(root: str) -> Option<(str, Option<Vec<str>>)> needs { fasttest_exec.ExecFfi } {
+    let deadline_ns = now_ns() + (TREE_HASH_BUDGET_MS.to_i64() * 1000000i64)
+    match git_status_v2(root) {
+        .Some(st) => {
+            let acc = std.bytes.Bytes.new()
+            acc.push_str("git:")
+            acc.push_str(st.head_oid)
+            acc.push_byte(10u8)
+            for rel in st.deleted_paths {
+                acc.push_str("D:")
+                acc.push_str(rel)
+                acc.push_byte(10u8)
+            }
+            for rel in st.dirty_paths {
+                if now_ns() >= deadline_ns { return .None }
+                let abs = join_path(root, rel)
+                if !fs_exists(abs) {
+                    acc.push_str("D:")
+                    acc.push_str(rel)
+                    acc.push_byte(10u8)
+                    continue
+                }
+                if fs_is_dir(abs) { continue }
+                let .Some(digest) = hash_file_with_deadline(abs, deadline_ns) else {
+                    return .None
+                }
+                let mode = fs_file_mode(abs) ?? 420i64
+                acc.push_str("M:")
+                acc.push_str(rel)
+                acc.push_byte(0u8)
+                acc.push_str(format_octal_i64(mode))
+                acc.push_byte(0u8)
+                acc.push_str(digest)
+                acc.push_byte(10u8)
+            }
+            .Some((sha256_hex_bytes(acc.view_of()), .Some(st.ignored_paths)))
+        }
+        .None => {
+            let files = walk_tree(root)
+            let acc = std.bytes.Bytes.new()
+            for rel in files {
+                if now_ns() >= deadline_ns { return .None }
+                let abs = join_path(root, rel)
+                let .Some(digest) = hash_file_with_deadline(abs, deadline_ns) else {
+                    return .None
+                }
+                let mode = fs_file_mode(abs) ?? 420i64
+                acc.push_str(rel)
+                acc.push_byte(0u8)
+                acc.push_str(format_octal_i64(mode))
+                acc.push_byte(0u64.to_u8())
+                acc.push_str(digest)
+                acc.push_byte(10u8)
+            }
+            .Some((sha256_hex_bytes(acc.view_of()), .None))
+        }
+    }
+}
+
+/// Compute a fast `tree_hash` for `root` using at most ONE `git status` spawn.
+pub fn tree_hash_fast(root: str) -> Option<str> needs { fasttest_exec.ExecFfi } {
+    match tree_hash_and_ignored_fast(root) {
+        .Some((h, _)) => .Some(h)
+        .None => .None
+    }
+}
+
+/// Tree hash for `status`/run records (ADR-009): matches `compute_manifest`.
+/// Returns `None` when hashing timed out or was incomplete.
+pub fn tree_hash(root: str) -> Option<str> needs { fasttest_exec.ExecFfi } {
+    let snap = compute_manifest(root, TREE_HASH_BUDGET_MS)
+    if snap.timed_out || snap.incomplete {
+        .None
+    } else {
+        .Some(snap.tree_hash)
+    }
+}
+
+/// Compute full tree manifest within `budget_ms` (ADR-009).
+/// For git repos uses a single `git status --porcelain=v2 --branch -z --untracked-files=all`
+/// check for `is_git` and walks files in Blood (zero second git spawn).
+pub fn compute_manifest(root: str, budget_ms: u64) -> TreeSnapshot needs { fasttest_exec.ExecFfi } {
+    let deadline_ns = now_ns() + (budget_ms.to_i64() * 1000000i64)
+    let is_git = fs_exists(join_path(root, ".git"))
+    let files = walk_tree(root)
+    let entries: std.Map<str, fasttest_store.meta.ManifestEntry> = std.Map.new()
+    let incomplete = false
+    for rel in files {
+        if now_ns() >= deadline_ns {
+            return TreeSnapshot {
+                entries
+                tree_hash: ""
+                is_git
+                timed_out: true
+                incomplete
+            }
+        }
+        let abs = join_path(root, rel)
+        let mode_opt = fs_file_mode(abs)
+        let .Some(mode) = mode_opt else {
+            incomplete = true
+            continue
+        }
+        match hash_file_with_deadline(abs, deadline_ns) {
+            .Some(digest) => {
+                entries.insert(
+                    rel.clone(),
+                    fasttest_store.meta.ManifestEntry { path: rel.clone(), mode, digest },
+                )
+            }
+            .None => {
+                if now_ns() >= deadline_ns {
+                    return TreeSnapshot {
+                        entries
+                        tree_hash: ""
+                        is_git
+                        timed_out: true
+                        incomplete
+                    }
+                }
+                incomplete = true
+            }
+        }
+    }
+    let acc = std.bytes.Bytes.new()
+    let keys: Vec<str> = []
+    entries.for_each(|k, _v| { keys.push(k.clone()) })
+    keys.sort()
+    for k in keys {
+        match entries.get_view(k) {
+            .Some(e) => {
+                acc.push_str(e.path)
+                acc.push_byte(0u8)
+                acc.push_str(format_octal_i64(e.mode))
+                acc.push_byte(0u8)
+                acc.push_str(e.digest)
+                acc.push_byte(10u8)
+            }
+            .None => {}
+        }
+    }
+    TreeSnapshot {
+        entries
+        tree_hash: sha256_hex_bytes(acc.view_of())
+        is_git
+        timed_out: false
+        incomplete
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Change set & diff
+
+@derive(Copy, Eq, Hash)
+pub enum ChangeKind {
+    Added
+    Modified
+    Deleted
+}
+
+@derive(Eq)
+pub struct Change {
+    pub path: str
+    pub kind: ChangeKind
+    pub digest: Option<str>
+}
+
+pub fn entries_map_from_vec(manifests: [fasttest_store.meta.ManifestEntry]) -> std.Map<str, fasttest_store.meta.ManifestEntry> {
+    let m: std.Map<str, fasttest_store.meta.ManifestEntry> = std.Map.new()
+    for e in manifests {
+        m.insert(e.path.clone(), fasttest_store.meta.ManifestEntry {
+            path: e.path.clone()
+            mode: e.mode
+            digest: e.digest.clone()
+        })
+    }
+    m
+}
+
+pub fn diff_baseline(
+    baseline: std.Map<str, fasttest_store.meta.ManifestEntry>,
+    current: TreeSnapshot,
+) -> Vec<Change> {
+    let out: Vec<Change> = []
+    let cur_keys: Vec<str> = []
+    current.entries.for_each(|k, _v| { cur_keys.push(k.clone()) })
+    cur_keys.sort()
+    for path in cur_keys {
+        let .Some(cur) = current.entries.get_view(path) else { continue }
+        match baseline.get_view(path) {
+            .None => {
+                out.push(Change {
+                    path: path.clone()
+                    kind: .Added
+                    digest: .Some(cur.digest.clone())
+                })
+            }
+            .Some(base) => {
+                if base.digest != cur.digest || base.mode != cur.mode {
+                    out.push(Change {
+                        path: path.clone()
+                        kind: .Modified
+                        digest: .Some(cur.digest.clone())
+                    })
+                }
+            }
+        }
+    }
+    let base_keys: Vec<str> = []
+    baseline.for_each(|k, _v| { base_keys.push(k.clone()) })
+    base_keys.sort()
+    for path in base_keys {
+        if !current.entries.contains(path) {
+            let dig: Option<str> = match baseline.get_view(path) {
+                .Some(b) => Option.Some(b.digest.clone())
+                .None => Option.None
+            }
+            out.push(Change {
+                path: path.clone()
+                kind: .Deleted
+                digest: dig
+            })
+        }
+    }
+    out
+}
+
+pub fn rename_pairs(changes: [Change]) -> Vec<(str, str)> {
+    let added_by_digest: std.Map<str, Vec<str>> = std.Map.new()
+    for c in changes {
+        if c.kind == .Added {
+            match c.digest {
+                .Some(d) => {
+                    let list = match added_by_digest.get_cloned(d) {
+                        .Some(existing) => existing
+                        .None => []
+                    }
+                    list.push(c.path.clone())
+                    added_by_digest.insert(d.clone(), move list)
+                }
+                .None => {}
+            }
+        }
+    }
+    let pairs: Vec<(str, str)> = []
+    for c in changes {
+        if c.kind == .Deleted {
+            match c.digest {
+                .Some(d) => {
+                    match added_by_digest.get_cloned(d) {
+                        .Some(cands) => {
+                            if !cands.is_empty() {
+                                let new_path = cands[0].clone()
+                                let rest: Vec<str> = []
+                                for i in 1u64..cands.len() {
+                                    rest.push(cands[i].clone())
+                                }
+                                added_by_digest.insert(d.clone(), move rest)
+                                pairs.push((c.path.clone(), new_path))
+                            }
+                        }
+                        .None => {}
+                    }
+                }
+                .None => {}
+            }
+        }
+    }
+    pairs
+}
+
+// ---------------------------------------------------------------------------
+// Glob matching (`always_full_globs`, go:embed targets)
+
+pub fn glob_match(pattern: str, path: str) -> bool {
+    let pat = pattern.split("/")
+    let segs = path.split("/")
+    glob_segments(pat.view_of(), 0u64, segs.view_of(), 0u64)
+}
+
+fn glob_segments(pat: [str], pi: u64, segs: [str], si: u64) -> bool {
+    if pi >= pat.len() {
+        return si >= segs.len()
+    }
+    if pat[pi] == "**" {
+        loop (skip: u64 = si) {
+            if glob_segments(pat, pi + 1u64, segs, skip) {
+                break true
+            }
+            if skip >= segs.len() {
+                break false
+            }
+            continue(skip + 1u64)
+        }
+    } else {
+        if si >= segs.len() {
+            return false
+        }
+        segment_match(pat[pi], segs[si]) && glob_segments(pat, pi + 1u64, segs, si + 1u64)
+    }
+}
+
+fn segment_match(pat: str, seg: str) -> bool {
+    let plen = pat.len()
+    let slen = seg.len()
+    loop (pi: u64 = 0u64, si: u64 = 0u64, star_pi: Option<u64> = .None, star_si: u64 = 0u64) {
+        if si < slen {
+            if pi < plen && (pat.byte(pi) == 63u8 || pat.byte(pi) == seg.byte(si)) {
+                continue(pi + 1u64, si + 1u64, star_pi, star_si)
+            }
+            if pi < plen && pat.byte(pi) == 42u8 {
+                continue(pi + 1u64, si, .Some(pi), si)
+            }
+            match star_pi {
+                .Some(sp) => continue(sp + 1u64, star_si + 1u64, .Some(sp), star_si + 1u64)
+                .None => break false
+            }
+        }
+        if pi < plen && pat.byte(pi) == 42u8 {
+            continue(pi + 1u64, si, star_pi, star_si)
+        }
+        break pi == plen
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Scope key & env fingerprint (ADR-009, ADR-011)
+
+fn is_filter_value_flag(name: str) -> bool {
+    name == "-k"
+        || name == "--keyword"
+        || name == "-t"
+        || name == "--testNamePattern"
+        || name == "--deselect"
+        || name == "-run"
+        || name == "--run"
+        || name == "-m"
+        || name == "--marker"
+        || name == "-E"
+        || name == "--filter-expr"
+}
+
+fn is_keep_value_flag(name: str) -> bool {
+    name == "-p"
+        || name == "--package"
+        || name == "-F"
+        || name == "--features"
+        || name == "--profile"
+        || name == "--target"
+        || name == "--jobs"
+        || name == "-j"
+        || name == "--exclude"
+        || name == "--color"
+}
+
+fn is_verbosity_token(token: str) -> bool {
+    if token == "-q" || token == "--quiet" || token == "-v" || token == "--verbose" || token == "--no-color" {
+        return true
+    }
+    if token.starts_with("--color") {
+        return true
+    }
+    if token.len() > 1u64 && token.starts_with("-") && !token.starts_with("--") {
+        return loop (i: u64 = 1u64) {
+            if i >= token.len() { break true }
+            let b = token.byte(i)
+            if b != 113u8 && b != 118u8 { break false }
+            continue(i + 1u64)
+        }
+    }
+    false
+}
+
+fn split_flag_name(token: str) -> (str, bool) {
+    let eq = try { token.find("=")? } catch { NotFound { .. } => return (token.clone(), false) }
+    let sub: view str = token[0u64..eq]
+    (sub.to_owned(), true)
+}
+
+pub fn normalize_argv(user_args: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = user_args.len()
+    loop (i: u64 = 0u64) {
+        if i >= n { break }
+        let token = user_args[i]
+        if token == "--" { break }
+        if !token.starts_with("-") {
+            continue(i + 1u64)
+        }
+        let (name, has_eq) = split_flag_name(token)
+        if is_verbosity_token(name) || is_verbosity_token(token) {
+            continue(i + 1u64)
+        }
+        if is_filter_value_flag(name) {
+            let step = if has_eq { 1u64 } else { 2u64 }
+            continue(i + step)
+        }
+        out.push(token.clone())
+        if is_keep_value_flag(name) && !has_eq && i + 1u64 < n {
+            out.push(user_args[i + 1u64].clone())
+            continue(i + 2u64)
+        }
+        continue(i + 1u64)
+    }
+    out
+}
+
+pub fn env_allowlist_entries(extra: [str]) -> Vec<str> needs { fasttest_exec.ExecFfi } {
+    let names: Vec<str> = ["PYTHONPATH", "NODE_OPTIONS", "RUSTFLAGS", "GOFLAGS", "VIRTUAL_ENV"]
+    for e in extra {
+        names.push(e.clone())
+    }
+    let sorted = sort_dedup_strs(mut names)
+    let out: Vec<str> = []
+    for n in sorted {
+        let val = fasttest_exec.getenv_str(n) ?? ""
+        out.push("$n=$val")
+    }
+    out
+}
+
+pub fn scope_key_with(
+    root_rel_cwd: str,
+    adapter: str,
+    argv: [str],
+    env: [str],
+    tool_ver: str,
+) -> str {
+    let buf = std.bytes.Bytes.new()
+    buf.push_str("cwd:")
+    buf.push_str(root_rel_cwd)
+    buf.push_byte(0u8)
+    buf.push_str("adapter:")
+    buf.push_str(adapter)
+    buf.push_byte(0u8)
+    buf.push_str("tool:")
+    buf.push_str(tool_ver)
+    for a in argv {
+        buf.push_byte(0u8)
+        buf.push_str("argv:")
+        buf.push_str(a)
+    }
+    for e in env {
+        buf.push_byte(0u8)
+        buf.push_str("env:")
+        buf.push_str(e)
+    }
+    sha256_hex_bytes(buf.view_of())
+}
+
+pub fn scope_key(
+    framework: fasttest_core.model.Framework,
+    user_args: [str],
+    extra_env: [str],
+    tool: str,
+) -> str needs { fasttest_exec.ExecFfi } {
+    let adapter = fasttest_core.model.Framework.as_str(framework)
+    let norm = normalize_argv(user_args)
+    let env = env_allowlist_entries(extra_env)
+    scope_key_with("", adapter, norm.view_of(), env.view_of(), tool)
+}
+
+pub fn env_fingerprint(tool: str, extra_env: [str]) -> str needs { fasttest_exec.ExecFfi } {
+    let env = env_allowlist_entries(extra_env)
+    let buf = std.bytes.Bytes.new()
+    buf.push_str("tool:")
+    buf.push_str(tool)
+    for e in env {
+        buf.push_byte(0u8)
+        buf.push_str("env:")
+        buf.push_str(e)
+    }
+    sha256_hex_bytes(buf.view_of())
+}
+
+pub fn which_tool(root: str, framework: fasttest_core.model.Framework) -> str needs { fasttest_exec.ExecFfi } {
+    let prog = match framework {
+        .Cargo | .Nextest => "cargo"
+        .Igl => "igl"
+        .Pytest => "pytest"
+        .Vitest => return find_bin(root, "vitest")
+        .Jest => return find_bin(root, "jest")
+        .GoTest => "go"
+        .Tsc => return find_bin(root, "tsc")
+        _ => ""
+    }
+    if prog.is_empty() { return "" }
+    let path_var = fasttest_exec.getenv_str("PATH") ?? (return prog)
+    for dir in path_var.split(":") {
+        if dir.is_empty() { continue }
+        let candidate = join_path(dir, prog)
+        if fs_is_file(candidate) {
+            return candidate
+        }
+    }
+    prog
+}
+
+pub fn tool_version(root: str, framework: fasttest_core.model.Framework) -> str needs { fasttest_exec.ExecFfi } {
+    let argv: Vec<str> = match framework {
+        .Cargo => ["cargo", "--version"]
+        .Nextest => ["cargo", "nextest", "--version"]
+        .Igl => ["igl", "--version"]
+        .Pytest => ["pytest", "--version"]
+        .Vitest => [find_bin(root, "vitest"), "--version"]
+        .Jest => [find_bin(root, "jest"), "--version"]
+        .GoTest => ["go", "version"]
+        .Tsc => [find_bin(root, "tsc"), "--version"]
+        _ => []
+    }
+    if argv.is_empty() { return "" }
+    let .Some((code, out)) = run_capture_str(argv.view_of(), root, 8192u64) else { return "" }
+    if code != 0i64 { return "" }
+    let lines = out.lines()
+    if lines.is_empty() { "" } else { lines[0].trim() }
+}
+
+pub fn tool_identity(root: str, framework: fasttest_core.model.Framework) -> str needs { fasttest_exec.ExecFfi } {
+    let ver = tool_version(root, framework)
+    let bin = which_tool(root, framework)
+    if bin.is_empty() { ver } else { "$bin@$ver" }
+}
+
+pub fn tool_identity_cached(root: str, framework: fasttest_core.model.Framework, cache_dir: str) -> str needs { fasttest_exec.ExecFfi } {
+    let bin = which_tool(root, framework)
+    if bin.is_empty() {
+        return tool_version(root, framework)
+    }
+    let mtime = fs_file_mtime_ns(bin) ?? 0i64
+    let flen = fasttest_exec.file_len_u64(bin)
+    let key = "$bin\t$mtime\t$flen"
+    let fw_name = fasttest_core.model.Framework.as_str(framework)
+    let cache_file = join_path(cache_dir, "tool_ver_$fw_name.txt")
+    match fasttest_exec.read_file_str(cache_file, 4096u64) {
+        .Some(content) => {
+            let nl = try { content.find("\n")? } catch { NotFound { .. } => 0u64 }
+            if nl > 0u64 {
+                let ck: view str = content[0u64..nl]
+                if ck.to_owned() == key {
+                    let cv: view str = content[nl + 1u64..content.len()]
+                    let ver = cv.to_owned().trim()
+                    return "$bin@$ver"
+                }
+            }
+        }
+        .None => {}
+    }
+    let ver = tool_version(root, framework)
+    let data = std.bytes.of_str("$key\n$ver\n")
+    let _ = fasttest_exec.write_file_bytes(cache_file, data.view_of())
+    "$bin@$ver"
+}
+
+// ---------------------------------------------------------------------------
+// Selection types & config (independent of fasttest.config)
+
+@derive(Copy, Eq, Hash)
+pub enum Tier {
+    Graph
+    Native
+}
+
+pub fn Tier.as_str(t: Tier) -> str {
+    match t {
+        .Graph => "graph"
+        .Native => "native"
+    }
+}
+
+@derive(Eq)
+pub enum Selection {
+    Full { reasons: Vec<str> }
+    Subset {
+        tier: Tier
+        reasons: Vec<str>
+        selected: Vec<str>
+        selector_args: Vec<str>
+    }
+}
+
+pub fn Selection.is_full(s: Selection) -> bool {
+    match s {
+        .Full { .. } => true
+        .Subset { .. } => false
+    }
+}
+
+pub fn Selection.reasons(s: Selection) -> Vec<str> {
+    match s {
+        .Full { reasons } => {
+            let out: Vec<str> = []
+            for r in reasons { out.push(r.clone()) }
+            out
+        }
+        .Subset { reasons, .. } => {
+            let out: Vec<str> = []
+            for r in reasons { out.push(r.clone()) }
+            out
+        }
+    }
+}
+
+pub fn Selection.selected(s: Selection) -> Vec<str> {
+    match s {
+        .Full { .. } => []
+        .Subset { selected, .. } => {
+            let out: Vec<str> = []
+            for x in selected { out.push(x.clone()) }
+            out
+        }
+    }
+}
+
+pub fn Selection.selector_args(s: Selection) -> Vec<str> {
+    match s {
+        .Full { .. } => []
+        .Subset { selector_args, .. } => {
+            let out: Vec<str> = []
+            for x in selector_args { out.push(x.clone()) }
+            out
+        }
+    }
+}
+
+/// Independent selection configuration (zero dependency on `fasttest.config`).
+@derive(Eq)
+pub struct SelectCfg {
+    pub always_full_globs: Vec<str> = []
+    pub max_changed_ratio: f64 = 0.30
+    pub vendored: Vec<str> = []
+}
+
+pub fn SelectCfg.default() -> SelectCfg {
+    SelectCfg {
+        always_full_globs: []
+        max_changed_ratio: 0.30
+        vendored: []
+    }
+}
+
+/// Alias matching the brief's `SelectRules` naming.
+pub struct SelectRules {
+    pub always_full_globs: Vec<str> = []
+    pub max_changed_ratio: f64 = 0.30
+    pub vendored: Vec<str> = []
+}
+
+pub fn SelectRules.to_cfg(r: SelectRules) -> SelectCfg {
+    let globs: Vec<str> = []
+    for g in r.always_full_globs { globs.push(g.clone()) }
+    let vend: Vec<str> = []
+    for v in r.vendored { vend.push(v.clone()) }
+    SelectCfg {
+        always_full_globs: globs
+        max_changed_ratio: r.max_changed_ratio
+        vendored: vend
+    }
+}
+
+pub struct SelectionInput {
+    pub root: str
+    pub framework: fasttest_core.model.Framework
+    pub user_args: Vec<str> = []
+    pub base_ref: Option<str> = .None
+    pub coverage_opt_in: bool = false
+    pub cfg: SelectCfg = SelectCfg.default()
+    pub extra_env: Vec<str> = []
+    pub tool: str = ""
+    pub previously_failed: Vec<str> = []
+}
+
+pub struct SelectionOutcome {
+    pub selection: Selection
+    pub changed: Vec<Change>
+    pub snapshot: TreeSnapshot
+    pub baseline_run: Option<str>
+    pub scope_key: str
+    pub warnings: Vec<str>
+}
+
+/// Failed-first strategy ordering: items present in `previously_failed` move to
+/// the front (preserving order), followed by remaining items (preserving order).
+pub fn order_failed_first(selected: [str], previously_failed: [str]) -> Vec<str> {
+    if previously_failed.is_empty() {
+        let out: Vec<str> = []
+        for s in selected { push_unique_str(mut out, s.clone()) }
+        return out
+    }
+    let failed_first: Vec<str> = []
+    let rest: Vec<str> = []
+    for s in selected {
+        if slice_contains_str(previously_failed, s) {
+            push_unique_str(mut failed_first, s.clone())
+        } else {
+            push_unique_str(mut rest, s.clone())
+        }
+    }
+    for r in move rest {
+        failed_first.push(r)
+    }
+    failed_first
+}
+
+// ---------------------------------------------------------------------------
+// Classifier (ADR-009 Full triggers, S3)
+
+pub fn is_lockfile(base: str) -> bool {
+    base == "Cargo.lock"
+        || base == "package-lock.json"
+        || base == "yarn.lock"
+        || base == "pnpm-lock.yaml"
+        || base == "go.sum"
+        || base == "uv.lock"
+        || base == "poetry.lock"
+        || base == "Pipfile.lock"
+        || base == "composer.lock"
+        || base == "Gemfile.lock"
+        || base.ends_with(".lock")
+}
+
+pub fn is_toolchain_file(base: str) -> bool {
+    base == "rust-toolchain"
+        || base == "rust-toolchain.toml"
+        || base == ".tool-versions"
+        || base == ".nvmrc"
+        || base == ".node-version"
+        || base == ".go-version"
+        || base == "mise.toml"
+}
+
+pub fn is_ci_file(path: str, base: str) -> bool {
+    path.starts_with(".github/")
+        || path.starts_with(".circleci/")
+        || path.starts_with(".gitlab/")
+        || base == ".gitlab-ci.yml"
+        || base == "Jenkinsfile"
+        || base == "azure-pipelines.yml"
+        || base == "bitbucket-pipelines.yml"
+        || base == ".travis.yml"
+}
+
+pub fn is_config_stem(base: str) -> bool {
+    base.starts_with("vitest.config.")
+        || base.starts_with("vitest.setup.")
+        || base.starts_with("vite.config.")
+        || base.starts_with("jest.config.")
+        || base.starts_with("jest.setup.")
+        || base.starts_with("setupTests.")
+        || base.starts_with("babel.config.")
+        || base.starts_with("swc.config.")
+        || base.starts_with("playwright.config.")
+        || base.starts_with("next.config.")
+        || base.starts_with("go.work")
+}
+
+pub fn is_source_file(path: str) -> bool {
+    let ext = extension(path)
+    ext == "rs" || ext == "go" || ext == "ts" || ext == "tsx" || ext == "js"
+        || ext == "jsx" || ext == "mjs" || ext == "cjs" || ext == "mts" || ext == "cts"
+        || ext == "py" || ext == "vue" || ext == "svelte" || ext == "java" || ext == "kt"
+        || ext == "scala" || ext == "rb" || ext == "php" || ext == "c" || ext == "h"
+        || ext == "cc" || ext == "cpp" || ext == "hpp" || ext == "cs" || ext == "swift"
+        || ext == "m" || ext == "mm"
+}
+
+pub struct ContentFlags {
+    pub include_targets: std.Set<str>
+    pub embed_directive_files: std.Set<str>
+    pub embed_targets: std.Set<str>
+}
+
+pub fn ContentFlags.empty() -> ContentFlags {
+    ContentFlags {
+        include_targets: std.Set.new()
+        embed_directive_files: std.Set.new()
+        embed_targets: std.Set.new()
+    }
+}
+
+pub fn resolve_include_target(includer: str, target: str) -> Option<str> {
+    if target.is_empty() || target.starts_with("/") {
+        return .None
+    }
+    let segs: Vec<str> = []
+    let dir = dirname(includer)
+    if !dir.is_empty() {
+        for s in dir.split("/") {
+            if !s.is_empty() { segs.push(s.clone()) }
+        }
+    }
+    for seg in target.split("/") {
+        if seg.is_empty() || seg == "." { continue }
+        if seg == ".." {
+            if !segs.is_empty() && segs[segs.len() - 1u64] != ".." {
+                let _ = try { segs.pop()? } catch { NotFound { .. } => "" }
+            } else {
+                segs.push("..")
+            }
+        } else {
+            segs.push(seg.clone())
+        }
+    }
+    if segs.is_empty() { .None } else { .Some(std.text.join(segs, "/")) }
+}
+
+fn parse_include_literal(rest: str) -> Option<str> {
+    let trimmed = rest.trim()
+    if trimmed.is_empty() { return .None }
+    if trimmed.byte(0u64) == 34u8 {
+        let out = std.bytes.Bytes.new()
+        let len = trimmed.len()
+        return loop (i: u64 = 1u64) {
+            if i >= len { break .None }
+            let b = trimmed.byte(i)
+            if b == 92u8 {
+                if i + 1u64 >= len { break .None }
+                out.push_byte(trimmed.byte(i + 1u64))
+                continue(i + 2u64)
+            }
+            if b == 34u8 {
+                break try { .Some(out.to_str()?) } catch { std.Malformed { .. } => .None }
+            }
+            out.push_byte(b)
+            continue(i + 1u64)
+        }
+    }
+    if trimmed.byte(0u64) == 114u8 {
+        let len = trimmed.len()
+        let hashes = loop (i: u64 = 1u64) {
+            if i < len && trimmed.byte(i) == 35u8 { continue(i + 1u64) }
+            break i - 1u64
+        }
+        let open = 1u64 + hashes
+        if open >= len || trimmed.byte(open) != 34u8 { return .None }
+        let close = std.bytes.Bytes.new()
+        close.push_byte(34u8)
+        loop (h: u64 = 0u64) {
+            if h >= hashes { break }
+            close.push_byte(35u8)
+            continue(h + 1u64)
+        }
+        let close_str = try { close.to_str()? } catch { std.Malformed { .. } => return .None }
+        let body: view str = trimmed[open + 1u64..len]
+        let body_owned = body.to_owned()
+        let end = try { body_owned.find(close_str)? } catch { NotFound { .. } => return .None }
+        let lit: view str = body_owned[0u64..end]
+        return .Some(lit.to_owned())
+    }
+    .None
+}
+
+pub fn include_targets_in(content: str, includer: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let len = content.len()
+    loop (pos: u64 = 0u64) {
+        if pos >= len { break }
+        let found = try { content.find_from("include", pos)? } catch { NotFound { .. } => break }
+        let after_kw = found + 7u64
+        let tail: view str = content[after_kw..len]
+        let tail_s = tail.to_owned()
+        let advance = if tail_s.starts_with("_str!") {
+            5u64
+        } else if tail_s.starts_with("_bytes!") {
+            7u64
+        } else if tail_s.starts_with("!") {
+            1u64
+        } else {
+            continue(after_kw)
+        }
+        let rest_start = after_kw + advance
+        let rest: view str = content[rest_start..len]
+        let rest_trim = rest.to_owned().trim()
+        if rest_trim.starts_with("(") {
+            let inside: view str = rest_trim[1u64..rest_trim.len()]
+            match parse_include_literal(inside.to_owned()) {
+                .Some(target) => {
+                    match resolve_include_target(includer, target) {
+                        .Some(resolved) => out.push(resolved)
+                        .None => {}
+                    }
+                }
+                .None => {}
+            }
+        }
+        continue(rest_start)
+    }
+    out
+}
+
+pub fn classify_triggers(
+    framework: fasttest_core.model.Framework,
+    changes: [Change],
+    baseline_sources: u64,
+    cfg: SelectCfg,
+    flags: ContentFlags,
+) -> Vec<str> {
+    let reasons: Vec<str> = []
+    let renames = rename_pairs(changes)
+    let changed_sources: u64 = 0u64
+
+    for change in changes {
+        let path = change.path
+        let base = basename(path)
+        for glob in cfg.always_full_globs {
+            if glob_match(glob, path) {
+                push_unique_str(mut reasons, "always_full_glob:$glob:$path")
+                break
+            }
+        }
+        for v in cfg.vendored {
+            if !v.is_empty() && (path == v || path.starts_with("$v/")) {
+                push_unique_str(mut reasons, "vendored_changed:$path")
+                break
+            }
+        }
+        if is_lockfile(base) {
+            push_unique_str(mut reasons, "lockfile_changed:$path")
+        }
+        if is_toolchain_file(base) {
+            push_unique_str(mut reasons, "toolchain_changed:$path")
+        }
+        if is_ci_file(path, base) {
+            push_unique_str(mut reasons, "ci_config_changed:$path")
+        }
+        if base == ".env" || base.starts_with(".env.") || (base.ends_with(".env") && base.starts_with(".")) {
+            push_unique_str(mut reasons, "env_file_changed:$path")
+        }
+        if base == "build.rs" {
+            push_unique_str(mut reasons, "build_script_changed:$path")
+        }
+        let is_cfg = base == "Cargo.toml"
+            || base == "go.mod"
+            || base == "package.json"
+            || base == "conftest.py"
+            || base == "pytest.ini"
+            || base == "tsconfig.json"
+            || (base.starts_with("tsconfig.") && base.ends_with(".json"))
+            || is_config_stem(base)
+            || (base == "pyproject.toml" && framework == .Pytest)
+        if is_cfg {
+            push_unique_str(mut reasons, "config_changed:$path")
+        }
+        if flags.include_targets.contains(path) {
+            push_unique_str(mut reasons, "include_target_changed:$path")
+        }
+        if flags.embed_directive_files.contains(path) || flags.embed_targets.contains(path) {
+            push_unique_str(mut reasons, "go_embed_changed:$path")
+        }
+        if is_source_file(path) {
+            changed_sources = changed_sources + 1u64
+        }
+        if change.kind == .Deleted {
+            let renamed_to: Option<str> = .None
+            for pair in renames {
+                if pair.0 == path {
+                    renamed_to = .Some(pair.1.clone())
+                    break
+                }
+            }
+            match renamed_to {
+                .Some(new_p) => push_unique_str(mut reasons, "file_renamed:$path->$new_p")
+                .None => push_unique_str(mut reasons, "file_deleted:$path")
+            }
+        }
+    }
+
+    if baseline_sources > 0u64 && changed_sources > 0u64 {
+        let ratio = changed_sources.to_f64() / baseline_sources.to_f64()
+        if ratio > cfg.max_changed_ratio {
+            let rs = format_f64_2(ratio)
+            let ms = format_f64_2(cfg.max_changed_ratio)
+            push_unique_str(mut reasons, "changed_ratio_exceeded:$rs>$ms")
+        }
+    }
+    reasons
+}
+
+pub fn content_flags_for(
+    root: str,
+    framework: fasttest_core.model.Framework,
+    changed: [Change],
+    snapshot: TreeSnapshot,
+) -> ContentFlags needs { fasttest_exec.ExecFfi } {
+    let flags = ContentFlags.empty()
+    for change in changed {
+        if change.kind == .Deleted { continue }
+        let ext = extension(change.path)
+        if ext != "rs" && ext != "go" { continue }
+        let .Some(content) = fasttest_exec.read_file_str(join_path(root, change.path), 524288u64) else { continue }
+        if ext == "rs" {
+            if content.contains("include!(") || content.contains("include_str!(") || content.contains("include_bytes!(") {
+                flags.include_targets.insert(change.path.clone())
+            }
+        } else if ext == "go" && content.contains("//go:embed") {
+            flags.embed_directive_files.insert(change.path.clone())
+        }
+    }
+    if framework == .Cargo || framework == .Nextest || framework == .Igl {
+        let targets: std.Set<str> = std.Set.new()
+        let scanned: u64 = 0u64
+        let capped = false
+        let snap_keys: Vec<str> = []
+        snapshot.entries.for_each(|k, _v| { snap_keys.push(k.clone()) })
+        for path in snap_keys {
+            if extension(path) != "rs" { continue }
+            if scanned >= 2048u64 {
+                capped = true
+                break
+            }
+            scanned = scanned + 1u64
+            let .Some(content) = fasttest_exec.read_file_str(join_path(root, path), 524288u64) else { continue }
+            if !content.contains("include") { continue }
+            for t in include_targets_in(content, path) {
+                targets.insert(t.clone())
+            }
+        }
+        for change in changed {
+            if capped || targets.contains(change.path) {
+                flags.include_targets.insert(change.path.clone())
+            }
+        }
+    }
+    if framework == .GoTest {
+        let patterns: Vec<str> = []
+        let scanned: u64 = 0u64
+        let capped = false
+        let snap_keys: Vec<str> = []
+        snapshot.entries.for_each(|k, _v| { snap_keys.push(k.clone()) })
+        for path in snap_keys {
+            if extension(path) != "go" { continue }
+            if scanned >= 2048u64 {
+                capped = true
+                break
+            }
+            scanned = scanned + 1u64
+            let .Some(content) = fasttest_exec.read_file_str(join_path(root, path), 262144u64) else { continue }
+            if !content.contains("//go:embed") { continue }
+            let dir = dirname(path)
+            for line in content.lines() {
+                let idx = try { line.find("//go:embed")? } catch { NotFound { .. } => continue }
+                let rest: view str = line[idx + 10u64..line.len()]
+                for raw_tok in rest.to_owned().split(" ") {
+                    let tok = raw_tok.trim()
+                    if tok.is_empty() || tok.starts_with("-") { continue }
+                    let unq = if tok.starts_with("\"") && tok.ends_with("\"") && tok.len() >= 2u64 {
+                        let inner: view str = tok[1u64..tok.len() - 1u64]
+                        inner.to_owned()
+                    } else {
+                        tok
+                    }
+                    let clean = if unq.starts_with("all:") {
+                        let inner: view str = unq[4u64..unq.len()]
+                        inner.to_owned()
+                    } else {
+                        unq
+                    }
+                    if clean.is_empty() { continue }
+                    if dir.is_empty() { patterns.push(clean) } else { patterns.push("$dir/$clean") }
+                }
+            }
+        }
+        if capped || !patterns.is_empty() {
+            for change in changed {
+                let matched = capped
+                if !matched {
+                    for p in patterns {
+                        if glob_match(p, change.path) || change.path == p || change.path.starts_with("$p/") {
+                            matched = true
+                            break
+                        }
+                    }
+                }
+                if matched {
+                    flags.embed_targets.insert(change.path.clone())
+                }
+            }
+        }
+    }
+    flags
+}
+
+// ---------------------------------------------------------------------------
+// Baseline resolution
+
+struct Baseline {
+    run_id: str
+    entries: std.Map<str, fasttest_store.meta.ManifestEntry>
+    evidence_below_parsed: bool
+}
+
+fn find_meta_idx(metas: [fasttest_store.meta.RunMeta], reference: str) -> Option<u64> {
+    if reference == "last" {
+        let best_idx: Option<u64> = .None
+        let best_ts: i64 = 0i64
+        for i in 0u64..metas.len() {
+            let ts = metas[i].started_at
+            if best_idx.is_none() || ts >= best_ts {
+                best_idx = .Some(i)
+                best_ts = ts
+            }
+        }
+        return best_idx
+    }
+    let hit: Option<u64> = .None
+    let count: u64 = 0u64
+    for i in 0u64..metas.len() {
+        if metas[i].run_id.starts_with(reference) {
+            hit = .Some(i)
+            count = count + 1u64
+        }
+    }
+    if count == 1u64 { hit } else { .None }
+}
+
+fn meta_evidence_below_parsed(m: fasttest_store.meta.RunMeta) -> bool {
+    if m.phase != "done" { return true }
+    match m.derive_input {
+        .Some(di) => {
+            match fasttest_core.model.Evidence.parse(di.min_evidence) {
+                .Some(ev) => !fasttest_core.model.Evidence.at_least_parsed(ev)
+                .None => true
+            }
+        }
+        .None => true
+    }
+}
+
+fn resolve_baseline(
+    metas: [fasttest_store.meta.RunMeta],
+    key: str,
+    base_ref: Option<str>,
+) -> (Option<Baseline>, Option<str>) {
+    match base_ref {
+        .Some(reference) => {
+            let .Some(idx) = find_meta_idx(metas, reference) else {
+                return (.None, .Some("baseline_missing"))
+            }
+            let m = metas[idx]
+            if m.manifests.is_empty() {
+                return (.None, .Some("baseline_missing"))
+            }
+            let bl = Baseline {
+                run_id: m.run_id.clone()
+                entries: entries_map_from_vec(m.manifests.view_of())
+                evidence_below_parsed: meta_evidence_below_parsed(m)
+            }
+            return (.Some(bl), .None)
+        }
+        .None => {}
+    }
+    let best_idx: Option<u64> = .None
+    let best_ts: i64 = 0i64
+    for i in 0u64..metas.len() {
+        let m = metas[i]
+        if m.scope_key != key && m.env_fp != key { continue }
+        if m.phase != "done" || !m.verified { continue }
+        if best_idx.is_none() || m.started_at >= best_ts {
+            best_idx = .Some(i)
+            best_ts = m.started_at
+        }
+    }
+    let .Some(idx) = best_idx else {
+        return (.None, .Some("no_baseline"))
+    }
+    let m = metas[idx]
+    if m.manifests.is_empty() {
+        return (.None, .Some("baseline_missing"))
+    }
+    let bl = Baseline {
+        run_id: m.run_id.clone()
+        entries: entries_map_from_vec(m.manifests.view_of())
+        evidence_below_parsed: meta_evidence_below_parsed(m)
+    }
+    (.Some(bl), .None)
+}
+
+// ---------------------------------------------------------------------------
+// Top-level compute_selection / plan
+
+fn finish_selection(
+    move sel: Selection,
+    coverage_opt_in: bool,
+    move changed: Vec<Change>,
+    move baseline_run: Option<str>,
+    move warnings: Vec<str>,
+    move snapshot: TreeSnapshot,
+    move key: str,
+) -> SelectionOutcome {
+    let final_sel = if coverage_opt_in {
+        match sel {
+            .Full { reasons } => {
+                let r: Vec<str> = []
+                for x in reasons { r.push(x.clone()) }
+                push_unique_str(mut r, COVERAGE_DEFERRED_REASON)
+                Selection.Full { reasons: r }
+            }
+            .Subset { tier, reasons, selected, selector_args } => {
+                let r: Vec<str> = []
+                for x in reasons { r.push(x.clone()) }
+                let s: Vec<str> = []
+                for x in selected { s.push(x.clone()) }
+                let a: Vec<str> = []
+                for x in selector_args { a.push(x.clone()) }
+                Selection.Subset { tier, reasons: r, selected: s, selector_args: a }
+            }
+        }
+    } else {
+        sel
+    }
+    SelectionOutcome {
+        selection: final_sel
+        changed
+        snapshot
+        baseline_run
+        scope_key: key
+        warnings
+    }
+}
+
+/// Compute the selection for one affected request (S2: shared verbatim by plan/run/explain).
+pub fn compute_selection(
+    input: SelectionInput,
+    metas: [fasttest_store.meta.RunMeta],
+) -> SelectionOutcome needs { fasttest_exec.ExecFfi } {
+    let key = scope_key(
+        input.framework,
+        input.user_args.view_of(),
+        input.extra_env.view_of(),
+        input.tool,
+    )
+    let snapshot = compute_manifest(input.root, TREE_HASH_BUDGET_MS)
+    let warnings: Vec<str> = []
+
+    if snapshot.timed_out {
+        warnings.push("tree_hash_timeout")
+        return finish_selection(
+            Selection.Full { reasons: ["tree_hash_timeout"] },
+            input.coverage_opt_in,
+            [],
+            .None,
+            move warnings,
+            move snapshot,
+            move key,
+        )
+    }
+
+    let (baseline_opt, baseline_reason) = resolve_baseline(metas, key, input.base_ref)
+    let baseline_run: Option<str> = match baseline_opt {
+        .Some(b) => .Some(b.run_id.clone())
+        .None => .None
+    }
+
+    let structural: Vec<str> = []
+    if !snapshot.is_git {
+        structural.push("not_git_repo")
+    }
+    match baseline_reason {
+        .Some(reason) => {
+            structural.push(reason.clone())
+            if reason == "no_baseline" || reason == "baseline_missing" {
+                warnings.push("baseline_missing")
+            }
+        }
+        .None => {}
+    }
+    match baseline_opt {
+        .Some(b) => {
+            if b.evidence_below_parsed {
+                structural.push("previous_evidence_below_parsed")
+            }
+        }
+        .None => {}
+    }
+    if snapshot.incomplete {
+        structural.push("tree_hash_incomplete")
+    }
+
+    let .Some(baseline) = baseline_opt else {
+        return finish_selection(
+            Selection.Full { reasons: structural },
+            input.coverage_opt_in,
+            [],
+            move baseline_run,
+            move warnings,
+            move snapshot,
+            move key,
+        )
+    }
+
+    let changes = diff_baseline(baseline.entries, snapshot)
+    if changes.is_empty() && structural.is_empty() {
+        structural.push("no_changes")
+    }
+    let baseline_sources: u64 = 0u64
+    let bkeys: Vec<str> = []
+    baseline.entries.for_each(|k, _v| { bkeys.push(k.clone()) })
+    for k in bkeys {
+        if is_source_file(k) {
+            baseline_sources = baseline_sources + 1u64
+        }
+    }
+
+    let flags = content_flags_for(input.root, input.framework, changes.view_of(), snapshot)
+    let reasons = structural
+    for r in classify_triggers(input.framework, changes.view_of(), baseline_sources, input.cfg, flags) {
+        push_unique_str(mut reasons, r)
+    }
+    if input.framework == .Pytest {
+        push_unique_str(mut reasons, "pytest_no_default_selector")
+    }
+    if input.coverage_opt_in {
+        push_unique_str(mut reasons, COVERAGE_DEFERRED_REASON)
+    }
+    if !reasons.is_empty() {
+        return finish_selection(
+            Selection.Full { reasons },
+            input.coverage_opt_in,
+            move changes,
+            move baseline_run,
+            move warnings,
+            move snapshot,
+            move key,
+        )
+    }
+
+    let changed_paths: Vec<str> = []
+    for c in changes {
+        changed_paths.push(c.path.clone())
+    }
+    let selection = select_for_framework(
+        input.root,
+        input.framework,
+        changed_paths.view_of(),
+        input.previously_failed.view_of(),
+    )
+    finish_selection(
+        move selection,
+        input.coverage_opt_in,
+        move changes,
+        move baseline_run,
+        move warnings,
+        move snapshot,
+        move key,
+    )
+}
+
+/// Alias matching the plan entrypoint requested in the migration spec.
+pub fn plan(
+    input: SelectionInput,
+    metas: [fasttest_store.meta.RunMeta],
+) -> SelectionOutcome needs { fasttest_exec.ExecFfi } {
+    compute_selection(input, metas)
+}

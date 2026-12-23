@@ -1,0 +1,286 @@
+namespace fasttest.service.sidecar
+
+// `RankHint` sidecar invocation (ADR-016, VAL-ECO-003).
+//
+// Opt-in external process speaking JSON over stdio under a 2 s timeout and a
+// 1 MiB output cap. Input items carry REDACTED text only. Every failure falls
+// back to the deterministic rank order with a `sidecar_failed` warning.
+
+pub const SIDECAR_TIMEOUT_MS: u64 = 2000u64
+pub const SIDECAR_MAX_OUTPUT: u64 = 1048576u64
+
+pub struct RankHintResult {
+    pub order: Option<Vec<u64>>
+    pub warned: bool
+    pub warning_code: str
+    pub reason: str
+}
+
+/// Build the JSON request sent to the sidecar's stdin.
+pub fn encode_request(items: [(str, str)]) -> str {
+    let out = "{\"schema_version\":${fasttest_core.SCHEMA_VERSION},\"query\":\"test failure severity ranking\",\"items\":["
+    let first = true
+    for item in items {
+        if !first {
+            out = "$out,"
+        }
+        first = false
+        let id_esc = fasttest.service.redact.json_escape(item.0)
+        let text_esc = fasttest.service.redact.json_escape(item.1)
+        out = "$out{\"id\":$id_esc,\"text\":$text_esc}"
+    }
+    "$out]}\n"
+}
+
+fn skip_ws(b: [u8], start: u64) -> u64 {
+    let i = start
+    loop {
+        if i >= b.len() { break }
+        let ch = b[i]
+        if ch == 32u8 || ch == 9u8 || ch == 10u8 || ch == 13u8 {
+            i += 1u64
+        } else {
+            break
+        }
+    }
+    i
+}
+
+fn parse_json_string_at(b: [u8], start: u64) -> Option<(str, u64)> {
+    if start >= b.len() || b[start] != 34u8 {
+        return .None
+    }
+    let out: Vec<u8> = []
+    let i = start + 1u64
+    loop {
+        if i >= b.len() { return .None }
+        let ch = b[i]
+        if ch == 92u8 && i + 1u64 < b.len() {
+            let esc = b[i + 1u64]
+            if esc == 34u8 { out.push(34u8); i += 2u64 }
+            else if esc == 92u8 { out.push(92u8); i += 2u64 }
+            else if esc == 110u8 { out.push(10u8); i += 2u64 }
+            else if esc == 114u8 { out.push(13u8); i += 2u64 }
+            else if esc == 116u8 { out.push(9u8); i += 2u64 }
+            else if esc == 47u8 { out.push(47u8); i += 2u64 }
+            else { out.push(esc); i += 2u64 }
+        } else if ch == 34u8 {
+            i += 1u64
+            break
+        } else {
+            out.push(ch)
+            i += 1u64
+        }
+    }
+    try {
+        .Some((std.text.from_utf8(out)?, i))
+    } catch {
+        std.Malformed { .. } => .None
+    }
+}
+
+fn find_key_array(json: str, key: str) -> Option<u64> {
+    let needle = "\"$key\""
+    let idx = try {
+        json.find(needle)?
+    } catch {
+        std.NotFound { .. } => return .None
+    }
+    let b = std.bytes.of_str(json)
+    let i = skip_ws(b.view_of(), idx + needle.len())
+    if i >= b.len() || b[i] != 58u8 { // ':'
+        return .None
+    }
+    i = skip_ws(b.view_of(), i + 1u64)
+    if i >= b.len() || b[i] != 91u8 { // '['
+        return .None
+    }
+    .Some(i + 1u64)
+}
+
+/// Parse `{"ids":[...]}` or `{"ranked_ids":[...]}` from sidecar stdout.
+pub fn parse_response_ids(text: str) -> Result<Vec<str>, str> {
+    let arr_start = match find_key_array(text, "ids") {
+        .Some(i) => i
+        .None => match find_key_array(text, "ranked_ids") {
+            .Some(i) => i
+            .None => return .Err("sidecar response has no ids array")
+        }
+    }
+    let b = std.bytes.of_str(text)
+    let ids: Vec<str> = []
+    let i = skip_ws(b.view_of(), arr_start)
+    if i < b.len() && b[i] == 93u8 { // ']'
+        return .Ok(ids)
+    }
+    loop {
+        i = skip_ws(b.view_of(), i)
+        if i >= b.len() {
+            return .Err("sidecar response parse: unterminated ids array")
+        }
+        let parsed = match parse_json_string_at(b.view_of(), i) {
+            .Some(p) => p
+            .None => return .Err("sidecar ids must be strings")
+        }
+        ids.push(parsed.0)
+        i = skip_ws(b.view_of(), parsed.1)
+        if i >= b.len() {
+            return .Err("sidecar response parse: unterminated ids array")
+        }
+        if b[i] == 44u8 { // ','
+            i += 1u64
+        } else if b[i] == 93u8 { // ']'
+            break
+        } else {
+            return .Err("sidecar response parse: expected ',' or ']'")
+        }
+    }
+    .Ok(ids)
+}
+
+/// Minimal env allowlist passed to the sidecar process (matches Rust `cmd.env_clear()`).
+pub fn sidecar_env_bytes() -> Vec<u8> needs { fasttest_exec.ExecFfi } {
+    let pairs: Vec<str> = []
+    let keys: [str] = ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "TZ"]
+    for k in keys {
+        match fasttest_exec.getenv_str(k) {
+            .Some(v) => pairs.push("$k=$v")
+            .None => {}
+        }
+    }
+    fasttest.select.encode_nul_argv(pairs.view_of())
+}
+
+/// Invoke the sidecar executable with `(id, redacted_text)` items and return hinted id order.
+pub fn invoke(
+    path: str,
+    items: [(str, str)],
+    scratch: str,
+) -> Result<Vec<str>, str> needs { fasttest_exec.ExecFfi } {
+    let in_path = fasttest.adapters.join_path(scratch, "sidecar.stdin")
+    let out_path = fasttest.adapters.join_path(scratch, "sidecar.stdout")
+    let err_path = fasttest.adapters.join_path(scratch, "sidecar.stderr")
+    let req = encode_request(items)
+    let req_bytes = std.bytes.of_str(req)
+    let w = fasttest_exec.write_file_bytes(in_path, req_bytes.view_of())
+    if w < 0i64 {
+        return .Err("sidecar stdin file write failed")
+    }
+    let env_b = sidecar_env_bytes()
+    let cwd_b = std.bytes.of_str(scratch)
+    let out_b = std.bytes.of_str(out_path)
+    let err_b = std.bytes.of_str(err_path)
+    let in_b = std.bytes.of_str(in_path)
+    // Exec via spawn with stdin redirected from sidecar.stdin?
+    // If ExecFfi spawn does not wire stdin directly, use sh -c exec with redirected stdin.
+    let sh_argv: Vec<str> = ["/bin/sh", "-c", "exec \"$1\" < \"$2\"", "--", path.clone(), in_path.clone()]
+    let sh_b = fasttest.select.encode_nul_argv(sh_argv.view_of())
+    let empty_b: Vec<u8> = []
+    let pid = fasttest_exec.ExecFfi.ft_exec_spawn(
+        sh_b.view_of(),
+        cwd_b.view_of(),
+        out_b.view_of(),
+        err_b.view_of(),
+        env_b.view_of(),
+        empty_b.view_of(),
+        1i64,
+        0i64,
+        1i64,
+        0i64,
+    )
+    if pid < 0i64 {
+        let _ = fasttest.select.fs_remove_file(in_path)
+        return .Err("sidecar spawn $path failed")
+    }
+    let deadline_ns = fasttest_exec.ExecFfi.ft_exec_now_ns() + (SIDECAR_TIMEOUT_MS.to_i64() * 1000000i64)
+    let raw_status = 0i64
+    let failed_reason = ""
+    loop {
+        let tw = fasttest_exec.ExecFfi.ft_exec_try_wait(pid)
+        if tw >= 0i64 {
+            raw_status = tw
+            break
+        }
+        let out_len = fasttest_exec.file_len_u64(out_path)
+        let err_len = fasttest_exec.file_len_u64(err_path)
+        if out_len > SIDECAR_MAX_OUTPUT || err_len > SIDECAR_MAX_OUTPUT {
+            let _ = fasttest_exec.ExecFfi.ft_exec_killpg(pid, fasttest_exec.SIGKILL_NUM)
+            let _ = fasttest_exec.ExecFfi.ft_exec_kill_pid(pid, fasttest_exec.SIGKILL_NUM)
+            let _ = fasttest_exec.ExecFfi.ft_exec_wait_blocking(pid)
+            failed_reason = "sidecar output exceeded 1 MiB cap"
+            break
+        }
+        if fasttest_exec.ExecFfi.ft_exec_now_ns() >= deadline_ns {
+            let _ = fasttest_exec.ExecFfi.ft_exec_killpg(pid, fasttest_exec.SIGKILL_NUM)
+            let _ = fasttest_exec.ExecFfi.ft_exec_kill_pid(pid, fasttest_exec.SIGKILL_NUM)
+            let _ = fasttest_exec.ExecFfi.ft_exec_wait_blocking(pid)
+            failed_reason = "sidecar timed out after 2 s"
+            break
+        }
+        let _ = fasttest_exec.ExecFfi.ft_exec_sleep_ms(10i64)
+    }
+    let _ = fasttest.select.fs_remove_file(in_path)
+    if !failed_reason.is_empty() {
+        let _ = fasttest.select.fs_remove_file(out_path)
+        let _ = fasttest.select.fs_remove_file(err_path)
+        return .Err(failed_reason)
+    }
+    let final_len = fasttest_exec.file_len_u64(out_path)
+    if final_len > SIDECAR_MAX_OUTPUT {
+        let _ = fasttest.select.fs_remove_file(out_path)
+        let _ = fasttest.select.fs_remove_file(err_path)
+        return .Err("sidecar output exceeded 1 MiB cap")
+    }
+    let body = fasttest_exec.read_file_str(out_path, SIDECAR_MAX_OUTPUT + 1u64) ?? ""
+    let _ = fasttest.select.fs_remove_file(out_path)
+    let _ = fasttest.select.fs_remove_file(err_path)
+    if raw_status != 0i64 {
+        return .Err("sidecar exited $raw_status")
+    }
+    parse_response_ids(body)
+}
+
+/// Validate a hint order against `input_ids` using `fasttest_core.distill.validate_rank_hint`.
+/// Accepts a valid permutation (or returns fallback + `sidecar_failed` warning).
+pub fn validate_and_apply(
+    input_ids: [str],
+    hinted_ids: [str],
+) -> RankHintResult {
+    let inp: Vec<str> = fasttest.adapters.clone_strs(input_ids)
+    let hint: Vec<str> = fasttest.adapters.clone_strs(hinted_ids)
+    match fasttest_core.distill.validate_rank_hint(inp, hint) {
+        .Some(perm) => RankHintResult {
+            order: .Some(perm),
+            warned: false,
+            warning_code: "",
+            reason: "",
+        }
+        .None => RankHintResult {
+            order: .None,
+            warned: true,
+            warning_code: "sidecar_failed",
+            reason: "invalid rank hint permutation",
+        }
+    }
+}
+
+/// Run sidecar + validate result, converting any error into deterministic fallback + `sidecar_failed`.
+pub fn invoke_and_validate(
+    path: str,
+    items: [(str, str)],
+    scratch: str,
+) -> RankHintResult needs { fasttest_exec.ExecFfi } {
+    let input_ids: Vec<str> = []
+    for item in items {
+        input_ids.push(item.0.clone())
+    }
+    match invoke(path, items, scratch) {
+        .Ok(hinted) => validate_and_apply(input_ids.view_of(), hinted.view_of())
+        .Err(reason) => RankHintResult {
+            order: .None,
+            warned: true,
+            warning_code: "sidecar_failed",
+            reason,
+        }
+    }
+}

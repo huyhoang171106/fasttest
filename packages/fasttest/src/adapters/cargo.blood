@@ -1,0 +1,174 @@
+namespace fasttest.adapters
+
+fn cargo_invocation_of(sub: str) -> fasttest_core.model.InvocationKind {
+    match sub {
+        "test" => .Test
+        "clippy" => .Lint
+        _ => .Build
+    }
+}
+
+fn is_cargo_subcommand(sub: str) -> bool {
+    sub == "test" || sub == "build" || sub == "check" || sub == "clippy"
+}
+
+pub fn cargo_detect(argv: [str], _m: ManifestSnapshot) -> Option<Detection> {
+    if argv.len == 0u64 {
+        return .None
+    }
+    let prog = program_name(argv[0u64])
+    if prog == "cargo" {
+        if argv.len > 1u64 && is_cargo_subcommand(argv[1u64]) {
+            let sub = argv[1u64].clone()
+            return .Some(Detection {
+                kind: .Exact,
+                framework: .Cargo,
+                invocation: cargo_invocation_of(sub),
+                subcommand: sub,
+                args_from: 2u64,
+                prefix: [argv[0u64].clone()],
+            })
+        }
+        return .None
+    }
+    if wrapper_token_index(argv, "cargo").is_some() {
+        return .Some(Detection {
+            kind: .Wrapper,
+            framework: .Cargo,
+            invocation: .Test,
+            subcommand: "test",
+            args_from: argv.len,
+            prefix: clone_strs(argv),
+        })
+    }
+    .None
+}
+
+pub fn cargo_plan(
+    d: Detection,
+    req: PlanReq,
+    _run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> {
+    if d.kind == .Wrapper {
+        return .Err(.Message {
+            message: "wrapper invocations are planned by the caller without injection",
+        })
+    }
+    let argv: Vec<str> = ["cargo", d.subcommand.clone()]
+    if !has_flag(req.user_args, "--message-format") {
+        argv.push("--message-format=json")
+    }
+    for a in req.selector_args {
+        argv.push(a.clone())
+    }
+    for a in req.user_args {
+        argv.push(a.clone())
+    }
+    // Every failing test binary in one run (ADR-030).
+    if d.subcommand == "test" && !str_in(argv, "--no-fail-fast") {
+        argv.push("--no-fail-fast")
+    }
+    let is_test = d.subcommand == "test"
+    let s = make_spec(move argv, req)
+    s.merge_streams = is_test
+    .Ok(s)
+}
+
+/// Shared rerun planner for `cargo test` and `igl test`.
+///
+/// Cargo cannot combine `--doc` and unit/integration `--exact` filters in one
+/// invocation, so when a run fails both unit/integration tests and doctests,
+/// rerun the non-doctest failures with `--lib --tests`.
+pub fn plan_cargo_rerun(
+    prefix: [str],
+    base: fasttest_exec.CommandSpec,
+    ids: [fasttest_core.model.TestId],
+    include_pkg: bool,
+) -> Result<fasttest_exec.CommandSpec, PlanError> {
+    if ids.len == 0u64 {
+        return .Err(.Message { message: "no ids to rerun" })
+    }
+    let non_doctest: Vec<fasttest_core.model.TestId> = []
+    for id in ids {
+        if !is_doctest_id(id) {
+            non_doctest.push(id.clone())
+        }
+    }
+    let all_doctest = non_doctest.is_empty()
+    let mixed = !all_doctest && non_doctest.len() < ids.len
+    let selected: Vec<fasttest_core.model.TestId> = if mixed {
+        non_doctest
+    } else {
+        let copy: Vec<fasttest_core.model.TestId> = []
+        for id in ids {
+            copy.push(id.clone())
+        }
+        copy
+    }
+    for id in selected {
+        validate_rerun_segment(id.name, false)?
+    }
+    let argv = clone_strs(prefix)
+    if all_doctest {
+        argv.push("--doc")
+    } else if mixed {
+        argv.push("--lib")
+        argv.push("--tests")
+    }
+    argv.push("--message-format=json")
+    if include_pkg && !all_doctest {
+        if common_crate(selected) is .Some(krate) {
+            argv.push("-p")
+            argv.push(krate)
+        }
+    }
+    argv.push("--")
+    argv.push("--exact")
+    for id in selected {
+        argv.push(libtest_name(id))
+    }
+    let s = base.clone()
+    s.argv = move argv
+    s.artifacts = []
+    .Ok(s)
+}
+
+pub fn cargo_rerun(
+    base: fasttest_exec.CommandSpec,
+    ids: [fasttest_core.model.TestId],
+    _run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> {
+    let s = plan_cargo_rerun(["cargo", "test"], base, ids, true)?
+    s.merge_streams = true
+    .Ok(s)
+}
+
+pub fn cargo_allowed_flags() -> Vec<FlagRule> {
+    [
+        flag("--package", true),
+        flag("-p", true),
+        flag("--lib", false),
+        flag("--bins", false),
+        flag("--tests", false),
+        flag("--doc", false),
+        flag("--no-doc", false),
+        flag("--no-fail-fast", false),
+        flag("--workspace", false),
+        flag("--features", true),
+        flag("-F", true),
+        flag("--all-features", false),
+        flag("--no-default-features", false),
+        flag("--release", false),
+        flag("--target", true),
+        flag("--jobs", true),
+        flag("-j", true),
+        flag("--offline", false),
+        flag("--frozen", false),
+        flag("--locked", false),
+        flag("--exclude", true),
+    ]
+}
+
+pub fn cargo_output_flags() -> Vec<str> {
+    ["--message-format"]
+}

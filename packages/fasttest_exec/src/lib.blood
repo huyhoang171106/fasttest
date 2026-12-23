@@ -81,14 +81,32 @@ extern service ExecFfi {
     fn ft_exec_wait_blocking(pid: i64) -> i64 = "ft_exec_wait_blocking";
     fn ft_exec_reap_zombies() -> i64 = "ft_exec_reap_zombies";
     fn ft_exec_poll3(pidfd: i64, sig_fd: i64, cancel_fd: i64, timeout_ms: i64) -> i64 = "ft_exec_poll3";
+    fn ft_exec_capture_stdout(argv: [u8], cwd: [u8], mut out: [u8]) -> i64 = "ft_exec_capture_stdout";
 }
 
 /// Helper: read a small file (up to max_bytes) into a Vec<u8> via ExecFfi.
 pub fn read_file_bytes(path: str, max_bytes: u64) -> Option<Vec<u8>> needs { ExecFfi } {
     let pb = std.bytes.of_str(path)
+    let flen = ExecFfi.ft_exec_file_len(pb.view_of())
+    if flen < 0i64 {
+        return .None
+    }
+    let want = flen.to_u64()
+    // Virtual files (e.g. /proc/<pid>/stat) report st_size == 0 even when readable.
+    let cap = if want == 0u64 {
+        if max_bytes < 65536u64 { max_bytes } else { 65536u64 }
+    } else if want < max_bytes {
+        want
+    } else {
+        max_bytes
+    }
+    if cap == 0u64 {
+        let empty: Vec<u8> = []
+        return .Some(empty)
+    }
     let buf: Vec<u8> = []
-    std.Vec.resize_u8(mut buf, max_bytes, 0u8)
-    let n = ExecFfi.ft_exec_read_file_at(pb.view_of(), 0i64, mut buf.slice_mut(0u64, max_bytes))
+    std.Vec.resize_u8(mut buf, cap, 0u8)
+    let n = ExecFfi.ft_exec_read_file_at(pb.view_of(), 0i64, mut buf.slice_mut(0u64, cap))
     if n < 0i64 {
         .None
     } else {

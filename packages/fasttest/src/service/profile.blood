@@ -1,0 +1,87 @@
+namespace fasttest.service.profile
+
+// Lightweight Chrome trace profiler enabled by `FASTTEST_PROFILE=<file>`.
+
+pub struct TraceEvent {
+    pub name: str
+    pub ts_us: u64
+    pub dur_us: u64
+}
+
+pub struct Profiler {
+    pub path: Option<str>
+    pub origin_ns: i64
+    pub events: Vec<TraceEvent>
+}
+
+pub fn Profiler.from_env() -> Profiler needs { fasttest_exec.ExecFfi } {
+    let raw = fasttest_exec.getenv_str("FASTTEST_PROFILE")
+    let path: Option<str> = match raw {
+        .Some(p) => if p.is_empty() { .None } else { .Some(p) }
+        .None => .None
+    }
+    let origin_ns = fasttest_exec.ExecFfi.ft_exec_now_ns()
+    Profiler {
+        path,
+        origin_ns,
+        events: [],
+    }
+}
+
+pub fn Profiler.with_path(path: Option<str>) -> Profiler needs { fasttest_exec.ExecFfi } {
+    Profiler {
+        path: path.clone(),
+        origin_ns: fasttest_exec.ExecFfi.ft_exec_now_ns(),
+        events: [],
+    }
+}
+
+pub fn Profiler.start(p: Profiler) -> i64 needs { fasttest_exec.ExecFfi } {
+    if p.path.is_none() {
+        0i64
+    } else {
+        fasttest_exec.ExecFfi.ft_exec_now_ns()
+    }
+}
+
+pub fn Profiler.record_span(mut p: Profiler, name: str, start_ns: i64) -> () needs { fasttest_exec.ExecFfi } {
+    if p.path.is_none() {
+        return
+    }
+    let now = fasttest_exec.ExecFfi.ft_exec_now_ns()
+    let ts_ns = if start_ns > p.origin_ns { start_ns - p.origin_ns } else { 0i64 }
+    let dur_ns = if now > start_ns { now - start_ns } else { 0i64 }
+    p.events.push(TraceEvent {
+        name: name.clone(),
+        ts_us: (ts_ns / 1000i64).to_u64(),
+        dur_us: (dur_ns / 1000i64).to_u64(),
+    })
+}
+
+pub fn Profiler.to_json(p: Profiler) -> str {
+    let out = "{\"traceEvents\":["
+    let first = true
+    for e in p.events {
+        if !first {
+            out = "$out,"
+        }
+        first = false
+        let name_esc = fasttest.service.redact.json_escape(e.name)
+        out = "$out{\"name\":$name_esc,\"cat\":\"fasttest\",\"ph\":\"X\",\"ts\":${e.ts_us},\"dur\":${e.dur_us},\"pid\":1,\"tid\":1}"
+    }
+    "$out]}"
+}
+
+pub fn Profiler.flush(p: Profiler) -> () needs { fasttest_exec.ExecFfi } {
+    let path = match p.path {
+        .Some(v) => v
+        .None => return
+    }
+    let parent = fasttest.adapters.parent_path(path)
+    if !parent.is_empty() && parent != "." {
+        let pb = std.bytes.of_str(parent)
+        let _ = fasttest_exec.ExecFfi.ft_exec_mkdir_all(pb.view_of())
+    }
+    let body = std.bytes.of_str(p.to_json())
+    let _ = fasttest_exec.write_file_bytes(path, body.view_of())
+}

@@ -1,0 +1,699 @@
+namespace fasttest.service.cache
+
+// Content-addressed hermetic pass cache key & direct SQLite lookup/store (ADR-030, ADR-034).
+// Uses `fasttest.select.tree_hash_fast` (1-spawn git) and direct SQLite queries
+// via `Store.handle_for_test` to minimize warm-cache overhead.
+
+const IGNORED_WALK_CAP: u64 = 2000u64
+
+/// Whether an adapter can declare an input-complete closure for unit replay.
+pub fn is_input_complete(framework: fasttest_core.model.Framework) -> bool {
+    match framework {
+        .Cargo => true
+        .Nextest => true
+        .Igl => true
+        .GoTest => true
+        .Vitest => true
+        .Jest => true
+        .Pytest => true
+        _ => false
+    }
+}
+
+/// Whether the hermetic cache is enabled: on by default (ADR-034),
+/// off with `FASTTEST_CACHE=0` or `--no-cache`.
+pub fn enabled(no_cache_flag: bool) -> bool needs { fasttest_exec.ExecFfi } {
+    if no_cache_flag {
+        return false
+    }
+    match fasttest_exec.getenv_str("FASTTEST_CACHE") {
+        .Some(v) => v != "0"
+        .None => true
+    }
+}
+
+/// Fast single-spawn tree hash + ignored paths for cache lookups (ADR-034).
+pub fn fast_tree_hash_and_ignored(root: str) -> Option<(str, Option<Vec<str>>)> needs { fasttest_exec.ExecFfi } {
+    fasttest.select.tree_hash_and_ignored_fast(root)
+}
+
+/// Fast single-spawn tree hash for cache lookups (ADR-034).
+pub fn fast_tree_hash(root: str) -> Option<str> needs { fasttest_exec.ExecFfi } {
+    fasttest.select.tree_hash_fast(root)
+}
+
+/// Cached pass entry returned from direct SQLite lookup.
+pub struct CacheHit {
+    pub key: str
+    pub unit: str
+    pub run_id: str
+    pub outcome: str
+    pub evidence: str
+    pub created_at: i64
+}
+
+/// Direct SQLite lookup in `cache_entries` (no redundant spawns).
+pub fn lookup(
+    store: fasttest_store.store.Store,
+    key: str,
+) -> Option<CacheHit> needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let handle = fasttest_store.store.Store.handle_for_test(store)
+    let sql = "SELECT key, unit, run_id, outcome, evidence, created_at FROM cache_entries WHERE key = ?1 LIMIT 1"
+    let stmt = fasttest_store.sql_prepare(handle, sql)?
+    let hit: Option<CacheHit> = try {
+        fasttest_store.sql_bind_text(stmt, 1i64, key)?
+        let step = fasttest_store.StoreFfi.ft_sql_step(stmt)
+        let res: Option<CacheHit> = if step == fasttest_store.SQLITE_ROW {
+            .Some(CacheHit {
+                key: fasttest_store.sql_col_text(stmt, 0i64),
+                unit: fasttest_store.sql_col_text(stmt, 1i64),
+                run_id: fasttest_store.sql_col_text(stmt, 2i64),
+                outcome: fasttest_store.sql_col_text(stmt, 3i64),
+                evidence: fasttest_store.sql_col_text(stmt, 4i64),
+                created_at: fasttest_store.StoreFfi.ft_sql_column_int64(stmt, 5i64),
+            })
+        } else {
+            .None
+        }
+        fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+        res
+    } catch {
+        e => {
+            fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+            fail e
+        }
+    }
+    hit
+}
+
+/// Store a hermetic cache entry directly in SQLite `cache_entries`.
+pub fn store_entry(
+    store: fasttest_store.store.Store,
+    key: str,
+    unit: str,
+    run_id: str,
+    outcome: str,
+    evidence: str,
+    created_at: i64,
+) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let handle = fasttest_store.store.Store.handle_for_test(store)
+    let sql = "INSERT OR REPLACE INTO cache_entries(key, unit, run_id, outcome, evidence, created_at) VALUES(?1, ?2, ?3, ?4, ?5, ?6)"
+    let stmt = fasttest_store.sql_prepare(handle, sql)?
+    try {
+        fasttest_store.sql_bind_text(stmt, 1i64, key)?
+        fasttest_store.sql_bind_text(stmt, 2i64, unit)?
+        fasttest_store.sql_bind_text(stmt, 3i64, run_id)?
+        fasttest_store.sql_bind_text(stmt, 4i64, outcome)?
+        fasttest_store.sql_bind_text(stmt, 5i64, evidence)?
+        fasttest_store.sql_bind_opt_i64(stmt, 6i64, .Some(created_at))?
+        let step = fasttest_store.StoreFfi.ft_sql_step(stmt)
+        fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+        if step != fasttest_store.SQLITE_DONE {
+            let code = fasttest_store.StoreFfi.ft_sql_last_errcode(handle)
+            fail fasttest_store.StoreError.Sqlite { code, message: "cache_entries insert failed" }
+        }
+    } catch {
+        e => {
+            fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+            fail e
+        }
+    }
+}
+
+fn is_owned_dir(name: str) -> bool {
+    name == ".git"
+        || name == "target"
+        || name == ".igel"
+        || name == "node_modules"
+        || name == ".venv"
+        || name == "venv"
+        || name == "__pycache__"
+        || name == ".pytest_cache"
+        || name == ".mypy_cache"
+        || name == ".ruff_cache"
+        || name == ".hypothesis"
+        || name == ".tox"
+        || name == ".nox"
+}
+
+fn escapes_root(from_dir: str, target: str) -> bool {
+    if target.starts_with("/") {
+        return true
+    }
+    let depth = 0i64
+    let fb = std.bytes.of_str(from_dir)
+    let start = 0u64
+    for i in 0u64..=fb.len() {
+        if i == fb.len() || fb[i] == 47u8 {
+            if i > start {
+                depth += 1i64
+            }
+            start = i + 1u64
+        }
+    }
+    let tb = std.bytes.of_str(target)
+    start = 0u64
+    for i in 0u64..=tb.len() {
+        if i == tb.len() || tb[i] == 47u8 {
+            let seg = fasttest_core.adapters.sub_str(target, start, i)
+            if seg == "" || seg == "." {
+                // no change
+            } else if seg == ".." {
+                depth -= 1i64
+                if depth < 0i64 {
+                    return true
+                }
+            } else {
+                depth += 1i64
+            }
+            start = i + 1u64
+        }
+    }
+    false
+}
+
+/// True iff `Cargo.toml` text contains a `path = "..."` dep escaping repo root.
+pub fn cargo_path_dep_escapes(rel: str, text: str) -> bool {
+    let dir = fasttest.select.dirname(rel)
+    if dir == "." { dir = "" }
+    let b = std.bytes.of_str(text)
+    let n = b.len()
+    let i = 0u64
+    loop {
+        if i + 4u64 > n { break }
+        if b[i] == 112u8 && b[i + 1u64] == 97u8 && b[i + 2u64] == 116u8 && b[i + 3u64] == 104u8 {
+            let j = i + 4u64
+            loop {
+                if j >= n || (b[j] != 32u8 && b[j] != 9u8) { break }
+                j += 1u64
+            }
+            if j < n && b[j] == 61u8 { // '='
+                j += 1u64
+                loop {
+                    if j >= n || (b[j] != 32u8 && b[j] != 9u8) { break }
+                    j += 1u64
+                }
+                if j < n && (b[j] == 34u8 || b[j] == 39u8) {
+                    let q = b[j]
+                    j += 1u64
+                    let qend = j
+                    loop {
+                        if qend >= n || b[qend] == q { break }
+                        qend += 1u64
+                    }
+                    let target = fasttest_core.adapters.sub_str(text, j, qend)
+                    if escapes_root(dir, target) {
+                        return true
+                    }
+                }
+            }
+        }
+        i += 1u64
+    }
+    false
+}
+
+/// True iff `go.mod` contains a `replace ... => <local path>` escaping repo root.
+pub fn go_replace_escapes(go_mod: str) -> bool {
+    let b = std.bytes.of_str(go_mod)
+    let start = 0u64
+    for i in 0u64..=b.len() {
+        if i == b.len() || b[i] == 10u8 {
+            let line = fasttest_core.adapters.sub_str(go_mod, start, i)
+            let idx_opt: Option<u64> = try {
+                .Some(line.find("=>")?)
+            } catch {
+                std.NotFound { .. } => .None
+            }
+            match idx_opt {
+                .Some(idx) => {
+                    let rhs = fasttest_core.adapters.sub_str(line, idx + 2u64, line.len()).trim_start()
+                    let rb = std.bytes.of_str(rhs)
+                    let end = rb.len()
+                    for j in 0u64..rb.len() {
+                        if rb[j] == 32u8 || rb[j] == 9u8 || rb[j] == 13u8 { end = j; break }
+                    }
+                    let target = fasttest_core.adapters.sub_str(rhs, 0u64, end)
+                    if (target.starts_with(".") || target.starts_with("/")) && escapes_root("", target) {
+                        return true
+                    }
+                }
+                .None => {}
+            }
+            start = i + 1u64
+        }
+    }
+    false
+}
+
+fn push_bytes(mut buf: Vec<u8>, s: str) {
+    let b = std.bytes.of_str(s)
+    for i in 0u64..b.len() {
+        buf.push(b[i])
+    }
+}
+
+/// Compute content-addressed cache key for a single unit.
+pub fn compute_unit_key(
+    scope_key: str,
+    unit: str,
+    manifest: [fasttest_store.meta.ManifestEntry],
+    ignored_inputs: [(str, str)],
+) -> str {
+    let buf: Vec<u8> = []
+    push_bytes(mut buf, scope_key)
+    buf.push(0u8)
+    push_bytes(mut buf, unit)
+    buf.push(0u8)
+    for e in manifest {
+        push_bytes(mut buf, e.path)
+        buf.push(58u8) // ':'
+        push_bytes(mut buf, e.digest)
+        buf.push(10u8) // '\n'
+    }
+    buf.push(0u8)
+    for pair in ignored_inputs {
+        push_bytes(mut buf, pair.0)
+        buf.push(58u8)
+        push_bytes(mut buf, pair.1)
+        buf.push(10u8)
+    }
+    fasttest_core.distill.sha256_hex_bytes(buf.view_of())
+}
+
+fn is_non_semantic_env_key(k: str) -> bool {
+    k == "FASTTEST_CACHE"
+        || k == "FASTTEST_PROFILE"
+        || k == "XDG_STATE_HOME"
+        || k == "OLDPWD"
+        || k == "SHLVL"
+        || k == "_"
+}
+
+/// Compute v2 cache key with explicit environment pairs (sorted) and user args.
+pub fn compute_unit_key_with_env(
+    scope_key: str,
+    unit: str,
+    env_fp: str,
+    env_pairs: [(str, str)],
+    user_args: [str],
+    manifest: [fasttest_store.meta.ManifestEntry],
+    ignored_inputs: [(str, str)],
+) -> str {
+    let buf: Vec<u8> = []
+    push_bytes(mut buf, "v2")
+    buf.push(0u8)
+    push_bytes(mut buf, scope_key)
+    buf.push(0u8)
+    push_bytes(mut buf, unit)
+    buf.push(0u8)
+    push_bytes(mut buf, env_fp)
+    buf.push(0u8)
+    for pair in env_pairs {
+        push_bytes(mut buf, pair.0)
+        buf.push(61u8) // '='
+        push_bytes(mut buf, pair.1)
+        buf.push(0u8)
+    }
+    buf.push(0u8)
+    for arg in user_args {
+        push_bytes(mut buf, arg)
+        buf.push(0u8)
+    }
+    for e in manifest {
+        push_bytes(mut buf, e.path)
+        buf.push(58u8)
+        push_bytes(mut buf, e.digest)
+        buf.push(10u8)
+    }
+    buf.push(0u8)
+    for pair in ignored_inputs {
+        push_bytes(mut buf, pair.0)
+        buf.push(58u8)
+        push_bytes(mut buf, pair.1)
+        buf.push(10u8)
+    }
+    fasttest_core.distill.sha256_hex_bytes(buf.view_of())
+}
+
+/// Compute full v2 cache key using the live process environment (sorted, non-semantic vars omitted).
+pub fn compute_unit_key_full(
+    scope_key: str,
+    unit: str,
+    env_fp: str,
+    user_args: [str],
+    manifest: [fasttest_store.meta.ManifestEntry],
+    ignored_inputs: [(str, str)],
+) -> str needs { fasttest_exec.ExecFfi } {
+    let all = fasttest.service.redact.process_env_pairs()
+    let pairs: Vec<(str, str)> = []
+    for kv in all {
+        if !is_non_semantic_env_key(kv.0) {
+            pairs.push(kv.clone())
+        }
+    }
+    // Sort indices by (key, value) via shell sort to avoid O(N^2) string clones.
+    let n = pairs.len()
+    let order: Vec<u64> = []
+    for i in 0u64..n {
+        order.push(i)
+    }
+    let gap = n / 2u64
+    loop {
+        if gap == 0u64 { break }
+        for i in gap..n {
+            let cur = order[i]
+            let ck = pairs[cur].0
+            let cv = pairs[cur].1
+            let j = i
+            loop {
+                if j < gap { break }
+                let pi = order[j - gap]
+                let pk = pairs[pi].0
+                let pv = pairs[pi].1
+                if pk > ck || (pk == ck && pv > cv) {
+                    order[j] = pi
+                    j -= gap
+                } else {
+                    break
+                }
+            }
+            order[j] = cur
+        }
+        gap = gap / 2u64
+    }
+    let sorted: Vec<(str, str)> = []
+    for i in 0u64..n {
+        sorted.push(pairs[order[i]].clone())
+    }
+    compute_unit_key_with_env(scope_key, unit, env_fp, sorted.view_of(), user_args, manifest, ignored_inputs)
+}
+
+fn stat_input(mut out: Vec<(str, str)>, path: str) -> () needs { fasttest_exec.ExecFfi } {
+    if !fasttest.select.fs_exists(path) {
+        return
+    }
+    let mtime = fasttest.select.fs_file_mtime_ns(path) ?? 0i64
+    let len = fasttest_exec.file_len_u64(path)
+    out.push(("stat:$path", "$mtime:$len"))
+}
+
+fn digest_input(mut out: Vec<(str, str)>, path: str) -> () needs { fasttest_exec.ExecFfi } {
+    match fasttest_exec.read_file_bytes(path, 16777216u64) {
+        .Some(bytes) => {
+            let dig = fasttest_core.distill.sha256_hex_bytes(bytes.view_of())
+            out.push(("file:$path", dig))
+        }
+        .None => {}
+    }
+}
+
+fn hash_ignored_entries(root: str, entries: [str]) -> Option<str> needs { fasttest_exec.ExecFfi } {
+    let buf: Vec<u8> = []
+    let budget = IGNORED_WALK_CAP
+    for rel in entries {
+        if rel.is_empty() { continue }
+        if rel.ends_with("/") {
+            let dir = fasttest_core.adapters.sub_str(rel, 0u64, rel.len() - 1u64)
+            let name = fasttest.select.basename(dir)
+            if !is_owned_dir(name) {
+                let full_dir = fasttest.adapters.join_path(root, dir)
+                let children = fasttest_exec.list_dir_entries(full_dir) ?? []
+                if children.len() > budget {
+                    return .None
+                }
+                budget -= children.len()
+                for ch in children {
+                    if !ch.ends_with(".pyc") && !is_owned_dir(ch) {
+                        let cp = fasttest.adapters.join_path(full_dir, ch)
+                        let mt = fasttest.select.fs_file_mtime_ns(cp) ?? 0i64
+                        let ln = fasttest_exec.file_len_u64(cp)
+                        push_bytes(mut buf, "$dir/$ch\t$ln\t$mt\n")
+                    }
+                }
+            }
+        } else if !rel.ends_with(".pyc") {
+            let fp = fasttest.adapters.join_path(root, rel)
+            let mt = fasttest.select.fs_file_mtime_ns(fp) ?? 0i64
+            let ln = fasttest_exec.file_len_u64(fp)
+            push_bytes(mut buf, "$rel\t$ln\t$mt\n")
+        }
+    }
+    .Some(fasttest_core.distill.sha256_hex_bytes(buf.view_of()))
+}
+
+fn ignored_files_fp(root: str) -> Option<str> needs { fasttest_exec.ExecFfi } {
+    let git_dir = fasttest.adapters.join_path(root, ".git")
+    if !fasttest.select.fs_exists(git_dir) {
+        return .Some("")
+    }
+    let argv: Vec<str> = [
+        "git", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory",
+    ]
+    let res = match fasttest.select.run_capture_bytes(argv.view_of(), root, 8388608u64) {
+        .Some(v) => v
+        .None => return .None
+    }
+    if res.0 != 0i64 {
+        return .None
+    }
+    let entries = fasttest.select.split_nul_bytes(res.1.view_of())
+    hash_ignored_entries(root, entries.view_of())
+}
+
+fn on_path(prog: str) -> Option<str> needs { fasttest_exec.ExecFfi } {
+    let path_env = match fasttest_exec.getenv_str("PATH") {
+        .Some(p) => p
+        .None => return .None
+    }
+    let b = std.bytes.of_str(path_env)
+    let start = 0u64
+    for i in 0u64..=b.len() {
+        if i == b.len() || b[i] == 58u8 {
+            if i > start {
+                let dir = fasttest_core.adapters.sub_str(path_env, start, i)
+                let cand = fasttest.adapters.join_path(dir, prog)
+                if fasttest.select.fs_is_file(cand) {
+                    return .Some(cand)
+                }
+            }
+            start = i + 1u64
+        }
+    }
+    .None
+}
+
+fn candidate_lockfiles(framework: fasttest_core.model.Framework) -> Vec<str> {
+    match framework {
+        .Cargo => ["Cargo.lock", "rust-toolchain.toml", "rust-toolchain"]
+        .Nextest => ["Cargo.lock", "rust-toolchain.toml", "rust-toolchain"]
+        .Igl => ["Cargo.lock", "rust-toolchain.toml", "rust-toolchain"]
+        .GoTest => ["go.sum", "go.mod", "go.work", "go.work.sum"]
+        .Vitest => [
+            "package-lock.json",
+            "pnpm-lock.yaml",
+            "yarn.lock",
+            "node_modules/.package-lock.json",
+            "node_modules/.modules.yaml",
+            "node_modules/.yarn-integrity",
+            ".pnp.cjs",
+            ".yarn/install-state.gz",
+        ]
+        .Jest => [
+            "package-lock.json",
+            "pnpm-lock.yaml",
+            "yarn.lock",
+            "node_modules/.package-lock.json",
+            "node_modules/.modules.yaml",
+            "node_modules/.yarn-integrity",
+            ".pnp.cjs",
+            ".yarn/install-state.gz",
+        ]
+        .Pytest => [
+            "uv.lock",
+            "poetry.lock",
+            "requirements.txt",
+            "pyvenv.cfg",
+            "pyproject.toml",
+            "pytest.ini",
+            "setup.cfg",
+            "conftest.py",
+        ]
+        _ => []
+    }
+}
+
+/// Collect digests of inputs outside the manifest walk (lockfiles, toolchain, installed packages).
+/// Returns `.None` if the run reads something non-hermetic (ADR-034).
+pub fn collect_ignored_inputs(
+    root: str,
+    framework: fasttest_core.model.Framework,
+    manifest: [fasttest_store.meta.ManifestEntry],
+) -> Option<Vec<(str, str)>> needs { fasttest_exec.ExecFfi } {
+    collect_ignored_inputs_with(root, framework, manifest, .None)
+}
+
+/// Same as `collect_ignored_inputs` but reuses ignored paths already obtained from `git status --ignored=matching`.
+pub fn collect_ignored_inputs_with(
+    root: str,
+    framework: fasttest_core.model.Framework,
+    manifest: [fasttest_store.meta.ManifestEntry],
+    precomputed_ignored: Option<Vec<str>>,
+) -> Option<Vec<(str, str)>> needs { fasttest_exec.ExecFfi } {
+    let out: Vec<(str, str)> = []
+    for rel in candidate_lockfiles(framework) {
+        let p = fasttest.adapters.join_path(root, rel)
+        match fasttest_exec.read_file_bytes(p, 16777216u64) {
+            .Some(bytes) => {
+                let dig = fasttest_core.distill.sha256_hex_bytes(bytes.view_of())
+                out.push((rel.clone(), dig))
+            }
+            .None => {}
+        }
+    }
+    let ign = match precomputed_ignored {
+        .Some(entries) => match hash_ignored_entries(root, entries.view_of()) {
+            .Some(v) => v
+            .None => return .None
+        }
+        .None => match ignored_files_fp(root) {
+            .Some(v) => v
+            .None => return .None
+        }
+    }
+    out.push(("ignored-files", ign))
+    let home = fasttest_exec.getenv_str("HOME")
+    match framework {
+        .Cargo | .Nextest | .Igl => {
+            for e in manifest {
+                if e.path == "Cargo.toml" || e.path.ends_with("/Cargo.toml") {
+                    let p = fasttest.adapters.join_path(root, e.path)
+                    match fasttest_exec.read_file_str(p, 4194304u64) {
+                        .Some(text) => {
+                            if cargo_path_dep_escapes(e.path, text) {
+                                return .None
+                            }
+                        }
+                        .None => {}
+                    }
+                }
+            }
+            let rustup: Option<str> = match fasttest_exec.getenv_str("RUSTUP_HOME") {
+                .Some(v) => .Some(v)
+                .None => match home {
+                    .Some(h) => .Some(fasttest.adapters.join_path(h, ".rustup"))
+                    .None => .None
+                }
+            }
+            match rustup {
+                .Some(r) => {
+                    stat_input(mut out, fasttest.adapters.join_path(r, "settings.toml"))
+                    stat_input(mut out, fasttest.adapters.join_path(r, "toolchains"))
+                }
+                .None => {}
+            }
+            let cargo_home: Option<str> = match fasttest_exec.getenv_str("CARGO_HOME") {
+                .Some(v) => .Some(v)
+                .None => match home {
+                    .Some(h) => .Some(fasttest.adapters.join_path(h, ".cargo"))
+                    .None => .None
+                }
+            }
+            match cargo_home {
+                .Some(c) => {
+                    digest_input(mut out, fasttest.adapters.join_path(c, "config.toml"))
+                    digest_input(mut out, fasttest.adapters.join_path(c, "config"))
+                }
+                .None => {}
+            }
+        }
+        .GoTest => {
+            let gm = fasttest.adapters.join_path(root, "go.mod")
+            match fasttest_exec.read_file_str(gm, 4194304u64) {
+                .Some(text) => {
+                    if go_replace_escapes(text) {
+                        return .None
+                    }
+                }
+                .None => {}
+            }
+            let cur = fasttest.adapters.parent_path(root)
+            loop {
+                if cur.is_empty() || cur == "/" || cur == "." { break }
+                if fasttest.select.fs_exists(fasttest.adapters.join_path(cur, "go.work")) {
+                    return .None
+                }
+                let next = fasttest.adapters.parent_path(cur)
+                if next == cur { break }
+                cur = next
+            }
+        }
+        .Vitest | .Jest => {
+            let has_marker = false
+            for kv in out {
+                let k = kv.0
+                if k == "node_modules/.package-lock.json"
+                    || k == "node_modules/.modules.yaml"
+                    || k == "node_modules/.yarn-integrity"
+                    || k == ".pnp.cjs"
+                    || k == ".yarn/install-state.gz"
+                {
+                    has_marker = true
+                    break
+                }
+            }
+            if !has_marker {
+                return .None
+            }
+            let node_path = match on_path("node") {
+                .Some(p) => p
+                .None => return .None
+            }
+            stat_input(mut out, node_path)
+        }
+        .Pytest => {
+            let before = out.len()
+            let venvs: Vec<str> = []
+            match fasttest_exec.getenv_str("VIRTUAL_ENV") {
+                .Some(v) => venvs.push(v)
+                .None => {}
+            }
+            venvs.push(fasttest.adapters.join_path(root, ".venv"))
+            venvs.push(fasttest.adapters.join_path(root, "venv"))
+            for v in venvs {
+                let lib_dir = fasttest.adapters.join_path(v, "lib")
+                match fasttest_exec.list_dir_entries(lib_dir) {
+                    .Some(entries) => {
+                        for e in entries {
+                            if e.starts_with("python3") {
+                                let sp = fasttest.adapters.join_path(fasttest.adapters.join_path(lib_dir, e), "site-packages")
+                                if fasttest.select.fs_is_dir(sp) {
+                                    stat_input(mut out, sp)
+                                }
+                            }
+                        }
+                    }
+                    .None => {}
+                }
+                stat_input(mut out, fasttest.adapters.join_path(v, "bin/python"))
+            }
+            let sys_dist = "/usr/lib/python3/dist-packages"
+            if fasttest.select.fs_is_dir(sys_dist) {
+                stat_input(mut out, sys_dist)
+            }
+            if out.len() == before {
+                return .None
+            }
+            match on_path("python3") {
+                .Some(p) => stat_input(mut out, p)
+                .None => {}
+            }
+            match on_path("python") {
+                .Some(p) => stat_input(mut out, p)
+                .None => {}
+            }
+        }
+        _ => {}
+    }
+    .Some(out)
+}

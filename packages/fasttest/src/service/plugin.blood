@@ -1,0 +1,394 @@
+namespace fasttest.service.plugin
+
+// Reporter plugins (ADR-017, P5; VAL-PLUGIN-001..005).
+//
+// Stock plugin sources are embedded and materialized into `<run_dir>/plugins/`
+// at plan/execute time. Loading is opt-in only (`--plugin` or user-global
+// config key); `verify` never reaches here.
+
+pub const PYTEST_MODULE: str = "fasttest_reporter"
+pub const PYTEST_FILE_NAME: str = "fasttest_reporter.py"
+pub const VITEST_REPORTER_NAME: str = "fasttest-vitest-reporter.mjs"
+pub const JEST_REPORTER_NAME: str = "fasttest-jest-reporter.cjs"
+pub const PLUGIN_JSONL_NAME: str = "fasttest-plugin.jsonl"
+
+pub const PYTEST_PLUGIN_SRC: str = "import json\nimport os\n\ndef _path():\n    env = os.environ.get(\"FASTTEST_PLUGIN_JSONL\")\n    if env:\n        return env\n    return os.path.join(os.path.dirname(os.path.abspath(__file__)), \"fasttest-plugin.jsonl\")\n\ndef _emit(rec):\n    try:\n        rec.setdefault(\"plugin\", \"fasttest_reporter\")\n        line = (json.dumps(rec, ensure_ascii=False) + \"\\n\").encode(\"utf-8\", \"replace\")\n        fd = os.open(_path(), os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o600)\n        try:\n            os.write(fd, line)\n        finally:\n            os.close(fd)\n    except Exception:\n        pass\n\ndef _worker():\n    return os.environ.get(\"PYTEST_XDIST_WORKER\")\n\ndef _error_type(message):\n    if not message:\n        return None\n    first = str(message).splitlines()[0] if str(message).splitlines() else \"\"\n    if first.startswith(\"assert\"):\n        return \"AssertionError\"\n    head = first.split(\":\", 1)[0].strip()\n    if head and len(head) <= 64 and \" \" not in head and all(c.isalnum() or c in \"_.\" for c in head) and (head.endswith((\"Error\", \"Exception\", \"Warning\")) or head[0].isupper()):\n        return head\n    return None\n\ndef _crash(longrepr):\n    if longrepr is None:\n        return None\n    rc = getattr(longrepr, \"reprcrash\", None)\n    if rc is not None:\n        message = str(rc.message)\n        return {\"path\": str(rc.path), \"lineno\": rc.lineno if isinstance(rc.lineno, int) else None, \"message\": message, \"error_type\": _error_type(message)}\n    path = getattr(longrepr, \"path\", None)\n    if path is not None:\n        message = str(getattr(longrepr, \"message\", \"\"))\n        return {\"path\": str(path), \"lineno\": getattr(longrepr, \"lineno\", None), \"message\": message, \"error_type\": None}\n    message = str(longrepr)\n    return {\"path\": \"\", \"lineno\": None, \"message\": message[-2000:], \"error_type\": _error_type(message)}\n\n_emit({\"type\": \"hello\", \"phase\": \"init\", \"version\": 1, \"pid\": os.getpid(), \"worker\": _worker()})\n\ndef pytest_collection_finish(session):\n    _emit({\"type\": \"collected\", \"phase\": \"collection\", \"count\": len(session.items), \"worker\": _worker()})\n\ndef pytest_collectreport(report):\n    if report.failed:\n        _emit({\"type\": \"collection_error\", \"phase\": \"collection\", \"nodeid\": report.nodeid, \"outcome\": \"error\", \"reprcrash\": _crash(report.longrepr), \"worker\": _worker()})\n\ndef pytest_runtest_logreport(report):\n    rec = {\"type\": \"test\", \"phase\": report.when, \"nodeid\": report.nodeid, \"outcome\": report.outcome, \"duration_ms\": int(round(report.duration * 1000)), \"xfail\": getattr(report, \"wasxfail\", None), \"worker\": _worker()}\n    if report.failed or report.skipped:\n        rec[\"reprcrash\"] = _crash(report.longrepr)\n    _emit(rec)\n\ndef pytest_sessionfinish(session, exitstatus):\n    _emit({\"type\": \"sessionfinish\", \"phase\": \"done\", \"exitstatus\": int(exitstatus), \"worker\": _worker()})\n"
+
+pub const VITEST_REPORTER_SRC: str = "import fs from 'node:fs';\nimport path from 'node:path';\nimport { fileURLToPath } from 'node:url';\nconst OUT = process.env.FASTTEST_PLUGIN_JSONL || path.join(path.dirname(fileURLToPath(import.meta.url)), 'fasttest-plugin.jsonl');\nfunction emit(rec) { try { rec.plugin = rec.plugin || 'fasttest-vitest-reporter'; fs.appendFileSync(OUT, JSON.stringify(rec) + '\\n'); } catch {} }\nfunction suiteOf(testCase) { const names = []; let p = testCase && testCase.parent; while (p && p.type === 'suite') { names.unshift(p.name); p = p.parent; } return names; }\nfunction relModule(testCase, modulesById) { const mod = (testCase.module && modulesById.get(String(testCase.module.id))) || testCase.module || testCase.task?.file; return mod?.relativeModuleId || mod?.filepath || mod?.id || ''; }\nfunction statusOf(task) { const r = (task && task.result) || {}; if (r.state === 'pass') return 'passed'; if (r.state === 'fail') return 'failed'; if (r.state === 'skip') return 'skipped'; if (r.state === 'todo') return 'todo'; if (task && task.mode === 'skip') return 'skipped'; if (task && task.mode === 'todo') return 'todo'; return null; }\nexport default class FasttestVitestReporter {\n  constructor() { this.cases = new Map(); this.emitted = new Set(); this.modulesById = new Map(); this.startedModules = []; this.flushedRunEnd = false; }\n  onInit() { emit({ type: 'hello', phase: 'init', version: 1 }); }\n  onTestRunStart(modules) { try { for (const m of modules || []) { this.startedModules.push(m); if (m && m.id != null) this.modulesById.set(String(m.id), m); } } catch {} }\n  onTestModuleStart(m) { try { if (m && m.id != null && !this.modulesById.has(String(m.id))) { this.modulesById.set(String(m.id), m); this.startedModules.push(m); } } catch {} }\n  onTestCaseResult(testCase) { try { if (testCase && testCase.id != null) this.cases.set(String(testCase.id), testCase); } catch {} }\n  emitCase(testCase, final) { try { const key = String(testCase.id); if (this.emitted.has(key)) return; const task = testCase.task || testCase; const status = statusOf(task); if (!status && !final) return; const r = task.result || {}; const errors = Array.isArray(r.errors) ? r.errors : []; emit({ type: 'test', phase: 'call', file: String(relModule(testCase, this.modulesById)), suite: suiteOf(testCase), name: String(testCase.name ?? ''), status: status || 'pending', duration_ms: typeof r.duration === 'number' ? r.duration : null, failure_messages: errors.map((e) => String(e?.stack || e?.message || e)) }); this.emitted.add(key); } catch {} }\n  flushModule(moduleId) { for (const tc of this.cases.values()) { if (String(tc.module?.id) === String(moduleId)) this.emitCase(tc, false); } }\n  onTestModuleEnd(m) { try { if (m && m.id != null) this.flushModule(m.id); } catch {} }\n  collectionErrors(modules) { try { const seen = new Set(); for (const tc of this.cases.values()) { if (tc.module?.id != null) seen.add(String(tc.module.id)); } const all = modules && modules.length ? modules : this.startedModules; for (const m of all || []) { try { if (m && m.id != null) this.modulesById.set(String(m.id), m); if (m && m.id != null && seen.has(String(m.id))) continue; const taskResult = m?.task?.result || m?.result || {}; const errs = Array.isArray(taskResult.errors) ? taskResult.errors : []; if (errs.length > 0 || taskResult.state === 'fail') { emit({ type: 'collection_error', phase: 'collection', file: String(m.relativeModuleId || m.filepath || m.id || ''), message: errs.map((e) => String(e?.stack || e?.message || e)).join('\\n') || 'suite failed before any test ran' }); } } catch {} } } catch {} }\n  onTestRunEnd(modules) { try { for (const tc of this.cases.values()) this.emitCase(tc, true); this.collectionErrors(modules); this.flushedRunEnd = true; } catch {} }\n  onFinished(files) { try { if (this.cases.size > 0 || this.flushedRunEnd) return; const walk = (tasks, file, suite) => { for (const t of tasks || []) { if (t.type === 'test') { const r = t.result || {}; const errors = Array.isArray(r.errors) ? r.errors : []; emit({ type: 'test', phase: 'call', file: String(file), suite: [...suite], name: String(t.name ?? ''), status: statusOf(t) || 'pending', duration_ms: typeof r.duration === 'number' ? r.duration : null, failure_messages: errors.map((e) => String(e?.stack || e?.message || e)) }); } else if (t.tasks) { walk(t.tasks, file, [...suite, String(t.name ?? '')]); } } }; for (const f of files || []) { walk(f.tasks, f.filepath || f.name || '', []); } this.flushedRunEnd = true; } catch {} }\n}\n"
+
+pub const JEST_REPORTER_SRC: str = "const fs = require('node:fs');\nconst path = require('node:path');\nconst OUT = process.env.FASTTEST_PLUGIN_JSONL || path.join(__dirname, 'fasttest-plugin.jsonl');\nfunction emit(rec) { try { rec.plugin = rec.plugin || 'fasttest-jest-reporter'; fs.appendFileSync(OUT, JSON.stringify(rec) + '\\n'); } catch {} }\nclass FasttestJestReporter {\n  constructor() { emit({ type: 'hello', phase: 'init', version: 1 }); }\n  onRunStart() {}\n  onTestStart() {}\n  onTestResult(_test, testResult) { try { if (!testResult) return; const assertions = Array.isArray(testResult.testResults) ? testResult.testResults : []; if (assertions.length === 0 && testResult.status === 'failed') { emit({ type: 'collection_error', phase: 'collection', file: String(testResult.testFilePath || ''), message: String(testResult.failureMessage || 'suite failed before any test ran') }); return; } for (const a of assertions) { emit({ type: 'test', phase: 'call', file: String(testResult.testFilePath || ''), suite: Array.isArray(a.ancestorTitles) ? a.ancestorTitles.map(String) : [], name: String(a.title ?? ''), status: String(a.status || 'pending'), duration_ms: typeof a.duration === 'number' ? a.duration : null, failure_messages: Array.isArray(a.failureMessages) ? a.failureMessages.map(String) : [] }); } } catch {} }\n  onRunComplete() {}\n}\nmodule.exports = FasttestJestReporter;\n"
+
+/// Materialized plugin locations for one run.
+pub struct PluginFiles {
+    pub pytest_dir: str
+    pub pytest_module: str
+    pub vitest_reporter: str
+    pub jest_reporter: str
+    pub jsonl: str
+}
+
+/// Frameworks with a P5 reporter plugin.
+pub fn supported(framework: fasttest_core.model.Framework) -> bool {
+    match framework {
+        .Pytest => true
+        .Vitest => true
+        .Jest => true
+        _ => false
+    }
+}
+
+fn file_stem_and_ext(path: str) -> (str, str) {
+    let base = fasttest.select.basename(path)
+    let dot_idx = 0u64
+    let found = false
+    let b = std.bytes.of_str(base)
+    for i in 0u64..b.len() {
+        if b[i] == 46u8 { // '.'
+            dot_idx = i
+            found = true
+        }
+    }
+    if !found || dot_idx == 0u64 {
+        (base, "")
+    } else {
+        let stem = fasttest_core.adapters.sub_str(base, 0u64, dot_idx)
+        let ext = fasttest_core.adapters.sub_str(base, dot_idx + 1u64, base.len())
+        (stem, ext)
+    }
+}
+
+fn write_plugin_file(dir: str, name: str, content: str) -> Result<(), str> needs { fasttest_exec.ExecFfi } {
+    let p = fasttest.adapters.join_path(dir, name)
+    let data = std.bytes.of_str(content)
+    if fasttest_exec.write_file_bytes(p, data.view_of()) < 0i64 {
+        .Err("writing plugin $name failed")
+    } else {
+        .Ok(())
+    }
+}
+
+/// Write stock plugin sources into `<run_dir>/plugins/` and resolve custom `--plugin=<path>`.
+pub fn prepare(run_dir: str, custom: Option<str>) -> Result<PluginFiles, str> needs { fasttest_exec.ExecFfi } {
+    let stock_dir = fasttest.adapters.join_path(run_dir, "plugins")
+    let sb = std.bytes.of_str(stock_dir)
+    if fasttest_exec.ExecFfi.ft_exec_mkdir_all(sb.view_of()) < 0i64 {
+        return .Err("plugin dir $stock_dir create failed")
+    }
+    match write_plugin_file(stock_dir, PYTEST_FILE_NAME, PYTEST_PLUGIN_SRC) {
+        .Ok(()) => {}
+        .Err(e) => return .Err(e)
+    }
+    match write_plugin_file(stock_dir, VITEST_REPORTER_NAME, VITEST_REPORTER_SRC) {
+        .Ok(()) => {}
+        .Err(e) => return .Err(e)
+    }
+    match write_plugin_file(stock_dir, JEST_REPORTER_NAME, JEST_REPORTER_SRC) {
+        .Ok(()) => {}
+        .Err(e) => return .Err(e)
+    }
+    let files = PluginFiles {
+        pytest_dir: stock_dir.clone(),
+        pytest_module: PYTEST_MODULE,
+        vitest_reporter: fasttest.adapters.join_path(stock_dir, VITEST_REPORTER_NAME),
+        jest_reporter: fasttest.adapters.join_path(stock_dir, JEST_REPORTER_NAME),
+        jsonl: fasttest.adapters.join_path(run_dir, PLUGIN_JSONL_NAME),
+    }
+    match custom {
+        .Some(path) => {
+            let pair = file_stem_and_ext(path)
+            let stem = pair.0
+            let ext = pair.1
+            if fasttest.select.fs_is_dir(path) {
+                files.pytest_dir = path.clone()
+                let vitest = fasttest.adapters.join_path(path, VITEST_REPORTER_NAME)
+                if fasttest.select.fs_is_file(vitest) {
+                    files.vitest_reporter = vitest
+                }
+                let jest = fasttest.adapters.join_path(path, JEST_REPORTER_NAME)
+                if fasttest.select.fs_is_file(jest) {
+                    files.jest_reporter = jest
+                }
+            } else if ext == "py" {
+                let p = fasttest.adapters.parent_path(path)
+                if !p.is_empty() {
+                    files.pytest_dir = p
+                }
+                if !stem.is_empty() {
+                    files.pytest_module = stem
+                }
+            } else if ext == "mjs" || ext == "js" {
+                files.vitest_reporter = path.clone()
+            } else if ext == "cjs" {
+                files.jest_reporter = path.clone()
+            } else if !fasttest.select.fs_is_file(path) {
+                let p = fasttest.adapters.parent_path(path)
+                if !p.is_empty() {
+                    files.pytest_dir = p
+                } else {
+                    files.pytest_dir = path.clone()
+                }
+                files.vitest_reporter = path.clone()
+                files.jest_reporter = path.clone()
+            }
+        }
+        .None => {}
+    }
+    .Ok(files)
+}
+
+fn env_get(spec: fasttest_exec.CommandSpec, key: str) -> Option<str> {
+    for kv in spec.env.set {
+        if kv.0 == key {
+            return .Some(kv.1.clone())
+        }
+    }
+    .None
+}
+
+fn env_set(move spec: fasttest_exec.CommandSpec, key: str, value: str) -> fasttest_exec.CommandSpec {
+    let out: Vec<(str, str)> = []
+    let updated = false
+    for kv in spec.env.set {
+        if kv.0 == key {
+            out.push((key.clone(), value.clone()))
+            updated = true
+        } else {
+            out.push(kv.clone())
+        }
+    }
+    if !updated {
+        out.push((key.clone(), value.clone()))
+    }
+    spec.env.set = out
+    spec
+}
+
+fn path_list_contains(list: str, target: str) -> bool {
+    let b = std.bytes.of_str(list)
+    let start = 0u64
+    let n = b.len()
+    for i in 0u64..=n {
+        if i == n || b[i] == 58u8 { // ':'
+            let part = fasttest_core.adapters.sub_str(list, start, i)
+            if part == target {
+                return true
+            }
+            start = i + 1u64
+        }
+    }
+    false
+}
+
+/// Append `dir` to PYTHONPATH (never prepend: repo modules win, VAL-PLUGIN-004).
+fn append_pythonpath(
+    move spec: fasttest_exec.CommandSpec,
+    dir: str,
+) -> fasttest_exec.CommandSpec needs { fasttest_exec.ExecFfi } {
+    let existing = match env_get(spec, "PYTHONPATH") {
+        .Some(v) => v
+        .None => fasttest_exec.getenv_str("PYTHONPATH") ?? ""
+    }
+    let joined = if existing.is_empty() {
+        dir.clone()
+    } else if path_list_contains(existing, dir) {
+        existing
+    } else {
+        "$existing:$dir"
+    }
+    env_set(move spec, "PYTHONPATH", joined)
+}
+
+fn has_module_opt(existing: str, module: str) -> bool {
+    let needle = "-p $module"
+    let needle_eq = "-p$module"
+    if existing.contains(needle) || existing.contains(needle_eq) {
+        return true
+    }
+    let b = std.bytes.of_str(existing)
+    let start = 0u64
+    let n = b.len()
+    for i in 0u64..=n {
+        let is_ws = i == n || b[i] == 32u8 || b[i] == 9u8 || b[i] == 10u8
+        if is_ws {
+            if i > start {
+                let tok = fasttest_core.adapters.sub_str(existing, start, i)
+                if tok == module {
+                    return true
+                }
+            }
+            start = i + 1u64
+        }
+    }
+    false
+}
+
+fn append_pytest_addopts(
+    move spec: fasttest_exec.CommandSpec,
+    module: str,
+) -> fasttest_exec.CommandSpec needs { fasttest_exec.ExecFfi } {
+    let existing = match env_get(spec, "PYTEST_ADDOPTS") {
+        .Some(v) => v
+        .None => fasttest_exec.getenv_str("PYTEST_ADDOPTS") ?? ""
+    }
+    if has_module_opt(existing, module) {
+        return env_set(move spec, "PYTEST_ADDOPTS", existing)
+    }
+    let trimmed = existing.trim()
+    let joined = if trimmed.is_empty() {
+        "-p $module"
+    } else {
+        "$trimmed -p $module"
+    }
+    env_set(move spec, "PYTEST_ADDOPTS", joined)
+}
+
+fn python_flag_bundle_has_ie(token: str) -> bool {
+    let rest = match fasttest.adapters.strip_prefix_str(token, "-") {
+        .Some(r) => r
+        .None => return false
+    }
+    if rest.is_empty() || rest.starts_with("-") {
+        return false
+    }
+    let b = std.bytes.of_str(rest)
+    let has_ie = false
+    for i in 0u64..b.len() {
+        let c = b[i]
+        let allowed = c == 73u8 || c == 69u8 || c == 115u8 || c == 83u8 || c == 66u8 || c == 117u8
+        if !allowed {
+            return false
+        }
+        if c == 73u8 || c == 69u8 {
+            has_ie = true
+        }
+    }
+    has_ie
+}
+
+/// Env/argv guards (ADR-017): skip pytest plugin under PYTHONSAFEPATH, `-I`, or `-E`.
+pub fn pytest_guards_block(prefix: [str], user_args: [str]) -> bool needs { fasttest_exec.ExecFfi } {
+    match fasttest_exec.getenv_str("PYTHONSAFEPATH") {
+        .Some(v) => if !v.is_empty() { return true }
+        .None => {}
+    }
+    for tok in prefix {
+        if tok == "--isolated" || python_flag_bundle_has_ie(tok) {
+            return true
+        }
+    }
+    for a in user_args {
+        if a == "-I" || a == "-E" || a == "--isolated" {
+            return true
+        }
+    }
+    false
+}
+
+/// Apply plugin wiring to a planned CommandSpec: env for pytest, reporter argv for vitest/jest,
+/// JSONL artifact, and `FASTTEST_PLUGIN_JSONL`.
+pub fn apply(
+    move spec: fasttest_exec.CommandSpec,
+    framework: fasttest_core.model.Framework,
+    files: PluginFiles,
+) -> fasttest_exec.CommandSpec needs { fasttest_exec.ExecFfi } {
+    spec = env_set(move spec, "FASTTEST_PLUGIN_JSONL", files.jsonl)
+    match framework {
+        .Pytest => {
+            spec = append_pythonpath(move spec, files.pytest_dir)
+            spec = append_pytest_addopts(move spec, files.pytest_module)
+        }
+        .Vitest => {
+            let arg = "--reporter=${files.vitest_reporter}"
+            if !fasttest.adapters.str_in(spec.argv.view_of(), arg) {
+                spec.argv.push(arg)
+            }
+        }
+        .Jest => {
+            let arg = "--reporters=${files.jest_reporter}"
+            if !fasttest.adapters.str_in(spec.argv.view_of(), arg) {
+                spec.argv.push(arg)
+            }
+        }
+        _ => {}
+    }
+    spec.artifacts.push(fasttest_exec.ArtifactSpec {
+        source: files.jsonl.clone(),
+        name: PLUGIN_JSONL_NAME,
+    })
+    spec
+}
+
+/// Import/load-failure signature in raw streams.
+pub fn failure_signature(
+    framework: fasttest_core.model.Framework,
+    files: PluginFiles,
+    raw_text: str,
+) -> bool {
+    match framework {
+        .Pytest => raw_text.contains(files.pytest_module)
+        .Vitest => {
+            let base = fasttest.select.basename(files.vitest_reporter)
+            raw_text.contains(files.vitest_reporter)
+                || raw_text.contains(VITEST_REPORTER_NAME)
+                || (!base.is_empty() && raw_text.contains(base))
+        }
+        .Jest => {
+            let base = fasttest.select.basename(files.jest_reporter)
+            raw_text.contains("adding the reporter")
+                || raw_text.contains(files.jest_reporter)
+                || (!base.is_empty() && raw_text.contains(base))
+        }
+        _ => false
+    }
+}
+
+/// Remove first-attempt outputs before retry-without-plugin executes in the same run dir.
+pub fn clean_run_outputs(run_dir: str) -> () needs { fasttest_exec.ExecFfi } {
+    let names: [str] = [
+        "stdout",
+        "stderr",
+        "junit.xml",
+        "vitest.json",
+        "jest.json",
+        PLUGIN_JSONL_NAME,
+    ]
+    for name in names {
+        fasttest.select.fs_remove_file(fasttest.adapters.join_path(run_dir, name))
+    }
+    let artifacts = fasttest.adapters.join_path(run_dir, "artifacts")
+    let ab = std.bytes.of_str(artifacts)
+    let _ = fasttest_exec.ExecFfi.ft_exec_remove_all(ab.view_of())
+    let _ = fasttest_exec.ExecFfi.ft_exec_mkdir_all(ab.view_of())
+}
+
+/// Read up to `limit` bytes from the head+tail of a raw stream file (lossy).
+pub fn raw_head_tail(path: str, limit: u64) -> str needs { fasttest_exec.ExecFfi } {
+    let len = fasttest_exec.file_len_u64(path)
+    if len == 0u64 {
+        return ""
+    }
+    if len <= limit {
+        return fasttest_exec.read_file_str(path, limit) ?? ""
+    }
+    let half = limit / 2u64
+    let pb = std.bytes.of_str(path)
+    let head_buf: Vec<u8> = []
+    std.Vec.resize_u8(mut head_buf, half, 0u8)
+    let hn = fasttest_exec.ExecFfi.ft_exec_read_file_at(pb.view_of(), 0i64, mut head_buf.slice_mut(0u64, half))
+    let tail_buf: Vec<u8> = []
+    std.Vec.resize_u8(mut tail_buf, half, 0u8)
+    let tn = fasttest_exec.ExecFfi.ft_exec_read_file_at(pb.view_of(), (len - half).to_i64(), mut tail_buf.slice_mut(0u64, half))
+    let head_s = if hn > 0i64 {
+        head_buf.truncate(hn.to_u64())
+        try { std.text.from_utf8(head_buf)? } catch { std.Malformed { .. } => "" }
+    } else {
+        ""
+    }
+    let tail_s = if tn > 0i64 {
+        tail_buf.truncate(tn.to_u64())
+        try { std.text.from_utf8(tail_buf)? } catch { std.Malformed { .. } => "" }
+    } else {
+        ""
+    }
+    "$head_s$tail_s"
+}

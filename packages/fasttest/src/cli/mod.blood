@@ -1,6 +1,604 @@
 namespace fasttest.cli
 
+// CLI front end: parses flags, resolves root/config/runner, dispatches
+// all 18 commands + shorthand runner + `__supervise`, and renders JSON
+// envelopes or text with exact ADR-008 exit codes. All execution and
+// queries go through `fasttest.service`.
+
+pub const VERSION: str = "0.1.0"
+
+fn write_stdout_bytes(bytes: [u8]) needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(bytes)?
+    } catch {
+        _ => {}
+    }
+}
+
+fn print_stdout(s: str) needs { std.sys.Stdio } {
+    let line = "$s\n"
+    let b = std.bytes.of_str(line)
+    write_stdout_bytes(b.view_of())
+}
+
+fn print_stderr(s: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(s)
+}
+
+fn json_str(s: str) -> str {
+    std.json.encode(s)
+}
+
+/// Legacy helper returning `(exit_code, output)` for callers/tests.
 pub fn dispatch(args: Vec<str>) -> (u8, str) {
     let _ = args
-    (0u8, fasttest.service.main_help_text())
+    (0u8, main_help())
+}
+
+/// Print a CONTRACTS §2 error envelope (JSON) or text line; returns exit code.
+fn print_error(command: str, json: bool, quiet: bool, err: fasttest.service.ServiceError) -> u8 needs { std.sys.Stdio } {
+    let code = fasttest.service.ServiceError.code_of(err)
+    let exit = fasttest.service.ServiceError.exit_of(err)
+    if json {
+        print_stdout(fasttest.service.render_error_envelope(command, err))
+    } else if !quiet {
+        let msg = fasttest.service.ServiceError.message_of(err)
+        let hint = fasttest.service.ServiceError.hint_of(err)
+        print_stderr("error[$code]: $msg")
+        if !hint.is_empty() {
+            print_stderr("hint: $hint")
+        }
+    }
+    exit
+}
+
+fn print_read_result(command: str, parsed: Parsed, result: fasttest.service.ReadResult) needs { std.sys.Stdio } {
+    if command == "export" {
+        match result.payload_bytes {
+            .Some(bytes) => write_stdout_bytes(bytes.view_of())
+            .None => {}
+        }
+        return
+    }
+    if parsed.json {
+        print_stdout(fasttest.service.render_read_envelope(command, result))
+        return
+    }
+    if parsed.quiet {
+        return
+    }
+    if command == "raw" {
+        match result.payload_bytes {
+            .Some(bytes) => write_stdout_bytes(bytes.view_of())
+            .None => {}
+        }
+        return
+    }
+    print_stdout(fasttest.service.render_read_text(command, result))
+}
+
+fn emit_outcome(
+    command: str,
+    parsed: Parsed,
+    outcome: fasttest.service.RunOutcome,
+    root: str,
+    cfg: fasttest.config.Config,
+    secrets: [str],
+) -> u8 needs { std.sys.Stdio, fasttest.service.ServiceHost } {
+    let code = outcome.status.exit_code()
+    let dir_opt: Option<str> = try {
+        .Some(fasttest.service.read.resolve_dir(root, parsed.state_dir)?)
+    } catch {
+        _ => .None
+    }
+    let merged_secrets: Vec<str> = match dir_opt {
+        .Some(d) => fasttest.service.read.secrets_for_run(d, outcome.run_id, secrets)
+        .None => {
+            let out: Vec<str> = []
+            for s in secrets { out.push(s.clone()) }
+            out
+        }
+    }
+    let patterns: Vec<str> = match dir_opt {
+        .Some(d) => fasttest.service.read.patterns_for_run(d, outcome.run_id, cfg)
+        .None => cfg.redact_extra_patterns.clone()
+    }
+    if parsed.json {
+        print_stdout(fasttest.service.render_json(
+            outcome,
+            root,
+            cfg.summary_max_bytes,
+            command,
+            merged_secrets.view_of(),
+            patterns.view_of(),
+        ))
+    } else if !parsed.quiet {
+        let text = fasttest.service.render_run_text_for(
+            command,
+            outcome,
+            .Some(root.clone()),
+            cfg.summary_max_bytes,
+            .Cli,
+            merged_secrets.view_of(),
+            patterns.view_of(),
+        )
+        if !text.is_empty() {
+            print_stdout(text)
+        }
+    }
+    code
+}
+
+fn clone_strs(xs: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in xs {
+        out.push(x.clone())
+    }
+    out
+}
+
+fn slice_from(xs: [str], start: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    if start >= xs.len {
+        return out
+    }
+    for i in start..xs.len {
+        out.push(xs[i].clone())
+    }
+    out
+}
+
+fn build_run_request(
+    parsed: Parsed,
+    root: str,
+    cfg: fasttest.config.Config,
+) -> Result<fasttest.service.RunRequest, fasttest.service.ServiceError> needs { fasttest.service.ServiceHost } {
+    let command = parsed.command
+    let is_verify = command == "verify"
+
+    let fw: fasttest_core.model.Framework = .Pytest
+    let detection = fasttest.adapters.Detection {
+        kind: .Exact,
+        framework: .Pytest,
+        invocation: .Test,
+        subcommand: "",
+        args_from: 0u64,
+        prefix: [],
+    }
+    let user_args: Vec<str> = []
+    let scope = fasttest_core.model.Scope.full_plain()
+    let scope_key: Option<str> = .None
+
+    if command == "wrap" {
+        fw = .Generic
+        let prefix: Vec<str> = if !parsed.runner_args.is_empty() {
+            [parsed.runner_args[0u64].clone()]
+        } else {
+            []
+        }
+        detection = fasttest.adapters.Detection {
+            kind: .Exact,
+            framework: .Generic,
+            invocation: .Build,
+            subcommand: "wrap",
+            args_from: 1u64,
+            prefix,
+        }
+        user_args = parsed.runner_args.clone()
+        scope = .Wrap
+    } else if parsed.suite is .Some(suite_name) {
+        let suite_argv = try {
+            cfg.suites.get(suite_name)?.clone()
+        } catch {
+            _ => return .Err(fasttest.service.ServiceError.usage(
+                "suite_not_found",
+                "suite \"$suite_name\" is not defined in fasttest.toml",
+                "define [suites.<name>] argv in fasttest.toml, or pass --runner",
+            ))
+        }
+        let det = match fasttest.service.detect_any_suite(suite_argv.view_of(), root) {
+            .Some(d) => d
+            .None => return .Err(fasttest.service.ServiceError.usage(
+                "suite_not_found",
+                "suite \"$suite_name\" has an empty argv",
+                "define [suites.<name>] argv in fasttest.toml",
+            ))
+        }
+        fw = det.framework
+        user_args = slice_from(suite_argv.view_of(), det.args_from)
+        detection = det
+        scope = if fw == .Generic { .Wrap } else { fasttest_core.model.Scope.full_plain() }
+        scope_key = .Some("suite:$suite_name")
+    } else {
+        fw = match parsed.runner {
+            .Some(name) => {
+                if name == "generic" {
+                    return .Err(fasttest.service.ServiceError.usage(
+                        "usage",
+                        "generic is CLI-only via `fasttest wrap -- <argv...>`",
+                        "use fasttest wrap for ad-hoc commands",
+                    ))
+                }
+                match fasttest.service.framework_of_runner(name) {
+                    .Some(f) => f
+                    .None => return .Err(fasttest.service.ServiceError.usage(
+                        "runner_not_detected",
+                        "runner \"$name\" is not a registered runner (cargo|nextest|igl|pytest|vitest|jest|go|tsc|eslint|ruff|clippy|maven|gradle|dotnet|playwright)",
+                        "pass a registered --runner name",
+                    ))
+                }
+            }
+            .None => match fasttest.service.infer_framework_from_args(parsed.runner_args.view_of()) {
+                .Some(f) => f
+                .None => try {
+                    fasttest.service.detect_framework_from_root(root, cfg)?
+                } catch {
+                    e => return .Err(e)
+                }
+            }
+        }
+        let (det, args) = fasttest.service.build_detection(fw, parsed.runner_args.view_of())
+        detection = det
+        user_args = args
+        scope = if parsed.affected || parsed.select.is_some() {
+            .Affected { reasons: [], tier: .None, selected: [] }
+        } else if parsed.strategy.is_some() {
+            fasttest_core.model.Scope.full_plain()
+        } else if fasttest.service.user_filtered(fw, user_args.view_of()) {
+            .Filtered
+        } else {
+            fasttest_core.model.Scope.full_plain()
+        }
+    }
+
+    let merged_args: Vec<str> = []
+    if command != "wrap" && parsed.suite.is_none() {
+        let fw_key = fasttest.service.runner_name_of(fw)
+        let extra_opt: Option<Vec<str>> = try {
+            .Some(cfg.runner_args.get(fw_key)?.clone())
+        } catch {
+            _ => .None
+        }
+        if extra_opt is .Some(extra) {
+            for a in extra {
+                merged_args.push(a.clone())
+            }
+        }
+    }
+    for a in user_args {
+        merged_args.push(a.clone())
+    }
+
+    let req = fasttest.service.RunRequest.new(fw, detection, root)
+    req.state_dir = parsed.state_dir.clone()
+    req.user_args = merged_args
+    req.timeout_ms = cfg.timeout_ms
+    req.max_raw_bytes = cfg.max_raw_bytes
+    req.verify = is_verify
+    req.kind = command.clone()
+    req.scope = scope
+    req.scope_key = scope_key
+    req.allow_unverified = parsed.allow_unverified
+    req.flaky_pass = cfg.flaky_pass
+    req.allow_empty = parsed.allow_empty
+    req.no_cache = parsed.no_cache
+    req.no_doctests = parsed.no_doctests
+    req.idle_timeout_ms = parsed.idle_timeout_ms
+    req.sweep_orphans = cfg.sweep_orphans
+    req.isolate_cgroup = parsed.isolate_cgroup
+    req.plugin_requested = parsed.plugin || cfg.plugin.is_some()
+    let raw_plugin: Option<str> = match parsed.plugin_path {
+        .Some(p) => .Some(p.clone())
+        .None => cfg.plugin.clone()
+    }
+    req.plugin_path = match raw_plugin {
+        .Some(p) => if !p.is_empty() && p != "-" { .Some(p) } else { .None }
+        .None => .None
+    }
+    req.grace_ms = cfg.grace_ms
+    req.sidecar = cfg.sidecar.clone()
+    req.redact_patterns = cfg.redact_extra_patterns.clone()
+    req.base_ref = parsed.base.clone()
+    req.affected = parsed.affected && command == "run"
+    req.select_coverage = parsed.select.is_some() && command == "run"
+    req.strategy_failed_first = parsed.strategy.is_some() && command == "run"
+    fasttest.service.set_select_cfg(mut req, cfg.always_full_globs, cfg.max_changed_ratio)
+    req.extra_env = cfg.redact_env_allowlist.clone()
+
+    if req.scope.kind() == .Full
+        && parsed.suite.is_none()
+        && command != "wrap"
+        && fasttest.service.user_filtered(req.framework, req.user_args.view_of())
+        && !(parsed.affected || parsed.strategy.is_some() || parsed.select.is_some())
+    {
+        req.scope = .Filtered
+    }
+    .Ok(req)
+}
+
+fn render_explain_json(
+    command: str,
+    req: fasttest.service.RunRequest,
+    explained: fasttest.service.Explained,
+    cfg: fasttest.config.Config,
+    secrets: [str],
+    has_strategy: bool,
+) -> str {
+    let patterns = cfg.redact_extra_patterns.view_of()
+    let argv_json = "["
+    for i in 0u64..explained.argv.len() {
+        if i > 0u64 { argv_json = "$argv_json," }
+        let safe = fasttest.service.redact_and_sanitize(explained.argv[i], secrets, patterns)
+        argv_json = "$argv_json${json_str(safe)}"
+    }
+    argv_json = "$argv_json]"
+
+    let env_json = "["
+    for i in 0u64..explained.env.len() {
+        if i > 0u64 { env_json = "$env_json," }
+        let k = explained.env[i].0
+        let v = fasttest.service.redact_and_sanitize(explained.env[i].1, secrets, patterns)
+        env_json = "$env_json[${json_str(k)},${json_str(v)}]"
+    }
+    env_json = "$env_json]"
+
+    let art_json = "["
+    for i in 0u64..explained.artifacts.len() {
+        if i > 0u64 { art_json = "$art_json," }
+        art_json = "$art_json[${json_str(explained.artifacts[i].0)},${json_str(explained.artifacts[i].1)}]"
+    }
+    art_json = "$art_json]"
+
+    let sel_args_json = "["
+    for i in 0u64..explained.selector_args.len() {
+        if i > 0u64 { sel_args_json = "$sel_args_json," }
+        sel_args_json = "$sel_args_json${json_str(explained.selector_args[i])}"
+    }
+    sel_args_json = "$sel_args_json]"
+
+    let det_s = match explained.detection_kind { .Exact => "exact", .Wrapper => "wrapper" }
+    let fw_s = fasttest_core.model.Framework.as_str(explained.framework)
+    let sk_s = fasttest_core.model.ScopeKind.as_str(explained.scope_kind)
+    let req_sk_s = fasttest_core.model.ScopeKind.as_str(req.scope_kind())
+    let idle_json = match explained.idle_timeout_s { .Some(s) => "$s", .None => "null" }
+    let rank_hint_json = match cfg.sidecar { .Some(p) => json_str(p), .None => "null" }
+    let sel_scope_json = match explained.selection_scope_json { .Some(s) => s, .None => "null" }
+    let strat_field = if has_strategy {
+        ",\"strategy\":{\"phases\":[\"rerun\",\"affected\",\"full\"],\"final_scope\":\"full\"}"
+    } else {
+        ""
+    }
+    "{\"schema_version\":${fasttest_core.SCHEMA_VERSION},\"command\":${json_str(command)},\"run_id\":null,\"status\":{\"phase\":\"done\",\"scope\":{\"kind\":${json_str(req_sk_s)}},\"verified\":false,\"exit_code\":0},\"data\":{\"explains\":true,\"framework\":${json_str(fw_s)},\"detection\":${json_str(det_s)},\"tier\":${explained.tier},\"scope_kind\":${json_str(sk_s)},\"timeout_s\":${explained.timeout_s},\"idle_timeout_s\":$idle_json,\"max_raw_bytes\":${explained.max_raw_bytes},\"summary_max_bytes\":${cfg.summary_max_bytes},\"argv\":$argv_json,\"rank_hint\":$rank_hint_json,\"selector_args\":$sel_args_json,\"selection_scope\":$sel_scope_json,\"env\":$env_json,\"artifacts\":$art_json$strat_field},\"warnings\":[],\"next\":[]}"
+}
+
+fn dispatch_run_family(
+    parsed: Parsed,
+    root: str,
+    cfg: fasttest.config.Config,
+    secrets: [str],
+) -> Result<u8, fasttest.service.ServiceError> needs { std.sys.Stdio, std.sys.Env, fasttest.service.ServiceHost } {
+    let req = match build_run_request(parsed, root, cfg) {
+        .Ok(r) => r
+        .Err(e) => return .Err(e)
+    }
+    if parsed.explain {
+        if parsed.json {
+            let explained = try {
+                fasttest.service.explain_plan(req)?
+            } catch {
+                e => return .Err(e)
+            }
+            print_stdout(render_explain_json(
+                parsed.command,
+                req,
+                explained,
+                cfg,
+                secrets,
+                parsed.strategy.is_some(),
+            ))
+        } else if !parsed.quiet {
+            let text = try {
+                fasttest.service.explain(req)?
+            } catch {
+                e => return .Err(e)
+            }
+            print_stdout(text.trim_end())
+        }
+        return .Ok(0u8)
+    }
+    let outcome = try {
+        fasttest.service.run(req)?
+    } catch {
+        e => return .Err(e)
+    }
+    .Ok(emit_outcome(parsed.command, parsed, outcome, root, cfg, secrets))
+}
+
+fn dispatch_rerun(
+    parsed: Parsed,
+    root: str,
+    cfg: fasttest.config.Config,
+    secrets: [str],
+) -> Result<u8, fasttest.service.ServiceError> needs { std.sys.Stdio, std.sys.Env, fasttest.service.ServiceHost } {
+    let reference = if !parsed.positionals.is_empty() {
+        parsed.positionals[0u64].clone()
+    } else {
+        "last"
+    }
+    let req = fasttest.service.RerunRequest {
+        root: root.clone(),
+        state_dir: parsed.state_dir.clone(),
+        reference,
+        timeout_ms: cfg.timeout_ms,
+        max_raw_bytes: cfg.max_raw_bytes,
+        grace_ms: cfg.grace_ms,
+        allow_unverified: parsed.allow_unverified,
+        flaky_pass: cfg.flaky_pass,
+        idle_timeout_ms: .None,
+        sweep_orphans: cfg.sweep_orphans,
+        redact_patterns: cfg.redact_extra_patterns.clone(),
+        extra_env: cfg.redact_env_allowlist.clone(),
+        predetermined_run_id: .None,
+    }
+    let outcome = try {
+        fasttest.service.read.rerun(req)?
+    } catch {
+        e => return .Err(e)
+    }
+    .Ok(emit_outcome("rerun", parsed, outcome, root, cfg, secrets))
+}
+
+fn dispatch_read(
+    parsed: Parsed,
+    root: str,
+    cfg: fasttest.config.Config,
+    secrets: [str],
+) -> Result<u8, fasttest.service.ServiceError> needs { std.sys.Stdio, fasttest.service.ServiceHost } {
+    let state = parsed.state_dir.clone()
+    let command = parsed.command
+    let first_pos_opt: Option<str> = if !parsed.positionals.is_empty() {
+        .Some(parsed.positionals[0u64].clone())
+    } else {
+        .None
+    }
+    let first_pos = match first_pos_opt { .Some(s) => s, .None => "" }
+    let result = try {
+        match command {
+            "failures" => fasttest.service.read.failures(root, state, first_pos_opt, parsed.page ?? 1u64, cfg, secrets)?
+            "detail" => fasttest.service.read.detail(root, state, first_pos, parsed.offset ?? 0u64, parsed.limit ?? 50u64, cfg, secrets)?
+            "raw" => fasttest.service.read.raw(root, state, first_pos, parsed.stream ?? "", parsed.offset ?? 0u64, parsed.len, parsed.unredacted, cfg, secrets)?
+            "status" => fasttest.service.read.status(root, state, parsed.runner, parsed.suite, cfg)?
+            "history" => fasttest.service.read.history(root, state, parsed.test_id, parsed.group, parsed.limit ?? 50u64, cfg, secrets)?
+            "flaky" => fasttest.service.read.flaky(root, state, cfg, secrets)?
+            "plan" => fasttest.service.read.plan(root, state, parsed.runner, parsed.base, parsed.select.is_some(), cfg)?
+            "trust" => fasttest.service.read.trust(root, state, parsed.revoke)?
+            "cancel" => fasttest.service.read.cancel(root, state, first_pos)?
+            "gc" => fasttest.service.read.gc(root, state, cfg)?
+            "reindex" => fasttest.service.read.reindex(root, state)?
+            "doctor" => fasttest.service.read.doctor(root, state)?
+            "export" => fasttest.service.read.export_jsonl(root, state, first_pos_opt, cfg, secrets)?
+            _ => return .Err(fasttest.service.ServiceError.usage(
+                "usage",
+                "unknown command \"$command\"",
+                "run `fasttest --help` for the command list",
+            ))
+        }
+    } catch {
+        e => return .Err(e)
+    }
+    let exit = result.exit_code
+    if command == "export" {
+        if parsed.out is .Some(out_path) {
+            let bytes: Vec<u8> = match result.payload_bytes {
+                .Some(b) => b.clone()
+                .None => []
+            }
+            match fasttest.service.write_file_0600(out_path, bytes.view_of()) {
+                .Ok(()) => {}
+                .Err(e) => return .Err(e)
+            }
+            result.payload_bytes = .None
+            print_read_result(command, parsed, result)
+            return .Ok(exit)
+        }
+    }
+    print_read_result(command, parsed, result)
+    .Ok(exit)
+}
+
+/// CLI entry point. Returns the exact ADR-008 process exit code.
+pub fn main_entry(args: [str]) -> u8 needs { std.sys.Env, std.sys.Stdio, fasttest.service.ServiceHost } {
+    // `__supervise <spec.json>`: detached-supervisor re-exec entry (ADR-004).
+    if args.len > 1u64 && args[1u64] == "__supervise" {
+        if args.len <= 2u64 {
+            print_stderr("__supervise needs a spec path")
+            return 2u8
+        }
+        let code = fasttest.service.detached.supervise_main(args[2u64])
+        if code < 0i32 { return 6u8 }
+        return code.to_u8()
+    }
+
+    let parsed = match parse_args(args) {
+        .Help { topic } => {
+            let text = full_help(topic)
+            write_stdout_bytes(std.bytes.of_str(text).view_of())
+            return 0u8
+        }
+        .Version => {
+            print_stdout("fasttest $VERSION")
+            return 0u8
+        }
+        .Ok { parsed: p } => p
+        .Error { error: e } => {
+            let json = false
+            for a in args {
+                if a.contains("--json") {
+                    json = true
+                    break
+                }
+            }
+            let err = fasttest.service.ServiceError.usage("usage", e.message, e.hint)
+            return print_error(e.command, json, false, err)
+        }
+    }
+
+    let command = parsed.command
+    let cwd = fasttest.service.current_dir()
+    if command == "mcp" {
+        let root = match fasttest.service.discover_root(cwd, parsed.root) {
+            .Ok(r) => r
+            .Err(e) => {
+                print_stderr("error[root_not_found]: ${e.message}")
+                return 2u8
+            }
+        }
+        let canonical = fasttest.service.canonicalize_path(root)
+        return fasttest.mcp.serve(canonical, parsed.state_dir)
+    }
+
+    let root = match fasttest.service.discover_root(cwd, parsed.root) {
+        .Ok(r) => r
+        .Err(e) => {
+            let err = fasttest.service.ServiceError.usage(
+                "root_not_found",
+                e.message,
+                "pass --root <dir> or run from the repository",
+            )
+            return print_error(command, parsed.json, parsed.quiet, err)
+        }
+    }
+
+    let cli_overrides = fasttest.config.CliOverrides {
+        timeout_ms: parsed.timeout_ms,
+        summary_max_bytes: parsed.summary_max_bytes,
+        max_raw_bytes: parsed.max_raw_bytes,
+        flaky_pass: parsed.flaky_pass,
+        sweep_orphans: parsed.sweep_orphans,
+        sidecar: parsed.rank_hint.clone(),
+    }
+    let cfg = match fasttest.service.load_config(root, cli_overrides) {
+        .Ok(c) => c
+        .Err(e) => {
+            let err = fasttest.service.ServiceError.usage(
+                e.code,
+                e.message,
+                "fix fasttest.toml or the FASTTEST_* env",
+            )
+            return print_error(command, parsed.json, parsed.quiet, err)
+        }
+    }
+    let secrets = fasttest.service.collect_secrets(cfg)
+    let canonical_root = fasttest.service.canonicalize_path(root)
+    let outcome = match command {
+        "run" => dispatch_run_family(parsed, canonical_root, cfg, secrets.view_of())
+        "verify" => dispatch_run_family(parsed, canonical_root, cfg, secrets.view_of())
+        "wrap" => dispatch_run_family(parsed, canonical_root, cfg, secrets.view_of())
+        "rerun" => dispatch_rerun(parsed, canonical_root, cfg, secrets.view_of())
+        _ => dispatch_read(parsed, canonical_root, cfg, secrets.view_of())
+    }
+    match outcome {
+        .Ok(code) => code
+        .Err(e) => print_error(command, parsed.json, parsed.quiet, e)
+    }
 }

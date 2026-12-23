@@ -54,8 +54,22 @@ priv fn skip_ansi(text: str, i_in: u64) -> u64 {
 
 /// Sanitize one derived string against prompt injection (ADR-022).
 pub fn sanitize(text: str) -> str {
-    let out = std.bytes.Bytes.with_capacity(text.len())
     let n = text.len()
+    // Fast path: pure printable ASCII + \n + \t needs no sanitization or allocation.
+    let needs_work = false
+    let fi: u64 = 0u64
+    while fi < n {
+        let b = text.byte(fi)
+        if (b < 0x20u8 && b != 0x0au8 && b != 0x09u8) || b >= 0x7fu8 {
+            needs_work = true
+            break
+        }
+        fi = fi + 1u64
+    }
+    if !needs_work {
+        return text.clone()
+    }
+    let out = std.bytes.Bytes.with_capacity(n)
     let i: u64 = 0u64
     while i < n {
         let d = std.text.decode_char(text, i)

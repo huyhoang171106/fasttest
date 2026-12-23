@@ -1,0 +1,124 @@
+namespace fasttest.adapters
+
+fn has_package_arg(args: [str]) -> bool {
+    for a in args {
+        if a == "." || a.starts_with("./") || a.starts_with("../") || (a.contains("/") && !a.starts_with("-")) {
+            return true
+        }
+    }
+    false
+}
+
+fn is_valid_go_test_name(name: str) -> bool {
+    if name.is_empty() || name.starts_with("-") || name.contains("//") {
+        return false
+    }
+    let bytes: [u8] = name
+    for i in 0..bytes.len {
+        let b = bytes[i]
+        if !is_ascii_alnum(b) && b != 95u8 && b != 47u8 && b != 45u8 {
+            return false
+        }
+    }
+    true
+}
+
+pub fn go_detect(argv: [str], _m: ManifestSnapshot) -> Option<Detection> {
+    if argv.len == 0u64 {
+        return .None
+    }
+    let prog = program_name(argv[0u64])
+    if prog == "go" && argv.len > 1u64 && argv[1u64] == "test" {
+        return .Some(Detection {
+            kind: .Exact,
+            framework: .GoTest,
+            invocation: .Test,
+            subcommand: "test",
+            args_from: 2u64,
+            prefix: [argv[0u64].clone()],
+        })
+    }
+    .None
+}
+
+pub fn go_plan(
+    d: Detection,
+    req: PlanReq,
+    _run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> {
+    if d.kind == .Wrapper {
+        return .Err(.Message {
+            message: "wrapper invocations are planned by the caller without injection",
+        })
+    }
+    let argv: Vec<str> = ["go", "test"]
+    if !has_flag(req.user_args, "-json") {
+        argv.push("-json")
+    }
+    for a in req.user_args {
+        argv.push(a.clone())
+    }
+    for a in req.selector_args {
+        argv.push(a.clone())
+    }
+    if req.selector_args.is_empty() && !has_package_arg(req.user_args) {
+        argv.push("./...")
+    }
+    .Ok(make_spec(move argv, req))
+}
+
+pub fn go_rerun(
+    base: fasttest_exec.CommandSpec,
+    ids: [fasttest_core.model.TestId],
+    _run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> {
+    if ids.len == 0u64 {
+        return .Err(.Message { message: "no ids to rerun" })
+    }
+    let pkgs: Vec<str> = []
+    let names: Vec<str> = []
+    for id in ids {
+        let pkg = if id.suite.is_empty() { "" } else { id.suite[0u64].clone() }
+        if pkg.is_empty() || pkg.starts_with("-") || pkg.contains("\n") {
+            return .Err(.RejectedId {
+                id: "go rerun needs a stored package import path, got \"$pkg\"",
+            })
+        }
+        if !is_valid_go_test_name(id.name) {
+            return .Err(.RejectedId { id: id.name.clone() })
+        }
+        if !str_in(pkgs, pkg) {
+            pkgs.push(pkg)
+        }
+        let anchored = "^${id.name}$"
+        if !str_in(names, anchored) {
+            names.push(anchored)
+        }
+    }
+    let argv: Vec<str> = ["go", "test", "-json", "-run", std.text.join(names, "|")]
+    for pkg in pkgs {
+        argv.push(pkg.clone())
+    }
+    let s = base.clone()
+    s.argv = move argv
+    s.artifacts = []
+    .Ok(s)
+}
+
+pub fn go_allowed_flags() -> Vec<FlagRule> {
+    [
+        flag("-run", true),
+        flag("-count", true),
+        flag("-v", false),
+        flag("-timeout", true),
+        flag("-tags", true),
+        flag("-short", false),
+        flag("-parallel", true),
+        flag("-cpu", true),
+        flag("-bench", true),
+    ]
+}
+
+pub fn go_output_flags() -> Vec<str> {
+    ["-json"]
+}

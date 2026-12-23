@@ -1,0 +1,331 @@
+namespace fasttest.cli
+
+fn read_golden(rel_path: str) -> str needs { std.sys.Fs } {
+    let raw = try {
+        std.sys.Fs.read_regular_bounded(rel_path, 1048576u64)?
+    } catch {
+        _ => {
+            assert false
+            return ""
+        }
+    }
+    let text = try {
+        raw.to_str()?
+    } catch {
+        _ => {
+            assert false
+            return ""
+        }
+    }
+    text
+}
+
+fn find_golden(subpath: str) -> str needs { std.sys.Fs } {
+    // `blood test` may run from workspace root or package dir.
+    let candidates = [subpath.clone(), "../../$subpath"]
+    for p in candidates {
+        let ok = try {
+            let _ = std.sys.Fs.lstat(p)?
+            true
+        } catch {
+            _ => false
+        }
+        if ok {
+            return read_golden(p)
+        }
+    }
+    assert false
+    ""
+}
+
+fn expect_ok(argv: [str]) -> Parsed {
+    match parse_args(argv) {
+        .Ok { parsed } => parsed
+        _ => {
+            assert false
+            Parsed.default_for("")
+        }
+    }
+}
+
+fn expect_err(argv: [str]) -> ParseError {
+    match parse_args(argv) {
+        .Error { error } => error
+        _ => {
+            assert false
+            ParseError.new("", "", "")
+        }
+    }
+}
+
+test "help_goldens_byte_identical" {
+    provide { std.sys.Host } {
+        let main_golden = find_golden("tests/contract/help-main.txt")
+        let run_golden = find_golden("tests/contract/help-run.txt")
+        let verify_golden = find_golden("tests/contract/help-verify.txt")
+
+        assert main_help() == main_golden
+        assert full_help(.None) == main_golden
+        assert full_help(.Some("unknown_cmd")) == main_golden
+
+        let .Some(run_h) = command_help("run") else { assert false; return }
+        assert run_h == run_golden
+
+        let .Some(ver_h) = command_help("verify") else { assert false; return }
+        assert ver_h == verify_golden
+    }
+}
+
+test "all_18_commands_have_help_and_parse" {
+    let cmds = commands()
+    assert cmds.len() == 18u64
+    for c in cmds {
+        assert is_command(c)
+        let .Some(h) = command_help(c) else { assert false; return }
+        assert !h.is_empty()
+        assert h.contains("global flags:")
+    }
+    assert command_help("does_not_exist").is_none()
+
+    // Smoke-parse every single one of the 18 commands with minimal valid argv.
+    assert expect_ok(["fasttest", "run"]).command == "run"
+    assert expect_ok(["fasttest", "verify"]).command == "verify"
+    assert expect_ok(["fasttest", "wrap", "--", "echo", "hi"]).command == "wrap"
+    assert expect_ok(["fasttest", "plan"]).command == "plan"
+    assert expect_ok(["fasttest", "status"]).command == "status"
+    assert expect_ok(["fasttest", "trust"]).command == "trust"
+    assert expect_ok(["fasttest", "cancel", "abcdef12"]).command == "cancel"
+    assert expect_ok(["fasttest", "failures"]).command == "failures"
+    assert expect_ok(["fasttest", "detail", "abcdef:0123456789ab"]).command == "detail"
+    assert expect_ok(["fasttest", "raw", "abcdef", "--stream", "stdout"]).command == "raw"
+    assert expect_ok(["fasttest", "rerun"]).command == "rerun"
+    assert expect_ok(["fasttest", "history"]).command == "history"
+    assert expect_ok(["fasttest", "flaky"]).command == "flaky"
+    assert expect_ok(["fasttest", "gc"]).command == "gc"
+    assert expect_ok(["fasttest", "reindex"]).command == "reindex"
+    assert expect_ok(["fasttest", "doctor"]).command == "doctor"
+    assert expect_ok(["fasttest", "export"]).command == "export"
+    assert expect_ok(["fasttest", "mcp"]).command == "mcp"
+}
+
+test "help_and_version_outcomes" {
+    match parse_args(["fasttest", "--help"]) {
+        .Help { topic } => assert topic.is_none()
+        _ => assert false
+    }
+    match parse_args(["fasttest", "-h"]) {
+        .Help { topic } => assert topic.is_none()
+        _ => assert false
+    }
+    match parse_args(["fasttest", "help", "run"]) {
+        .Help { topic } => assert topic == .Some("run")
+        _ => assert false
+    }
+    match parse_args(["fasttest", "verify", "--help"]) {
+        .Help { topic } => assert topic == .Some("verify")
+        _ => assert false
+    }
+    match parse_args(["fasttest", "--version"]) {
+        .Version => {}
+        _ => assert false
+    }
+    match parse_args(["fasttest", "-V"]) {
+        .Version => {}
+        _ => assert false
+    }
+}
+
+test "shorthand_runner_and_wrap_routing" {
+    let p1 = expect_ok(["fasttest", "cargo", "test", "-p", "foo"])
+    assert p1.command == "run"
+    assert p1.runner_args.len() == 4u64
+    assert p1.runner_args[0u64] == "cargo"
+    assert p1.runner_args[1u64] == "test"
+    assert p1.runner_args[2u64] == "-p"
+    assert p1.runner_args[3u64] == "foo"
+
+    let p2 = expect_ok(["fasttest", "pytest", "-x"])
+    assert p2.command == "run"
+    assert p2.runner_args.len() == 2u64
+    assert p2.runner_args[0u64] == "pytest"
+    assert p2.runner_args[1u64] == "-x"
+
+    // Runner word right after `run` acts like `--`.
+    let p3 = expect_ok(["fasttest", "run", "cargo", "test", "--lib"])
+    assert p3.command == "run"
+    assert p3.runner_args.len() == 3u64
+    assert p3.runner_args[0u64] == "cargo"
+
+    // Leading globals preserved across shorthand rewrite.
+    let p4 = expect_ok(["fasttest", "--root", "/repo", "--quiet", "pytest", "-q"])
+    assert p4.command == "run"
+    assert p4.root == .Some("/repo")
+    assert p4.quiet
+    assert p4.runner_args.len() == 2u64
+
+    // Unknown program (no adapter) routes to wrap.
+    let p5 = expect_ok(["fasttest", "run", "--", "python3", "-m", "unittest"])
+    assert p5.command == "wrap"
+    assert p5.runner_args.len() == 3u64
+}
+
+test "global_and_runtime_flags" {
+    let p = expect_ok([
+        "fasttest",
+        "--root=/tmp/r",
+        "--state-dir",
+        "/tmp/s",
+        "--color=never",
+        "--quiet",
+        "run",
+        "--runner",
+        "pytest",
+        "--timeout",
+        "5m",
+        "--idle-timeout=30s",
+        "--summary-max-bytes",
+        "2048",
+        "--max-raw-bytes=16MiB",
+        "--flaky",
+        "pass",
+        "--isolate=cgroup",
+        "--rank-hint",
+        "/tmp/hint",
+        "--sweep-orphans",
+        "--allow-empty",
+        "--allow-unverified",
+        "--explain",
+        "--no-cache",
+        "--json",
+        "--",
+        "-k",
+        "smoke",
+    ])
+    assert p.root == .Some("/tmp/r")
+    assert p.state_dir == .Some("/tmp/s")
+    assert p.color == .Some(.Never)
+    assert p.quiet
+    assert p.runner == .Some("pytest")
+    assert p.timeout_ms == .Some(300000u64)
+    assert p.idle_timeout_ms == .Some(30000u64)
+    assert p.summary_max_bytes == .Some(2048u64)
+    assert p.max_raw_bytes == .Some(16u64 * 1024u64 * 1024u64)
+    assert p.flaky_pass == .Some(true)
+    assert p.isolate_cgroup
+    assert p.rank_hint == .Some("/tmp/hint")
+    assert p.sweep_orphans
+    assert p.allow_empty
+    assert p.allow_unverified
+    assert p.explain
+    assert p.no_cache
+    assert p.json
+    assert p.runner_args.len() == 2u64
+    assert p.runner_args[0u64] == "-k"
+    assert p.runner_args[1u64] == "smoke"
+}
+
+test "command_specific_flags_and_plugin_forms" {
+    let p_bare = expect_ok(["fasttest", "run", "--plugin"])
+    assert p_bare.plugin
+    assert p_bare.plugin_path.is_none()
+
+    let p_eq = expect_ok(["fasttest", "run", "--plugin=/opt/p.py"])
+    assert p_eq.plugin
+    assert p_eq.plugin_path == .Some("/opt/p.py")
+
+    let p_sep = expect_ok(["fasttest", "run", "--plugin", "/opt/p2.py"])
+    assert p_sep.plugin
+    assert p_sep.plugin_path == .Some("/opt/p2.py")
+
+    let p_raw = expect_ok([
+        "fasttest", "raw", "01ABC123", "--stream", "stderr", "--offset", "10", "--len", "256", "--unredacted",
+    ])
+    assert p_raw.positionals[0u64] == "01ABC123"
+    assert p_raw.stream == .Some("stderr")
+    assert p_raw.offset == .Some(10u64)
+    assert p_raw.len == .Some(256u64)
+    assert p_raw.unredacted
+
+    let p_hist = expect_ok(["fasttest", "history", "--test", "t1", "--group", "g1", "--limit", "25"])
+    assert p_hist.test_id == .Some("t1")
+    assert p_hist.group == .Some("g1")
+    assert p_hist.limit == .Some(25u64)
+
+    let p_exp = expect_ok(["fasttest", "export", "last", "--format", "jsonl", "--out", "/tmp/out.jsonl"])
+    assert p_exp.positionals[0u64] == "last"
+    assert p_exp.format == .Some("jsonl")
+    assert p_exp.out == .Some("/tmp/out.jsonl")
+
+    let p_trust = expect_ok(["fasttest", "trust", "--revoke", "--json"])
+    assert p_trust.revoke
+    assert p_trust.json
+
+    let p_ver = expect_ok(["fasttest", "verify", "--no-doctests", "--explain"])
+    assert p_ver.no_doctests
+    assert p_ver.explain
+
+    let p_plan = expect_ok(["fasttest", "plan", "--runner", "cargo", "--base", "last", "--select=coverage"])
+    assert p_plan.runner == .Some("cargo")
+    assert p_plan.base == .Some("last")
+    assert p_plan.select == .Some("coverage")
+}
+
+test "hidden_supervise_subcommand" {
+    let p = expect_ok(["fasttest", "__supervise", "/tmp/spec.json"])
+    assert p.command == "__supervise"
+    assert p.positionals.len() == 1u64
+    assert p.positionals[0u64] == "/tmp/spec.json"
+
+    let e1 = expect_err(["fasttest", "__supervise"])
+    assert e1.exit_code == 2u8
+    assert e1.code == "usage"
+
+    let e2 = expect_err(["fasttest", "__supervise", "a", "b"])
+    assert e2.exit_code == 2u8
+}
+
+test "parse_errors_and_constraints" {
+    let e_empty = expect_err(["fasttest"])
+    assert e_empty.code == "usage"
+    assert e_empty.exit_code == 2u8
+    assert e_empty.message == "missing command"
+
+    let e_unknown = expect_err(["fasttest", "bogus"])
+    assert e_unknown.message.contains("unknown command")
+
+    let e_plugin = expect_err(["fasttest", "verify", "--plugin"])
+    assert e_plugin.hint == "verify never loads plugins"
+
+    let e_allow = expect_err(["fasttest", "verify", "--allow-unverified"])
+    assert e_allow.hint.contains("rejected on verify")
+
+    let e_status_allow = expect_err(["fasttest", "status", "--allow-unverified"])
+    assert e_status_allow.hint.contains("rejected on status")
+
+    let e_ver_suite = expect_err(["fasttest", "verify", "--suite", "fast", "--", "-k", "a"])
+    assert e_ver_suite.message.contains("cannot be combined")
+
+    let e_run_both = expect_err(["fasttest", "run", "--runner", "cargo", "--suite", "fast"])
+    assert e_run_both.message.contains("mutually exclusive")
+
+    let e_sel_strat = expect_err(["fasttest", "run", "--select=coverage", "--strategy", "failed-first"])
+    assert e_sel_strat.message.contains("cannot be combined")
+
+    let e_min = expect_err(["fasttest", "run", "--summary-max-bytes", "512"])
+    assert e_min.message.contains("minimum is 1024")
+
+    let e_raw_stream = expect_err(["fasttest", "raw", "01ABC"])
+    assert e_raw_stream.message.contains("--stream")
+
+    let e_wrap_empty = expect_err(["fasttest", "wrap"])
+    assert e_wrap_empty.message.contains("after --")
+
+    let e_otlp = expect_err(["fasttest", "export", "--format", "otlp"])
+    assert e_otlp.message.contains("jsonl")
+
+    let e_dd = expect_err(["fasttest", "status", "--", "foo"])
+    assert e_dd.message.contains("-- is not valid")
+
+    let e_pos = expect_err(["fasttest", "cancel"])
+    assert e_pos.message.contains("exactly one argument")
+}

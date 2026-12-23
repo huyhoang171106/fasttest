@@ -1,0 +1,117 @@
+namespace fasttest.service
+
+// Boundary-isolating host helpers for `cli/` and `mcp/`.
+// All direct calls to lower-level OS, store, exec, and select layers
+// live in `service/` so `cli/` and `mcp/` stay clean.
+
+/// Service bundle exposing the service engine's host capabilities
+/// without naming lower-level packages in `cli/` or `mcp/`.
+pub bundle ServiceHost = { fasttest_exec.ExecFfi, fasttest_store.StoreFfi }
+
+/// Return the canonical current working directory (falling back to `.`).
+pub fn current_dir() -> str needs { fasttest_store.StoreFfi } {
+    try {
+        fasttest_store.layout.realpath(".")?
+    } catch {
+        _ => "."
+    }
+}
+
+/// Canonicalize a path if it exists, otherwise return it unchanged.
+pub fn canonicalize_path(path: str) -> str needs { fasttest_store.StoreFfi } {
+    try {
+        fasttest_store.layout.realpath(path)?
+    } catch {
+        _ => path.clone()
+    }
+}
+
+/// Monotonic/wall timestamp in milliseconds.
+pub fn now_ms() -> u64 needs { fasttest_exec.ExecFfi } {
+    let v = fasttest_exec.ExecFfi.ft_exec_now_ms()
+    if v < 0i64 { 0u64 } else { v.to_u64() }
+}
+
+/// Sleep for `ms` milliseconds.
+pub fn sleep_ms(ms: u64) needs { fasttest_exec.ExecFfi } {
+    let _ = fasttest_exec.ExecFfi.ft_exec_sleep_ms(ms.to_i64())
+}
+
+/// Discover the repository root using `config.discover_root`.
+pub fn discover_root(
+    start: str,
+    explicit: Option<str>,
+) -> Result<str, fasttest.config.ConfigError> needs { fasttest_store.StoreFfi } {
+    fasttest.config.discover_root(start, explicit)
+}
+
+/// Load effective configuration for `root` with CLI overrides and current process env.
+pub fn load_config(
+    root: str,
+    cli: fasttest.config.CliOverrides,
+) -> Result<fasttest.config.Config, fasttest.config.ConfigError> needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi, std.sys.Env } {
+    let env = fasttest.service.redact.process_env_pairs()
+    fasttest.config.load(root, cli, env.view_of())
+}
+
+/// Load effective configuration and collected secrets for MCP tools.
+pub fn load_config_and_secrets(
+    root: str,
+) -> Result<(fasttest.config.Config, Vec<str>), ServiceError> needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi, std.sys.Env } {
+    let cli = fasttest.config.CliOverrides.default()
+    match load_config(root, cli) {
+        .Ok(cfg) => {
+            let secrets = collect_secrets(cfg)
+            .Ok((cfg, secrets))
+        }
+        .Err(e) => .Err(ServiceError.usage(e.code, e.message, ""))
+    }
+}
+
+/// Configure `req.select_cfg` without exposing `select` types to `cli/`.
+pub fn set_select_cfg(
+    mut req: RunRequest,
+    always_full_globs: Vec<str>,
+    max_changed_ratio: f64,
+) {
+    req.select_cfg = fasttest.select.SelectCfg {
+        always_full_globs: always_full_globs.clone(),
+        max_changed_ratio,
+    }
+}
+
+/// Write raw bytes to `path` with mode `0600` (used by `export --out`).
+pub fn write_file_0600(
+    path: str,
+    data: [u8],
+) -> Result<(), ServiceError> needs { fasttest_store.StoreFfi } {
+    let text = try {
+        std.text.from_utf8_slice(data)?
+    } catch {
+        _ => return .Err(ServiceError.coded("io", 3u8, "export --out $path: invalid utf-8", ""))
+    }
+    try {
+        fasttest_store.layout.write_file_0600_atomic(path, text)?
+        .Ok(())
+    } catch {
+        e => .Err(service_error_from_store(e))
+    }
+}
+
+/// Redact and sanitize a string for `--explain` JSON output.
+pub fn redact_and_sanitize(
+    text: str,
+    secrets: [str],
+    patterns: [str],
+) -> str {
+    fasttest_core.distill.sanitize(fasttest.service.redact.text(text, secrets, patterns))
+}
+
+/// Check if an arbitrary suite argv matches a registered adapter.
+pub fn detect_any_suite(
+    argv: [str],
+    root: str,
+) -> Option<fasttest.adapters.Detection> {
+    let snap = fasttest.adapters.ManifestSnapshot { root: root.clone() }
+    fasttest.adapters.detect_any(argv, snap)
+}

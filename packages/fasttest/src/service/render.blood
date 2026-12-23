@@ -1,0 +1,914 @@
+namespace fasttest.service
+
+// JSON envelope rendering (schema_version: 2, ADR-015) and CLI/MCP text rendering.
+// Derived strings are redacted (T3) and sanitized (ADR-022) before budgeting.
+
+pub const STORE_RECOVERED_MAX_IDS: u64 = 5u64
+const TEXT_FILL_BYTES: u64 = 3700u64
+const DETAIL_BYTES: u64 = 1900u64
+const MAX_TEXT_GROUPS: u64 = 8u64
+
+@derive(Eq)
+pub enum RenderSurface {
+    Cli
+    Mcp
+}
+
+fn derived_text(text: str, secrets: [str], patterns: [str]) -> str {
+    fasttest.service.redact.text(text, secrets, patterns)
+}
+
+fn json_str(s: str) -> str {
+    fasttest.service.redact.json_escape(s)
+}
+
+fn format_group_ref(run_id: str, fp_strict: str) -> str {
+    fasttest_store.ids.format_group_ref(run_id, fp_strict)
+}
+
+/// Snippet for a site, confined to `root` (T4), reusing the last read file bytes
+/// when consecutive sites refer to the same file.
+pub fn snippet_for_site_cached(
+    root: str,
+    file: str,
+    line: u32,
+    mut cached_file: str,
+    mut cached_bytes: Option<Vec<u8>>,
+) -> Option<fasttest_core.distill.Snippet> needs { fasttest_exec.ExecFfi } {
+    if file.is_empty() || line == 0u32 {
+        return .None
+    }
+    if file != cached_file {
+        cached_file = file.clone()
+        let joined = if file.starts_with("/") {
+            file.clone()
+        } else {
+            fasttest.adapters.join_path(root, file)
+        }
+        let confined = try {
+            fasttest_core.distill.confine_path(root, joined)?
+        } catch {
+            _ => {
+                cached_bytes = .None
+                return .None
+            }
+        }
+        if !fasttest.select.fs_is_file(confined) {
+            cached_bytes = .None
+            return .None
+        }
+        let flen = fasttest_exec.file_len_u64(confined)
+        if flen == 0u64 || flen > fasttest_core.distill.MAX_SNIPPET_SOURCE_BYTES {
+            cached_bytes = .None
+            return .None
+        }
+        cached_bytes = fasttest_exec.read_file_bytes(confined, fasttest_core.distill.MAX_SNIPPET_SOURCE_BYTES)
+    }
+    match cached_bytes {
+        .Some(bytes) => try {
+            .Some(fasttest_core.distill.extract_snippet(bytes.view_of(), line)?)
+        } catch {
+            _ => .None
+        }
+        .None => .None
+    }
+}
+
+/// Snippet for a site, confined to `root` (T4).
+pub fn snippet_for_site(
+    root: str,
+    file: str,
+    line: u32,
+) -> Option<fasttest_core.distill.Snippet> needs { fasttest_exec.ExecFfi } {
+    let cf = ""
+    let cb: Option<Vec<u8>> = .None
+    snippet_for_site_cached(root, file, line, mut cf, mut cb)
+}
+
+/// Human-readable label for a `TestId`: `suite::...::name[params]`.
+pub fn test_label(t: fasttest_core.model.TestId) -> str {
+    let out = ""
+    for part in t.suite {
+        out = "$out$part::"
+    }
+    out = "$out${t.name}"
+    if !t.params.is_empty() {
+        out = "$out[${t.params}]"
+    }
+    out
+}
+
+/// Warning codes serialized as CONTRACTS §2 objects (`{"code": ...}`).
+/// `store_recovered` carries exact `count`, bounded first-N `ids`, and `truncated`.
+pub fn warning_objects_bounded(
+    warnings: [str],
+    recovered: [str],
+    max_recovered_ids: u64,
+) -> str {
+    let out = "["
+    let first = true
+    for w in warnings {
+        if !first {
+            out = "$out,"
+        }
+        first = false
+        let w_esc = json_str(w)
+        if w == "store_recovered" && !recovered.is_empty() {
+            let count = recovered.len()
+            let shown = if count < max_recovered_ids { count } else { max_recovered_ids }
+            let ids_json = "["
+            for i in 0u64..shown {
+                if i > 0u64 {
+                    ids_json = "$ids_json,"
+                }
+                let id_esc = json_str(recovered[i])
+                ids_json = "$ids_json$id_esc"
+            }
+            ids_json = "$ids_json]"
+            let truncated = count - shown
+            if truncated > 0u64 {
+                out = "$out{\"code\":$w_esc,\"count\":$count,\"ids\":$ids_json,\"truncated\":$truncated}"
+            } else {
+                out = "$out{\"code\":$w_esc,\"count\":$count,\"ids\":$ids_json}"
+            }
+        } else {
+            out = "$out{\"code\":$w_esc}"
+        }
+    }
+    "$out]"
+}
+
+pub fn warning_objects(warnings: [str], recovered: [str]) -> str {
+    warning_objects_bounded(warnings, recovered, STORE_RECOVERED_MAX_IDS)
+}
+
+fn scope_to_json(scope: fasttest_core.model.Scope, include_reasons: bool) -> str {
+    match scope {
+        .Full { reasons } => {
+            if include_reasons && !reasons.is_empty() {
+                let rj = "["
+                for i in 0u64..reasons.len() {
+                    if i > 0u64 { rj = "$rj," }
+                    rj = "$rj${json_str(reasons[i])}"
+                }
+                rj = "$rj]"
+                "{\"kind\":\"full\",\"reasons\":$rj}"
+            } else {
+                "{\"kind\":\"full\"}"
+            }
+        }
+        .Filtered => "{\"kind\":\"filtered\"}"
+        .Affected { tier, reasons, selected } => {
+            let tj = match tier {
+                .Some(t) => json_str(t)
+                .None => "null"
+            }
+            let rj = "["
+            if include_reasons {
+                for i in 0u64..reasons.len() {
+                    if i > 0u64 { rj = "$rj," }
+                    rj = "$rj${json_str(reasons[i])}"
+                }
+            }
+            rj = "$rj]"
+            let sj = "["
+            for i in 0u64..selected.len() {
+                if i > 0u64 { sj = "$sj," }
+                sj = "$sj${json_str(selected[i])}"
+            }
+            sj = "$sj]"
+            if include_reasons {
+                "{\"kind\":\"affected\",\"tier\":$tj,\"reasons\":$rj,\"selected\":$sj}"
+            } else {
+                "{\"kind\":\"affected\",\"tier\":$tj,\"selected\":$sj}"
+            }
+        }
+        .Rerun { of } => "{\"kind\":\"rerun\",\"of\":${json_str(of)}}"
+        .Wrap => "{\"kind\":\"wrap\"}"
+    }
+}
+
+fn raw_limit_json(outcome: RunOutcome) -> Option<str> {
+    match outcome.raw_limit {
+        .Some(lim) => {
+            let r = json_str(lim.reason)
+            let tr = if lim.truncated { "true" } else { "false" }
+            let ae = if lim.after_exit { "true" } else { "false" }
+            .Some("{\"reason\":$r,\"cap_bytes\":${lim.cap_bytes},\"overshoot_bytes\":${lim.overshoot_bytes},\"truncated\":$tr,\"after_exit\":$ae}")
+        }
+        .None => .None
+    }
+}
+
+fn snippet_view_to_json(sn: fasttest_core.distill.SnippetView) -> str {
+    let lines_j = "["
+    for i in 0u64..sn.lines.len() {
+        if i > 0u64 { lines_j = "$lines_j," }
+        lines_j = "$lines_j${json_str(sn.lines[i])}"
+    }
+    lines_j = "$lines_j]"
+    "{\"start\":${sn.start},\"highlight\":${sn.highlight},\"lines\":$lines_j}"
+}
+
+fn group_view_to_json(g: fasttest_core.distill.SummaryGroupView) -> str {
+    let out = "{\"ref\":${json_str(g.reference)}"
+    match g.origin {
+        .Some(orig) => {
+            let orig_s = fasttest_core.model.Origin.as_str(orig)
+            out = "$out,\"origin\":${json_str(orig_s)}"
+        }
+        .None => {}
+    }
+    let kind_s = fasttest_core.model.DiagKind.as_str(g.kind)
+    out = "$out,\"kind\":${json_str(kind_s)}"
+    match g.error_type {
+        .Some(et) => {
+            out = "$out,\"error_type\":${json_str(et)}"
+        }
+        .None => {}
+    }
+    out = "$out,\"count\":${g.count}"
+    match g.is_new {
+        .Some(v) => {
+            let nw_s = if v { "true" } else { "false" }
+            out = "$out,\"new\":$nw_s"
+        }
+        .None => {}
+    }
+    match g.is_flaky {
+        .Some(v) => {
+            let fl_s = if v { "true" } else { "false" }
+            out = "$out,\"flaky\":$fl_s"
+        }
+        .None => {}
+    }
+    match g.is_regression {
+        .Some(v) => {
+            let rg_s = if v { "true" } else { "false" }
+            out = "$out,\"regression\":$rg_s"
+        }
+        .None => {}
+    }
+    match g.message {
+        .Some(m) => {
+            out = "$out,\"message\":${json_str(m)}"
+        }
+        .None => {}
+    }
+    match g.site {
+        .Some(s) => {
+            out = "$out,\"site\":${json_str(s)}"
+        }
+        .None => {}
+    }
+    match g.tests {
+        .Some(ts) => {
+            let tests_j = "["
+            for i in 0u64..ts.len() {
+                if i > 0u64 { tests_j = "$tests_j," }
+                tests_j = "$tests_j${json_str(ts[i])}"
+            }
+            tests_j = "$tests_j]"
+            out = "$out,\"tests\":$tests_j"
+        }
+        .None => {}
+    }
+    match g.snippet {
+        .Some(sn) => {
+            out = "$out,\"snippet\":${snippet_view_to_json(sn)}"
+        }
+        .None => {}
+    }
+    match g.cluster_id {
+        .Some(cid) => {
+            out = "$out,\"cluster_id\":${json_str(cid)}"
+        }
+        .None => {}
+    }
+    match g.cluster_size {
+        .Some(cs) => {
+            out = "$out,\"cluster_size\":$cs"
+        }
+        .None => {}
+    }
+    "$out}"
+}
+
+fn group_inputs(
+    outcome: RunOutcome,
+    root: str,
+    secrets: [str],
+    patterns: [str],
+) -> Vec<fasttest_core.distill.BudgetGroupInput> needs { fasttest_exec.ExecFfi } {
+    let out: Vec<fasttest_core.distill.BudgetGroupInput> = []
+    for g in outcome.groups {
+        let rep = g.group.representative
+        let tests: Vec<str> = []
+        for occ in g.occurrences {
+            match occ.test_id {
+                .Some(t) => tests.push(derived_text(test_label(t), secrets, patterns))
+                .None => {}
+            }
+        }
+        let sn_opt: Option<fasttest_core.distill.Snippet> = match rep.site {
+            .Some(site) => match snippet_for_site(root, site.file, site.line) {
+                .Some(sn) => .Some(fasttest.service.redact.snippet(sn, secrets, patterns))
+                .None => .None
+            }
+            .None => .None
+        }
+        let err_type: Option<str> = match rep.error_type {
+            .Some(e) => .Some(derived_text(e, secrets, patterns))
+            .None => .None
+        }
+        let site_s: Option<str> = match rep.site {
+            .Some(s) => .Some(derived_text("${s.file}:${s.line}", secrets, patterns))
+            .None => .None
+        }
+        out.push(fasttest_core.distill.BudgetGroupInput {
+            reference: format_group_ref(outcome.run_id, g.group.fp_strict),
+            origin: rep.origin,
+            kind: rep.kind,
+            error_type: err_type,
+            count: g.group.count,
+            is_new: g.is_new,
+            is_flaky: g.is_flaky,
+            is_regression: g.is_regression,
+            message: derived_text(rep.message, secrets, patterns),
+            site: site_s,
+            tests,
+            snippet: sn_opt,
+            cluster_id: fasttest_core.distill.cluster_id(g.group.cluster),
+            cluster_size: g.group.cluster_size,
+        })
+    }
+    out
+}
+
+fn build_run_envelope(
+    outcome: RunOutcome,
+    command: str,
+    warnings_json: str,
+    groups_slice: [fasttest_core.distill.SummaryGroupView],
+    truncated: fasttest_core.distill.Truncated,
+    include_optional: bool,
+    include_reasons: bool,
+) -> str {
+    let status = outcome.status
+    let verdict_s = fasttest_core.model.Verdict.as_str(status.verdict())
+    let fw_s = fasttest_core.model.Framework.as_str(outcome.framework)
+    let inv_s = fasttest_core.model.InvocationKind.as_str(outcome.invocation)
+    let ev_s = fasttest_core.model.Evidence.as_str(outcome.result.min_evidence)
+    let t = outcome.result.totals
+    let groups_total = outcome.groups.len()
+    let groups_shown = groups_slice.len()
+    let verified_s = if status.verified() { "true" } else { "false" }
+    let scope_j = scope_to_json(outcome.scope, include_reasons)
+    let run_id_j = json_str(outcome.run_id)
+    let cmd_j = json_str(command)
+    let groups_j = "["
+    for i in 0u64..groups_shown {
+        if i > 0u64 { groups_j = "$groups_j," }
+        groups_j = "$groups_j${group_view_to_json(groups_slice[i])}"
+    }
+    groups_j = "$groups_j]"
+
+    let raw_j = "{\"stdout_bytes\":${outcome.stdout_bytes},\"stderr_bytes\":${outcome.stderr_bytes},\"retained\":true"
+    match raw_limit_json(outcome) {
+        .Some(lim) => { raw_j = "$raw_j,\"limit\":$lim" }
+        .None => {}
+    }
+    raw_j = "$raw_j}"
+
+    let data_j = "{\"framework\":${json_str(fw_s)}"
+    if include_optional {
+        let th_j = match outcome.tree_hash {
+            .Some(th) => json_str(th)
+            .None => "null"
+        }
+        data_j = "$data_j,\"invocation\":${json_str(inv_s)},\"tree_hash\":$th_j,\"evidence\":${json_str(ev_s)}"
+    }
+    data_j = "$data_j,\"duration_ms\":${outcome.duration_ms}"
+    data_j = "$data_j,\"totals\":{\"passed\":${t.passed},\"failed\":${t.failed},\"errored\":${t.errored},\"skipped\":${t.skipped},\"flaky\":${t.flaky},\"xfailed\":${t.xfailed},\"xpassed\":${t.xpassed},\"timeout\":${t.timeout},\"not_run\":${t.not_run}}"
+    data_j = "$data_j,\"diagnostics_total\":${outcome.result.diagnostics.len()}"
+    data_j = "$data_j,\"groups_total\":$groups_total,\"groups_shown\":$groups_shown,\"groups\":$groups_j"
+    data_j = "$data_j,\"truncated\":{\"groups\":${truncated.groups},\"tests\":${truncated.tests}}"
+    data_j = "$data_j,\"raw\":$raw_j"
+    if include_optional && !outcome.strategy_phases_json.is_empty() {
+        let pj = "["
+        for i in 0u64..outcome.strategy_phases_json.len() {
+            if i > 0u64 { pj = "$pj," }
+            pj = "$pj${outcome.strategy_phases_json[i]}"
+        }
+        pj = "$pj]"
+        data_j = "$data_j,\"strategy\":{\"phases\":$pj}"
+    }
+    data_j = "$data_j}"
+
+    let next_j = "[{\"command\":\"failures\",\"args\":{\"run_id\":$run_id_j}},{\"command\":\"verify\",\"args\":{}}]"
+    "{\"schema_version\":${fasttest_core.SCHEMA_VERSION},\"command\":$cmd_j,\"run_id\":$run_id_j,\"status\":{\"phase\":\"done\",\"verdict\":${json_str(verdict_s)},\"scope\":$scope_j,\"verified\":$verified_s,\"exit_code\":${status.exit_code()}},\"data\":$data_j,\"warnings\":$warnings_json,\"next\":$next_j}"
+}
+
+fn render_minimal(
+    outcome: RunOutcome,
+    command: str,
+    summary_max: u64,
+    truncated: fasttest_core.distill.Truncated,
+) -> str {
+    let w_json = warning_objects_bounded(outcome.warnings.view_of(), outcome.recovered_runs.view_of(), 0u64)
+    let empty_groups: Vec<fasttest_core.distill.SummaryGroupView> = []
+    let s = build_run_envelope(outcome, command, w_json, empty_groups.view_of(), truncated, true, true)
+    if s.len() <= summary_max {
+        return s
+    }
+    s = build_run_envelope(outcome, command, w_json, empty_groups.view_of(), truncated, false, true)
+    if s.len() <= summary_max {
+        return s
+    }
+    s = build_run_envelope(outcome, command, w_json, empty_groups.view_of(), truncated, false, false)
+    if s.len() <= summary_max {
+        return s
+    }
+    let count = outcome.warnings.len()
+    loop {
+        if s.len() <= summary_max || count == 0u64 { break }
+        count -= 1u64
+        let partial: Vec<str> = []
+        for i in 0u64..count {
+            partial.push(outcome.warnings[i].clone())
+        }
+        let pw = warning_objects_bounded(partial.view_of(), [], 0u64)
+        s = build_run_envelope(outcome, command, pw, empty_groups.view_of(), truncated, false, false)
+    }
+    s
+}
+
+/// Render the CONTRACTS §2 `schema_version: 2` run envelope as JSON text (<= `summary_max`).
+pub fn render_json(
+    outcome: RunOutcome,
+    root: str,
+    summary_max: u64,
+    command: str,
+    secrets: [str],
+    patterns: [str],
+) -> str needs { fasttest_exec.ExecFfi } {
+    let inputs = group_inputs(outcome, root, secrets, patterns)
+    let groups_total = inputs.len()
+    let total_tests = 0u64
+    for g in inputs {
+        total_tests += g.tests.len()
+    }
+    let all_truncated = fasttest_core.distill.Truncated {
+        groups: groups_total,
+        tests: total_tests,
+    }
+    let has_store_recovered = false
+    for w in outcome.warnings {
+        if w == "store_recovered" { has_store_recovered = true; break }
+    }
+    let has_recovered = !outcome.recovered_runs.is_empty() && has_store_recovered
+    let cap = if has_recovered {
+        if outcome.recovered_runs.len() < STORE_RECOVERED_MAX_IDS { outcome.recovered_runs.len() } else { STORE_RECOVERED_MAX_IDS }
+    } else {
+        0u64
+    }
+    let warnings_json = warning_objects_bounded(outcome.warnings.view_of(), outcome.recovered_runs.view_of(), cap)
+    let empty_groups: Vec<fasttest_core.distill.SummaryGroupView> = []
+    if has_recovered {
+        loop {
+            if cap == 0u64 { break }
+            let probe = build_run_envelope(outcome, command, warnings_json, empty_groups.view_of(), all_truncated, true, true)
+            if probe.len() <= summary_max { break }
+            cap -= 1u64
+            warnings_json = warning_objects_bounded(outcome.warnings.view_of(), outcome.recovered_runs.view_of(), cap)
+        }
+    }
+    let budgeted = try {
+        fasttest_core.distill.apply_budget(
+            inputs,
+            summary_max,
+            |gs: Vec<fasttest_core.distill.SummaryGroupView>, tr: fasttest_core.distill.Truncated| {
+                let s = build_run_envelope(outcome, command, warnings_json, gs.view_of(), tr, true, true)
+                s.len()
+            },
+        )?
+    } catch {
+        _ => return render_minimal(outcome, command, summary_max, all_truncated)
+    }
+    build_run_envelope(outcome, command, warnings_json, budgeted.groups.view_of(), budgeted.truncated, true, true)
+}
+
+/// CONTRACTS §2 error envelope as JSON text (shared CLI/MCP bytes).
+pub fn render_error_envelope(command: str, err: ServiceError) -> str {
+    let code = ServiceError.code_of(err)
+    let msg = ServiceError.message_of(err)
+    let hint = ServiceError.hint_of(err)
+    "{\"schema_version\":${fasttest_core.SCHEMA_VERSION},\"command\":${json_str(command)},\"run_id\":null,\"status\":null,\"next\":[],\"error\":{\"code\":${json_str(code)},\"message\":${json_str(msg)},\"hint\":${json_str(hint)}}}"
+}
+
+fn read_status_json(result: ReadResult) -> str {
+    match result.status_json_override {
+        .Some(ov) => ov.clone()
+        .None => match result.status {
+            .Some(st) => {
+                let v = fasttest_core.model.Verdict.as_str(st.verdict())
+                let ver = if st.verified() { "true" } else { "false" }
+                let scope_j = match result.scope {
+                    .Some(sc) => scope_to_json(sc, true)
+                    .None => {
+                        let sk = fasttest_core.model.ScopeKind.as_str(st.scope_kind())
+                        "{\"kind\":${json_str(sk)}}"
+                    }
+                }
+                "{\"phase\":${json_str(result.phase)},\"verdict\":${json_str(v)},\"scope\":$scope_j,\"verified\":$ver,\"exit_code\":${st.exit_code()}}"
+            }
+            .None => "{\"phase\":${json_str(result.phase)},\"verified\":false,\"exit_code\":${result.exit_code}}"
+        }
+    }
+}
+
+/// CONTRACTS §2 read-result envelope as JSON text (byte-identical for CLI `--json` & MCP).
+pub fn render_read_envelope(command: str, result: ReadResult) -> str {
+    let run_id_j = match result.run_id {
+        .Some(id) => json_str(id)
+        .None => "null"
+    }
+    let status_j = read_status_json(result)
+    let warnings_j = warning_objects(result.warnings.view_of(), result.recovered_runs.view_of())
+    let next_j = "["
+    for i in 0u64..result.next_json.len() {
+        if i > 0u64 { next_j = "$next_j," }
+        next_j = "$next_j${result.next_json[i]}"
+    }
+    next_j = "$next_j]"
+    "{\"schema_version\":${fasttest_core.SCHEMA_VERSION},\"command\":${json_str(command)},\"run_id\":$run_id_j,\"status\":$status_j,\"data\":${result.data_json},\"warnings\":$warnings_j,\"next\":$next_j}"
+}
+
+fn head_truncate(s: str, max_bytes: u64) -> str {
+    if s.len() <= max_bytes {
+        return s.clone()
+    }
+    if max_bytes <= 3u64 {
+        return ""
+    }
+    let end = max_bytes - 3u64
+    let b = std.bytes.of_str(s)
+    loop {
+        if end == 0u64 { break }
+        if (b[end] & 0xc0u8) == 0x80u8 {
+            end -= 1u64
+        } else {
+            break
+        }
+    }
+    "${fasttest_core.adapters.sub_str(s, 0u64, end)}…"
+}
+
+fn tail_truncate(s: str, max_bytes: u64) -> str {
+    if s.len() <= max_bytes {
+        return s.clone()
+    }
+    if max_bytes <= 3u64 {
+        return ""
+    }
+    let b = std.bytes.of_str(s)
+    let start = b.len() - (max_bytes - 3u64)
+    loop {
+        if start >= b.len() { break }
+        if (b[start] & 0xc0u8) == 0x80u8 {
+            start += 1u64
+        } else {
+            break
+        }
+    }
+    "…${fasttest_core.adapters.sub_str(s, start, b.len())}"
+}
+
+/// Pick the most actionable single headline line for text/index output.
+/// Prefers pytest's `E   ...` root-cause line over a leading `def test_...`
+/// signature, and appends the panic reason line when Rust emits a two-line
+/// `thread '...' panicked at ...:` header.
+pub fn headline_for_text(msg: str) -> str {
+    let lines = msg.lines()
+    for raw_line in lines {
+        let trimmed_start = trim_leading_ws(raw_line)
+        if trimmed_start.starts_with("E   ") {
+            let rest = fasttest_core.adapters.sub_str(trimmed_start, 4u64, trimmed_start.len()).trim()
+            if !rest.is_empty() && !rest.starts_with("+") {
+                return rest
+            }
+        }
+    }
+    let first = ""
+    let second = ""
+    let found_first = false
+    for raw_line in lines {
+        let t = raw_line.trim()
+        if t.is_empty() { continue }
+        if !found_first {
+            first = t
+            found_first = true
+        } else {
+            second = t
+            break
+        }
+    }
+    if first.starts_with("thread '") && first.contains("panicked at ") && !second.is_empty() {
+        let rest = fasttest_core.adapters.sub_str(first, 8u64, first.len())
+        let q_idx: Option<u64> = try { .Some(rest.find("'")?) } catch { std.NotFound { .. } => .None }
+        match q_idx {
+            .Some(q) => {
+                let test_name = fasttest_core.adapters.sub_str(rest, 0u64, q)
+                return "$test_name: $second"
+            }
+            .None => return "$first $second"
+        }
+    }
+    first
+}
+
+fn trim_leading_ws(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let i = 0u64
+    loop {
+        if i >= b.len() { break }
+        if b[i] == 32u8 || b[i] == 9u8 || b[i] == 13u8 {
+            i += 1u64
+        } else {
+            break
+        }
+    }
+    fasttest_core.adapters.sub_str(s, i, b.len())
+}
+
+fn compact_argv_for_text(argv: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for a in argv {
+        if out.len() >= 8u64 {
+            out.push("…")
+            break
+        }
+        out.push(head_truncate(a, 60u64))
+    }
+    out
+}
+
+fn next_for_text(outcome: RunOutcome, causes: u64, surface: RenderSurface) -> Option<str> {
+    let status = outcome.status
+    let verdict = status.verdict()
+    if verdict == .Passed && status.exit_code() == 0u8 && status.scope_kind() == .Filtered {
+        return .Some("status: scoped_pass (full suite not run)")
+    }
+    if (verdict == .Passed || verdict == .PassedWithFlaky) && !status.verified() {
+        let why = match status.scope_kind() {
+            .Filtered => "runner args selected part of the suite"
+            .Affected => "only affected tests ran"
+            .Rerun => "only previously failed tests ran"
+            .Wrap => "wrap is never verified"
+            .Full => "evidence below the verified bar (see warnings)"
+        }
+        let next = match (status.scope_kind(), surface) {
+            (.Wrap, _) => ""
+            (.Full, .Cli) => " next: fasttest verify"
+            (.Full, .Mcp) => " next: `run_tests` (verify)"
+            (_, .Cli) => " next: fasttest run (full suite)"
+            (_, .Mcp) => " next: `run_tests` (full suite)"
+        }
+        return .Some("unverified pass (exit ${status.exit_code()}, not a crash): $why.$next")
+    }
+    if verdict == .Failed && !outcome.groups.is_empty() {
+        let fast = outcome.duration_ms < 15000u64
+        let base = match (fast, surface) {
+            (true, .Cli) => "next: fix the sites above, then `fasttest run`"
+            (false, .Cli) => "next: fix the sites above, `fasttest rerun` (failed tests only), then `fasttest run`"
+            (true, .Mcp) => "next: fix the sites above, then `run_tests`"
+            (false, .Mcp) => "next: fix the sites above, `rerun_failed` (failed tests only), then `run_tests`"
+        }
+        if causes > 1u64 {
+            return .Some("$base\none bug often fails many groups: fix what the sites show, and if a cause is unclear, fix the top one and rerun before reading more code")
+        }
+        return .Some(base)
+    }
+    .None
+}
+
+/// Text rendering of a read result (CLI text mode).
+pub fn render_read_text(command: str, result: ReadResult) -> str {
+    render_read_text_for(command, result, .Cli)
+}
+
+/// Text rendering of a read result for a specific surface (CLI or MCP).
+pub fn render_read_text_for(command: str, result: ReadResult, surface: RenderSurface) -> str {
+    let run_id_s = match result.run_id {
+        .Some(id) => " (run $id)"
+        .None => ""
+    }
+    let out = "$command$run_id_s: ${result.data_json}"
+    if !result.warnings.is_empty() {
+        let wj = warning_objects(result.warnings.view_of(), result.recovered_runs.view_of())
+        out = "$out\nwarnings: $wj"
+    }
+    match surface {
+        .Cli => out
+        .Mcp => out
+    }
+}
+
+/// Text rendering of a run outcome for CLI text mode.
+pub fn render_run_text(
+    command: str,
+    outcome: RunOutcome,
+    root: Option<str>,
+    secrets: [str],
+    patterns: [str],
+) -> str needs { fasttest_exec.ExecFfi } {
+    render_run_text_for(
+        command,
+        outcome,
+        root,
+        fasttest_core.distill.DEFAULT_SUMMARY_MAX_BYTES,
+        .Cli,
+        secrets,
+        patterns,
+    )
+}
+
+/// Text rendering of a run outcome for CLI or MCP within `summary_max_bytes`.
+pub fn render_run_text_for(
+    command: str,
+    outcome: RunOutcome,
+    root: Option<str>,
+    summary_max_bytes: u64,
+    surface: RenderSurface,
+    secrets: [str],
+    patterns: [str],
+) -> str needs { fasttest_exec.ExecFfi } {
+    let verdict = outcome.status.verdict()
+    if verdict == .Passed
+        && outcome.groups.is_empty()
+        && outcome.warnings.is_empty()
+        && outcome.raw_limit.is_none()
+    {
+        let passed = outcome.result.totals.passed
+        let head = if passed > 0u64 {
+            "ok $passed passed (${outcome.duration_ms}ms)"
+        } else {
+            "ok (${outcome.duration_ms}ms)"
+        }
+        return match next_for_text(outcome, 0u64, surface) {
+            .Some(next) => "$head\n$next"
+            .None => head
+        }
+    }
+
+    let out = ""
+    if outcome.groups.is_empty() {
+        let argv_parts = compact_argv_for_text(outcome.argv.view_of())
+        let argv_joined = ""
+        for i in 0u64..argv_parts.len() {
+            if i > 0u64 { argv_joined = "$argv_joined " }
+            let safe_a = derived_text(argv_parts[i], secrets, patterns)
+            argv_joined = "$argv_joined$safe_a"
+        }
+        out = "${out}argv: $argv_joined\n"
+    }
+
+    let t = outcome.result.totals
+    let counts = if t.failed + t.errored + t.passed > 0u64 {
+        ", ${t.failed + t.errored} failed/${t.passed} passed, ${outcome.duration_ms}ms"
+    } else {
+        ""
+    }
+    let verdict_s = fasttest_core.model.Verdict.as_str(verdict)
+    out = "$out$command \"$verdict_s\" (run ${outcome.run_id}, exit ${outcome.status.exit_code()}$counts)\n"
+
+    let next_opt: Option<str> = if command != "status" {
+        next_for_text(outcome, outcome.groups.len(), surface)
+    } else {
+        .None
+    }
+    let next_reserve = match next_opt {
+        .Some(ns) => ns.len() + 1u64
+        .None => 0u64
+    }
+    let body_cap = if summary_max_bytes > next_reserve { summary_max_bytes - next_reserve } else { 0u64 }
+    let fill_bytes = if body_cap < TEXT_FILL_BYTES { body_cap } else { TEXT_FILL_BYTES }
+    let detail_cap = if body_cap / 2u64 < DETAIL_BYTES { body_cap / 2u64 } else { DETAIL_BYTES }
+
+    let shown_groups = 0u64
+    let max_groups = if outcome.framework == .Generic && outcome.run_dir.is_some() { 3u64 } else { MAX_TEXT_GROUPS }
+
+    for i in 0u64..outcome.groups.len() {
+        if shown_groups >= max_groups {
+            break
+        }
+        if i > 0u64 && outcome.groups.len() > 4u64 && out.len() > detail_cap {
+            break
+        }
+        let g = outcome.groups[i]
+        let rep = g.group.representative
+        let site_s = match rep.site {
+            .Some(s) => derived_text("${s.file}:${s.line}", secrets, patterns)
+            .None => ""
+        }
+        let test_tag = ""
+        for occ in g.occurrences {
+            match occ.test_id {
+                .Some(tt) => {
+                    test_tag = tail_truncate(derived_text(test_label(tt), secrets, patterns), 90u64)
+                    break
+                }
+                .None => {}
+            }
+        }
+        let reference = format_group_ref(outcome.run_id, g.group.fp_strict)
+        if g.is_flaky {
+            reference = "$reference flaky"
+        }
+        let orig_s = fasttest_core.model.Origin.as_str(rep.origin)
+        let kind_s = fasttest_core.model.DiagKind.as_str(rep.kind)
+        let block = if test_tag.is_empty() {
+            "  $orig_s $kind_s x${g.group.count} $site_s $reference\n"
+        } else {
+            "  $orig_s $kind_s x${g.group.count} $site_s [$test_tag] $reference\n"
+        }
+        let hl = head_truncate(headline_for_text(derived_text(rep.message, secrets, patterns)), 160u64)
+        if !hl.is_empty() {
+            block = "$block    $hl\n"
+        }
+        match (root, rep.site) {
+            (.Some(r), .Some(s)) => match snippet_for_site(r, s.file, s.line) {
+                .Some(sn) => {
+                    for li in 0u64..sn.lines.len() {
+                        let line_num = sn.start_line + li.to_u32()
+                        let mark = if line_num == sn.highlight_line { ">" } else { "|" }
+                        let safe_line = head_truncate(derived_text(sn.lines[li], secrets, patterns), 140u64)
+                        block = "$block    $mark $safe_line\n"
+                    }
+                }
+                .None => {}
+            }
+            _ => {}
+        }
+        if out.len() + block.len() > fill_bytes && shown_groups > 0u64 {
+            break
+        }
+        out = "$out$block"
+        shown_groups += 1u64
+    }
+
+    if shown_groups < outcome.groups.len() {
+        let omitted = outcome.groups.len() - shown_groups
+        let more = "  ... $omitted more group(s)\n"
+        if out.len() + more.len() <= body_cap {
+            out = "$out$more"
+        }
+    }
+
+    // Raw output backfill for failing runs (ADR-033).
+    if verdict == .Failed && out.len() + 64u64 < fill_bytes {
+        match outcome.run_dir {
+            .Some(rd) => {
+                let raw_budget = fill_bytes - out.len() - 8u64
+                let excerpt_lines = fasttest.service.excerpt.raw_excerpt(rd, out, raw_budget)
+                if !excerpt_lines.is_empty() {
+                    let raw_block = "raw:\n"
+                    for el in excerpt_lines {
+                        let safe_el = derived_text(el, secrets, patterns)
+                        raw_block = "$raw_block    $safe_el\n"
+                    }
+                    if out.len() + raw_block.len() <= fill_bytes {
+                        out = "$out$raw_block"
+                    }
+                }
+            }
+            .None => {}
+        }
+    }
+
+    if !outcome.warnings.is_empty() {
+        let wline = "warnings:"
+        for w in outcome.warnings {
+            wline = "$wline ${derived_text(w, secrets, patterns)}"
+        }
+        wline = "$wline\n"
+        if out.len() + wline.len() <= body_cap {
+            out = "$out$wline"
+        }
+    }
+
+    if out.len() > body_cap {
+        out = head_truncate(out, body_cap)
+    }
+
+    match next_opt {
+        .Some(ns) => {
+            if out.ends_with("\n") {
+                "$out$ns"
+            } else {
+                "$out\n$ns"
+            }
+        }
+        .None => out
+    }
+}

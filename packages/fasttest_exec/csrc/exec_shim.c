@@ -5,6 +5,7 @@
 #include <limits.h>
 #include <poll.h>
 #include <signal.h>
+#include <spawn.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -1128,4 +1129,78 @@ int64_t ft_exec_poll3(int64_t pidfd, int64_t sig_fd, int64_t cancel_fd, int64_t 
         }
     }
     return mask;
+}
+
+/* Fast pipe-based stdout capture via posix_spawnp (zero temp files, zero fork page-table copy).
+ * Returns ((exit_code & 0xff) << 32) | bytes_read on success, or negative -errno on failure.
+ * If stdout fills the entire out_len buffer, drains remaining output and returns bytes_read == out_len. */
+int64_t ft_exec_capture_stdout(
+    const uint8_t *argv_ptr, size_t argv_len,
+    const uint8_t *cwd_ptr, size_t cwd_len,
+    uint8_t *out_ptr, size_t out_len
+) {
+    char **argv = NULL;
+    size_t argc = 0;
+    int s_rc = split_nul_buf(argv_ptr, argv_len, &argv, &argc);
+    if (s_rc < 0 || !argv || argc == 0 || !argv[0] || argv[0][0] == '\0') {
+        free_str_arr(argv, argc);
+        return -(int64_t)EINVAL;
+    }
+    char *cwd = (cwd_len > 0 && cwd_ptr) ? dup_bytes(cwd_ptr, cwd_len) : NULL;
+
+    int pfd[2];
+    if (pipe2(pfd, O_CLOEXEC) < 0) {
+        int e = errno;
+        free(cwd);
+        free_str_arr(argv, argc);
+        return -(int64_t)e;
+    }
+
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_addopen(&fa, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_adddup2(&fa, pfd[1], STDOUT_FILENO);
+    posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_addclose(&fa, pfd[0]);
+    posix_spawn_file_actions_addclose(&fa, pfd[1]);
+    if (cwd) {
+        posix_spawn_file_actions_addchdir_np(&fa, cwd);
+    }
+
+    pid_t pid = -1;
+    int rc = posix_spawnp(&pid, argv[0], &fa, NULL, argv, environ);
+    posix_spawn_file_actions_destroy(&fa);
+    close(pfd[1]);
+    free(cwd);
+    free_str_arr(argv, argc);
+
+    if (rc != 0) {
+        close(pfd[0]);
+        return -(int64_t)rc;
+    }
+
+    size_t total = 0;
+    uint8_t drain[4096];
+    for (;;) {
+        ssize_t n;
+        if (total < out_len) {
+            n = read(pfd[0], out_ptr + total, out_len - total);
+        } else {
+            n = read(pfd[0], drain, sizeof(drain));
+        }
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (n == 0) break;
+        if (total < out_len) {
+            total += (size_t)n;
+        }
+    }
+    close(pfd[0]);
+
+    int st = 0;
+    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+    int code = WIFEXITED(st) ? WEXITSTATUS(st) : 255;
+    return (((int64_t)(code & 0xff)) << 32) | (int64_t)(total & 0xffffffffu);
 }

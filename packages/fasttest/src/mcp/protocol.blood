@@ -1,0 +1,193 @@
+namespace fasttest.mcp
+
+/// Transport frame cap (ADR-002): 4 MiB. Frames larger than this are
+/// rejected without executing anything embedded in them.
+pub const MAX_FRAME_BYTES: u64 = 4194304u64
+
+/// Server instructions returned in `initialize` result (ADR-030).
+pub const MCP_INSTRUCTIONS: str = "Test loop: run_tests with no args runs the full suite and returns failure groups (site file:line, message with expected/actual). Fix at the site, rerun_failed for the failed tests only, then run_tests again. exit_code 0 = green (verified for a full run; a run narrowed by args is a scoped pass, verified false); 7 = passed but unverified (rerun/affected), not a crash; 1 = test failures."
+
+/// Newest-first supported MCP protocol versions (ADR-002).
+pub fn protocol_versions() -> Vec<str> {
+    ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
+}
+
+fn find_supported_version(offered: str) -> Option<str> {
+    for v in protocol_versions() {
+        if v == offered {
+            return .Some(v.clone())
+        }
+    }
+    .None
+}
+
+fn json_obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            for i in 0..keys.len() {
+                if keys[i] == key {
+                    return .Some(values[i].clone())
+                }
+            }
+            .None
+        }
+        _ => .None
+    }
+}
+
+/// Negotiate the protocol version: pick the newest supported version
+/// both sides offer. No common version is an error, never a silent
+/// downgrade to an invented version (VAL-MCP-009).
+pub fn negotiate_protocol(params: std.json.Value) -> Result<str, str> {
+    let pv = match json_obj_get(params, "protocolVersion") {
+        .None => return .Ok(protocol_versions()[0u64].clone())
+        .Some(v) => v
+    }
+    match pv {
+        .Null => .Ok(protocol_versions()[0u64].clone())
+        .Str { value: offered } => {
+            match find_supported_version(offered) {
+                .Some(v) => .Ok(v)
+                .None => .Err("unsupported protocol version \"$offered\"")
+            }
+        }
+        .List { items } => {
+            let offered: Vec<str> = []
+            for i in 0..items.len() {
+                match items[i] {
+                    .Str { value: s } => offered.push(s.clone())
+                    _ => {}
+                }
+            }
+            for sup in protocol_versions() {
+                for off in offered {
+                    if sup == off {
+                        return .Ok(sup.clone())
+                    }
+                }
+            }
+            .Err("no common protocol version")
+        }
+        _ => .Err("bad protocolVersion")
+    }
+}
+
+/// Canonical cancel-map key for a JSON-RPC request `id`.
+pub fn request_key(id: std.json.Value) -> str {
+    match id {
+        .Str { value: s } => "s:$s"
+        .Number { value: n } => "n:${n.text}"
+        _ => "null"
+    }
+}
+
+/// Encode a JSON-RPC 2.0 success response frame.
+pub fn frame_result(id: std.json.Value, result: std.json.Value) -> str {
+    let o = std.json.object()
+    o.push("jsonrpc", .Str { value: "2.0" })
+    o.push("id", id)
+    o.push("result", result)
+    o.finish().encode()
+}
+
+/// Encode a JSON-RPC 2.0 error response frame.
+pub fn frame_error(id: std.json.Value, code: i64, message: str) -> str {
+    let err = std.json.object()
+    err.push("code", .Number { value: std.json.Number { text: "$code" } })
+    err.push("message", .Str { value: message.clone() })
+    let o = std.json.object()
+    o.push("jsonrpc", .Str { value: "2.0" })
+    o.push("id", id)
+    o.push("error", err.finish())
+    o.finish().encode()
+}
+
+/// Encode a JSON-RPC 2.0 notification frame (no `id`).
+pub fn frame_notification(method: str, params: std.json.Value) -> str {
+    let o = std.json.object()
+    o.push("jsonrpc", .Str { value: "2.0" })
+    o.push("method", .Str { value: method.clone() })
+    o.push("params", params)
+    o.finish().encode()
+}
+
+/// Build the `initialize` response result payload.
+pub fn initialize_result(version: str, pkg_version: str) -> std.json.Value {
+    let tools_cap = std.json.object().finish()
+    let caps = std.json.object()
+    caps.push("tools", tools_cap)
+    let info = std.json.object()
+    info.push("name", .Str { value: server_name() })
+    info.push("version", .Str { value: pkg_version.clone() })
+    let o = std.json.object()
+    o.push("protocolVersion", .Str { value: version.clone() })
+    o.push("capabilities", caps.finish())
+    o.push("instructions", .Str { value: MCP_INSTRUCTIONS })
+    o.push("serverInfo", info.finish())
+    o.finish()
+}
+
+/// Parsed JSON-RPC 2.0 incoming frame.
+pub enum JsonRpcFrame {
+    Request {
+        id: std.json.Value
+        key: str
+        method: str
+        params: std.json.Value
+    }
+    Notification {
+        method: str
+        params: std.json.Value
+    }
+}
+
+/// Outcome of the 4 MiB transport frame cap check.
+@derive(Copy, Eq)
+pub enum FrameCapOutcome {
+    Ok
+    Oversized
+}
+
+/// Enforce the 4 MiB frame cap before parsing/allocating a frame.
+pub fn check_frame_cap(byte_len: u64) -> FrameCapOutcome {
+    if byte_len > MAX_FRAME_BYTES {
+        .Oversized
+    } else {
+        .Ok
+    }
+}
+
+/// Parse one NDJSON JSON-RPC 2.0 frame, enforcing `MAX_FRAME_BYTES`.
+/// On failure returns `(rpc_error_code, message)`.
+pub fn parse_jsonrpc_frame(line: str) -> Result<JsonRpcFrame, (i64, str)> {
+    if check_frame_cap(line.len()) == .Oversized {
+        return .Err((-32600i64, "frame exceeds the 4 MiB cap"))
+    }
+    let val = try {
+        std.json.Value.parse(line.trim())?
+    } catch {
+        std.json.Bad { .. } => return .Err((-32700i64, "parse error"))
+    }
+    let is_obj = match val {
+        .Object { .. } => true
+        _ => false
+    }
+    if !is_obj {
+        return .Err((-32600i64, "invalid request"))
+    }
+    let method = match json_obj_get(val.clone(), "method") {
+        .Some(.Str { value: m }) => m
+        _ => ""
+    }
+    let params = match json_obj_get(val.clone(), "params") {
+        .Some(p) => p
+        .None => std.json.Value.Null
+    }
+    match json_obj_get(val, "id") {
+        .Some(id) => {
+            let key = request_key(id.clone())
+            .Ok(.Request { id, key, method, params })
+        }
+        .None => .Ok(.Notification { method, params })
+    }
+}
