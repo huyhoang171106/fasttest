@@ -28,5 +28,8 @@ jobs:
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
           "$HOME/.blood/bin/blood" --version
 
+      - name: Fetch Blood packages
+        run: blood pkg fetch
+
       - name: Run scripts/verify.sh
         run: bash scripts/verify.sh
