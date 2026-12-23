@@ -1,0 +1,136 @@
+namespace fasttest_core.distill
+
+fn fp_ev() -> fasttest_core.model.FieldEvidence {
+    fasttest_core.model.FieldEvidence.all(.Parsed)
+}
+
+fn fp_diag(message: str) -> fasttest_core.model.Diagnostic {
+    fasttest_core.model.Diagnostic {
+        origin: .Test
+        kind: .TestFailure
+        message: message.clone()
+        site: .Some(fasttest_core.model.Site {
+            file: "src/auth.rs"
+            line: 42u32
+            col: .None
+            symbol: .Some("login")
+        })
+        evidence: fp_ev()
+    }
+}
+
+fn strict_of(message: str) -> str {
+    let d = fp_diag(message)
+    let site = resolve_site(d, "crate-a")
+    fingerprint(d, site, .Some("/repo")).fp_strict
+}
+
+test "sha256_nist_vectors" {
+    assert sha256_hex_bytes(std.bytes.of_str("").view_of()) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    assert sha256_hex_bytes(std.bytes.of_str("abc").view_of()) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+}
+
+test "fp1_exact_sha256_adr006_vectors" {
+    let d = fp_diag("expected status 401 but got 500")
+    let site = resolve_site(d, "crate-a")
+    let out = fingerprint(d, site, .None)
+    assert out.fp_strict == "8f5bdc9b130a2450f81233e18fcc22751fc9b737638bdca5d488624cf45f5e89"
+    assert out.fp_stable == "a411603a29dcfbb2167fcd87b48cbbf615c393a10910a8cbdd74153de7434c21"
+    assert cluster_id(out.cluster) == "7430f2"
+
+    let bd = fasttest_core.model.Diagnostic {
+        origin: .Build
+        kind: .CompileError
+        error_type: .Some("E0308")
+        message: "mismatched types"
+        site: .Some(fasttest_core.model.Site {
+            file: "src/lib.rs"
+            line: 7u32
+            col: .Some(5u32)
+            symbol: .None
+        })
+        evidence: fp_ev()
+    }
+    let bout = fingerprint(bd, resolve_site(bd, "crate-a"), .None)
+    assert bout.fp_strict == "4ccc3d579cb28cb23a6e961f2c495c090dd39779030313e1b3d1cabed24db6ec"
+}
+
+test "fp_strict_invariant_under_volatile_classes" {
+    // UUID
+    assert strict_of("req 12345678-1234-4abc-8def-1234567890ab failed") == strict_of("req deadbeef-1234-4abc-8def-abcdefabcdef failed")
+    // ISO timestamp
+    assert strict_of("at 2026-01-01T10:20:30.123Z boom") == strict_of("at 2026-02-14T23:59:59Z boom")
+    // Epoch timestamp
+    assert strict_of("failed at 1767225600 while retrying") == strict_of("failed at 1767229999 while retrying")
+    // Duration
+    assert strict_of("timed out after 120ms") == strict_of("timed out after 950ms")
+    // Thread id / goroutine / pid
+    assert strict_of("thread 'main' (12) panicked") == strict_of("thread 'worker-3' (99) panicked")
+    assert strict_of("goroutine 12 [running]") == strict_of("goroutine 888 [running]")
+    assert strict_of("pid=1234 exited") == strict_of("pid 9999 exited")
+    // host:port
+    assert strict_of("dial 127.0.0.1:31000 refused") == strict_of("dial 127.0.0.1:49999 refused")
+    // temp dir
+    assert strict_of("open /tmp/run123/out.txt") == strict_of("open /tmp/run999/out.txt")
+    // ANSI
+    assert strict_of("\x1b[31mRED\x1b[0m error") == strict_of("\x1b[32mRED\x1b[0m error")
+    // Address context
+    assert strict_of("at 0x7f0000001234 in handler") == strict_of("at 0x7f000000abcd in handler")
+    // Repo absolute prefix
+    assert strict_of("failed in /repo/src/auth.rs badly") == strict_of("failed in src/auth.rs badly")
+}
+
+test "literals_401_vs_500_distinct_strict_same_cluster" {
+    let a = fp_diag("expected status 401 but got 500")
+    let b = fp_diag("expected status 401 but got 200")
+    let fa = fingerprint(a, resolve_site(a, "crate-a"), .None)
+    let fb = fingerprint(b, resolve_site(b, "crate-a"), .None)
+    assert fa.fp_strict != fb.fp_strict
+    assert fa.cluster == fb.cluster
+}
+
+test "fp_stable_survives_line_move_strict_does_not" {
+    let d = fp_diag("expected status 401 but got 500")
+    let s1 = fasttest_core.model.Site { file: "src/auth.rs", line: 42u32, col: .None, symbol: .Some("login") }
+    let s2 = fasttest_core.model.Site { file: "src/auth.rs", line: 43u32, col: .None, symbol: .Some("login") }
+    let f1 = fingerprint(d, s1, .None)
+    let f2 = fingerprint(d, s2, .None)
+    assert f1.fp_stable == f2.fp_stable
+    assert f1.fp_strict != f2.fp_strict
+}
+
+test "boilerplate_first_line_uses_next_line_for_discriminant" {
+    let a = fp_diag("assertion `left == right` failed\nleft: 401\nright: 500")
+    let b = fp_diag("assertion `left == right` failed\nleft: 200\nright: 500")
+    let fa = fingerprint(a, resolve_site(a, "crate-a"), .None)
+    let fb = fingerprint(b, resolve_site(b, "crate-a"), .None)
+    assert fa.cluster == fb.cluster
+    assert fa.inputs.discriminant.contains("left:")
+    assert fa.inputs.discriminant.len() <= 200u64
+}
+
+test "compiler_diag_uses_code_and_col" {
+    let d1 = fasttest_core.model.Diagnostic {
+        origin: .Build
+        kind: .CompileError
+        error_type: .Some("E0308")
+        message: "mismatched types"
+        site: .Some(fasttest_core.model.Site { file: "src/lib.rs", line: 7u32, col: .Some(5u32), symbol: .None })
+        evidence: fp_ev()
+    }
+    let d2 = fasttest_core.model.Diagnostic {
+        error_type: .Some("E0599")
+        ..d1.clone()
+    }
+    let o1 = fingerprint(d1, resolve_site(d1, "crate-a"), .None)
+    let o2 = fingerprint(d2, resolve_site(d2, "crate-a"), .None)
+    assert o1.fp_strict != o2.fp_strict
+    assert o1.inputs.site_col == .Some(5u32)
+}
+
+test "root_prefix_does_not_strip_partial_word" {
+    let out = mask_message("path /apple/foo vs /app/bar", .Volatile, .Some("/app"))
+    assert out.contains("/apple/foo")
+    assert out.contains("bar")
+    assert !out.contains("/app/bar")
+}

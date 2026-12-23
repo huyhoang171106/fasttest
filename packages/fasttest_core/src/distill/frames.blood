@@ -1,0 +1,197 @@
+namespace fasttest_core.distill
+
+priv fn trim_end_slash_frames(s: str) -> str {
+    let end = s.len()
+    while end > 0u64 && s.byte(end - 1u64) == '/' {
+        end = end - 1u64
+    }
+    let slice: view str = s[0u64..end]
+    slice.to_owned()
+}
+
+priv fn has_dependency_marker(f: str) -> bool {
+    f.contains("node_modules")
+        || f.contains("site-packages")
+        || f.contains(".cargo/registry")
+        || f.contains("go/pkg/mod")
+        || f.contains("/rustc/")
+        || f.contains("<frozen")
+        || f.contains("/usr/lib")
+}
+
+priv fn strip_prefix_str(s: str, prefix: str) -> Option<str> {
+    if s.starts_with(prefix) {
+        let rest: view str = s[prefix.len()..s.len()]
+        .Some(rest.to_owned())
+    } else {
+        .None
+    }
+}
+
+priv fn strip_suffix_str(s: str, suffix: str) -> str {
+    if s.ends_with(suffix) {
+        let rest: view str = s[0u64..(s.len() - suffix.len())]
+        rest.to_owned()
+    } else {
+        s.clone()
+    }
+}
+
+/// Classify one frame path (ARCHITECTURE §4/§5, ADR-006).
+pub fn classify_frame_path(file: str, root: str, vendored: Vec<str>) -> fasttest_core.model.FrameOrigin {
+    let f = file.replace("\\", "/")
+    if f.starts_with("node:") {
+        return .Runtime
+    }
+    if has_dependency_marker(f) {
+        return .Dependency
+    }
+    let root_norm = trim_end_slash_frames(root.replace("\\", "/"))
+    let under_root = if root_norm.is_empty() {
+        !f.starts_with("/") && !f.starts_with("../") && f != ".."
+    } else if strip_prefix_str(f, root_norm) is .Some(rest) {
+        rest.is_empty() || rest.starts_with("/")
+    } else {
+        !f.starts_with("/") && !f.starts_with("../") && f != ".." && !f.contains("/../")
+    }
+    if !under_root {
+        return .Unknown
+    }
+    let root_slash = "${root_norm}/"
+    let i: u64 = 0u64
+    while i < vendored.len() {
+        let v_norm = vendored[i].replace("\\", "/")
+        let prefix = trim_end_slash_frames(strip_suffix_str(v_norm, "/**"))
+        if !prefix.is_empty() {
+            let p_slash = "${prefix}/"
+            if f == prefix || f.starts_with(p_slash) {
+                return .Unknown
+            }
+            let rel = match strip_prefix_str(f, root_slash) {
+                .Some(r) => r
+                .None => f.clone()
+            }
+            if rel == prefix || rel.starts_with(p_slash) {
+                return .Unknown
+            }
+        }
+        i = i + 1u64
+    }
+    .User
+}
+
+/// Classify every frame in place.
+pub fn classify_frames(mut frames: Vec<fasttest_core.model.Frame>, root: str, vendored: Vec<str>) {
+    let i: u64 = 0u64
+    while i < frames.len() {
+        let origin = classify_frame_path(frames[i].file, root, vendored)
+        let f = frames[i]
+        try { let _ = std.Vec.replace(mut frames, i, fasttest_core.model.Frame { origin, ..f.clone() })? } catch { std.NotFound => {} }
+        i = i + 1u64
+    }
+}
+
+priv fn parent_dir_str(p: str) -> str {
+    let end = p.len()
+    while end > 0u64 && p.byte(end - 1u64) == '/' {
+        end = end - 1u64
+    }
+    let i = end
+    while i > 0u64 {
+        let idx = i - 1u64
+        if p.byte(idx) == '/' {
+            let slice: view str = p[0u64..idx]
+            return slice.to_owned()
+        }
+        i = idx
+    }
+    ""
+}
+
+priv fn package_scope(diag: fasttest_core.model.Diagnostic) -> Option<str> {
+    if diag.test_id is .Some(t) {
+        let i: u64 = 0u64
+        while i < t.suite.len() {
+            if !t.suite[i].is_empty() {
+                return .Some(t.suite[i].clone())
+            }
+            i = i + 1u64
+        }
+        if !t.file.is_empty() {
+            let parent = parent_dir_str(t.file)
+            if !parent.is_empty() && parent != "." {
+                return .Some(parent)
+            }
+            return .Some(t.file.clone())
+        }
+    }
+    .None
+}
+
+/// Resolve the fingerprint site for a diagnostic (ADR-006).
+pub fn resolve_site(diag: fasttest_core.model.Diagnostic, fallback_scope: str) -> fasttest_core.model.Site {
+    // 1. Innermost User frame (frames are outermost -> innermost).
+    let i = diag.frames.len()
+    while i > 0u64 {
+        let idx = i - 1u64
+        let f = diag.frames[idx]
+        if f.origin == .User {
+            return fasttest_core.model.Site {
+                file: f.file.clone()
+                line: f.line
+                col: f.col
+                symbol: f.func.clone()
+            }
+        }
+        i = idx
+    }
+    // 2. Parser-provided diag.site.
+    if diag.site is .Some(site) {
+        if !site.file.is_empty() {
+            return site.clone()
+        }
+    }
+    // 3. Test's own location.
+    if diag.test_id is .Some(t) {
+        if !t.file.is_empty() || !t.name.is_empty() {
+            let out = std.bytes.Bytes.new()
+            let j: u64 = 0u64
+            while j < t.suite.len() {
+                out.push_str(t.suite[j])
+                out.push_str("::")
+                j = j + 1u64
+            }
+            out.push_str(t.name)
+            let symbol = try { out.to_str()? } catch { std.Malformed { .. } => "" }
+            let file = if !t.file.is_empty() {
+                t.file.clone()
+            } else if package_scope(diag) is .Some(ps) {
+                ps
+            } else if !fallback_scope.is_empty() {
+                fallback_scope.clone()
+            } else {
+                diag.origin.as_str().clone()
+            }
+            return fasttest_core.model.Site {
+                file
+                line: 0u32
+                col: .None
+                symbol: .Some(symbol)
+            }
+        }
+    }
+    // 4. Fallback: package/crate scope, else run scope, else origin.
+    let file = if package_scope(diag) is .Some(ps) {
+        ps
+    } else if !fallback_scope.is_empty() {
+        fallback_scope.clone()
+    } else {
+        diag.origin.as_str().clone()
+    }
+    fasttest_core.model.Site {
+        file
+        line: 0u32
+        col: .None
+        symbol: .Some(diag.origin.as_str().clone())
+    }
+}

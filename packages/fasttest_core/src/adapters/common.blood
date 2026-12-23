@@ -1,0 +1,791 @@
+namespace fasttest_core.adapters
+
+// Shared helpers for pure adapter parsers (mirrors `adapters/mod.rs`
+// helpers not present in `types.blood`, plus `adapters/common.rs`).
+
+pub fn push_warning(mut warnings: Vec<str>, code: str) {
+    for w in warnings {
+        if w == code {
+            return
+        }
+    }
+    warnings.push(code.clone())
+}
+
+pub fn sub_str(s: str, start: u64, end: u64) -> str {
+    let n = s.len()
+    let a = if start > n { n } else { start }
+    let b = if end > n { n } else { end }
+    if a >= b { return "" }
+    let out = std.bytes.Bytes.with_capacity(b - a)
+    let sv: view str = s[a..b]
+    out.push_str(sv)
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+pub fn min_evidence_of(
+    diagnostics: Vec<fasttest_core.model.Diagnostic>,
+    fallback: fasttest_core.model.Evidence,
+) -> fasttest_core.model.Evidence {
+    let best = fallback
+    for d in diagnostics {
+        let m = d.evidence.minimum()
+        best = fasttest_core.model.Evidence.min(best, m)
+    }
+    best
+}
+
+pub fn totals_from_outcomes(outcomes: Vec<TestOutcomeRecord>) -> TestTotals {
+    let t = TestTotals.zero()
+    for o in outcomes {
+        t.add(o.outcome)
+    }
+    t
+}
+
+pub fn parsed_evidence() -> fasttest_core.model.FieldEvidence {
+    fasttest_core.model.FieldEvidence.all(.Parsed)
+}
+
+pub fn structured_evidence() -> fasttest_core.model.FieldEvidence {
+    fasttest_core.model.FieldEvidence.all(.Structured)
+}
+
+pub fn stderr_tail(bytes: [u8], max: u64) -> str {
+    let n = bytes.len()
+    let start = if n > max { n - max } else { 0u64 }
+    std.text.from_utf8_lossy(bytes[start..n])
+}
+
+pub fn failure_tail(stdout: [u8], stderr: [u8], max: u64) -> str {
+    let all_ws = true
+    let i: u64 = 0u64
+    let n = stderr.len()
+    while i < n {
+        let b = stderr[i]
+        if b != 32u8 && b != 9u8 && b != 10u8 && b != 13u8 && b != 12u8 {
+            all_ws = false
+            break
+        }
+        i = i + 1u64
+    }
+    if all_ws {
+        stderr_tail(stdout, max)
+    } else {
+        stderr_tail(stderr, max)
+    }
+}
+
+priv fn contains_str(haystack: str, needle: str) -> bool {
+    if needle.len() == 0u64 { return true }
+    if haystack.len() < needle.len() { return false }
+    let n = needle.len()
+    let limit = haystack.len() - n
+    let i: u64 = 0u64
+    while i <= limit {
+        if sub_str(haystack, i, i + n) == needle {
+            return true
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn find_str(haystack: str, needle: str) -> Option<u64> {
+    if needle.len() == 0u64 { return .Some(0u64) }
+    if haystack.len() < needle.len() { return .None }
+    let n = needle.len()
+    let limit = haystack.len() - n
+    let i: u64 = 0u64
+    while i <= limit {
+        if sub_str(haystack, i, i + n) == needle {
+            return .Some(i)
+        }
+        i = i + 1u64
+    }
+    .None
+}
+
+priv fn find_str_from(haystack: str, from: u64, needle: str) -> Option<u64> {
+    if from >= haystack.len() {
+        return if needle.len() == 0u64 { .Some(haystack.len()) } else { .None }
+    }
+    if needle.len() == 0u64 { return .Some(from) }
+    let n = needle.len()
+    if haystack.len() - from < n { return .None }
+    let limit = haystack.len() - n
+    let i = from
+    while i <= limit {
+        if sub_str(haystack, i, i + n) == needle {
+            return .Some(i)
+        }
+        i = i + 1u64
+    }
+    .None
+}
+
+priv fn rfind_byte(s: str, b: u8) -> Option<u64> {
+    let bytes = std.bytes.of_str(s)
+    let i = bytes.len()
+    while i > 0u64 {
+        i = i - 1u64
+        if bytes[i] == b {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn is_ascii_digit_byte(b: u8) -> bool {
+    b >= 48u8 && b <= 57u8
+}
+
+priv fn is_ascii_ws_byte(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 || b == 12u8 || b == 11u8
+}
+
+priv fn is_all_digits(s: str) -> bool {
+    let bytes = std.bytes.of_str(s)
+    if bytes.len() == 0u64 { return false }
+    let i: u64 = 0u64
+    while i < bytes.len() {
+        if !is_ascii_digit_byte(bytes[i]) {
+            return false
+        }
+        i = i + 1u64
+    }
+    true
+}
+
+priv fn parse_u32_ascii(s: str) -> Option<u32> {
+    if !is_all_digits(s) { return .None }
+    let bytes = std.bytes.of_str(s)
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < bytes.len() {
+        acc = acc * 10u64 + (bytes[i] - 48u8).to_u64()
+        if acc > 4294967295u64 {
+            return .None
+        }
+        i = i + 1u64
+    }
+    .Some(acc.to_u32())
+}
+
+priv fn trim_str(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let start: u64 = 0u64
+    let end = bytes.len()
+    while start < end && is_ascii_ws_byte(bytes[start]) {
+        start = start + 1u64
+    }
+    while end > start && is_ascii_ws_byte(bytes[end - 1u64]) {
+        end = end - 1u64
+    }
+    sub_str(s, start, end)
+}
+
+priv fn trim_start_str(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let start: u64 = 0u64
+    let end = bytes.len()
+    while start < end && is_ascii_ws_byte(bytes[start]) {
+        start = start + 1u64
+    }
+    sub_str(s, start, end)
+}
+
+priv fn trim_end_str(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let end = bytes.len()
+    while end > 0u64 && is_ascii_ws_byte(bytes[end - 1u64]) {
+        end = end - 1u64
+    }
+    sub_str(s, 0u64, end)
+}
+
+priv fn trim_matches_char(s: str, ch: u8) -> str {
+    let bytes = std.bytes.of_str(s)
+    let start: u64 = 0u64
+    let end = bytes.len()
+    while start < end && bytes[start] == ch {
+        start = start + 1u64
+    }
+    while end > start && bytes[end - 1u64] == ch {
+        end = end - 1u64
+    }
+    sub_str(s, start, end)
+}
+
+priv fn trim_end_byte(s: str, ch: u8) -> str {
+    let bytes = std.bytes.of_str(s)
+    let end = bytes.len()
+    while end > 0u64 && bytes[end - 1u64] == ch {
+        end = end - 1u64
+    }
+    sub_str(s, 0u64, end)
+}
+
+priv fn starts_with_str(s: str, prefix: str) -> bool {
+    if s.len() < prefix.len() { return false }
+    sub_str(s, 0u64, prefix.len()) == prefix
+}
+
+priv fn ends_with_str(s: str, suffix: str) -> bool {
+    if s.len() < suffix.len() { return false }
+    sub_str(s, s.len() - suffix.len(), s.len()) == suffix
+}
+
+priv fn strip_prefix_str(s: str, prefix: str) -> Option<str> {
+    if starts_with_str(s, prefix) {
+        .Some(sub_str(s, prefix.len(), s.len()))
+    } else {
+        .None
+    }
+}
+
+priv fn strip_suffix_str(s: str, suffix: str) -> Option<str> {
+    if ends_with_str(s, suffix) {
+        .Some(sub_str(s, 0u64, s.len() - suffix.len()))
+    } else {
+        .None
+    }
+}
+
+priv fn to_ascii_lower_str(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.with_capacity(bytes.len())
+    let i: u64 = 0u64
+    while i < bytes.len() {
+        let b = bytes[i]
+        if b >= 65u8 && b <= 90u8 {
+            out.push_byte(b + 32u8)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+priv fn split_lines_str(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let bytes = std.bytes.of_str(s)
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    while i < bytes.len() {
+        if bytes[i] == 10u8 {
+            let end = i
+            if end > start && bytes[end - 1u64] == 13u8 {
+                end = end - 1u64
+            }
+            out.push(sub_str(s, start, end))
+            start = i + 1u64
+        }
+        i = i + 1u64
+    }
+    if start < bytes.len() {
+        let end = bytes.len()
+        if end > start && bytes[end - 1u64] == 13u8 {
+            end = end - 1u64
+        }
+        out.push(sub_str(s, start, end))
+    }
+    out
+}
+
+priv fn join_str(parts: Vec<str>, sep: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < parts.len() {
+        if i > 0u64 {
+            out.push_str(sep)
+        }
+        out.push_str(parts[i])
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+priv fn concat2(a: str, b: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(a.len() + b.len())
+    out.push_str(a)
+    out.push_str(b)
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+priv fn missing_tool_hint(tail: str) -> str {
+    if contains_str(tail, "No module named '_pytest'") || contains_str(tail, "No module named 'pytest'") {
+        " (pytest is not installed for this interpreter: the test run never started; run `fasttest <python-with-pytest> -m pytest`, e.g. `fasttest .venv/bin/python -m pytest`)"
+    } else {
+        ""
+    }
+}
+
+priv fn stderr_headline(tail: str) -> str {
+    let last_non_empty = ""
+    let preferred: Option<str> = .None
+    for line in split_lines_str(tail) {
+        let t = trim_str(line)
+        if t.len() == 0u64 {
+            continue
+        }
+        last_non_empty = t.clone()
+        let lower = to_ascii_lower_str(t)
+        if starts_with_str(lower, "error:")
+            || starts_with_str(lower, "fatal:")
+            || contains_str(lower, "panic:")
+            || starts_with_str(lower, "go: ")
+        {
+            preferred = .Some(t)
+        }
+    }
+    if preferred is .Some(p) { p } else { last_non_empty }
+}
+
+pub fn synthesize_contradictions(mut result: ParseResult, raw_tail: str) {
+    let has_failure_diagnostic = false
+    for d in result.diagnostics {
+        if !(d.origin is .Harness) {
+            has_failure_diagnostic = true
+        }
+    }
+    let trimmed_tail = trim_end_str(raw_tail)
+    let start = if trimmed_tail.len() > 2000u64 { trimmed_tail.len() - 2000u64 } else { 0u64 }
+    let ceil_s = start
+    while ceil_s < trimmed_tail.len() && !trimmed_tail.is_char_boundary(ceil_s) {
+        ceil_s = ceil_s + 1u64
+    }
+    let tail = sub_str(trimmed_tail, ceil_s, trimmed_tail.len())
+    let headline = stderr_headline(tail)
+    let synth: Option<fasttest_core.model.Diagnostic> = .None
+    match result.exit_agreement {
+        .Contradicts(.NonZeroExitWithoutParsedFailures) => {
+            if !has_failure_diagnostic {
+                let hint = missing_tool_hint(tail)
+                let msg = if tail.len() == 0u64 {
+                    "nonzero exit without parsed failures"
+                } else if trim_str(tail) == headline {
+                    concat2(concat2("nonzero exit without parsed failures; stderr tail: ", headline), hint)
+                } else {
+                    concat2(concat2(concat2(concat2("nonzero exit without parsed failures; stderr tail: ", headline), hint), "\n"), tail)
+                }
+                synth = .Some(fasttest_core.model.Diagnostic {
+                    origin: .Harness
+                    kind: .ParseError
+                    test_id: .None
+                    error_type: .Some("nonzero_exit_without_parsed_failures")
+                    message: cap_message(msg)
+                    site: .None
+                    frames: []
+                    raw_span: .None
+                    evidence: parsed_evidence()
+                })
+            }
+        }
+        .Contradicts(.KilledByUnsentSignal { signal }) => {
+            let sig_str = ""
+            std.text.push_i64(mut sig_str, signal.to_i64())
+            let base = concat2(concat2("killed by signal ", sig_str), " not sent by fasttest (possible OOM)")
+            let msg = if tail.len() == 0u64 {
+                base
+            } else if trim_str(tail) == headline {
+                concat2(concat2(base, "; stderr tail: "), headline)
+            } else {
+                concat2(concat2(concat2(concat2(base, "; stderr tail: "), headline), "\n"), tail)
+            }
+            synth = .Some(fasttest_core.model.Diagnostic {
+                origin: .Crash
+                kind: .Crash
+                test_id: .None
+                error_type: .Some("crash")
+                message: cap_message(msg)
+                site: .None
+                frames: []
+                raw_span: .None
+                evidence: parsed_evidence()
+            })
+        }
+        _ => {}
+    }
+    if synth is .Some(d) {
+        let already = false
+        for x in result.diagnostics {
+            if x.error_type == d.error_type && x.origin == d.origin {
+                already = true
+            }
+        }
+        if !already {
+            result.diagnostics.push(d)
+            result.min_evidence = fasttest_core.model.Evidence.min(result.min_evidence, .Parsed)
+        }
+    }
+}
+
+/// Parsed `FILE:LINE[:COL]` tail.
+pub struct LocationTail {
+    pub file: str
+    pub line: u32
+    pub col: Option<u32>
+}
+
+pub fn parse_location_tail(text: str) -> Option<LocationTail> {
+    let t = trim_end_byte(trim_end_str(text), 58u8)
+    let head = t.clone()
+    let col: Option<u32> = .None
+    if rfind_byte(t, 58u8) is .Some(i) {
+        let after = sub_str(t, i + 1u64, t.len())
+        if after.len() > 0u64 && is_all_digits(after) {
+            if parse_u32_ascii(after) is .Some(c) {
+                col = .Some(c)
+                head = sub_str(t, 0u64, i)
+            }
+        }
+    }
+    let .Some(idx) = rfind_byte(head, 58u8) else { return .None }
+    let line_s = sub_str(head, idx + 1u64, head.len())
+    let .Some(line_no) = parse_u32_ascii(line_s) else { return .None }
+    let file = sub_str(head, 0u64, idx)
+    if file.len() == 0u64 { return .None }
+    .Some(LocationTail { file, line: line_no, col })
+}
+
+@derive(Eq)
+pub struct PanicSite {
+    pub file: str
+    pub line: u32
+    pub col: Option<u32>
+}
+
+pub fn find_panic_site(output: str) -> Option<PanicSite> {
+    let marker = "panicked at "
+    let .Some(idx) = find_str(output, marker) else { return .None }
+    let rest_all = sub_str(output, idx + marker.len(), output.len())
+    let lines = split_lines_str(rest_all)
+    if lines.len() == 0u64 { return .None }
+    let .Some(loc) = parse_location_tail(lines[0u64]) else { return .None }
+    .Some(PanicSite { file: loc.file, line: loc.line, col: loc.col })
+}
+
+pub struct DoctestHeader {
+    pub file: str
+    pub line: u32
+    pub item: str
+}
+
+pub fn parse_doctest_header(name: str) -> Option<DoctestHeader> {
+    let .Some(dash) = find_str(name, " - ") else { return .None }
+    let path = sub_str(name, 0u64, dash)
+    let rest = sub_str(name, dash + 3u64, name.len())
+    let .Some(inner) = strip_suffix_str(rest, ")") else { return .None }
+    let marker = " (line "
+    let last: Option<u64> = .None
+    let from: u64 = 0u64
+    while true {
+        if find_str_from(inner, from, marker) is .Some(pos) {
+            last = .Some(pos)
+            from = pos + 1u64
+        } else {
+            break
+        }
+    }
+    let .Some(mpos) = last else { return .None }
+    let item = sub_str(inner, 0u64, mpos)
+    let line_s = sub_str(inner, mpos + marker.len(), inner.len())
+    let .Some(line_no) = parse_u32_ascii(line_s) else { return .None }
+    .Some(DoctestHeader { file: path, line: line_no, item })
+}
+
+pub fn is_doctest_name(name: str) -> bool {
+    parse_doctest_header(name) is .Some(_)
+}
+
+pub fn map_panic_site(move site: PanicSite, test_name: str) -> PanicSite {
+    if contains_str(site.file, "doctest_bundle") {
+        if parse_doctest_header(test_name) is .Some(h) {
+            return PanicSite { file: h.file, line: h.line, col: .None }
+        }
+    }
+    site
+}
+
+pub fn parse_backtrace_frames(output: str, root: str) -> Vec<fasttest_core.model.Frame> {
+    let frames: Vec<fasttest_core.model.Frame> = []
+    let last_func: Option<str> = .None
+    let no_prefixes: Vec<str> = []
+    for line in split_lines_str(output) {
+        let t = trim_str(line)
+        if strip_prefix_str(t, "at ") is .Some(rest) {
+            if parse_location_tail(rest) is .Some(loc) {
+                let origin = fasttest_core.distill.classify_frame_path(loc.file, root, no_prefixes)
+                if frames.len() < MAX_FRAMES {
+                    let func = last_func.clone()
+                    last_func = .None
+                    frames.push(fasttest_core.model.Frame {
+                        file: loc.file
+                        line: loc.line
+                        col: loc.col
+                        func
+                        origin
+                    })
+                }
+                continue
+            }
+        }
+        let bytes = std.bytes.of_str(t)
+        let digits: u64 = 0u64
+        while digits < bytes.len() && is_ascii_digit_byte(bytes[digits]) {
+            digits = digits + 1u64
+        }
+        if digits > 0u64 && starts_with_str(sub_str(t, digits, t.len()), ": ") {
+            last_func = .Some(trim_str(sub_str(t, digits + 2u64, t.len())))
+        }
+    }
+    frames
+}
+
+pub fn panic_message(output: str) -> str {
+    let s = trim_matches_char(output, 10u8)
+    let s2 = if strip_prefix_str(s, "\n") is .Some(r) { r } else { s }
+    cap_message(trim_str(s2))
+}
+
+pub struct TestResultLine {
+    pub name: str
+    pub status: str
+}
+
+priv fn parse_result_tail(rest: str) -> Option<TestResultLine> {
+    if strip_suffix_str(rest, " ... ok") is .Some(n) {
+        if n.len() > 0u64 { return .Some(TestResultLine { name: n, status: "ok" }) }
+    }
+    if strip_suffix_str(rest, " ... FAILED") is .Some(n) {
+        if n.len() > 0u64 { return .Some(TestResultLine { name: n, status: "FAILED" }) }
+    }
+    if strip_suffix_str(rest, " ... ignored") is .Some(n) {
+        if n.len() > 0u64 { return .Some(TestResultLine { name: n, status: "ignored" }) }
+    }
+    if strip_suffix_str(rest, " ... measured") is .Some(n) {
+        if n.len() > 0u64 { return .Some(TestResultLine { name: n, status: "measured" }) }
+    }
+    .None
+}
+
+pub fn parse_test_result_line(line: str) -> Option<TestResultLine> {
+    let from: u64 = 0u64
+    while true {
+        let .Some(idx) = find_str_from(line, from, "test ") else { return .None }
+        let start = idx + 5u64
+        let rest = sub_str(line, start, line.len())
+        if parse_result_tail(rest) is .Some(res) {
+            return .Some(res)
+        }
+        from = start
+    }
+    .None
+}
+
+pub fn parse_failure_header(line: str) -> Option<str> {
+    let .Some(a) = strip_prefix_str(line, "---- ") else { return .None }
+    let .Some(inner) = strip_suffix_str(a, " ----") else { return .None }
+    let n1 = if strip_suffix_str(inner, " stdout") is .Some(r) { r } else { inner }
+    let n2 = if strip_suffix_str(n1, " stderr") is .Some(r) { r } else { n1 }
+    if n2.len() == 0u64 { .None } else { .Some(n2) }
+}
+
+pub struct TestResultSummary {
+    pub passed: u32
+    pub failed: u32
+    pub ignored: u32
+    pub measured: u32
+}
+
+priv fn summary_count_before(line: str, label: str) -> Option<u32> {
+    let .Some(idx) = find_str(line, label) else { return .None }
+    let bytes = std.bytes.of_str(line)
+    let end = idx
+    let start = end
+    while start > 0u64 && is_ascii_digit_byte(bytes[start - 1u64]) {
+        start = start - 1u64
+    }
+    parse_u32_ascii(sub_str(line, start, end))
+}
+
+pub fn parse_test_result_summary(line: str) -> Option<TestResultSummary> {
+    let t = trim_str(line)
+    if !starts_with_str(t, "test result:") { return .None }
+    let .Some(p) = summary_count_before(t, " passed;") else { return .None }
+    let .Some(f) = summary_count_before(t, " failed;") else { return .None }
+    let .Some(ig) = summary_count_before(t, " ignored;") else { return .None }
+    let m = if summary_count_before(t, " measured;") is .Some(v) { v } else { 0u32 }
+    .Some(TestResultSummary { passed: p, failed: f, ignored: ig, measured: m })
+}
+
+pub enum RunningLine {
+    Binary(str)
+    DocTests(str)
+}
+
+pub fn parse_running_line(line: str) -> Option<RunningLine> {
+    let cleaned = if contains_str(line, "\x1b") { strip_ansi(line) } else { line.clone() }
+    let t = trim_str(cleaned)
+    if strip_prefix_str(t, "Doc-tests ") is .Some(rest) {
+        let rt = trim_start_str(rest)
+        let bytes = std.bytes.of_str(rt)
+        let end: u64 = 0u64
+        while end < bytes.len() && !is_ascii_ws_byte(bytes[end]) {
+            end = end + 1u64
+        }
+        if end == 0u64 { return .None }
+        return .Some(.DocTests(sub_str(rt, 0u64, end)))
+    }
+    if contains_str(t, "Running ") && ends_with_str(t, ")") {
+        if rfind_byte(t, 40u8) is .Some(open) {
+            return .Some(.Binary(sub_str(t, open + 1u64, t.len() - 1u64)))
+        }
+    }
+    .None
+}
+
+pub fn crate_name_from_package_id(id: str) -> str {
+    let path = id.clone()
+    let frag = id.clone()
+    if rfind_byte(id, 35u8) is .Some(hash) {
+        path = sub_str(id, 0u64, hash)
+        frag = sub_str(id, hash + 1u64, id.len())
+    }
+    let name_part = frag.clone()
+    if find_str(frag, "@") is .Some(at) {
+        name_part = sub_str(frag, 0u64, at)
+    }
+    let nbytes = std.bytes.of_str(name_part)
+    if nbytes.len() > 0u64 && !is_ascii_digit_byte(nbytes[0u64]) {
+        return name_part
+    }
+    if rfind_byte(path, 47u8) is .Some(slash) {
+        let tail = sub_str(path, slash + 1u64, path.len())
+        if tail.len() > 0u64 {
+            return tail
+        }
+    }
+    name_part
+}
+
+priv fn build_diag(
+    message: str,
+    code: Option<str>,
+    site: Option<fasttest_core.model.Site>,
+) -> fasttest_core.model.Diagnostic {
+    fasttest_core.model.Diagnostic {
+        origin: .Build
+        kind: .CompileError
+        test_id: .None
+        error_type: code.clone()
+        message: cap_message(message)
+        site: site.clone()
+        frames: []
+        raw_span: .None
+        evidence: parsed_evidence()
+    }
+}
+
+pub fn parse_human_rustc_errors(text: str, _root: str) -> Vec<fasttest_core.model.Diagnostic> {
+    let out: Vec<fasttest_core.model.Diagnostic> = []
+    let lines = split_lines_str(text)
+    let i: u64 = 0u64
+    let n = lines.len()
+    while i < n {
+        let t = trim_start_str(lines[i])
+        i = i + 1u64
+        let .Some(rest) = strip_prefix_str(t, "error") else { continue }
+        if strip_prefix_str(rest, ":") is .Some(stripped) {
+            let msg = trim_str(stripped)
+            if starts_with_str(msg, "could not compile")
+                || starts_with_str(msg, "test failed")
+                || starts_with_str(msg, "command ")
+                || starts_with_str(msg, "failed to")
+            {
+                continue
+            }
+            let site: Option<fasttest_core.model.Site> = .None
+            let j = i
+            while j < n && j < i + 3u64 {
+                let lt = trim_start_str(lines[j])
+                let loc_opt: Option<str> = if strip_prefix_str(lt, "--> ") is .Some(r) {
+                    .Some(r)
+                } else {
+                    strip_prefix_str(lt, "::: ")
+                }
+                if loc_opt is .Some(loc) {
+                    if parse_location_tail(loc) is .Some(l) {
+                        site = .Some(fasttest_core.model.Site {
+                            file: l.file
+                            line: l.line
+                            col: l.col
+                            symbol: .None
+                        })
+                    }
+                    break
+                }
+                j = j + 1u64
+            }
+            out.push(build_diag(msg, .None, site))
+            continue
+        }
+        let .Some(bracket_end) = find_str(rest, "]") else { continue }
+        if bracket_end < 1u64 || !starts_with_str(rest, "[") { continue }
+        let code = sub_str(rest, 1u64, bracket_end)
+        let after = sub_str(rest, bracket_end + 1u64, rest.len())
+        let msg = if strip_prefix_str(after, ":") is .Some(r) { trim_str(r) } else { "" }
+        let site: Option<fasttest_core.model.Site> = .None
+        let j = i
+        while j < n && j < i + 3u64 {
+            let lt = trim_start_str(lines[j])
+            if strip_prefix_str(lt, "--> ") is .Some(loc) {
+                if parse_location_tail(loc) is .Some(l) {
+                    site = .Some(fasttest_core.model.Site {
+                        file: l.file
+                        line: l.line
+                        col: l.col
+                        symbol: .None
+                    })
+                }
+                break
+            }
+            j = j + 1u64
+        }
+        out.push(build_diag(msg, .Some(code), site))
+    }
+    out
+}
+
+pub struct PanicDiagResult {
+    pub message: str
+    pub site: Option<fasttest_core.model.Site>
+    pub frames: Vec<fasttest_core.model.Frame>
+}
+
+pub fn panic_diagnostic(output: str, test_name: str, root: str) -> PanicDiagResult {
+    let message = panic_message(output)
+    let frames = parse_backtrace_frames(output, root)
+    let site: Option<fasttest_core.model.Site> = .None
+    if find_panic_site(output) is .Some(ps) {
+        let mapped = map_panic_site(move ps, test_name)
+        site = .Some(fasttest_core.model.Site {
+            file: mapped.file
+            line: mapped.line
+            col: mapped.col
+            symbol: .None
+        })
+    }
+    PanicDiagResult { message, site, frames }
+}
+
+pub fn stdout_span(start: u64, end: u64) -> fasttest_core.model.RawSpan {
+    fasttest_core.model.RawSpan { stream: .Stdout, start, end }
+}
+
+pub fn is_running_header(line: str) -> bool {
+    let t = trim_start_str(line)
+    starts_with_str(t, "running ") && (ends_with_str(t, "tests") || ends_with_str(t, "test"))
+}

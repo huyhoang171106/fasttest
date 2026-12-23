@@ -1,0 +1,249 @@
+namespace fasttest_core.distill
+
+/// Which mask to apply (ADR-006 `fp1`).
+@derive(Copy, Eq)
+pub enum MaskKind {
+    /// VOLATILE only (used by `fp_strict`).
+    Volatile
+    /// VOLATILE + all numbers + quoted strings + all hex (used by `cluster` / `fp_stable`).
+    Literals
+}
+
+priv const VOLATILE_TOKEN: str = "<volatile>"
+priv const LITERAL_TOKEN: str = "<literal>"
+
+/// Compile a static regex pattern; returns `.None` only on a programmer typo.
+priv fn compile_re(pattern: str) -> Option<regex.Matcher> {
+    try {
+        .Some(regex.Matcher.compile(pattern, regex.CompileOptions { budget: .Runtime })?)
+    } catch {
+        regex.Refused { .. } => .None
+    }
+}
+
+/// Replace every non-overlapping match of `pattern` in `text` with `replacement`.
+priv fn replace_all_re(text: str, pattern: str, replacement: str) -> str {
+    let .Some(m) = compile_re(pattern) else { return text.clone() }
+    let spans = regex.find_all(m, text)
+    if spans.len() == 0u64 {
+        return text.clone()
+    }
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let cursor: u64 = 0u64
+    let i: u64 = 0u64
+    let n = spans.len()
+    while i < n {
+        let sp = spans[i]
+        if sp.lo >= cursor && sp.hi <= text.len() && sp.lo <= sp.hi {
+            let prefix: view str = text[cursor..sp.lo]
+            out.push_str(prefix)
+            out.push_str(replacement)
+            cursor = sp.hi
+        }
+        i = i + 1u64
+    }
+    let tail: view str = text[cursor..text.len()]
+    out.push_str(tail)
+    try { out.to_str()? } catch { std.Malformed { .. } => text.clone() }
+}
+
+/// Replace every match of `pattern` preserving a literal prefix and suffix
+/// captured inside the match by checking bytes (used for `addr_at` / `addr_in`).
+priv fn replace_addr_at(text: str) -> str {
+    let .Some(m) = compile_re("\\bat\\s+0x[0-9a-fA-F]{6,}") else { return text.clone() }
+    let spans = regex.find_all(m, text)
+    if spans.len() == 0u64 {
+        return text.clone()
+    }
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let cursor: u64 = 0u64
+    let i: u64 = 0u64
+    while i < spans.len() {
+        let sp = spans[i]
+        let matched: view str = text[sp.lo..sp.hi]
+        let cut = try { matched.find("0x")? } catch { std.NotFound => matched.len() }
+        let pfx: view str = text[cursor..sp.lo]
+        out.push_str(pfx)
+        let keep: view str = matched[0u64..cut]
+        out.push_str(keep)
+        out.push_str(VOLATILE_TOKEN)
+        cursor = sp.hi
+        i = i + 1u64
+    }
+    let tail: view str = text[cursor..text.len()]
+    out.push_str(tail)
+    try { out.to_str()? } catch { std.Malformed { .. } => text.clone() }
+}
+
+priv fn replace_addr_in(text: str) -> str {
+    let .Some(m) = compile_re("0x[0-9a-fA-F]{6,}\\s+in\\b") else { return text.clone() }
+    let spans = regex.find_all(m, text)
+    if spans.len() == 0u64 {
+        return text.clone()
+    }
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let cursor: u64 = 0u64
+    let i: u64 = 0u64
+    while i < spans.len() {
+        let sp = spans[i]
+        let matched: view str = text[sp.lo..sp.hi]
+        let keep_start: u64 = 0u64
+        // Skip "0x" then hex digits
+        if matched.len() > 2u64 {
+            keep_start = 2u64
+            while keep_start < matched.len() {
+                let b = matched.byte(keep_start)
+                let is_hex = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+                if !is_hex { break }
+                keep_start = keep_start + 1u64
+            }
+        }
+        let pfx: view str = text[cursor..sp.lo]
+        out.push_str(pfx)
+        out.push_str(VOLATILE_TOKEN)
+        let keep: view str = matched[keep_start..matched.len()]
+        out.push_str(keep)
+        cursor = sp.hi
+        i = i + 1u64
+    }
+    let tail: view str = text[cursor..text.len()]
+    out.push_str(tail)
+    try { out.to_str()? } catch { std.Malformed { .. } => text.clone() }
+}
+
+priv fn trim_end_slash(s: str) -> str {
+    let end = s.len()
+    while end > 0u64 && s.byte(end - 1u64) == '/' {
+        end = end - 1u64
+    }
+    let slice: view str = s[0u64..end]
+    slice.to_owned()
+}
+
+priv fn is_root_boundary(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\n' || b == '\r'
+        || b == ':' || b == '\'' || b == '"' || b == ')'
+        || b == ']' || b == ',' || b == ';'
+}
+
+priv fn strip_root_prefix(text: str, root: str) -> str {
+    let r = trim_end_slash(root)
+    if r.is_empty() {
+        return text.clone()
+    }
+    let with_slash = "${r}/"
+    let replaced = text.replace(with_slash, "")
+    let out = std.bytes.Bytes.with_capacity(replaced.len())
+    let n = replaced.len()
+    let rlen = r.len()
+    let i: u64 = 0u64
+    loop {
+        let pos = try {
+            replaced.find_from(r, i)?
+        } catch {
+            std.NotFound => {
+                let tail: view str = replaced[i..n]
+                out.push_str(tail)
+                break
+            }
+        }
+        let after = pos + rlen
+        let next_is_boundary = if after >= n {
+            true
+        } else {
+            is_root_boundary(replaced.byte(after))
+        }
+        let before: view str = replaced[i..pos]
+        out.push_str(before)
+        if !next_is_boundary {
+            out.push_str(r)
+        }
+        i = after
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => replaced }
+}
+
+priv fn apply_volatile(text: str, root_prefix: Option<str>) -> str {
+    // Strip ANSI escapes first so colored paths relativize cleanly.
+    let out = replace_all_re(text, "\x1b\\][^\x07\x1b]*(\x07|\x1b\\\\)?", "")
+    out = replace_all_re(out, "\x1b\\[[0-9;?]*[ -/]*[@-~]", "")
+    out = replace_all_re(out, "\x1b[@-Z\\-_]", "")
+    if root_prefix is .Some(root) {
+        if !root.is_empty() {
+            out = strip_root_prefix(out, root)
+        }
+    }
+    out = replace_all_re(out, "(?i)\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b", VOLATILE_TOKEN)
+    out = replace_all_re(out, "\\b\\d{4}-\\d{2}-\\d{2}(?:[T ]\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:?\\d{2})?)?\\b", VOLATILE_TOKEN)
+    out = replace_all_re(out, "\\b1[6-9]\\d{8}(?:\\.\\d+)?\\b|\\b1[6-9]\\d{11}\\b", VOLATILE_TOKEN)
+    out = replace_all_re(out, "thread '[^']*'\\s*\\(\\d+\\)", "thread '<volatile>' (<volatile>)")
+    out = replace_all_re(out, "(?i)\\bThreadId\\(\\d+\\)|\\bthread\\s*#\\d+", VOLATILE_TOKEN)
+    out = replace_all_re(out, "\\bgoroutine\\s+\\d+", "goroutine <volatile>")
+    out = replace_all_re(out, "(?i)\\bpid\\s*[= ]\\s*\\d+", "pid=<volatile>")
+    out = replace_all_re(out, "\\b(?:localhost|(?:\\d{1,3}\\.){3}\\d{1,3}|\\[::1\\]):\\d+\\b", VOLATILE_TOKEN)
+    out = replace_all_re(out, "(?:/tmp/|/private/tmp/)[^\\s:'\"]*pytest-of-[^\\s/'\"]+(?:/[^\\s/'\"]+)*", VOLATILE_TOKEN)
+    out = replace_all_re(out, "(?:/tmp/|/private/tmp/|/var/folders/[^\\s/'\"]+/T/)[^\\s/'\"]+", VOLATILE_TOKEN)
+    out = replace_all_re(out, "\\b\\d+(?:\\.\\d+)?\\s*(?:ms|µs|us|ns|seconds|second|sec|minutes|minute|min|s|m|h)\\b", VOLATILE_TOKEN)
+    out = replace_addr_at(out)
+    out = replace_addr_in(out)
+    out
+}
+
+priv fn apply_literals(text: str) -> str {
+    let out = replace_all_re(text, "'[^'\\n]+'|\"[^\"\\n]+\"", LITERAL_TOKEN)
+    out = replace_all_re(out, "(?i)\\b0x[0-9a-f]+\\b", LITERAL_TOKEN)
+    out = replace_all_re(out, "\\b\\d+(?:\\.\\d+)?\\b", LITERAL_TOKEN)
+    out = replace_all_re(out, "(?i)\\b[0-9a-f]{6,}\\b", LITERAL_TOKEN)
+    out
+}
+
+/// Mask `message` under `kind`. `root_prefix` is stripped as VOLATILE.
+pub fn mask_message(message: str, kind: MaskKind, root_prefix: Option<str>) -> str {
+    let vol = apply_volatile(message, root_prefix)
+    match kind {
+        .Volatile => vol
+        .Literals => apply_literals(vol)
+    }
+}
+
+/// Truncate `s` to at most `max_bytes` bytes on a UTF-8 char boundary.
+pub fn truncate_bytes(s: str, max_bytes: u64) -> str {
+    if s.len() <= max_bytes {
+        return s.clone()
+    }
+    let cut = s.floor_char_boundary(max_bytes)
+    let slice: view str = s[0u64..cut]
+    slice.to_owned()
+}
+
+/// Is this line boilerplate (ADR-006)?
+pub fn is_boilerplate_line(line: str) -> bool {
+    let t = line.trim()
+    t.starts_with("assertion `left == right` failed")
+        || t.starts_with("assert ")
+        || t.starts_with("assert(")
+        || t == "assertion failed"
+}
+
+/// The cluster / `fp_stable` discriminant (ADR-006, capped at 200 bytes).
+pub fn discriminant(message: str, root_prefix: Option<str>) -> str {
+    let lines = message.lines()
+    if lines.len() == 0u64 {
+        return ""
+    }
+    let first = lines[0u64]
+    let out = mask_message(first, .Literals, root_prefix)
+    if is_boilerplate_line(first) {
+        let i: u64 = 1u64
+        while i < lines.len() {
+            let line = lines[i]
+            if !line.trim().is_empty() && !is_boilerplate_line(line) {
+                let extra = mask_message(line, .Literals, root_prefix)
+                out = "${out}\n${extra}"
+                break
+            }
+            i = i + 1u64
+        }
+    }
+    truncate_bytes(out, 200u64)
+}

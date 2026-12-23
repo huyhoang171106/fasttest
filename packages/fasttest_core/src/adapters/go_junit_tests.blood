@@ -1,0 +1,69 @@
+namespace fasttest_core.adapters
+
+test "go_subtest_panic_attaches_to_child" {
+    let stdout = "{\"Action\":\"run\",\"Package\":\"ex/a\",\"Test\":\"TestP\"}\n{\"Action\":\"run\",\"Package\":\"ex/a\",\"Test\":\"TestP/kid\"}\n{\"Action\":\"output\",\"Package\":\"ex/a\",\"Test\":\"TestP/kid\",\"Output\":\"--- FAIL: TestP/kid (0.00s)\\n\"}\n{\"Action\":\"fail\",\"Package\":\"ex/a\",\"Test\":\"TestP/kid\",\"Elapsed\":0}\n{\"Action\":\"output\",\"Package\":\"ex/a\",\"Test\":\"TestP\",\"Output\":\"panic: boom [recovered, repanicked]\\n\"}\n{\"Action\":\"output\",\"Package\":\"ex/a\",\"Test\":\"TestP\",\"Output\":\"goroutine 8 [running]:\\n\"}\n{\"Action\":\"output\",\"Package\":\"ex/a\",\"Test\":\"TestP\",\"Output\":\"ex/a.TestP.func1()\\n\"}\n{\"Action\":\"output\",\"Package\":\"ex/a\",\"Test\":\"TestP\",\"Output\":\"\\t/home/x/proj/a_test.go:6 +0x25\\n\"}\n{\"Action\":\"fail\",\"Package\":\"ex/a\",\"Test\":\"TestP\",\"Elapsed\":0}\n{\"Action\":\"fail\",\"Package\":\"ex/a\",\"Elapsed\":0.01}\n"
+    let r = parse_go(std.bytes.of_str(stdout).view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.Code(1i32), .Test))
+    assert r.totals.failed == 1u32
+    assert r.diagnostics.len() == 1u64
+    let d = r.diagnostics[0u64]
+    assert d.test_id is .Some(t) && t.name == "TestP/kid"
+    assert d.origin == .Crash
+    assert d.message.contains("panic: boom")
+    assert d.site is .Some(st) && st.file == "/home/x/proj/a_test.go" && st.line == 6u32
+}
+
+test "go_empty_module_and_build_error" {
+    let empty = "{\"Action\":\"start\",\"Package\":\"ex/e\"}\n{\"Action\":\"output\",\"Package\":\"ex/e\",\"Output\":\"?   \\tex/e\\t[no test files]\\n\"}\n{\"Action\":\"skip\",\"Package\":\"ex/e\",\"Elapsed\":0}\n"
+    let er = parse_go(std.bytes.of_str(empty).view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.Code(0i32), .Test))
+    assert er.candidate_verdict == .NoTests
+    assert er.totals.executed() == 0u32
+
+    let build = "{\"Action\":\"build-output\",\"ImportPath\":\"ex/a\",\"Output\":\"# ex/a\\n\"}\n{\"Action\":\"build-output\",\"ImportPath\":\"ex/a\",\"Output\":\"gjson.go:23:2: undefined: foo\\n\"}\n{\"Action\":\"build-fail\",\"ImportPath\":\"ex/a\"}\n"
+    let br = parse_go(std.bytes.of_str(build).view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.Code(1i32), .Test))
+    assert br.diagnostics.len() == 1u64
+    assert br.diagnostics[0u64].kind == .CompileError
+    assert br.diagnostics[0u64].site is .Some(st) && st.file == "gjson.go" && st.line == 23u32
+}
+
+test "junit_malformed_preserves_completed_cases" {
+    let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites name=\"nextest-run\" tests=\"3\" skipped=\"0\" failures=\"1\" errors=\"0\">\n  <testsuite name=\"probe\" tests=\"3\" skipped=\"0\" errors=\"0\" failures=\"1\">\n    <testcase name=\"tests::passes_one\" classname=\"probe\" time=\"0.001\"/>\n    <testcase name=\"tests::passes_two\" classname=\"probe\" time=\"0.002\">\n      <failure message=\"panicked at src/lib.rs:14:19\" type=\"test failure\">assertion failed</failure>\n    </testcase>\n    <testcase name=\"tests::passes_three\" classname=\"pro"
+    let out = parse_junit(std.bytes.of_str(xml).view_of(), JunitCtx.new(.Rust))
+    assert out.incomplete
+    assert out.records.len() == 2u64
+    assert out.diagnostics.len() == 2u64
+    assert out.diagnostics[0u64].origin == .Test
+    assert out.diagnostics[1u64].origin == .Harness
+}
+
+test "junit_pytest_collection_failure_headline" {
+    let xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<testsuite name=\"pytest\" tests=\"1\" errors=\"1\" failures=\"0\" skipped=\"0\">\n  <testcase classname=\"\" name=\"tests.test_timed\" file=\"tests/test_timed.py\" line=\"0\" time=\"0.00\">\n    <error message=\"collection failure\">ImportError while importing test module.\ntests/test_timed.py:7: in &lt;module&gt;\n    from freezegun import freeze_time\nE   ModuleNotFoundError: No module named 'freezegun'</error>\n  </testcase>\n</testsuite>"
+    let ctx = JunitCtx { ecosystem: .Python, line_zero_based: true, root: "" }
+    let out = parse_junit(std.bytes.of_str(xml).view_of(), ctx)
+    assert out.diagnostics.len() == 1u64
+    assert out.diagnostics[0u64].message.starts_with("ModuleNotFoundError: No module named 'freezegun'")
+    assert out.diagnostics[0u64].site is .Some(st) && st.file == "tests/test_timed.py" && st.line == 7u32
+}
+
+test "junit_fw_maven_warning_vs_error" {
+    let warn_r = parse_junit_fw(
+        .Maven,
+        .Maven,
+        .Jvm,
+        std.bytes.of_str("[WARNING] /b/src/main/java/A.java:[7,20] Foo deprecated\n[INFO] BUILD SUCCESS\n").view_of(),
+        std.bytes.of_str("").view_of(),
+        ParseCtx.new(.Code(0i32), .Test),
+    )
+    assert warn_r.diagnostics.len() == 0u64
+
+    let err_r = parse_junit_fw(
+        .Maven,
+        .Maven,
+        .Jvm,
+        std.bytes.of_str("[ERROR] /b/src/main/java/A.java:[7,20] cannot find symbol\n[INFO] BUILD FAILURE\n").view_of(),
+        std.bytes.of_str("").view_of(),
+        ParseCtx.new(.Code(1i32), .Test),
+    )
+    assert err_r.diagnostics.len() == 1u64
+    assert err_r.diagnostics[0u64].kind == .CompileError
+    assert err_r.diagnostics[0u64].site is .Some(st) && st.line == 7u32 && st.col == .Some(20u32)
+}
