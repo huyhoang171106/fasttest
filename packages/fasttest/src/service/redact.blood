@@ -1,0 +1,301 @@
+namespace fasttest.service.redact
+
+// Self-contained redaction (T3, ADR-012): redact then sanitize every derived
+// string, once at write time and again at read time.
+
+fn clone_strs(xs: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in xs {
+        out.push(x.clone())
+    }
+    out
+}
+
+/// Read all process environment variables as `(key, val)` pairs via ExecFfi.
+pub fn process_env_pairs() -> Vec<(str, str)> needs { fasttest_exec.ExecFfi } {
+    let cap = 262144u64
+    let buf: Vec<u8> = []
+    std.Vec.resize_u8(mut buf, cap, 0u8)
+    let n = fasttest_exec.ExecFfi.ft_exec_environ_into(mut buf.slice_mut(0u64, cap))
+    let out: Vec<(str, str)> = []
+    if n <= 0i64 {
+        return out
+    }
+    let total = n.to_u64()
+    let start = 0u64
+    for i in 0u64..total {
+        if buf[i] == 0u8 {
+            if i > start {
+                let eq = total
+                for j in start..i {
+                    if buf[j] == 61u8 { // '='
+                        eq = j
+                        break
+                    }
+                }
+                if eq < i {
+                    let kb: Vec<u8> = []
+                    for j in start..eq {
+                        kb.push(buf[j])
+                    }
+                    let vb: Vec<u8> = []
+                    for j in (eq + 1u64)..i {
+                        vb.push(buf[j])
+                    }
+                    let k = try {
+                        std.text.from_utf8(kb)?
+                    } catch {
+                        std.Malformed { .. } => ""
+                    }
+                    let v = try {
+                        std.text.from_utf8(vb)?
+                    } catch {
+                        std.Malformed { .. } => ""
+                    }
+                    if !k.is_empty() {
+                        out.push((k, v))
+                    }
+                }
+            }
+            start = i + 1u64
+        }
+    }
+    out
+}
+
+fn contains_str(xs: [str], target: str) -> bool {
+    for x in xs {
+        if x == target {
+            return true
+        }
+    }
+    false
+}
+
+/// Env-secret values for redaction, excluding the configured `[redact] env_allowlist` names.
+pub fn env_secrets(allowlist: [str]) -> Vec<str> needs { fasttest_exec.ExecFfi } {
+    let all = process_env_pairs()
+    let filtered: Vec<(str, str)> = []
+    for pair in all {
+        if !contains_str(allowlist, pair.0) {
+            filtered.push(pair.clone())
+        }
+    }
+    fasttest_core.distill.secrets_from_env(filtered)
+}
+
+/// Redact + sanitize one derived string.
+pub fn text(s: str, secrets: [str], patterns: [str]) -> str {
+    let redacted = fasttest_core.distill.redact_text(s, clone_strs(secrets), clone_strs(patterns))
+    fasttest_core.distill.sanitize(redacted)
+}
+
+/// Redact frame function names (file/line stay structural).
+pub fn frames(
+    input: [fasttest_core.model.Frame],
+    secrets: [str],
+    patterns: [str],
+) -> Vec<fasttest_core.model.Frame> {
+    let out: Vec<fasttest_core.model.Frame> = []
+    for f in input {
+        let new_func: Option<str> = match f.func {
+            .Some(fn_name) => .Some(text(fn_name, secrets, patterns))
+            .None => .None
+        }
+        out.push(fasttest_core.model.Frame {
+            file: f.file.clone(),
+            line: f.line,
+            func: new_func,
+            origin: f.origin,
+        })
+    }
+    out
+}
+
+/// Redact the free-text fields of one diagnostic (message, error_type, site symbol, frame funcs).
+/// Structural identity (`test`, site/frame file and line, raw spans) is kept verbatim.
+pub fn diagnostic(
+    d: fasttest_core.model.Diagnostic,
+    secrets: [str],
+    patterns: [str],
+) -> fasttest_core.model.Diagnostic {
+    let new_error_type: Option<str> = match d.error_type {
+        .Some(et) => .Some(text(et, secrets, patterns))
+        .None => .None
+    }
+    let new_site: Option<fasttest_core.model.Site> = match d.site {
+        .Some(s) => {
+            let new_sym: Option<str> = match s.symbol {
+                .Some(sym) => .Some(text(sym, secrets, patterns))
+                .None => .None
+            }
+            .Some(fasttest_core.model.Site {
+                file: s.file.clone(),
+                line: s.line,
+                symbol: new_sym,
+            })
+        }
+        .None => .None
+    }
+    fasttest_core.model.Diagnostic {
+        origin: d.origin,
+        kind: d.kind,
+        test_id: d.test_id.clone(),
+        error_type: new_error_type,
+        message: text(d.message, secrets, patterns),
+        site: new_site,
+        frames: frames(d.frames.view_of(), secrets, patterns),
+        raw_span: d.raw_span,
+        evidence: d.evidence,
+    }
+}
+
+/// Redact a core `FailureGroup`'s representative diagnostic and free-text cluster discriminant
+/// (fingerprints stay untouched).
+pub fn group(
+    g: fasttest_core.model.Group,
+    secrets: [str],
+    patterns: [str],
+) -> fasttest_core.model.Group {
+    fasttest_core.model.Group {
+        fp_strict: g.fp_strict.clone(),
+        fp_stable: g.fp_stable.clone(),
+        representative: diagnostic(g.representative, secrets, patterns),
+        count: g.count,
+        cluster: fasttest_core.model.ClusterKey {
+            origin: g.cluster.origin,
+            kind: g.cluster.kind,
+            file: g.cluster.file.clone(),
+            line: g.cluster.line,
+            discriminant: text(g.cluster.discriminant, secrets, patterns),
+        },
+        cluster_size: g.cluster_size,
+    }
+}
+
+/// Redact stored snippet lines in place (returns redacted copy).
+pub fn snippet(
+    sn: fasttest_core.distill.Snippet,
+    secrets: [str],
+    patterns: [str],
+) -> fasttest_core.distill.Snippet {
+    let lines: Vec<str> = []
+    for l in sn.lines {
+        lines.push(text(l, secrets, patterns))
+    }
+    fasttest_core.distill.Snippet {
+        start_line: sn.start_line,
+        lines,
+        highlight_line: sn.highlight_line,
+        sha256: sn.sha256.clone(),
+        changed_since_run: sn.changed_since_run,
+    }
+}
+
+/// Merge secret sets, first occurrence order kept, exact values deduplicated.
+pub fn merge(base: [str], extra: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in base {
+        if !contains_str(out.view_of(), s) {
+            out.push(s.clone())
+        }
+    }
+    for s in extra {
+        if !contains_str(out.view_of(), s) {
+            out.push(s.clone())
+        }
+    }
+    out
+}
+
+/// Minimal JSON string escape for embedding text safely in JSON output.
+pub fn json_escape(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let out: Vec<u8> = []
+    out.push(34u8) // '"'
+    for i in 0u64..b.len() {
+        let ch = b[i]
+        if ch == 34u8 {
+            out.push(92u8); out.push(34u8)
+        } else if ch == 92u8 {
+            out.push(92u8); out.push(92u8)
+        } else if ch == 8u8 {
+            out.push(92u8); out.push(98u8)
+        } else if ch == 12u8 {
+            out.push(92u8); out.push(102u8)
+        } else if ch == 10u8 {
+            out.push(92u8); out.push(110u8)
+        } else if ch == 13u8 {
+            out.push(92u8); out.push(114u8)
+        } else if ch == 9u8 {
+            out.push(92u8); out.push(116u8)
+        } else if ch < 32u8 {
+            let hex = std.bytes.of_str("0123456789abcdef")
+            out.push(92u8); out.push(117u8); out.push(48u8); out.push(48u8)
+            out.push(hex[((ch >> 4u8) & 0x0fu8).to_u64()])
+            out.push(hex[(ch & 0x0fu8).to_u64()])
+        } else {
+            out.push(ch)
+        }
+    }
+    out.push(34u8) // '"'
+    try {
+        std.text.from_utf8(out)?
+    } catch {
+        std.Malformed { .. } => "\"\""
+    }
+}
+
+/// Recursively redact + sanitize every JSON string token (keys and values) in a JSON document.
+pub fn json_value(raw_json: str, secrets: [str], patterns: [str]) -> str {
+    let b = std.bytes.of_str(raw_json)
+    let out: Vec<u8> = []
+    let i = 0u64
+    let n = b.len()
+    loop {
+        if i >= n { break }
+        if b[i] == 34u8 { // start of JSON string
+            let sb: Vec<u8> = []
+            i += 1u64
+            loop {
+                if i >= n { break }
+                let ch = b[i]
+                if ch == 92u8 && i + 1u64 < n {
+                    let esc = b[i + 1u64]
+                    if esc == 34u8 { sb.push(34u8); i += 2u64 }
+                    else if esc == 92u8 { sb.push(92u8); i += 2u64 }
+                    else if esc == 110u8 { sb.push(10u8); i += 2u64 }
+                    else if esc == 114u8 { sb.push(13u8); i += 2u64 }
+                    else if esc == 116u8 { sb.push(9u8); i += 2u64 }
+                    else if esc == 47u8 { sb.push(47u8); i += 2u8.to_u64() }
+                    else { sb.push(ch); sb.push(esc); i += 2u64 }
+                } else if ch == 34u8 {
+                    i += 1u64
+                    break
+                } else {
+                    sb.push(ch)
+                    i += 1u64
+                }
+            }
+            let decoded = try {
+                std.text.from_utf8(sb)?
+            } catch {
+                std.Malformed { .. } => ""
+            }
+            let red = text(decoded, secrets, patterns)
+            let enc = json_escape(red)
+            let eb = std.bytes.of_str(enc)
+            for j in 0u64..eb.len() {
+                out.push(eb[j])
+            }
+        } else {
+            out.push(b[i])
+            i += 1u64
+        }
+    }
+    try {
+        std.text.from_utf8(out)?
+    } catch {
+        std.Malformed { .. } => raw_json.clone()
+    }
+}

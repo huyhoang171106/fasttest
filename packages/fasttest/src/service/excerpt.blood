@@ -1,0 +1,536 @@
+namespace fasttest.service.excerpt
+
+// Raw-output backfill for failing text summaries (ADR-033). Text mode only:
+// JSON envelopes, groups and fingerprints are unchanged.
+
+const READ_TAIL: u64 = 1048576u64
+const LINE_CAP: u64 = 240u64
+const TAIL_LINES: u64 = 8u64
+const BEFORE: u64 = 2u64
+const AFTER: u64 = 8u64
+const SMALL_LOG: u64 = 12000u64
+
+fn read_tail(path: str) -> str needs { fasttest_exec.ExecFfi } {
+    let len = fasttest_exec.file_len_u64(path)
+    if len == 0u64 {
+        return ""
+    }
+    let start = if len > READ_TAIL { len - READ_TAIL } else { 0u64 }
+    let want = len - start
+    let pb = std.bytes.of_str(path)
+    let buf: Vec<u8> = []
+    std.Vec.resize_u8(mut buf, want, 0u8)
+    let n = fasttest_exec.ExecFfi.ft_exec_read_file_at(pb.view_of(), start.to_i64(), mut buf.slice_mut(0u64, want))
+    if n <= 0i64 {
+        return ""
+    }
+    buf.truncate(n.to_u64())
+    try {
+        std.text.from_utf8(buf)?
+    } catch {
+        std.Malformed { .. } => ""
+    }
+}
+
+fn is_ascii_digit(b: u8) -> bool {
+    b >= 48u8 && b <= 57u8
+}
+
+fn is_ascii_ws(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8
+}
+
+fn strip_ts(l: str) -> str {
+    let b = std.bytes.of_str(l)
+    if b.len() > 20u64 && b[4u64] == 45u8 && b[7u64] == 45u8 && b[10u64] == 84u8 {
+        let limit = if b.len() < 40u64 { b.len() } else { 40u64 }
+        for i in 0u64..limit {
+            if b[i] == 90u8 { // 'Z'
+                let start = i + 1u64
+                loop {
+                    if start >= b.len() || b[start] != 32u8 { break }
+                    start += 1u64
+                }
+                return fasttest_core.adapters.sub_str(l, start, b.len())
+            }
+        }
+    }
+    l.clone()
+}
+
+pub fn score(line: str) -> u32 {
+    let low = fasttest_store.ids.to_ascii_lower(line)
+    let t = line.trim_start()
+    let s = 0u32
+    if t.starts_with("E ")
+        || t.starts_with("FAILED")
+        || t.starts_with("--- FAIL")
+        || t.starts_with("thread '")
+        || low.contains("error:")
+        || low.contains("error[")
+        || low.contains("panicked")
+        || low.contains("traceback")
+        || low.contains("assert")
+        || low.contains("exception")
+        || low.contains("expected")
+        || t.starts_with("left:")
+        || t.starts_with("right:")
+        || line.contains("✗")
+        || line.contains("×")
+        || t.starts_with("●")
+    {
+        s += 3u32
+    } else if low.contains("error") || low.contains("fail") || low.contains("fatal") {
+        s += 2u32
+    }
+    if s > 0u32 && fasttest_core.adapters.parse_location_tail(t).is_some() {
+        s += 1u32
+    }
+    s
+}
+
+pub fn decoration(l: str) -> bool {
+    let b = std.bytes.of_str(l)
+    let i = 0u64
+    let n = b.len()
+    loop {
+        if i >= n { break }
+        let c = b[i]
+        // ASCII decoration chars: space, tab, |, ^, -, =, ~, +
+        if c == 32u8 || c == 9u8 || c == 124u8 || c == 94u8 || c == 45u8 || c == 61u8 || c == 126u8 || c == 43u8 {
+            i += 1u64
+        } else if c == 0xe2u8 && i + 2u64 < n {
+            // UTF-8 box-drawing lines: ─(e2 94 80), ━(e2 94 81), ═(e2 95 90), ⎯(e2 8e af)
+            let b1 = b[i + 1u64]
+            let b2 = b[i + 2u64]
+            let is_box = (b1 == 0x94u8 && (b2 == 0x80u8 || b2 == 0x81u8))
+                || (b1 == 0x95u8 && b2 == 0x90u8)
+                || (b1 == 0x8eu8 && b2 == 0xafu8)
+            if is_box {
+                i += 3u64
+            } else {
+                return false
+            }
+        } else {
+            return false
+        }
+    }
+    true
+}
+
+fn is_timing_token(tok: str) -> bool {
+    let num = if tok.ends_with("ms") {
+        fasttest_core.adapters.sub_str(tok, 0u64, tok.len() - 2u64)
+    } else if tok.ends_with("s") {
+        fasttest_core.adapters.sub_str(tok, 0u64, tok.len() - 1u64)
+    } else {
+        ""
+    }
+    if num.is_empty() || num.starts_with(".") || num.ends_with(".") {
+        return false
+    }
+    let b = std.bytes.of_str(num)
+    let dots = 0u64
+    for i in 0u64..b.len() {
+        if is_ascii_digit(b[i]) {
+            // ok
+        } else if b[i] == 46u8 {
+            dots += 1u64
+            if dots > 1u64 { return false }
+        } else {
+            return false
+        }
+    }
+    true
+}
+
+pub fn is_runner_noise(l: str) -> bool {
+    let t = l.trim()
+    if t.is_empty() {
+        return true
+    }
+    if t.starts_with("JSON report written to ") {
+        return true
+    }
+    if t.starts_with("Start at ") {
+        let rest = fasttest_core.adapters.sub_str(t, 9u64, t.len()).trim_start()
+        let b = std.bytes.of_str(rest)
+        return b.len() >= 8u64
+            && is_ascii_digit(b[0u64])
+            && is_ascii_digit(b[1u64])
+            && b[2u64] == 58u8
+            && is_ascii_digit(b[3u64])
+            && is_ascii_digit(b[4u64])
+            && b[5u64] == 58u8
+            && is_ascii_digit(b[6u64])
+            && is_ascii_digit(b[7u64])
+            && score(l) == 0u32
+    }
+    if t.starts_with("Duration ") {
+        let rest = fasttest_core.adapters.sub_str(t, 9u64, t.len()).trim_start()
+        let rb = std.bytes.of_str(rest)
+        let ws = rb.len()
+        for i in 0u64..rb.len() {
+            if is_ascii_ws(rb[i]) { ws = i; break }
+        }
+        let tok = fasttest_core.adapters.sub_str(rest, 0u64, ws)
+        let after = fasttest_core.adapters.sub_str(rest, ws, rb.len()).trim_start()
+        return is_timing_token(tok) && (after.is_empty() || after.starts_with("(")) && score(l) == 0u32
+    }
+    if t.starts_with("Test Files ") {
+        let rest = fasttest_core.adapters.sub_str(t, 11u64, t.len()).trim_start()
+        let rb = std.bytes.of_str(rest)
+        return rb.len() > 0u64 && is_ascii_digit(rb[0u64])
+    }
+    if t.starts_with("RUN  v") {
+        let rest = fasttest_core.adapters.sub_str(t, 6u64, t.len())
+        let rb = std.bytes.of_str(rest)
+        return rb.len() > 0u64 && is_ascii_digit(rb[0u64])
+    }
+    if t.starts_with("↓ ") {
+        return score(l) < 3u32
+    }
+    if t.starts_with("--- SKIP:") || t == "SKIP" {
+        return true
+    }
+    if t.starts_with("SKIP  ") || t.starts_with("SKIP\t") {
+        return score(l) == 0u32
+    }
+    t.ends_with("... skipped")
+        && !t.starts_with("+")
+        && !t.starts_with("-")
+        && !t.starts_with("|")
+        && !t.starts_with(">")
+        && fasttest_core.adapters.parse_location_tail(t).is_none()
+        && score(l) == 0u32
+}
+
+fn strip_trailing_timing(s: str, strip_bare: bool) -> str {
+    let trimmed = s.trim_end()
+    let b = std.bytes.of_str(trimmed)
+    if b.len() >= 2u64 && b[b.len() - 1u64] == 41u8 { // ')'
+        let open = b.len()
+        for i in 0u64..b.len() {
+            if b[i] == 40u8 { open = i }
+        }
+        if open < b.len() {
+            let inner = fasttest_core.adapters.sub_str(trimmed, open + 1u64, b.len() - 1u64)
+            if is_timing_token(inner) {
+                return fasttest_core.adapters.sub_str(trimmed, 0u64, open).trim_end()
+            }
+        }
+    }
+    if strip_bare {
+        let ws = b.len()
+        for i in 0u64..b.len() {
+            if is_ascii_ws(b[i]) { ws = i }
+        }
+        if ws < b.len() {
+            let tail = fasttest_core.adapters.sub_str(trimmed, ws + 1u64, b.len())
+            if is_timing_token(tail) {
+                return fasttest_core.adapters.sub_str(trimmed, 0u64, ws).trim_end()
+            }
+        }
+    }
+    trimmed
+}
+
+pub fn normalize_for_dedup(l: str) -> str {
+    let s = l.trim()
+    let has_status = false
+    loop {
+        if s.starts_with("E ") {
+            s = fasttest_core.adapters.sub_str(s, 2u64, s.len()).trim_start()
+        } else if s.starts_with("|") || s.starts_with(">") {
+            s = fasttest_core.adapters.sub_str(s, 1u64, s.len()).trim_start()
+        } else if s.starts_with("×") {
+            has_status = true
+            s = fasttest_core.adapters.sub_str(s, 2u64, s.len()).trim_start()
+        } else if s.starts_with("✗") || s.starts_with("→") || s.starts_with("❯") || s.starts_with("●") {
+            has_status = true
+            s = fasttest_core.adapters.sub_str(s, 3u64, s.len()).trim_start()
+        } else {
+            break
+        }
+    }
+    strip_trailing_timing(s, has_status)
+}
+
+fn cap_line(l: str) -> str {
+    if l.len() <= LINE_CAP {
+        return l.clone()
+    }
+    let b = std.bytes.of_str(l)
+    let end = LINE_CAP
+    loop {
+        if end == 0u64 { break }
+        // Step back over UTF-8 continuation bytes (10xxxxxx).
+        if (b[end] & 0xc0u8) == 0x80u8 {
+            end -= 1u64
+        } else {
+            break
+        }
+    }
+    let prefix = fasttest_core.adapters.sub_str(l, 0u64, end)
+    "$prefix…"
+}
+
+fn json_str_field(line: str, key: str) -> Option<str> {
+    let needle = "\"$key\":\""
+    let start = try {
+        line.find(needle)? + needle.len()
+    } catch {
+        std.NotFound { .. } => return .None
+    }
+    let b = std.bytes.of_str(line)
+    let out: Vec<u8> = []
+    let i = start
+    loop {
+        if i >= b.len() { return .None }
+        let ch = b[i]
+        if ch == 92u8 && i + 1u64 < b.len() {
+            let esc = b[i + 1u64]
+            if esc == 34u8 { out.push(34u8); i += 2u64 }
+            else if esc == 92u8 { out.push(92u8); i += 2u64 }
+            else if esc == 110u8 { out.push(10u8); i += 2u64 }
+            else if esc == 114u8 { out.push(13u8); i += 2u64 }
+            else if esc == 116u8 { out.push(9u8); i += 2u64 }
+            else { out.push(esc); i += 2u64 }
+        } else if ch == 34u8 {
+            break
+        } else {
+            out.push(ch)
+            i += 1u64
+        }
+    }
+    try {
+        .Some(std.text.from_utf8(out)?)
+    } catch {
+        std.Malformed { .. } => .None
+    }
+}
+
+/// Filter `go test -json` and `cargo --message-format json` event lines to human output.
+pub fn go_json_output(line: str) -> Option<str> {
+    if line.starts_with("{\"reason\"")
+        || line.starts_with("{\"executable\"")
+        || line.starts_with("{\"cfgs\"")
+        || line.starts_with("{\"error\"")
+    {
+        return match json_str_field(line, "rendered") {
+            .Some(r) => .Some(r.trim_end())
+            .None => .None
+        }
+    }
+    if !(line.starts_with("{\"Time\"") || line.starts_with("{\"Action\"")) {
+        return .Some(line.clone())
+    }
+    let out = match json_str_field(line, "Output") {
+        .Some(o) => o
+        .None => return .None
+    }
+    let trimmed = if out.ends_with("\n") {
+        fasttest_core.adapters.sub_str(out, 0u64, out.len() - 1u64)
+    } else {
+        out
+    }
+    let t = trimmed.trim_start()
+    if t.starts_with("=== RUN")
+        || t.starts_with("=== PAUSE")
+        || t.starts_with("=== CONT")
+        || t.starts_with("--- PASS")
+        || t.starts_with("--- SKIP")
+        || t.starts_with("PASS")
+        || t.starts_with("ok  ")
+    {
+        return .None
+    }
+    .Some(trimmed)
+}
+
+fn is_dup(l: str, shown: str) -> bool {
+    let t = normalize_for_dedup(l)
+    t.len() >= 12u64 && shown.contains(t)
+}
+
+fn split_lines(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let b = std.bytes.of_str(text)
+    let start = 0u64
+    for i in 0u64..b.len() {
+        if b[i] == 10u8 {
+            let end = if i > start && b[i - 1u64] == 13u8 { i - 1u64 } else { i }
+            out.push(fasttest_core.adapters.sub_str(text, start, end))
+            start = i + 1u64
+        }
+    }
+    if start < b.len() {
+        out.push(fasttest_core.adapters.sub_str(text, start, b.len()))
+    }
+    out
+}
+
+/// Select lines from `lines` fitting within `budget` bytes (with 4-space indent + newline).
+pub fn select(lines: [str], shown: str, budget: u64, small: bool) -> Vec<str> {
+    let indent = 4u64
+    let n = lines.len()
+    if n == 0u64 {
+        return []
+    }
+    if small {
+        let first_marker = 0u64
+        let found = false
+        for i in 0u64..n {
+            if score(lines[i]) > 0u32 {
+                first_marker = i
+                found = true
+                break
+            }
+        }
+        let start = if found && first_marker > BEFORE { first_marker - BEFORE } else { 0u64 }
+        let used = 0u64
+        let out: Vec<str> = []
+        for i in start..n {
+            let l = lines[i]
+            if is_dup(l, shown) { continue }
+            let cost = l.len() + indent + 1u64
+            if used + cost > budget { break }
+            used += cost
+            out.push(l.clone())
+        }
+        let before_rev: Vec<str> = []
+        let bi = start
+        loop {
+            if bi == 0u64 { break }
+            bi -= 1u64
+            let l = lines[bi]
+            if is_dup(l, shown) { continue }
+            let cost = l.len() + indent + 1u64
+            if used + cost > budget { break }
+            used += cost
+            before_rev.push(l.clone())
+        }
+        let final_out: Vec<str> = []
+        let ri = before_rev.len()
+        loop {
+            if ri == 0u64 { break }
+            ri -= 1u64
+            final_out.push(before_rev[ri].clone())
+        }
+        for l in out {
+            final_out.push(l.clone())
+        }
+        return final_out
+    }
+
+    let keep: Vec<bool> = []
+    for _ in 0u64..n {
+        keep.push(false)
+    }
+    let used = 0u64
+    // Keep tail lines first.
+    let tail_start = if n > TAIL_LINES { n - TAIL_LINES } else { 0u64 }
+    for i in tail_start..n {
+        if !keep[i] && !is_dup(lines[i], shown) {
+            let cost = lines[i].len() + indent + 1u64
+            if used + cost <= budget {
+                keep[i] = true
+                used += cost
+            }
+        }
+    }
+    // Collect marker anchors and sort descending by (score, index).
+    let anchors: Vec<(u32, u64)> = []
+    for i in 0u64..n {
+        let s = score(lines[i])
+        if s > 0u32 {
+            anchors.push((s, i))
+        }
+    }
+    // Insertion sort descending by score, then descending by index.
+    for i in 1u64..anchors.len() {
+        let key = anchors[i]
+        let j = i
+        loop {
+            if j == 0u64 { break }
+            let prev = anchors[j - 1u64]
+            let prev_less = prev.0 < key.0 || (prev.0 == key.0 && prev.1 < key.1)
+            if !prev_less { break }
+            anchors[j] = prev
+            j -= 1u64
+        }
+        anchors[j] = key
+    }
+    for a in anchors {
+        let idx = a.1
+        let lo = if idx > BEFORE { idx - BEFORE } else { 0u64 }
+        let hi = if idx + AFTER + 1u64 < n { idx + AFTER + 1u64 } else { n }
+        for i in lo..hi {
+            if !keep[i] && !is_dup(lines[i], shown) {
+                let cost = lines[i].len() + indent + 1u64
+                if used + cost > budget {
+                    if i == idx {
+                        break
+                    }
+                    break
+                }
+                keep[i] = true
+                used += cost
+            }
+        }
+        if used + 40u64 > budget {
+            break
+        }
+    }
+    // Extend backwards from tail with leftover budget.
+    let ri = n
+    loop {
+        if ri == 0u64 { break }
+        ri -= 1u64
+        if !keep[ri] && !is_dup(lines[ri], shown) {
+            let cost = lines[ri].len() + indent + 1u64
+            if used + cost > budget { break }
+            keep[ri] = true
+            used += cost
+        }
+    }
+    let out: Vec<str> = []
+    let has_last = false
+    let last_idx = 0u64
+    for i in 0u64..n {
+        if !keep[i] { continue }
+        if has_last && last_idx + 1u64 != i {
+            out.push("…")
+        }
+        out.push(lines[i].clone())
+        has_last = true
+        last_idx = i
+    }
+    out
+}
+
+/// Raw lines from `<run_dir>/{stdout,stderr}` worth showing, in output order
+/// with `…` between gaps, at most `budget` bytes once indented.
+pub fn raw_excerpt(run_dir: str, shown: str, budget: u64) -> Vec<str> needs { fasttest_exec.ExecFfi } {
+    let lines: Vec<str> = []
+    let raw_bytes = 0u64
+    let streams: [str] = ["stdout", "stderr"]
+    for stream in streams {
+        let p = fasttest.adapters.join_path(run_dir, stream)
+        let raw = read_tail(p)
+        let stripped = fasttest_core.adapters.strip_ansi(raw)
+        raw_bytes += stripped.len()
+        for l in split_lines(stripped) {
+            match go_json_output(l) {
+                .Some(out) => {
+                    let cleaned = strip_ts(out).trim_end()
+                    if !decoration(cleaned) && !is_runner_noise(cleaned) {
+                        lines.push(cap_line(cleaned))
+                    }
+                }
+                .None => {}
+            }
+        }
+    }
+    select(lines.view_of(), shown, budget, raw_bytes < SMALL_LOG)
+}

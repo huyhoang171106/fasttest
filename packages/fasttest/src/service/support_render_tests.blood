@@ -1,0 +1,446 @@
+namespace fasttest.service
+
+// Slice 5a test suite: redact, excerpt, history, plugin, profile, sidecar, cache, render.
+
+fn mk_test_id(file: str, suite: Vec<str>, name: str, params: str) -> fasttest_core.model.TestId {
+    fasttest_core.model.TestId {
+        ecosystem: .Python,
+        file: file.clone(),
+        suite: suite.clone(),
+        name: name.clone(),
+        params: params.clone(),
+    }
+}
+
+fn mk_diag(msg: str, file: str, line: u32, r#test: Option<fasttest_core.model.TestId>) -> fasttest_core.model.Diagnostic {
+    fasttest_core.model.Diagnostic {
+        origin: .Test,
+        kind: .TestFailure,
+        test_id: r#test.clone(),
+        error_type: .Some("AssertionError"),
+        message: msg.clone(),
+        site: .Some(fasttest_core.model.Site {
+            file: file.clone(),
+            line,
+            symbol: .Some("test_fail"),
+        }),
+        frames: [],
+        raw_span: .None,
+        evidence: fasttest_core.adapters.structured_evidence(),
+    }
+}
+
+fn mk_outcome(
+    run_id: str,
+    verdict: fasttest_core.model.Verdict,
+    groups: Vec<fasttest_core.distill.AmbGroup>,
+    passed: u64,
+    failed: u64,
+    warnings: Vec<str>,
+    recovered: Vec<str>,
+    run_dir: Option<str>,
+) -> RunOutcome {
+    let diags: Vec<fasttest_core.model.Diagnostic> = []
+    for g in groups {
+        diags.push(g.group.representative.clone())
+    }
+    let totals = fasttest_core.adapters.TestTotals {
+        passed: passed.to_u32(),
+        failed: failed.to_u32(),
+        errored: 0u32,
+        skipped: 0u32,
+        flaky: 0u32,
+        xfailed: 0u32,
+        xpassed: 0u32,
+        timeout: 0u32,
+        not_run: 0u32,
+    }
+    let result = fasttest_core.adapters.ParseResult {
+        totals,
+        outcomes: [],
+        diagnostics: diags,
+        candidate_verdict: verdict,
+        exit_agreement: .Agrees,
+        min_evidence: .Structured,
+        warnings: [],
+    }
+    let status = fasttest_core.derive.RunStatus.derive(fasttest_core.derive.DeriveInput {
+        scope_kind: .Full,
+        candidate_verdict: verdict,
+        min_evidence: .Structured,
+        exit_agreement: .Agrees,
+        invocation: .Test,
+        tests_run: (passed + failed).to_u32(),
+        error_diagnostics: failed.to_u32(),
+        doctests_complete: true,
+        plugin_loaded: false,
+        allow_unverified: false,
+        flaky_pass: false,
+        allow_empty: false,
+        scoped_pass: false,
+    })
+    RunOutcome {
+        run_id: run_id.clone(),
+        status,
+        result,
+        groups: groups.clone(),
+        framework: .Pytest,
+        invocation: .Test,
+        argv: ["pytest", "-q"],
+        duration_ms: 42u64,
+        stdout_bytes: 120u64,
+        stderr_bytes: 0u64,
+        warnings: warnings.clone(),
+        recovered_runs: recovered.clone(),
+        scope: fasttest_core.model.Scope.full_plain(),
+        tree_hash: .Some("0123456789abcdef0123456789abcdef01234567"),
+        strategy_phases_json: [],
+        raw_limit: .None,
+        run_dir: run_dir.clone(),
+    }
+}
+
+fn mk_amb_group(msg: str, file: str, line: u32, fp_char: str) -> fasttest_core.distill.AmbGroup {
+    let fp = ""
+    for _ in 0u64..64u64 {
+        fp = "$fp$fp_char"
+    }
+    let tid = mk_test_id(file, ["Suite"], "test_fail", "a=1")
+    let diag = mk_diag(msg, file, line, .Some(tid))
+    fasttest_core.distill.AmbGroup {
+        group: fasttest_core.model.Group {
+            fp_strict: fp.clone(),
+            fp_stable: fp.clone(),
+            representative: diag.clone(),
+            count: 1u32,
+            cluster: fasttest_core.model.ClusterKey {
+                origin: .Test,
+                kind: .TestFailure,
+                file: file.clone(),
+                line,
+                discriminant: msg.clone(),
+            },
+            cluster_size: 1u32,
+        },
+        occurrences: [diag],
+        is_new: true,
+        is_flaky: false,
+        is_regression: false,
+        first_seen: 0u64,
+    }
+}
+
+fn mk_tmp_dir(tag: str) -> str needs { fasttest_exec.ExecFfi } {
+    let pid = fasttest_exec.ExecFfi.ft_exec_getpid()
+    let ns = fasttest_exec.ExecFfi.ft_exec_now_ns()
+    let dir = "/tmp/fasttest-s5a-$tag-$pid-$ns"
+    let db = std.bytes.of_str(dir)
+    let _ = fasttest_exec.ExecFfi.ft_exec_mkdir_all(db.view_of())
+    dir
+}
+
+fn rm_tmp_dir(dir: str) -> () needs { fasttest_exec.ExecFfi } {
+    let db = std.bytes.of_str(dir)
+    let _ = fasttest_exec.ExecFfi.ft_exec_remove_all(db.view_of())
+}
+
+// --- Redact tests ---
+
+test "redact_merge_preserves_order_and_deduplicates" {
+    let a: Vec<str> = ["secret_alpha_123", "secret_beta_456"]
+    let b: Vec<str> = ["secret_beta_456", "secret_gamma_789"]
+    let merged = fasttest.service.redact.merge(a.view_of(), b.view_of())
+    assert merged.len() == 3u64
+    assert merged[0u64] == "secret_alpha_123"
+    assert merged[1u64] == "secret_beta_456"
+    assert merged[2u64] == "secret_gamma_789"
+}
+
+test "redact_group_and_diagnostic_redact_free_text_only" {
+    let secret = "Xk9token_live_ABC12345"
+    let secrets: Vec<str> = [secret.clone()]
+    let patterns: Vec<str> = []
+    let g = mk_amb_group("failed for $secret", "test_a.py", 10u32, "a").group
+    let red = fasttest.service.redact.group(g, secrets.view_of(), patterns.view_of())
+    assert !red.representative.message.contains(secret)
+    assert !red.cluster.discriminant.contains(secret)
+    assert red.representative.message.contains("[redacted]")
+    assert red.fp_strict == g.fp_strict
+    assert red.fp_stable == g.fp_stable
+}
+
+test "redact_json_value_redacts_keys_and_values" {
+    let secret = "SuperSecretToken_99999"
+    let secrets: Vec<str> = [secret.clone()]
+    let patterns: Vec<str> = []
+    let raw = "{\"$secret\":\"val_$secret\",\"ok\":123}"
+    let red = fasttest.service.redact.json_value(raw, secrets.view_of(), patterns.view_of())
+    assert !red.contains(secret)
+    assert red.contains("[redacted]")
+    assert red.contains("123")
+}
+
+// --- Excerpt tests ---
+
+test "excerpt_filters_noise_and_backfills_unseen_stderr" {
+    provide { fasttest_exec.ExecFfi } {
+        let dir = mk_tmp_dir("excerpt")
+        let stdout_content = "RUN  v2.1.8 /repo\n ↓ __tests__/a.js > skipped one\n--- SKIP: TestSkip (0.00s)\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯\n  × AssertionError: already shown failure 7ms\nTest Files  1 failed | 10 passed (11)\nStart at 12:00:00\nDuration  1.23s\nJSON report written to /tmp/report.json\n"
+        let stderr_content = "fatal: unseen stderr failure line\n"
+        let sb = std.bytes.of_str(stdout_content)
+        let eb = std.bytes.of_str(stderr_content)
+        let _ = fasttest_exec.write_file_bytes(fasttest.adapters.join_path(dir, "stdout"), sb.view_of())
+        let _ = fasttest_exec.write_file_bytes(fasttest.adapters.join_path(dir, "stderr"), eb.view_of())
+        let lines = fasttest.service.excerpt.raw_excerpt(dir, "  AssertionError: already shown failure\n", 2000u64)
+        rm_tmp_dir(dir)
+        assert lines.len() == 1u64
+        assert lines[0u64] == "fatal: unseen stderr failure line"
+    }
+}
+
+test "excerpt_go_json_and_decoration_filtering" {
+    assert fasttest.service.excerpt.decoration("    |")
+    assert fasttest.service.excerpt.decoration("  ^^^^ --- ")
+    assert !fasttest.service.excerpt.decoration("    |  ---- borrow here")
+    let pass_ev = "{\"Time\":\"2026-01-01T00:00:00Z\",\"Action\":\"pass\",\"Package\":\"p\",\"Test\":\"T\"}"
+    assert fasttest.service.excerpt.go_json_output(pass_ev).is_none()
+    let out_ev = "{\"Time\":\"2026-01-01T00:00:00Z\",\"Action\":\"output\",\"Output\":\"x_test.go:9: want 1, got 2\\n\"}"
+    assert fasttest.service.excerpt.go_json_output(out_ev) == .Some("x_test.go:9: want 1, got 2")
+}
+
+// --- Plugin tests ---
+
+test "plugin_prepare_stages_stock_reporters_and_wires_pytest_append" {
+    provide { fasttest_exec.ExecFfi } {
+        let dir = mk_tmp_dir("plugin")
+        let files = match fasttest.service.plugin.prepare(dir, .None) {
+            .Ok(f) => f
+            .Err(e) => {
+                rm_tmp_dir(dir)
+                assert false
+                return
+            }
+        }
+        assert fasttest.service.plugin.supported(.Pytest)
+        assert fasttest.service.plugin.supported(.Vitest)
+        assert fasttest.service.plugin.supported(.Jest)
+        assert !fasttest.service.plugin.supported(.Cargo)
+        assert fasttest.select.fs_is_file(fasttest.adapters.join_path(files.pytest_dir, "fasttest_reporter.py"))
+        assert fasttest.select.fs_is_file(files.vitest_reporter)
+        assert fasttest.select.fs_is_file(files.jest_reporter)
+
+        let argv: Vec<str> = ["pytest"]
+        let spec = fasttest_exec.CommandSpec.new(move argv, dir.clone())
+        spec.env.set.push(("PYTHONPATH", "/repo"))
+        let wired = fasttest.service.plugin.apply(move spec, .Pytest, files)
+        let pp = ""
+        let addopts = ""
+        for kv in wired.env.set {
+            if kv.0 == "PYTHONPATH" { pp = kv.1.clone() }
+            if kv.0 == "PYTEST_ADDOPTS" { addopts = kv.1.clone() }
+        }
+        // Appended, never prepended (VAL-PLUGIN-004).
+        assert pp == "/repo:${files.pytest_dir}"
+        assert addopts.contains("-p fasttest_reporter")
+        // Guards block -I / -E.
+        let pref_i: Vec<str> = ["python", "-I", "-m", "pytest"]
+        let empty_u: Vec<str> = []
+        assert fasttest.service.plugin.pytest_guards_block(pref_i.view_of(), empty_u.view_of())
+        let pref_ok: Vec<str> = ["python", "-m", "pytest"]
+        let rf_e: Vec<str> = ["-rfE"]
+        assert !fasttest.service.plugin.pytest_guards_block(pref_ok.view_of(), rf_e.view_of())
+        rm_tmp_dir(dir)
+    }
+}
+
+// --- Profile tests ---
+
+test "profile_records_span_and_emits_chrome_trace_json" {
+    provide { fasttest_exec.ExecFfi } {
+        let dir = mk_tmp_dir("profile")
+        let trace_path = fasttest.adapters.join_path(dir, "trace.json")
+        let p = fasttest.service.profile.Profiler.with_path(.Some(trace_path.clone()))
+        let t0 = p.start()
+        p.record_span("cache_lookup", t0)
+        let doc = p.to_json()
+        assert doc.contains("\"traceEvents\"")
+        assert doc.contains("\"name\":\"cache_lookup\"")
+        assert doc.contains("\"cat\":\"fasttest\"")
+        p.flush()
+        let disk = fasttest_exec.read_file_str(trace_path, 65536u64) ?? ""
+        rm_tmp_dir(dir)
+        assert disk.contains("cache_lookup")
+    }
+}
+
+// --- Sidecar tests ---
+
+test "sidecar_validate_permutation_and_fallback_warning" {
+    let input_ids: Vec<str> = ["g1", "g2", "g3"]
+    let good_hint: Vec<str> = ["g3", "g1", "g2"]
+    let ok = fasttest.service.sidecar.validate_and_apply(input_ids.view_of(), good_hint.view_of())
+    assert !ok.warned
+    assert ok.order.is_some()
+
+    // Duplicate or missing id must fall back with sidecar_failed warning.
+    let bad_hint: Vec<str> = ["g1", "g1", "g2"]
+    let bad = fasttest.service.sidecar.validate_and_apply(input_ids.view_of(), bad_hint.view_of())
+    assert bad.warned
+    assert bad.warning_code == "sidecar_failed"
+    assert bad.order.is_none()
+
+    // Response parser handles both `ids` and `ranked_ids`.
+    let parsed = fasttest.service.sidecar.parse_response_ids("{\"ids\":[\"g2\",\"g1\"]}")
+    match parsed {
+        .Ok(xs) => {
+            assert xs.len() == 2u64
+            assert xs[0u64] == "g2"
+        }
+        .Err(_) => assert false
+    }
+}
+
+// --- Cache tests ---
+
+test "cache_key_determinism_and_env_sensitivity" {
+    let m: Vec<fasttest_store.meta.ManifestEntry> = [
+        fasttest_store.meta.ManifestEntry { path: "src/a.py", mode: 420i64, digest: "deadbeef" },
+    ]
+    let ign: Vec<(str, str)> = []
+    let env1: Vec<(str, str)> = [("APP_MODE", "ok")]
+    let env2: Vec<(str, str)> = [("APP_MODE", "broken")]
+    let args: Vec<str> = []
+    let k1a = fasttest.service.cache.compute_unit_key_with_env("default", "pytest", "env1", env1.view_of(), args.view_of(), m.view_of(), ign.view_of())
+    let k1b = fasttest.service.cache.compute_unit_key_with_env("default", "pytest", "env1", env1.view_of(), args.view_of(), m.view_of(), ign.view_of())
+    let k2 = fasttest.service.cache.compute_unit_key_with_env("default", "pytest", "env1", env2.view_of(), args.view_of(), m.view_of(), ign.view_of())
+    assert k1a == k1b
+    assert k1a != k2
+    assert fasttest.service.cache.cargo_path_dep_escapes("Cargo.toml", "a = { path = \"../a\" }")
+    assert !fasttest.service.cache.cargo_path_dep_escapes("crates/x/Cargo.toml", "y = { path = \"../y\" }")
+    assert fasttest.service.cache.go_replace_escapes("replace example.com/m => ../m\n")
+}
+
+test "cache_sqlite_store_and_lookup_roundtrip" {
+    provide { fasttest_store.StoreFfi, fasttest_exec.ExecFfi } {
+        let dir = mk_tmp_dir("cache-db")
+        let st = fasttest_store.store.Store.open_writer(dir)?
+        let nr = fasttest_store.store.NewRun {
+            scope_key: "default",
+            parent_run_id: .None,
+            kind: "run",
+            scope_kind: .Full,
+            scope_json: "{\"kind\":\"full\"}",
+            framework: "pytest",
+            invocation: "test",
+            argv: ["pytest"],
+            cwd: dir.clone(),
+            env_fp: "env0",
+            tool_versions_json: .None,
+            tree_hash: .Some("abc"),
+            git_head: .None,
+            supervisor_pid: .None,
+            recovered_runs: [],
+            started_at: .Some(1000i64),
+        }
+        let run_id = fasttest_store.store.Store.begin_run(st, nr)?
+        let key = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        fasttest.service.cache.store_entry(st, key, "pytest:default", run_id, "passed", "structured", 1234i64)?
+        let hit = fasttest.service.cache.lookup(st, key)?
+        fasttest_store.store.Store.close(move st)
+        rm_tmp_dir(dir)
+        match hit {
+            .Some(h) => {
+                assert h.key == key
+                assert h.unit == "pytest:default"
+                assert h.outcome == "passed"
+                assert h.evidence == "structured"
+            }
+            .None => assert false
+        }
+    }
+}
+
+// --- Render envelope & text tests ---
+
+test "render_json_matches_run_envelope_schema_v2_and_redacts" {
+    provide { fasttest_exec.ExecFfi } {
+        let secret = "TopSecretValue_XYZ123"
+        let secrets: Vec<str> = [secret.clone()]
+        let patterns: Vec<str> = []
+        let dir = mk_tmp_dir("render")
+        let src_path = fasttest.adapters.join_path(dir, "test_math.py")
+        let src_body = "def test_fail():\n    assert 1 + 1 == 3  # $secret\n"
+        let sb = std.bytes.of_str(src_body)
+        let _ = fasttest_exec.write_file_bytes(src_path, sb.view_of())
+
+        let g = mk_amb_group("assert failed with $secret", "test_math.py", 2u32, "a")
+        let groups: Vec<fasttest_core.distill.AmbGroup> = [g]
+        let recovered: Vec<str> = ["01ARZ3NDEKTSV4RRFFQ69G5FA1", "01ARZ3NDEKTSV4RRFFQ69G5FA2"]
+        let warnings: Vec<str> = ["store_recovered"]
+        let outcome = mk_outcome("01ARZ3NDEKTSV4RRFFQ69G5FAV", .Failed, groups, 1u64, 1u64, warnings, recovered, .Some(dir.clone()))
+        let json = render_json(outcome, dir, 4096u64, "run", secrets.view_of(), patterns.view_of())
+        rm_tmp_dir(dir)
+
+        assert json.len() <= 4096u64
+        assert json.contains("\"schema_version\":2")
+        assert json.contains("\"command\":\"run\"")
+        assert json.contains("\"status\":{")
+        assert json.contains("\"verdict\":\"failed\"")
+        assert json.contains("\"data\":{")
+        assert json.contains("\"next\":[")
+        assert json.contains("\"warnings\":[")
+        assert json.contains("\"code\":\"store_recovered\"")
+        assert json.contains("\"count\":2")
+        assert !json.contains(secret)
+        assert json.contains("[redacted]")
+    }
+}
+
+test "render_error_and_read_envelopes_schema_v2" {
+    let err = ServiceError.usage("run_not_found", "run not found: abc", "try fasttest status")
+    let ej = render_error_envelope("status", err)
+    assert ej.contains("\"schema_version\":2")
+    assert ej.contains("\"command\":\"status\"")
+    assert ej.contains("\"run_id\":null")
+    assert ej.contains("\"error\":{")
+    assert ej.contains("\"code\":\"run_not_found\"")
+
+    let rr = ReadResult {
+        data_json: "{\"runs\":[]}",
+        run_id: .Some("01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+        status: .None,
+        phase: "done",
+        warnings: ["plugin_failed"],
+        recovered_runs: [],
+        exit_code: 0u8,
+        payload_bytes: .None,
+        status_json_override: .None,
+        next_json: ["{\"command\":\"run\",\"args\":{}}"],
+        scope: .None,
+    }
+    let rj = render_read_envelope("status", rr)
+    assert rj.contains("\"schema_version\":2")
+    assert rj.contains("\"data\":{\"runs\":[]}")
+    assert rj.contains("\"code\":\"plugin_failed\"")
+    let rt = render_read_text("status", rr)
+    assert rt.contains("status (run 01ARZ3NDEKTSV4RRFFQ69G5FAV)")
+}
+
+test "render_run_text_for_cli_and_mcp_enforces_budget_and_redacts" {
+    provide { fasttest_exec.ExecFfi } {
+        let secret = "McpSecretToken_88888"
+        let secrets: Vec<str> = [secret.clone()]
+        let patterns: Vec<str> = []
+        let g = mk_amb_group("boom $secret", "test_x.py", 1u32, "b")
+        let groups: Vec<fasttest_core.distill.AmbGroup> = [g]
+        let outcome = mk_outcome("01ARZ3NDEKTSV4RRFFQ69G5FAV", .Failed, groups, 0u64, 1u64, [], [], .None)
+        let cli_txt = render_run_text_for("run", outcome, .None, 1024u64, .Cli, secrets.view_of(), patterns.view_of())
+        let mcp_txt = render_run_text_for("run", outcome, .None, 1024u64, .Mcp, secrets.view_of(), patterns.view_of())
+        assert cli_txt.len() <= 1024u64
+        assert mcp_txt.len() <= 1024u64
+        assert !cli_txt.contains(secret)
+        assert !mcp_txt.contains(secret)
+        assert cli_txt.contains("fasttest run")
+        assert mcp_txt.contains("run_tests")
+    }
+}
