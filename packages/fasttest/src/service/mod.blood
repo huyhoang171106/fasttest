@@ -949,11 +949,10 @@ fn try_hermetic_cache_hit(
     }
     prof.record_span("cache_state_dir", t_cache)
 
-    // Fast path: 1-spawn tree hash via fasttest.select.tree_hash_fast
+    // Fast path: single-spawn git status returning both tree hash and ignored paths.
     let t_manifest = prof.start()
-    let th_opt = fasttest.service.cache.fast_tree_hash(canonical)
-    let th = match th_opt {
-        .Some(v) => v
+    let (th, pre_ignored) = match fasttest.service.cache.fast_tree_hash_and_ignored(canonical) {
+        .Some(pair) => pair
         .None => return .None
     }
     prof.record_span("cache_manifest", t_manifest)
@@ -972,7 +971,7 @@ fn try_hermetic_cache_hit(
             digest: th.clone(),
         },
     ]
-    let ignored = match fasttest.service.cache.collect_ignored_inputs(canonical, req.framework, manifest_entries.view_of()) {
+    let ignored = match fasttest.service.cache.collect_ignored_inputs_with(canonical, req.framework, manifest_entries.view_of(), pre_ignored) {
         .Some(v) => v
         .None => return .None
     }
@@ -1731,11 +1730,13 @@ pub fn execute_core(
     let group_records: Vec<fasttest_store.meta.MetaGroup> = []
     let occ_records: Vec<fasttest_store.meta.MetaOccurrence> = []
     let redacted_groups: Vec<fasttest_core.distill.AmbGroup> = []
+    let sn_cache_file = ""
+    let sn_cache_bytes: Option<Vec<u8>> = .None
     for idx in 0u64..groups.len() {
         let g = groups[idx]
         let rep = g.group.representative
         let sn_json: Option<str> = match rep.site {
-            .Some(site) => match snippet_for_site(root, site.file, site.line) {
+            .Some(site) => match snippet_for_site_cached(root, site.file, site.line, mut sn_cache_file, mut sn_cache_bytes) {
                 .Some(sn) => {
                     let red_sn = fasttest.service.redact.snippet(sn, run_secrets.view_of(), run_pats)
                     .Some(snippet_to_store_json(red_sn))
@@ -1744,19 +1745,27 @@ pub fn execute_core(
             }
             .None => .None
         }
-        let fp_in_raw = match rep.site {
+        let fp_in_red = match rep.site {
             .Some(site) => {
                 let fp_out = fasttest_core.distill.fingerprint(rep, site, .Some(root.clone()))
-                let et_j = match fp_out.inputs.error_type { .Some(s) => j(s), .None => "null" }
+                let et_j = match fp_out.inputs.error_type {
+                    .Some(s) => j(fasttest.service.redact.text(s, run_secrets.view_of(), run_pats))
+                    .None => "null"
+                }
                 let sc_j = match fp_out.inputs.site_col { .Some(c) => "$c", .None => "null" }
-                let ss_j = match fp_out.inputs.site_symbol { .Some(s) => j(s), .None => "null" }
+                let ss_j = match fp_out.inputs.site_symbol {
+                    .Some(s) => j(fasttest.service.redact.text(s, run_secrets.view_of(), run_pats))
+                    .None => "null"
+                }
                 let orig_s = fasttest_core.model.Origin.as_str(fp_out.inputs.origin)
                 let kind_s = fasttest_core.model.DiagKind.as_str(fp_out.inputs.kind)
-                "{\"origin\":${j(orig_s)},\"kind\":${j(kind_s)},\"error_type\":$et_j,\"site_file\":${j(fp_out.inputs.site_file)},\"site_line\":${fp_out.inputs.site_line},\"site_col\":$sc_j,\"site_symbol\":$ss_j,\"masked_message\":${j(fp_out.inputs.masked_message)},\"discriminant\":${j(fp_out.inputs.discriminant)},\"message_overflow_bytes\":${fp_out.inputs.message_overflow_bytes}}"
+                let sf_red = fasttest.service.redact.text(fp_out.inputs.site_file, run_secrets.view_of(), run_pats)
+                let mm_red = fasttest.service.redact.text(fp_out.inputs.masked_message, run_secrets.view_of(), run_pats)
+                let dc_red = fasttest.service.redact.text(fp_out.inputs.discriminant, run_secrets.view_of(), run_pats)
+                "{\"origin\":${j(orig_s)},\"kind\":${j(kind_s)},\"error_type\":$et_j,\"site_file\":${j(sf_red)},\"site_line\":${fp_out.inputs.site_line},\"site_col\":$sc_j,\"site_symbol\":$ss_j,\"masked_message\":${j(mm_red)},\"discriminant\":${j(dc_red)},\"message_overflow_bytes\":${fp_out.inputs.message_overflow_bytes}}"
             }
             .None => "null"
         }
-        let fp_in_red = fasttest.service.redact.json_value(fp_in_raw, run_secrets.view_of(), run_pats)
         let rg = redact_amb_group(g, run_secrets.view_of(), run_pats)
         group_records.push(diag_to_store_meta(rg.clone(), (idx + 1u64).to_i64(), fp_in_red, sn_json))
         for seq in 0u64..rg.occurrences.len() {
@@ -1826,9 +1835,8 @@ pub fn execute_core(
         && fasttest.service.cache.enabled(req.no_cache)
         && cache_eligible(req)
     {
-        let th_fast_opt = fasttest.service.cache.fast_tree_hash(root)
-        match th_fast_opt {
-            .Some(th_fast) => {
+        match fasttest.service.cache.fast_tree_hash_and_ignored(root) {
+            .Some((th_fast, pre_ignored)) => {
                 let fast_manifest: Vec<fasttest_store.meta.ManifestEntry> = [
                     fasttest_store.meta.ManifestEntry {
                         path: ".fasttest-tree-hash",
@@ -1836,7 +1844,7 @@ pub fn execute_core(
                         digest: th_fast,
                     },
                 ]
-                match fasttest.service.cache.collect_ignored_inputs(root, framework, fast_manifest.view_of()) {
+                match fasttest.service.cache.collect_ignored_inputs_with(root, framework, fast_manifest.view_of(), pre_ignored) {
                     .Some(ignored) => {
                         let scope_k = match req.scope_key {
                             .Some(k) => k

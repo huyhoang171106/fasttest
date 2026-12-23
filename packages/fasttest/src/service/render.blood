@@ -26,41 +26,63 @@ fn format_group_ref(run_id: str, fp_strict: str) -> str {
     fasttest_store.ids.format_group_ref(run_id, fp_strict)
 }
 
+/// Snippet for a site, confined to `root` (T4), reusing the last read file bytes
+/// when consecutive sites refer to the same file.
+pub fn snippet_for_site_cached(
+    root: str,
+    file: str,
+    line: u32,
+    mut cached_file: str,
+    mut cached_bytes: Option<Vec<u8>>,
+) -> Option<fasttest_core.distill.Snippet> needs { fasttest_exec.ExecFfi } {
+    if file.is_empty() || line == 0u32 {
+        return .None
+    }
+    if file != cached_file {
+        cached_file = file.clone()
+        let joined = if file.starts_with("/") {
+            file.clone()
+        } else {
+            fasttest.adapters.join_path(root, file)
+        }
+        let confined = try {
+            fasttest_core.distill.confine_path(root, joined)?
+        } catch {
+            _ => {
+                cached_bytes = .None
+                return .None
+            }
+        }
+        if !fasttest.select.fs_is_file(confined) {
+            cached_bytes = .None
+            return .None
+        }
+        let flen = fasttest_exec.file_len_u64(confined)
+        if flen == 0u64 || flen > fasttest_core.distill.MAX_SNIPPET_SOURCE_BYTES {
+            cached_bytes = .None
+            return .None
+        }
+        cached_bytes = fasttest_exec.read_file_bytes(confined, fasttest_core.distill.MAX_SNIPPET_SOURCE_BYTES)
+    }
+    match cached_bytes {
+        .Some(bytes) => try {
+            .Some(fasttest_core.distill.extract_snippet(bytes.view_of(), line)?)
+        } catch {
+            _ => .None
+        }
+        .None => .None
+    }
+}
+
 /// Snippet for a site, confined to `root` (T4).
 pub fn snippet_for_site(
     root: str,
     file: str,
     line: u32,
 ) -> Option<fasttest_core.distill.Snippet> needs { fasttest_exec.ExecFfi } {
-    if file.is_empty() || line == 0u32 {
-        return .None
-    }
-    let joined = if file.starts_with("/") {
-        file.clone()
-    } else {
-        fasttest.adapters.join_path(root, file)
-    }
-    let confined = try {
-        fasttest_core.distill.confine_path(root, joined)?
-    } catch {
-        _ => return .None
-    }
-    if !fasttest.select.fs_is_file(confined) {
-        return .None
-    }
-    let flen = fasttest_exec.file_len_u64(confined)
-    if flen == 0u64 || flen > fasttest_core.distill.MAX_SNIPPET_SOURCE_BYTES {
-        return .None
-    }
-    let bytes = match fasttest_exec.read_file_bytes(confined, fasttest_core.distill.MAX_SNIPPET_SOURCE_BYTES) {
-        .Some(b) => b
-        .None => return .None
-    }
-    try {
-        .Some(fasttest_core.distill.extract_snippet(bytes.view_of(), line)?)
-    } catch {
-        _ => .None
-    }
+    let cf = ""
+    let cb: Option<Vec<u8>> = .None
+    snippet_for_site_cached(root, file, line, mut cf, mut cb)
 }
 
 /// Human-readable label for a `TestId`: `suite::...::name[params]`.

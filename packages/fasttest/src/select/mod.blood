@@ -278,12 +278,32 @@ pub fn encode_nul_argv(items: [str]) -> Vec<u8> {
 
 /// Spawn a single subprocess capturing stdout bytes. Returns `(exit_code, stdout_bytes)`.
 pub fn run_capture_bytes(argv: [str], cwd: str, max_bytes: u64) -> Option<(i64, Vec<u8>)> needs { fasttest_exec.ExecFfi } {
+    let argv_buf = encode_nul_argv(argv)
+    let cwd_buf = std.bytes.of_str(cwd)
+    // Fast path: pipe2 + posix_spawnp directly into an 8 KiB buffer (zero temp files).
+    let fast_cap = if max_bytes < 8192u64 { max_bytes } else { 8192u64 }
+    if fast_cap > 0u64 {
+        let buf: Vec<u8> = []
+        std.Vec.resize_u8(mut buf, fast_cap, 0u8)
+        let packed = fasttest_exec.ExecFfi.ft_exec_capture_stdout(
+            argv_buf.view_of(),
+            cwd_buf.view_of(),
+            mut buf.slice_mut(0u64, fast_cap),
+        )
+        if packed < 0i64 {
+            return .None
+        }
+        let n = (packed & 0xffffffffi64).to_u64()
+        let code = (packed >> 32i64) & 0xffi64
+        if n < fast_cap || fast_cap == max_bytes {
+            buf.truncate(n)
+            return .Some((code, buf))
+        }
+    }
     let pid = fasttest_exec.ExecFfi.ft_exec_getpid()
     let ts = fasttest_exec.ExecFfi.ft_exec_now_ns()
     let out_path = "/tmp/ft-sel-$pid-$ts.out"
     let err_path = "/tmp/ft-sel-$pid-$ts.err"
-    let argv_buf = encode_nul_argv(argv)
-    let cwd_buf = std.bytes.of_str(cwd)
     let out_buf = std.bytes.of_str(out_path)
     let err_buf = std.bytes.of_str(err_path)
     let empty_buf = std.bytes.Bytes.new()
@@ -407,6 +427,7 @@ pub struct GitStatusV2 {
     pub head_oid: str
     pub dirty_paths: Vec<str>
     pub deleted_paths: Vec<str>
+    pub ignored_paths: Vec<str>
 }
 
 pub fn parse_git_status_v2_z(bytes: [u8]) -> GitStatusV2 {
@@ -414,6 +435,7 @@ pub fn parse_git_status_v2_z(bytes: [u8]) -> GitStatusV2 {
     let head_oid = ""
     let dirty: Vec<str> = []
     let deleted: Vec<str> = []
+    let ignored: Vec<str> = []
     let n = tokens.len()
     loop (i: u64 = 0u64) {
         if i >= n { break }
@@ -427,6 +449,14 @@ pub fn parse_git_status_v2_z(bytes: [u8]) -> GitStatusV2 {
             continue(i + 1u64)
         }
         if tok.starts_with("# ") {
+            continue(i + 1u64)
+        }
+        if tok.starts_with("! ") {
+            let p: view str = tok[2u64..tok.len()]
+            let path = p.to_owned()
+            if !path.is_empty() {
+                ignored.push(path)
+            }
             continue(i + 1u64)
         }
         if tok.starts_with("? ") {
@@ -480,6 +510,7 @@ pub fn parse_git_status_v2_z(bytes: [u8]) -> GitStatusV2 {
         head_oid
         dirty_paths: sort_dedup_strs(mut dirty)
         deleted_paths: sort_dedup_strs(mut deleted)
+        ignored_paths: sort_dedup_strs(mut ignored)
     }
 }
 
@@ -498,13 +529,13 @@ fn extract_nth_space_tail(s: str, skip_spaces: u64) -> str {
     }
 }
 
-/// Fast single-spawn git status (`git status --porcelain=v2 --branch -z --untracked-files=all`).
+/// Fast single-spawn git status (`git status --porcelain=v2 --branch -z --untracked-files=all --ignored=matching`).
 pub fn git_status_v2(root: str) -> Option<GitStatusV2> needs { fasttest_exec.ExecFfi } {
     if !fs_exists(join_path(root, ".git")) {
         return .None
     }
     let .Some((code, bytes)) = run_capture_bytes(
-        ["git", "-C", root.clone(), "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"],
+        ["git", "-C", root.clone(), "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--ignored=matching"],
         root,
         16777216u64,
     ) else {
@@ -551,9 +582,8 @@ pub struct TreeSnapshot {
     pub incomplete: bool
 }
 
-/// Compute a fast `tree_hash` for `root` using at most ONE `git status --porcelain=v2 --branch -z --untracked-files=all`
-/// spawn when `.git` exists, or pure-Blood directory walk + SHA-256 otherwise.
-pub fn tree_hash_fast(root: str) -> Option<str> needs { fasttest_exec.ExecFfi } {
+/// Compute a fast `tree_hash` AND ignored paths for `root` using at most ONE `git status` spawn.
+pub fn tree_hash_and_ignored_fast(root: str) -> Option<(str, Option<Vec<str>>)> needs { fasttest_exec.ExecFfi } {
     let deadline_ns = now_ns() + (TREE_HASH_BUDGET_MS.to_i64() * 1000000i64)
     match git_status_v2(root) {
         .Some(st) => {
@@ -588,7 +618,7 @@ pub fn tree_hash_fast(root: str) -> Option<str> needs { fasttest_exec.ExecFfi } 
                 acc.push_str(digest)
                 acc.push_byte(10u8)
             }
-            .Some(sha256_hex_bytes(acc.view_of()))
+            .Some((sha256_hex_bytes(acc.view_of()), .Some(st.ignored_paths)))
         }
         .None => {
             let files = walk_tree(root)
@@ -607,8 +637,16 @@ pub fn tree_hash_fast(root: str) -> Option<str> needs { fasttest_exec.ExecFfi } 
                 acc.push_str(digest)
                 acc.push_byte(10u8)
             }
-            .Some(sha256_hex_bytes(acc.view_of()))
+            .Some((sha256_hex_bytes(acc.view_of()), .None))
         }
+    }
+}
+
+/// Compute a fast `tree_hash` for `root` using at most ONE `git status` spawn.
+pub fn tree_hash_fast(root: str) -> Option<str> needs { fasttest_exec.ExecFfi } {
+    match tree_hash_and_ignored_fast(root) {
+        .Some((h, _)) => .Some(h)
+        .None => .None
     }
 }
 
