@@ -51,12 +51,15 @@ DUR_RE = re.compile(r"\b\d+(?:\.\d+)?(?:ms|s)\b")
 
 
 def bin_path() -> str:
+    env_bin = os.environ.get("FASTTEST_BIN")
+    if env_bin and os.path.exists(env_bin):
+        return env_bin
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    for cand in (".igel/target/debug/fasttest", "target/debug/fasttest"):
+    for cand in (".blood/release/fasttest", ".blood/debug/fasttest", ".igel/target/debug/fasttest", "target/debug/fasttest"):
         path = os.path.join(root, cand)
         if os.path.exists(path):
             return path
-    raise SystemExit("fasttest binary not built; run `igl build` first")
+    raise SystemExit("fasttest binary not built; run `blood build --release` first")
 
 
 def create_fixture(root: str) -> None:

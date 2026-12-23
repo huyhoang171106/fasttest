@@ -973,11 +973,50 @@ pub fn abandoned_envelope(command: str, view: RunStatusView) -> str {
     }
 }
 
+@derive(std.Json)
+struct FpInputsDiscriminant {
+    discriminant: str = ""
+}
+
+fn meta_test_id_to_core(t: fasttest_store.meta.TestIdMeta) -> fasttest_core.model.TestId {
+    let eco = fasttest_core.model.Ecosystem.parse(t.ecosystem) ?? .Other
+    fasttest_core.model.TestId {
+        ecosystem: eco,
+        file: t.file.clone(),
+        suite: t.suite.clone(),
+        name: t.name.clone(),
+        params: t.params.clone(),
+    }
+}
+
+fn meta_evidence_to_core(ev_json: str) -> fasttest_core.model.FieldEvidence {
+    if ev_json.contains("\"structured\"") {
+        fasttest_core.model.FieldEvidence.all(.Structured)
+    } else if ev_json.contains("\"parsed\"") {
+        fasttest_core.model.FieldEvidence.all(.Parsed)
+    } else {
+        fasttest_core.model.FieldEvidence.all(.Heuristic)
+    }
+}
+
+fn meta_discriminant(fp_inputs_json: str, message: str) -> str {
+    let parsed: Option<FpInputsDiscriminant> = try {
+        .Some(std.json.decode(fp_inputs_json)?)
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+    match parsed {
+        .Some(v) => v.discriminant
+        .None => fasttest_core.distill.discriminant(message, .None)
+    }
+}
+
 fn outcome_from_meta(
     dir: str,
     meta: fasttest_store.meta.RunMeta,
+    metas: [fasttest_store.meta.RunMeta],
     derive_input: fasttest_core.derive.DeriveInput,
-) -> fasttest.service.RunOutcome needs { fasttest_exec.ExecFfi } {
+) -> fasttest.service.RunOutcome needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } {
     let totals = match meta.totals {
         .Some(t) => t
         .None => fasttest_store.meta.Totals {
@@ -985,6 +1024,129 @@ fn outcome_from_meta(
             flaky: 0i64, xfailed: 0i64, xpassed: 0i64, timeout: 0i64,
             not_run: 0i64, diagnostics_total: 0i64,
         }
+    }
+    let sorted_groups = meta.groups.clone()
+    for i in 1u64..sorted_groups.len() {
+        let key = sorted_groups[i].clone()
+        let j_idx = i
+        loop {
+            if j_idx == 0u64 || sorted_groups[j_idx - 1u64].rank <= key.rank { break }
+            sorted_groups[j_idx] = sorted_groups[j_idx - 1u64].clone()
+            j_idx -= 1u64
+        }
+        sorted_groups[j_idx] = key
+    }
+    let groups: Vec<fasttest_core.distill.AmbGroup> = []
+    let diagnostics: Vec<fasttest_core.model.Diagnostic> = []
+    for idx in 0u64..sorted_groups.len() {
+        let mg = sorted_groups[idx]
+        let origin = fasttest_core.model.Origin.parse(mg.origin) ?? .Test
+        let kind = fasttest_core.model.DiagKind.parse(mg.kind) ?? .TestFailure
+        let site: Option<fasttest_core.model.Site> = match (mg.file, mg.line) {
+            (.Some(f), .Some(l)) if l >= 0i64 => .Some(fasttest_core.model.Site {
+                file: f.clone(),
+                line: l.to_u32(),
+                col: .None,
+                symbol: mg.symbol.clone(),
+            })
+            _ => .None
+        }
+        let rep = fasttest_core.model.Diagnostic {
+            origin,
+            kind,
+            test_id: .None,
+            error_type: mg.error_type.clone(),
+            message: mg.message.clone(),
+            site: site.clone(),
+            frames: [],
+            raw_span: .None,
+            evidence: meta_evidence_to_core(mg.evidence_json),
+        }
+        let cnt = if mg.count > 0i64 { mg.count.to_u64() } else { 0u64 }
+        for _ in 0u64..cnt {
+            diagnostics.push(rep.clone())
+        }
+        let occs: Vec<fasttest_core.model.Diagnostic> = []
+        for o in meta.occurrences {
+            if o.fp_strict == mg.fp_strict {
+                let d = rep.clone()
+                d.test_id = match o.r#test {
+                    .Some(tm) => .Some(meta_test_id_to_core(tm))
+                    .None => .None
+                }
+                d.raw_span = match (o.raw_stream, o.raw_start, o.raw_end) {
+                    (.Some(st), .Some(rs), .Some(re)) if rs >= 0i64 && re >= 0i64 => {
+                        let stream = if st == "stderr" { fasttest_core.model.RawStream.Stderr } else { fasttest_core.model.RawStream.Stdout }
+                        .Some(fasttest_core.model.RawSpan { stream, start: rs.to_u64(), end: re.to_u64() })
+                    }
+                    _ => .None
+                }
+                occs.push(d)
+            }
+        }
+        let discr = meta_discriminant(mg.fp_inputs_json, mg.message)
+        let (cfile, cline) = match site {
+            .Some(s) => (s.file.clone(), s.line)
+            .None => ("", 0u32)
+        }
+        let ckey = fasttest_core.model.ClusterKey {
+            origin,
+            kind,
+            file: cfile,
+            line: cline,
+            discriminant: discr,
+        }
+        let core_group = fasttest_core.model.Group {
+            fp_strict: mg.fp_strict.clone(),
+            fp_stable: mg.fp_stable.clone(),
+            cluster: ckey,
+            cluster_size: if mg.cluster_size > 0i64 { mg.cluster_size.to_u32() } else { 1u32 },
+            representative: rep,
+            count: if mg.count > 0i64 { mg.count.to_u32() } else { 1u32 },
+        }
+        groups.push(fasttest_core.distill.AmbGroup {
+            group: core_group,
+            occurrences: occs,
+            is_new: !fasttest.service.read.seen_before(metas, meta, mg.fp_stable),
+            is_flaky: false,
+            is_regression: false,
+            first_seen: idx,
+        })
+    }
+    try {
+        let store = fasttest_store.store.Store.open_reader(dir)?
+        let backup_groups = groups.clone()
+        groups = try {
+            fasttest.service.history.annotate_groups(store, meta.cwd, meta.run_id, move groups)?
+        } catch {
+            _ => backup_groups
+        }
+        store.close()
+    } catch {
+        _ => {}
+    }
+    let want_diags = if totals.diagnostics_total > 0i64 { totals.diagnostics_total.to_u64() } else { 0u64 }
+    if diagnostics.len() > want_diags {
+        diagnostics = diagnostics.slice(0u64, want_diags)
+    } else if diagnostics.len() < want_diags && !diagnostics.is_empty() {
+        let first_d = diagnostics[0u64].clone()
+        loop {
+            if diagnostics.len() >= want_diags { break }
+            diagnostics.push(first_d.clone())
+        }
+    }
+    let outcomes: Vec<fasttest_core.adapters.TestOutcomeRecord> = []
+    for r in meta.tests {
+        let oc = fasttest_core.model.Outcome.parse(r.outcome) ?? .Passed
+        let dms: Option<u64> = match r.duration_ms {
+            .Some(d) if d >= 0i64 => .Some(d.to_u64())
+            _ => .None
+        }
+        outcomes.push(fasttest_core.adapters.TestOutcomeRecord {
+            test_id: meta_test_id_to_core(r.r#test),
+            outcome: oc,
+            duration_ms: dms,
+        })
     }
     let run_dir = fasttest_store.layout.path_join(fasttest_store.layout.path_join(dir, "runs"), meta.run_id)
     let duration_ms = match meta.ended_at {
@@ -1015,8 +1177,8 @@ fn outcome_from_meta(
     }
     let result = fasttest_core.adapters.ParseResult {
         totals: tt,
-        outcomes: [],
-        diagnostics: [],
+        outcomes,
+        diagnostics,
         candidate_verdict: derive_input.candidate_verdict,
         exit_agreement: derive_input.exit_agreement,
         min_evidence: derive_input.min_evidence,
@@ -1026,7 +1188,7 @@ fn outcome_from_meta(
         run_id: meta.run_id.clone(),
         status: fasttest_core.derive.RunStatus.derive(derive_input),
         result,
-        groups: [],
+        groups,
         framework: fw,
         invocation: inv,
         argv: meta.argv.clone(),
@@ -1158,7 +1320,8 @@ pub fn run_status_snapshot(
     } catch {
         e => fail fasttest.service.service_error_from_store(e)
     }
-    let outcome = outcome_from_meta(dir, meta, di)
+    let metas = fasttest.service.read.load_metas(dir)
+    let outcome = outcome_from_meta(dir, meta, metas.view_of(), di)
     let pats = fasttest.service.read.patterns_for_run(dir, run_id, cfg)
     let secs = fasttest.service.read.secrets_for_run(dir, run_id, secrets)
     let cap = if summary_max < 1024u64 { 1024u64 } else { summary_max }

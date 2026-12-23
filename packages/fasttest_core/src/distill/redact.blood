@@ -120,8 +120,69 @@ priv fn sort_spans(mut spans: Vec<RedactSpan>) {
     }
 }
 
+priv fn contains_ascii_ci(haystack: str, needle_lower: str) -> bool {
+    let n = haystack.len()
+    let m = needle_lower.len()
+    if m == 0u64 { return true }
+    if n < m { return false }
+    let limit = n - m
+    let i: u64 = 0u64
+    while i <= limit {
+        let j: u64 = 0u64
+        let matched = true
+        while j < m {
+            let hb = haystack.byte(i + j)
+            let lb = if hb >= 'A' && hb <= 'Z' { hb + 32u8 } else { hb }
+            if lb != needle_lower.byte(j) {
+                matched = false
+                break
+            }
+            j = j + 1u64
+        }
+        if matched { return true }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn shape_may_match(idx: u64, text: str) -> bool {
+    if idx == 0u64 { return text.contains("gh") && text.contains("_") }
+    if idx == 1u64 { return text.contains("github_pat_") }
+    if idx == 2u64 { return text.contains("_live_") || text.contains("_test_") }
+    if idx == 3u64 { return text.contains("sk-") }
+    if idx == 4u64 { return text.contains("AKIA") || text.contains("ASIA") }
+    if idx == 5u64 { return text.contains("AIza") }
+    if idx == 6u64 { return text.contains("glpat-") }
+    if idx == 7u64 { return text.contains("npm_") }
+    if idx == 8u64 { return text.contains("pypi-") }
+    if idx == 9u64 { return text.contains("xox") }
+    if idx == 10u64 { return text.contains("eyJ") }
+    if idx == 11u64 || idx == 12u64 { return text.contains("-----BEGIN ") }
+    if idx == 13u64 { return contains_ascii_ci(text, "bearer") }
+    if idx == 14u64 { return contains_ascii_ci(text, "basic") }
+    if idx == 15u64 { return text.contains("://") && text.contains("@") }
+    true
+}
+
+priv fn add_shape_spans(text: str, pattern: str, mut spans: Vec<RedactSpan>) {
+    if compile_redact_re(pattern) is .Some(m) {
+        let found = regex.find_all(m, text)
+        let fi: u64 = 0u64
+        while fi < found.len() {
+            let sp = found[fi]
+            if sp.lo < sp.hi {
+                spans.push(RedactSpan { start: sp.lo, end: sp.hi })
+            }
+            fi = fi + 1u64
+        }
+    }
+}
+
 priv fn collect_spans(text: str, secrets: Vec<str>, extra_patterns: Vec<str>) -> Vec<RedactSpan> {
     let spans: Vec<RedactSpan> = []
+    if text.is_empty() {
+        return spans
+    }
     // Filter and sort secrets longest first.
     let sorted: Vec<str> = []
     let s_idx: u64 = 0u64
@@ -161,22 +222,52 @@ priv fn collect_spans(text: str, secrets: Vec<str>, extra_patterns: Vec<str>) ->
         }
         k = k + 1u64
     }
-    // Known secret shapes.
-    let shapes = shape_pattern_list()
-    let p: u64 = 0u64
-    while p < shapes.len() {
-        if compile_redact_re(shapes[p]) is .Some(m) {
-            let found = regex.find_all(m, text)
-            let fi: u64 = 0u64
-            while fi < found.len() {
-                let sp = found[fi]
-                if sp.lo < sp.hi {
-                    spans.push(RedactSpan { start: sp.lo, end: sp.hi })
-                }
-                fi = fi + 1u64
-            }
-        }
-        p = p + 1u64
+    // Known secret shapes (guarded by sound literal pre-filter; zero Vec allocation when no hint matches).
+    if text.contains("gh") && text.contains("_") {
+        add_shape_spans(text, "gh[opusr]_[A-Za-z0-9]{20,}", mut spans)
+    }
+    if text.contains("github_pat_") {
+        add_shape_spans(text, "github_pat_[A-Za-z0-9_]{20,}", mut spans)
+    }
+    if text.contains("_live_") || text.contains("_test_") {
+        add_shape_spans(text, "(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}", mut spans)
+    }
+    if text.contains("sk-") {
+        add_shape_spans(text, "sk-[A-Za-z0-9_-]{8,}", mut spans)
+    }
+    if text.contains("AKIA") || text.contains("ASIA") {
+        add_shape_spans(text, "\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b", mut spans)
+    }
+    if text.contains("AIza") {
+        add_shape_spans(text, "\\bAIza[0-9A-Za-z_-]{35}\\b", mut spans)
+    }
+    if text.contains("glpat-") {
+        add_shape_spans(text, "\\bglpat-[0-9A-Za-z_-]{20,}\\b", mut spans)
+    }
+    if text.contains("npm_") {
+        add_shape_spans(text, "\\bnpm_[0-9A-Za-z]{20,}\\b", mut spans)
+    }
+    if text.contains("pypi-") {
+        add_shape_spans(text, "\\bpypi-[0-9A-Za-z_-]{20,}\\b", mut spans)
+    }
+    if text.contains("xox") {
+        add_shape_spans(text, "xox[abprs]-[A-Za-z0-9-]{10,}", mut spans)
+    }
+    if text.contains("eyJ") {
+        add_shape_spans(text, "\\beyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\b", mut spans)
+    }
+    if text.contains("-----BEGIN ") {
+        add_shape_spans(text, "-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\\s\\S]*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----", mut spans)
+        add_shape_spans(text, "-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----", mut spans)
+    }
+    if contains_ascii_ci(text, "bearer") {
+        add_shape_spans(text, "(?i)\\bBearer\\s+[A-Za-z0-9._~+/=-]+", mut spans)
+    }
+    if contains_ascii_ci(text, "basic") {
+        add_shape_spans(text, "(?i)\\bBasic\\s+[A-Za-z0-9+/]{8,}={0,2}", mut spans)
+    }
+    if text.contains("://") && text.contains("@") {
+        add_shape_spans(text, "[a-zA-Z][a-zA-Z0-9+.-]*://[^\\s/:@]+:[^\\s/@]+@", mut spans)
     }
     // Extra config patterns (invalid patterns skipped).
     let ep: u64 = 0u64

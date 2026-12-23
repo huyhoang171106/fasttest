@@ -32,6 +32,11 @@ pub fn enabled(no_cache_flag: bool) -> bool needs { fasttest_exec.ExecFfi } {
     }
 }
 
+/// Fast single-spawn tree hash + ignored paths for cache lookups (ADR-034).
+pub fn fast_tree_hash_and_ignored(root: str) -> Option<(str, Option<Vec<str>>)> needs { fasttest_exec.ExecFfi } {
+    fasttest.select.tree_hash_and_ignored_fast(root)
+}
+
 /// Fast single-spawn tree hash for cache lookups (ADR-034).
 pub fn fast_tree_hash(root: str) -> Option<str> needs { fasttest_exec.ExecFfi } {
     fasttest.select.tree_hash_fast(root)
@@ -347,21 +352,41 @@ pub fn compute_unit_key_full(
             pairs.push(kv.clone())
         }
     }
-    // Sort by (key, value)
-    for i in 1u64..pairs.len() {
-        let key = pairs[i].clone()
-        let j = i
-        loop {
-            if j == 0u64 { break }
-            let prev = pairs[j - 1u64].clone()
-            let greater = prev.0 > key.0 || (prev.0 == key.0 && prev.1 > key.1)
-            if !greater { break }
-            pairs[j] = prev.clone()
-            j -= 1u64
-        }
-        pairs[j] = key.clone()
+    // Sort indices by (key, value) via shell sort to avoid O(N^2) string clones.
+    let n = pairs.len()
+    let order: Vec<u64> = []
+    for i in 0u64..n {
+        order.push(i)
     }
-    compute_unit_key_with_env(scope_key, unit, env_fp, pairs.view_of(), user_args, manifest, ignored_inputs)
+    let gap = n / 2u64
+    loop {
+        if gap == 0u64 { break }
+        for i in gap..n {
+            let cur = order[i]
+            let ck = pairs[cur].0
+            let cv = pairs[cur].1
+            let j = i
+            loop {
+                if j < gap { break }
+                let pi = order[j - gap]
+                let pk = pairs[pi].0
+                let pv = pairs[pi].1
+                if pk > ck || (pk == ck && pv > cv) {
+                    order[j] = pi
+                    j -= gap
+                } else {
+                    break
+                }
+            }
+            order[j] = cur
+        }
+        gap = gap / 2u64
+    }
+    let sorted: Vec<(str, str)> = []
+    for i in 0u64..n {
+        sorted.push(pairs[order[i]].clone())
+    }
+    compute_unit_key_with_env(scope_key, unit, env_fp, sorted.view_of(), user_args, manifest, ignored_inputs)
 }
 
 fn stat_input(mut out: Vec<(str, str)>, path: str) -> () needs { fasttest_exec.ExecFfi } {
@@ -383,22 +408,7 @@ fn digest_input(mut out: Vec<(str, str)>, path: str) -> () needs { fasttest_exec
     }
 }
 
-fn ignored_files_fp(root: str) -> Option<str> needs { fasttest_exec.ExecFfi } {
-    let git_dir = fasttest.adapters.join_path(root, ".git")
-    if !fasttest.select.fs_exists(git_dir) {
-        return .Some("")
-    }
-    let argv: Vec<str> = [
-        "git", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory",
-    ]
-    let res = match fasttest.select.run_capture_bytes(argv.view_of(), root, 8388608u64) {
-        .Some(v) => v
-        .None => return .None
-    }
-    if res.0 != 0i64 {
-        return .None
-    }
-    let entries = fasttest.select.split_nul_bytes(res.1.view_of())
+fn hash_ignored_entries(root: str, entries: [str]) -> Option<str> needs { fasttest_exec.ExecFfi } {
     let buf: Vec<u8> = []
     let budget = IGNORED_WALK_CAP
     for rel in entries {
@@ -430,6 +440,25 @@ fn ignored_files_fp(root: str) -> Option<str> needs { fasttest_exec.ExecFfi } {
         }
     }
     .Some(fasttest_core.distill.sha256_hex_bytes(buf.view_of()))
+}
+
+fn ignored_files_fp(root: str) -> Option<str> needs { fasttest_exec.ExecFfi } {
+    let git_dir = fasttest.adapters.join_path(root, ".git")
+    if !fasttest.select.fs_exists(git_dir) {
+        return .Some("")
+    }
+    let argv: Vec<str> = [
+        "git", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory",
+    ]
+    let res = match fasttest.select.run_capture_bytes(argv.view_of(), root, 8388608u64) {
+        .Some(v) => v
+        .None => return .None
+    }
+    if res.0 != 0i64 {
+        return .None
+    }
+    let entries = fasttest.select.split_nul_bytes(res.1.view_of())
+    hash_ignored_entries(root, entries.view_of())
 }
 
 fn on_path(prog: str) -> Option<str> needs { fasttest_exec.ExecFfi } {
@@ -501,6 +530,16 @@ pub fn collect_ignored_inputs(
     framework: fasttest_core.model.Framework,
     manifest: [fasttest_store.meta.ManifestEntry],
 ) -> Option<Vec<(str, str)>> needs { fasttest_exec.ExecFfi } {
+    collect_ignored_inputs_with(root, framework, manifest, .None)
+}
+
+/// Same as `collect_ignored_inputs` but reuses ignored paths already obtained from `git status --ignored=matching`.
+pub fn collect_ignored_inputs_with(
+    root: str,
+    framework: fasttest_core.model.Framework,
+    manifest: [fasttest_store.meta.ManifestEntry],
+    precomputed_ignored: Option<Vec<str>>,
+) -> Option<Vec<(str, str)>> needs { fasttest_exec.ExecFfi } {
     let out: Vec<(str, str)> = []
     for rel in candidate_lockfiles(framework) {
         let p = fasttest.adapters.join_path(root, rel)
@@ -512,9 +551,15 @@ pub fn collect_ignored_inputs(
             .None => {}
         }
     }
-    let ign = match ignored_files_fp(root) {
-        .Some(v) => v
-        .None => return .None
+    let ign = match precomputed_ignored {
+        .Some(entries) => match hash_ignored_entries(root, entries.view_of()) {
+            .Some(v) => v
+            .None => return .None
+        }
+        .None => match ignored_files_fp(root) {
+            .Some(v) => v
+            .None => return .None
+        }
     }
     out.push(("ignored-files", ign))
     let home = fasttest_exec.getenv_str("HOME")

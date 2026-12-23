@@ -37,13 +37,16 @@ const REF_PREFIX_RE = /\b01[0-9A-HJKMNP-TV-Z]{10}:([0-9a-f]{12})\b/g;
 const DUR_RE = /\b\d+(?:\.\d+)?(?:ms|s)\b/g;
 
 function binPath() {
+  if (process.env.FASTTEST_BIN && fs.existsSync(process.env.FASTTEST_BIN)) {
+    return process.env.FASTTEST_BIN;
+  }
   const here = path.dirname(fileURLToPath(import.meta.url));
   const root = path.resolve(here, "../..");
-  for (const rel of [".igel/target/debug/fasttest", "target/debug/fasttest"]) {
+  for (const rel of [".blood/release/fasttest", ".blood/debug/fasttest", ".igel/target/debug/fasttest", "target/debug/fasttest"]) {
     const p = path.join(root, rel);
     if (fs.existsSync(p)) return p;
   }
-  console.error("fasttest binary not built; run `igl build` first");
+  console.error("fasttest binary not built; run `blood build --release` first");
   process.exit(1);
 }
 

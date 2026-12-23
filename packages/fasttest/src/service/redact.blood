@@ -13,7 +13,7 @@ fn clone_strs(xs: [str]) -> Vec<str> {
 
 /// Read all process environment variables as `(key, val)` pairs via ExecFfi.
 pub fn process_env_pairs() -> Vec<(str, str)> needs { fasttest_exec.ExecFfi } {
-    let cap = 262144u64
+    let cap = 32768u64
     let buf: Vec<u8> = []
     std.Vec.resize_u8(mut buf, cap, 0u8)
     let n = fasttest_exec.ExecFfi.ft_exec_environ_into(mut buf.slice_mut(0u64, cap))
@@ -34,21 +34,13 @@ pub fn process_env_pairs() -> Vec<(str, str)> needs { fasttest_exec.ExecFfi } {
                     }
                 }
                 if eq < i {
-                    let kb: Vec<u8> = []
-                    for j in start..eq {
-                        kb.push(buf[j])
-                    }
-                    let vb: Vec<u8> = []
-                    for j in (eq + 1u64)..i {
-                        vb.push(buf[j])
-                    }
                     let k = try {
-                        std.text.from_utf8(kb)?
+                        std.text.from_utf8_slice(buf[start..eq])?
                     } catch {
                         std.Malformed { .. } => ""
                     }
                     let v = try {
-                        std.text.from_utf8(vb)?
+                        std.text.from_utf8_slice(buf[(eq + 1u64)..i])?
                     } catch {
                         std.Malformed { .. } => ""
                     }
