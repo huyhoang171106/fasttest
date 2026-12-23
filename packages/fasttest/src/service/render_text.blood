@@ -1,0 +1,2157 @@
+namespace fasttest.service
+
+// ADR-036 text rendering helpers + code-quality signals for CLI & MCP text output.
+// Pure text-analysis functions have no FFI effects; source-inspection functions
+// require `fasttest_exec.ExecFfi` and confine every read to `root` (T4).
+
+pub struct CauseCluster {
+    pub key: Option<str>
+    pub members: Vec<fasttest_core.distill.AmbGroup>
+}
+
+pub struct CodeHint {
+    pub loc: str
+    pub code: str
+}
+
+pub struct FileCache {
+    pub canon_root: Option<str>
+    pub files: Vec<(str, Option<Vec<u8>>)>
+}
+
+pub fn FileCache.empty() -> FileCache {
+    FileCache { canon_root: .None, files: [] }
+}
+
+pub fn FileCache.new(root: str) -> FileCache needs { fasttest_exec.ExecFfi } {
+    FileCache {
+        canon_root: fasttest_exec.realpath(root),
+        files: [],
+    }
+}
+
+pub fn FileCache.load(
+    mut cache: FileCache,
+    root: str,
+    file: str,
+) -> Option<Vec<u8>> needs { fasttest_exec.ExecFfi } {
+    if file.is_empty() {
+        return .None
+    }
+    let canon_root = match cache.canon_root {
+        .Some(r) => r
+        .None => return .None
+    }
+    for entry in cache.files {
+        if entry.0 == file {
+            return match entry.1 {
+                .Some(b) => .Some(b.clone())
+                .None => .None
+            }
+        }
+    }
+    let joined = if file.starts_with("/") {
+        file.clone()
+    } else {
+        fasttest.adapters.join_path(root, file)
+    }
+    let loaded: Option<Vec<u8>> = match fasttest_exec.realpath(joined) {
+        .Some(canon_target) => {
+            let confined_opt: Option<str> = try {
+                .Some(fasttest_core.distill.confine_path(canon_root, canon_target)?)
+            } catch {
+                _ => .None
+            }
+            match confined_opt {
+                .Some(confined) => {
+                    if !fasttest.select.fs_is_file(confined) {
+                        .None
+                    } else {
+                        let flen = fasttest_exec.file_len_u64(confined)
+                        if flen == 0u64 || flen > fasttest_core.distill.MAX_SNIPPET_SOURCE_BYTES {
+                            .None
+                        } else {
+                            fasttest_exec.read_file_bytes(confined, fasttest_core.distill.MAX_SNIPPET_SOURCE_BYTES)
+                        }
+                    }
+                }
+                .None => .None
+            }
+        }
+        .None => .None
+    }
+    cache.files.push((file.clone(), loaded.clone()))
+    loaded
+}
+
+pub fn FileCache.snippet_for_site(
+    mut cache: FileCache,
+    root: str,
+    file: str,
+    line: u32,
+) -> Option<fasttest_core.distill.Snippet> needs { fasttest_exec.ExecFfi } {
+    if file.is_empty() || line == 0u32 {
+        return .None
+    }
+    match FileCache.load(mut cache, root, file) {
+        .Some(bytes) => try {
+            .Some(fasttest_core.distill.extract_snippet(bytes.view_of(), line)?)
+        } catch {
+            _ => .None
+        }
+        .None => .None
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Pure UTF-8 / string utilities
+
+fn ascii_lower(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.with_capacity(b.len())
+    for i in 0u64..b.len() {
+        let c = b[i]
+        if c >= 65u8 && c <= 90u8 {
+            out.push_byte(c + 32u8)
+        } else {
+            out.push_byte(c)
+        }
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+fn char_count(s: str) -> u64 {
+    let b = std.bytes.of_str(s)
+    let n = 0u64
+    for i in 0u64..b.len() {
+        if (b[i] & 0xc0u8) != 0x80u8 {
+            n += 1u64
+        }
+    }
+    n
+}
+
+pub fn head_truncate_chars(s: str, max_chars: u64) -> str {
+    let total = char_count(s)
+    if total <= max_chars {
+        return s.clone()
+    }
+    if max_chars <= 1u64 {
+        return ""
+    }
+    let keep = max_chars - 1u64
+    let b = std.bytes.of_str(s)
+    let seen = 0u64
+    let end = 0u64
+    loop {
+        if end >= b.len() { break }
+        if (b[end] & 0xc0u8) != 0x80u8 {
+            if seen == keep { break }
+            seen += 1u64
+        }
+        end += 1u64
+    }
+    "${fasttest_core.adapters.sub_str(s, 0u64, end)}…"
+}
+
+pub fn tail_truncate_chars(s: str, max_chars: u64) -> str {
+    let total = char_count(s)
+    if total <= max_chars {
+        return s.clone()
+    }
+    if max_chars <= 1u64 {
+        return ""
+    }
+    let skip = total - (max_chars - 1u64)
+    let b = std.bytes.of_str(s)
+    let seen = 0u64
+    let start = 0u64
+    loop {
+        if start >= b.len() { break }
+        if (b[start] & 0xc0u8) != 0x80u8 {
+            if seen == skip { break }
+            seen += 1u64
+        }
+        start += 1u64
+    }
+    "…${fasttest_core.adapters.sub_str(s, start, b.len())}"
+}
+
+pub fn truncate_utf8_bytes(s: str, max_bytes: u64) -> str {
+    if s.len() <= max_bytes {
+        return s.clone()
+    }
+    let b = std.bytes.of_str(s)
+    let end = max_bytes
+    loop {
+        if end == 0u64 { break }
+        if (b[end] & 0xc0u8) == 0x80u8 {
+            end -= 1u64
+        } else {
+            break
+        }
+    }
+    fasttest_core.adapters.sub_str(s, 0u64, end)
+}
+
+fn trim_end_ws(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let end = b.len()
+    loop {
+        if end == 0u64 { break }
+        let c = b[end - 1u64]
+        if c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8 {
+            end -= 1u64
+        } else {
+            break
+        }
+    }
+    fasttest_core.adapters.sub_str(s, 0u64, end)
+}
+
+fn split_lines_vec(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let b = std.bytes.of_str(s)
+    let start = 0u64
+    for i in 0u64..b.len() {
+        if b[i] == 10u8 {
+            let end = if i > start && b[i - 1u64] == 13u8 { i - 1u64 } else { i }
+            out.push(fasttest_core.adapters.sub_str(s, start, end))
+            start = i + 1u64
+        }
+    }
+    if start < b.len() {
+        let end = if b.len() > start && b[b.len() - 1u64] == 13u8 { b.len() - 1u64 } else { b.len() }
+        out.push(fasttest_core.adapters.sub_str(s, start, end))
+    }
+    out
+}
+
+fn rfind_byte(s: str, ch: u8) -> Option<u64> {
+    let b = std.bytes.of_str(s)
+    let i = b.len()
+    loop {
+        if i == 0u64 { break }
+        i -= 1u64
+        if b[i] == ch {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+fn rsplit_once_byte(s: str, ch: u8) -> Option<(str, str)> {
+    match rfind_byte(s, ch) {
+        .Some(idx) => .Some((
+            fasttest_core.adapters.sub_str(s, 0u64, idx),
+            fasttest_core.adapters.sub_str(s, idx + 1u64, s.len()),
+        ))
+        .None => .None
+    }
+}
+
+fn split_once_str(s: str, sep: str) -> Option<(str, str)> {
+    let idx: Option<u64> = try { .Some(s.find(sep)?) } catch { std.NotFound { .. } => .None }
+    match idx {
+        .Some(i) => .Some((
+            fasttest_core.adapters.sub_str(s, 0u64, i),
+            fasttest_core.adapters.sub_str(s, i + sep.len(), s.len()),
+        ))
+        .None => .None
+    }
+}
+
+fn rfind_str(haystack: str, needle: str) -> Option<u64> {
+    if needle.is_empty() {
+        return .Some(haystack.len())
+    }
+    if haystack.len() < needle.len() {
+        return .None
+    }
+    let hb = std.bytes.of_str(haystack)
+    let nb = std.bytes.of_str(needle)
+    let i = hb.len() - nb.len() + 1u64
+    loop {
+        if i == 0u64 { break }
+        i -= 1u64
+        let ok = true
+        for j in 0u64..nb.len() {
+            if hb[i + j] != nb[j] {
+                ok = false
+                break
+            }
+        }
+        if ok {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+fn parse_u32_ascii(s: str) -> Option<u32> {
+    let b = std.bytes.of_str(s)
+    if b.is_empty() {
+        return .None
+    }
+    let acc = 0u64
+    for i in 0u64..b.len() {
+        let c = b[i]
+        if c < 48u8 || c > 57u8 {
+            return .None
+        }
+        acc = acc * 10u64 + (c - 48u8).to_u64()
+        if acc > 4294967295u64 {
+            return .None
+        }
+    }
+    .Some(acc.to_u32())
+}
+
+fn path_basename(p: str) -> str {
+    match rfind_byte(p, 47u8) {
+        .Some(i) => fasttest_core.adapters.sub_str(p, i + 1u64, p.len())
+        .None => p.clone()
+    }
+}
+
+fn path_ext(p: str) -> Option<str> {
+    let base = path_basename(p)
+    match rfind_byte(base, 46u8) {
+        .Some(i) if i > 0u64 && i + 1u64 < base.len() => .Some(fasttest_core.adapters.sub_str(base, i + 1u64, base.len()))
+        _ => .None
+    }
+}
+
+pub fn join_dir(dir: str, file: str) -> str {
+    if dir.is_empty() {
+        file.clone()
+    } else {
+        "$dir/$file"
+    }
+}
+
+fn sort_strs(mut xs: Vec<str>) {
+    for i in 1u64..xs.len() {
+        let key = xs[i].clone()
+        let j = i
+        loop {
+            if j == 0u64 || xs[j - 1u64] <= key { break }
+            xs[j] = xs[j - 1u64].clone()
+            j -= 1u64
+        }
+        xs[j] = key
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Pure ADR-036 text analysis
+
+/// Compact argv for human text output by stripping fasttest's own injected
+/// internal artifact/timeout flags.
+pub fn compact_argv_for_text(argv: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    let i = 0u64
+    loop {
+        if i >= argv.len() { break }
+        let a = argv[i]
+        if a.starts_with("--junitxml=") && a.contains("/runs/") && a.ends_with("/junit.xml") {
+            i += 1u64
+            continue
+        }
+        if a == "-o" && i + 1u64 < argv.len() {
+            let nxt = argv[i + 1u64]
+            if nxt == "junit_family=xunit1" || nxt.starts_with("faulthandler_timeout=") {
+                i += 2u64
+                continue
+            }
+        }
+        out.push(a.clone())
+        i += 1u64
+    }
+    out
+}
+
+/// Mask quoted literals and digit runs so one cause hit with different values
+/// keys the same (`KeyError: 'MD5"'` and `KeyError: 'SHA"'`).
+pub fn mask_literals(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.with_capacity(b.len())
+    let quote: u8 = 0u8
+    let prev_digit = false
+    for i in 0u64..b.len() {
+        let c = b[i]
+        if quote != 0u8 {
+            if c == quote {
+                quote = 0u8
+                out.push_byte(c)
+            }
+            continue
+        }
+        if c >= 48u8 && c <= 57u8 {
+            if !prev_digit {
+                out.push_byte(48u8)
+            }
+            prev_digit = true
+            continue
+        }
+        prev_digit = false
+        out.push_byte(c)
+        if c == 39u8 || c == 34u8 || c == 96u8 {
+            quote = c
+            out.push_str("…")
+        }
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+/// Non-assertion thrown error heuristic shared between `failures_row_key`
+/// and `cause_key` so one thrown error folds across sites and across
+/// `CollectionError` + `TestFailure`.
+pub fn is_thrown_error(headline: str) -> bool {
+    if char_count(headline) < 40u64 {
+        return false
+    }
+    let lower = ascii_lower(headline)
+    let stripped = if lower.starts_with("error: ") {
+        fasttest_core.adapters.sub_str(lower, 7u64, lower.len())
+    } else {
+        lower.clone()
+    }
+    !lower.contains("assertion")
+        && !lower.contains("expect(")
+        && !lower.contains("expected ")
+        && !lower.contains("expected:")
+        && !lower.contains("not equal")
+        && !stripped.starts_with("assert")
+        && !stripped.starts_with("expected")
+}
+
+/// Paths that are test code, not the code under test.
+pub fn is_test_path(p: str) -> bool {
+    let low = ascii_lower(p)
+    if low.starts_with("tests/")
+        || low.starts_with("test/")
+        || low.starts_with("__tests__/")
+        || low.contains("/tests/")
+        || low.contains("/test/")
+        || low.contains("/__tests__/")
+        || low.ends_with("_test.go")
+        || low.contains(".test.")
+        || low.contains(".spec.")
+    {
+        return true
+    }
+    let base = path_basename(low)
+    base.starts_with("test_") || base == "conftest.py"
+}
+
+/// Short leaf test name from `TestId`: last segment of `t.name` after `::` or ` > `,
+/// with `[params]` appended when non-empty.
+pub fn leaf_test_name(t: fasttest_core.model.TestId) -> str {
+    let after_colons = match rfind_str(t.name, "::") {
+        .Some(i) => fasttest_core.adapters.sub_str(t.name, i + 2u64, t.name.len())
+        .None => t.name.clone()
+    }
+    let after_gt = match rfind_str(after_colons, " > ") {
+        .Some(i) => fasttest_core.adapters.sub_str(after_colons, i + 3u64, after_colons.len())
+        .None => after_colons
+    }
+    let leaf = after_gt.trim()
+    if leaf.is_empty() {
+        return ""
+    }
+    if t.params.is_empty() {
+        leaf
+    } else {
+        "$leaf[${t.params}]"
+    }
+}
+
+/// Argument values of the crashing frame in a pytest long traceback.
+pub fn crash_args(msg: str) -> Option<str> {
+    let last = match rfind_str(msg, "\n_ _ _") {
+        .Some(i) => i
+        .None => return .None
+    }
+    let tail = fasttest_core.adapters.sub_str(msg, last + 1u64, msg.len())
+    let lines = split_lines_vec(tail)
+    let args: Vec<str> = []
+    for idx in 1u64..lines.len() {
+        let t = trim_end_ws(lines[idx])
+        if t.is_empty() {
+            if args.is_empty() {
+                continue
+            }
+            break
+        }
+        let pair = match split_once_str(t, " = ") {
+            .Some(p) => p
+            .None => break
+        }
+        let name = pair.0
+        let val = pair.1
+        if name.is_empty() {
+            break
+        }
+        let nb = std.bytes.of_str(name)
+        let valid_ident = true
+        for j in 0u64..nb.len() {
+            let c = nb[j]
+            let ok = (c >= 48u8 && c <= 57u8)
+                || (c >= 65u8 && c <= 90u8)
+                || (c >= 97u8 && c <= 122u8)
+                || c == 95u8
+            if !ok {
+                valid_ident = false
+                break
+            }
+        }
+        if !valid_ident {
+            break
+        }
+        if name != "self" {
+            args.push("$name = $val")
+        }
+    }
+    if args.is_empty() {
+        return .None
+    }
+    let joined = ""
+    for i in 0u64..args.len() {
+        if i > 0u64 { joined = "$joined; " }
+        joined = "$joined${args[i]}"
+    }
+    if char_count(joined) > 240u64 {
+        .Some(head_truncate_chars(joined, 241u64))
+    } else {
+        .Some(joined)
+    }
+}
+
+/// Deepest `test_file:N` frame in a failure message when site is elsewhere.
+pub fn test_frame(msg: str, test_file: str, site_file: str) -> Option<str> {
+    if test_file.is_empty() || test_file == site_file {
+        return .None
+    }
+    let needle = "$test_file:"
+    let hb = std.bytes.of_str(msg)
+    let nb = std.bytes.of_str(needle)
+    if hb.len() < nb.len() {
+        return .None
+    }
+    let last_found: Option<str> = .None
+    let limit = hb.len() - nb.len() + 1u64
+    for i in 0u64..limit {
+        let matched = true
+        for j in 0u64..nb.len() {
+            if hb[i + j] != nb[j] {
+                matched = false
+                break
+            }
+        }
+        if !matched { continue }
+        if i > 0u64 {
+            let prev = hb[i - 1u64]
+            let sep_ok = prev == 32u8 || prev == 9u8 || prev == 10u8 || prev == 13u8
+                || prev == 34u8 || prev == 39u8 || prev == 40u8 || prev == 47u8
+            if !sep_ok { continue }
+        }
+        let dstart = i + nb.len()
+        let dend = dstart
+        loop {
+            if dend >= hb.len() { break }
+            let c = hb[dend]
+            if c >= 48u8 && c <= 57u8 {
+                dend += 1u64
+            } else {
+                break
+            }
+        }
+        if dend > dstart {
+            let digits = fasttest_core.adapters.sub_str(msg, dstart, dend)
+            match parse_u32_ascii(digits) {
+                .Some(n) if n > 0u32 => {
+                    last_found = .Some("$test_file:$n")
+                }
+                _ => {}
+            }
+        }
+    }
+    last_found
+}
+
+/// Passing variants of a failing test (same file & name, differing in exactly one suite/params part).
+pub fn passing_variants(
+    outcomes: [fasttest_core.adapters.TestOutcomeRecord],
+    failing: fasttest_core.model.TestId,
+) -> Option<(Vec<str>, u64, u64)> {
+    let mine = failing.suite.clone()
+    mine.push(failing.params.clone())
+    let n_parts = mine.len()
+    let pass_vals: Vec<Vec<str>> = []
+    let var_counts: Vec<u64> = []
+    for _ in 0u64..n_parts {
+        let empty_v: Vec<str> = []
+        pass_vals.push(empty_v)
+        var_counts.push(0u64)
+    }
+    for o in outcomes {
+        let t = o.test_id
+        if t.file != failing.file || t.name != failing.name {
+            continue
+        }
+        let theirs = t.suite.clone()
+        theirs.push(t.params.clone())
+        if theirs.len() != n_parts {
+            continue
+        }
+        let diff_idx: Option<u64> = .None
+        let too_many = false
+        for i in 0u64..n_parts {
+            if theirs[i] != mine[i] {
+                if diff_idx.is_none() {
+                    diff_idx = .Some(i)
+                } else {
+                    too_many = true
+                    break
+                }
+            }
+        }
+        if too_many { continue }
+        match diff_idx {
+            .Some(idx) => {
+                var_counts[idx] = var_counts[idx] + 1u64
+                if o.outcome == .Passed {
+                    let v = theirs[idx]
+                    if !fasttest.adapters.str_in(pass_vals[idx].view_of(), v) {
+                        pass_vals[idx].push(v.clone())
+                    }
+                }
+            }
+            .None => {}
+        }
+    }
+    let best_idx: Option<u64> = .None
+    for i in 0u64..n_parts {
+        if pass_vals[i].is_empty() { continue }
+        match best_idx {
+            .None => best_idx = .Some(i)
+            .Some(bi) => {
+                let better = var_counts[i] > var_counts[bi]
+                    || (var_counts[i] == var_counts[bi] && pass_vals[i].len() > pass_vals[bi].len())
+                if better {
+                    best_idx = .Some(i)
+                }
+            }
+        }
+    }
+    match best_idx {
+        .Some(bi) => {
+            let passing = pass_vals[bi].clone()
+            let pass_n = passing.len()
+            let total_n = var_counts[bi] + 1u64
+            .Some((passing, pass_n, total_n))
+        }
+        .None => .None
+    }
+}
+
+fn is_rust_backtrace_note(trimmed: str) -> bool {
+    trimmed.starts_with("note: run with `RUST_BACKTRACE=")
+        || trimmed.starts_with("note: Some details are omitted")
+}
+
+/// Stack frames and runtime chatter that carry no evidence.
+/// Preserves actionable compiler/linter `help:` and `note:` guidance; only
+/// drops Rust backtrace boilerplate notes.
+pub fn is_frame_noise(line: str) -> bool {
+    let t = line.trim()
+    if t.starts_with("at ")
+        || t.starts_with("❯ ")
+        || is_rust_backtrace_note(t)
+        || t.starts_with("stack backtrace")
+        || t.starts_with("thread '")
+        || t.starts_with("goroutine ")
+        || t.starts_with("created by ")
+        || t.starts_with("panic(")
+        || (t.contains(".go:") && t.contains(" +0x"))
+    {
+        return true
+    }
+    if t.ends_with(")") {
+        match split_once_str(t, "(") {
+            .Some(pair) => {
+                let head = pair.0
+                if head.contains(".") && !head.contains(" ") && !head.contains(":") {
+                    return true
+                }
+            }
+            .None => {}
+        }
+    }
+    false
+}
+
+fn is_detail_noise(line: str) -> bool {
+    let t = line.trim()
+    t == "Use -v to get more diff"
+        || t.starts_with("Error Trace:")
+        || t.starts_with("Full diff:")
+}
+
+fn is_label_line(t: str) -> bool {
+    let b = std.bytes.of_str(t)
+    if b.len() <= 1u64 || b.len() > 12u64 || b[b.len() - 1u64] != 58u8 {
+        return false
+    }
+    for i in 0u64..(b.len() - 1u64) {
+        let c = b[i]
+        if !((c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8)) {
+            return false
+        }
+    }
+    true
+}
+
+/// Fold bare `label:` + next value line (`got:` + `"/test"` -> `got: "/test"`)
+/// and drop `stack:` sections.
+pub fn fold_labels(lines: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    let i = 0u64
+    loop {
+        if i >= lines.len() { break }
+        let l = lines[i]
+        let t = l.trim()
+        if t == "stack:" {
+            i += 1u64
+            loop {
+                if i >= lines.len() { break }
+                let nxt = lines[i]
+                let nb = std.bytes.of_str(nxt)
+                let starts_ws = !nb.is_empty() && (nb[0u64] == 32u8 || nb[0u64] == 9u8)
+                if starts_ws && !is_label_line(nxt.trim()) {
+                    i += 1u64
+                } else {
+                    break
+                }
+            }
+            continue
+        }
+        if is_label_line(t) && i + 1u64 < lines.len() && !is_label_line(lines[i + 1u64].trim()) {
+            let v = lines[i + 1u64].trim()
+            out.push("$t $v")
+            i += 2u64
+            continue
+        }
+        out.push(l.clone())
+        i += 1u64
+    }
+    out
+}
+
+/// Up to `max_lines` evidence lines after the headline.
+pub fn details_for_text_with_limit(msg: str, headline: str, max_lines: u64) -> Vec<str> {
+    let has_expected = headline.contains("// Object.is equality")
+        || headline.contains("Expected:")
+        || msg.contains("Expected:")
+        || msg.contains("// Object.is equality")
+    let raw_lines = split_lines_vec(msg)
+    let e_lines: Vec<str> = []
+    for raw in raw_lines {
+        let ts = trim_leading_ws(raw)
+        if ts.starts_with("E ") {
+            let body = fasttest_core.adapters.sub_str(ts, 2u64, ts.len()).trim()
+            let is_boiler = has_expected && (
+                body.starts_with("If it should pass with deep equality,")
+                || body == "Received: serializes to the same string"
+            )
+            if !body.is_empty() && !is_detail_noise(body) && !is_boiler {
+                e_lines.push(body)
+            }
+        }
+    }
+    let candidates: Vec<str> = if !e_lines.is_empty() {
+        e_lines
+    } else {
+        let out_c: Vec<str> = []
+        let passed_hl = false
+        for raw in raw_lines {
+            let l = trim_end_ws(raw)
+            let lt = l.trim()
+            if lt.is_empty() { continue }
+            if !passed_hl {
+                if headline.ends_with(lt) || lt.ends_with(headline) {
+                    passed_hl = true
+                }
+                continue
+            }
+            let is_boiler = has_expected && (
+                lt.starts_with("If it should pass with deep equality,")
+                || lt == "Received: serializes to the same string"
+            )
+            if !is_frame_noise(l) && !is_detail_noise(l) && !is_boiler {
+                out_c.push(l)
+            }
+        }
+        out_c
+    }
+    let folded = fold_labels(candidates.view_of())
+    let seen: Vec<str> = [headline.trim()]
+    let out: Vec<str> = []
+    for l in folded {
+        if out.len() >= max_lines { break }
+        let t = l.trim()
+        if fasttest.adapters.str_in(seen.view_of(), t) {
+            continue
+        }
+        seen.push(t)
+        if char_count(l) > 160u64 {
+            out.push(head_truncate_chars(l, 161u64))
+        } else {
+            out.push(l.clone())
+        }
+    }
+    out
+}
+
+/// Message body for `detail` text: pytest `E` lines when present, else message lines.
+pub fn body_for_detail(msg: str, headline: str) -> Vec<str> {
+    let raw_lines = split_lines_vec(msg)
+    let e_lines: Vec<str> = []
+    for raw in raw_lines {
+        let ts = trim_leading_ws(raw)
+        if ts.starts_with("E ") {
+            e_lines.push(trim_end_ws(fasttest_core.adapters.sub_str(ts, 2u64, ts.len())))
+        }
+    }
+    let base: Vec<str> = if !e_lines.is_empty() {
+        e_lines
+    } else {
+        let b: Vec<str> = []
+        for raw in raw_lines {
+            b.push(trim_end_ws(raw))
+        }
+        b
+    }
+    let hl_t = headline.trim()
+    let filtered: Vec<str> = []
+    for l in base {
+        let lt = l.trim()
+        if lt.is_empty() || lt == hl_t || is_detail_noise(l) || is_rust_backtrace_note(lt) {
+            continue
+        }
+        filtered.push(l.clone())
+    }
+    let folded = fold_labels(filtered.view_of())
+    let out: Vec<str> = []
+    for l in folded {
+        if out.len() >= 40u64 { break }
+        if char_count(l) > 200u64 {
+            out.push(head_truncate_chars(l, 201u64))
+        } else {
+            out.push(l.clone())
+        }
+    }
+    out
+}
+
+/// Shared fold key for `failures` paging (`read.blood`) and `failures` text
+/// rendering (`render.blood`): thrown errors fold across sites, assertions stay per-site.
+pub fn failures_row_key(kind: str, site: str, msg: str) -> str {
+    let hl = headline_for_text(msg)
+    let key_site = if is_thrown_error(hl) { "*" } else { site.clone() }
+    "$kind|$key_site|${mask_literals(hl)}"
+}
+
+/// Rule/error-code badge (` [TS2322]`) for Build/Lint/TypeError diagnostics,
+/// omitted if empty or already at the start of the headline.
+pub fn diagnostic_code_badge(
+    is_build_or_lint: bool,
+    is_diag_kind: bool,
+    error_type: Option<str>,
+    headline: str,
+) -> str {
+    if !is_build_or_lint && !is_diag_kind {
+        return ""
+    }
+    match error_type {
+        .Some(et) => {
+            let trimmed = et.trim()
+            if trimmed.is_empty() {
+                return ""
+            }
+            let hl = headline.trim()
+            if hl.starts_with(trimmed) || hl.starts_with("[$trimmed]") {
+                return ""
+            }
+            " [$trimmed]"
+        }
+        .None => ""
+    }
+}
+
+/// Format a numbered snippet from a `detail` JSON `snippet` object.
+pub fn snippet_for_text_json(snippet: std.json.Value) -> str {
+    let start_opt = jval_u64(snippet, "start")
+    let lines_opt = jval_array(snippet, "lines")
+    let (start, lines) = match (start_opt, lines_opt) {
+        (.Some(s), .Some(ls)) => (s, ls)
+        _ => return ""
+    }
+    let hl_opt = jval_u64(snippet, "highlight")
+    let out = ""
+    for i in 0u64..lines.len() {
+        let n = start + i
+        let mark = match hl_opt {
+            .Some(h) if h == n => ">"
+            _ => " "
+        }
+        let n_s = "$n"
+        let pad = ""
+        if n_s.len() < 5u64 {
+            for _ in 0u64..(5u64 - n_s.len()) {
+                pad = "$pad "
+            }
+        }
+        let line_s = match lines[i] {
+            .Str { value: s } => s
+            _ => ""
+        }
+        out = "$out  $mark$pad$n_s | $line_s\n"
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Source-inspection helpers (needs { fasttest_exec.ExecFfi }, T4-confined)
+
+fn is_trivial_context_line(line: str) -> bool {
+    let t = line.trim()
+    t.is_empty()
+        || t == "})"
+        || t == "}"
+        || t == ")"
+        || t == "];"
+        || t == "});"
+        || t == "),"
+        || t == "},"
+}
+
+fn is_test_decl_line(line: str) -> bool {
+    let t = trim_leading_ws(line)
+    t.starts_with("it(")
+        || t.starts_with("it.")
+        || t.starts_with("test(")
+        || t.starts_with("test.")
+        || t.starts_with("def test_")
+        || t.starts_with("async def test_")
+        || t.starts_with("func Test")
+        || t.starts_with("#[test]")
+}
+
+/// Inline source context lines `(is_highlight, trimmed_line)` around 1-based `line_no`.
+pub fn site_context_lines(
+    root: str,
+    mut cache: FileCache,
+    file: str,
+    line_no: u32,
+    expanded: bool,
+) -> Vec<(bool, str)> needs { fasttest_exec.ExecFfi } {
+    let out: Vec<(bool, str)> = []
+    if file.is_empty() || line_no == 0u32 {
+        return out
+    }
+    let bytes = match FileCache.load(mut cache, root, file) {
+        .Some(b) => b
+        .None => return out
+    }
+    let text = std.text.from_utf8_lossy(bytes.view_of())
+    let lines = split_lines_vec(text)
+    let idx = (line_no - 1u32).to_u64()
+    if idx >= lines.len() {
+        return out
+    }
+    let above_indices: Vec<u64> = []
+    if expanded && idx > 0u64 {
+        let prev = lines[idx - 1u64]
+        if is_trivial_context_line(prev) {
+            let started_non_trivial = false
+            let start = if idx >= 4u64 { idx - 4u64 } else { 0u64 }
+            let i = idx
+            loop {
+                if i <= start { break }
+                i -= 1u64
+                let l = lines[i]
+                if l.trim().is_empty() {
+                    if started_non_trivial { break }
+                    continue
+                }
+                if is_test_decl_line(l) {
+                    break
+                }
+                above_indices.push(i)
+                if !is_trivial_context_line(l) {
+                    started_non_trivial = true
+                }
+            }
+            // Reverse above_indices
+            let rev: Vec<u64> = []
+            let ri = above_indices.len()
+            loop {
+                if ri == 0u64 { break }
+                ri -= 1u64
+                rev.push(above_indices[ri])
+            }
+            above_indices = rev
+        } else {
+            above_indices.push(idx - 1u64)
+        }
+    }
+    for ai in above_indices {
+        let trimmed = lines[ai].trim()
+        if !trimmed.is_empty() {
+            out.push((false, trimmed))
+        }
+    }
+    let cur = lines[idx].trim()
+    if !cur.is_empty() {
+        out.push((true, cur))
+    }
+    if expanded && idx + 1u64 < lines.len() {
+        let nxt = lines[idx + 1u64].trim()
+        if !nxt.is_empty() {
+            out.push((false, nxt))
+        }
+    }
+    out
+}
+
+fn norm_rel_path(p: str, root_prefix: str, canon_prefix: Option<str>) -> str {
+    let s = if p.starts_with(root_prefix) {
+        fasttest_core.adapters.sub_str(p, root_prefix.len(), p.len())
+    } else {
+        p.clone()
+    }
+    match canon_prefix {
+        .Some(cp) => {
+            if s.starts_with(cp) {
+                s = fasttest_core.adapters.sub_str(s, cp.len(), s.len())
+            }
+        }
+        .None => {}
+    }
+    loop {
+        if s.starts_with("./") {
+            s = fasttest_core.adapters.sub_str(s, 2u64, s.len())
+        } else {
+            break
+        }
+    }
+    s
+}
+
+fn is_src_ext(ext: str) -> bool {
+    ext == "rs" || ext == "go" || ext == "py"
+        || ext == "ts" || ext == "tsx"
+        || ext == "js" || ext == "jsx" || ext == "mjs" || ext == "cjs"
+}
+
+fn split_frame_tokens(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let b = std.bytes.of_str(line)
+    let start = 0u64
+    for i in 0u64..b.len() {
+        let c = b[i]
+        let is_sep = c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8
+            || c == 40u8 || c == 41u8 || c == 91u8 || c == 93u8
+            || c == 44u8 || c == 34u8 || c == 39u8
+        if is_sep {
+            if i > start {
+                out.push(fasttest_core.adapters.sub_str(line, start, i))
+            }
+            start = i + 1u64
+        }
+    }
+    if start < b.len() {
+        out.push(fasttest_core.adapters.sub_str(line, start, b.len()))
+    }
+    out
+}
+
+/// Up to `max` distinct in-repo non-test source frames, innermost first.
+pub fn src_frames(
+    root: str,
+    mut cache: FileCache,
+    frames: [fasttest_core.model.Frame],
+    msg: str,
+    site_file: str,
+    max: u64,
+) -> Vec<(str, Option<str>)> needs { fasttest_exec.ExecFfi } {
+    let found: Vec<(str, Option<str>)> = []
+    let root_prefix = "$root/"
+    let canon_prefix: Option<str> = match cache.canon_root {
+        .Some(cp) => .Some("$cp/")
+        .None => .None
+    }
+    let norm_site = norm_rel_path(site_file, root_prefix, canon_prefix)
+
+    // 1. Structured FrameOrigin.User frames first.
+    for f in frames {
+        if f.origin != .User || f.line == 0u32 {
+            continue
+        }
+        let rel = norm_rel_path(f.file, root_prefix, canon_prefix)
+        if rel.is_empty() || rel == norm_site || is_test_path(rel) {
+            continue
+        }
+        match FileCache.snippet_for_site(mut cache, root, rel, f.line) {
+            .Some(snip) => {
+                let idx = if snip.highlight_line >= snip.start_line {
+                    (snip.highlight_line - snip.start_line).to_u64()
+                } else {
+                    0u64
+                }
+                let src_line: Option<str> = if idx < snip.lines.len() {
+                    .Some(snip.lines[idx].trim())
+                } else {
+                    .None
+                }
+                let key = "$rel:${f.line}"
+                let dup = false
+                for e in found {
+                    if e.0 == key { dup = true; break }
+                }
+                if !dup {
+                    found.push((key, src_line))
+                    if found.len() >= max {
+                        return found
+                    }
+                }
+            }
+            .None => {}
+        }
+    }
+
+    // 2. Fallback: ad-hoc text scraping of `msg`.
+    let raw_lines = split_lines_vec(msg)
+    let has_e = false
+    for l in raw_lines {
+        if l.starts_with("E ") { has_e = true; break }
+    }
+    let pytest_order = msg.contains(": in ") && has_e
+    let ordered_lines: Vec<str> = if pytest_order {
+        let rev: Vec<str> = []
+        let ri = raw_lines.len()
+        loop {
+            if ri == 0u64 { break }
+            ri -= 1u64
+            rev.push(raw_lines[ri].clone())
+        }
+        rev
+    } else {
+        raw_lines
+    }
+    for line in ordered_lines {
+        let toks = split_frame_tokens(line)
+        for raw_tok in toks {
+            let tok = raw_tok.clone()
+            loop {
+                if tok.starts_with("./") {
+                    tok = fasttest_core.adapters.sub_str(tok, 2u64, tok.len())
+                } else {
+                    break
+                }
+            }
+            if tok.is_empty() || !tok.contains(":") {
+                continue
+            }
+            let rel = norm_rel_path(tok, root_prefix, canon_prefix)
+            let pair = match split_once_str(rel, ":") {
+                .Some(p) => p
+                .None => continue
+            }
+            let file = pair.0
+            let rest = pair.1
+            let line_str = match split_once_str(rest, ":") {
+                .Some(p2) => p2.0
+                .None => rest
+            }
+            let line_no = match parse_u32_ascii(line_str) {
+                .Some(n) if n > 0u32 => n
+                _ => continue
+            }
+            if file == norm_site || is_test_path(file) {
+                continue
+            }
+            match path_ext(file) {
+                .Some(ext) if is_src_ext(ext) => {}
+                _ => continue
+            }
+            match FileCache.snippet_for_site(mut cache, root, file, line_no) {
+                .Some(snip) => {
+                    let idx = if snip.highlight_line >= snip.start_line {
+                        (snip.highlight_line - snip.start_line).to_u64()
+                    } else {
+                        0u64
+                    }
+                    let src_line: Option<str> = if idx < snip.lines.len() {
+                        .Some(snip.lines[idx].trim())
+                    } else {
+                        .None
+                    }
+                    let key = "$file:$line_no"
+                    let dup = false
+                    for e in found {
+                        if e.0 == key { dup = true; break }
+                    }
+                    if !dup {
+                        found.push((key, src_line))
+                        if found.len() >= max {
+                            return found
+                        }
+                    }
+                }
+                .None => {}
+            }
+        }
+    }
+    found
+}
+
+pub fn causal_src_frame(
+    root: str,
+    mut cache: FileCache,
+    frames: [fasttest_core.model.Frame],
+    msg: str,
+    site_file: str,
+) -> Option<(str, Option<str>)> needs { fasttest_exec.ExecFfi } {
+    let xs = src_frames(root, mut cache, frames, msg, site_file, 1u64)
+    if xs.is_empty() { .None } else { .Some(xs[0u64].clone()) }
+}
+
+/// When the causal frame is a throw/raise/panic/unwrap/assert helper, return its caller.
+pub fn thrower_caller(
+    root: str,
+    mut cache: FileCache,
+    frames: [fasttest_core.model.Frame],
+    msg: str,
+    site_file: str,
+    frame_line: Option<str>,
+) -> Option<(str, Option<str>)> needs { fasttest_exec.ExecFfi } {
+    let fl = match frame_line {
+        .Some(s) => s
+        .None => return .None
+    }
+    let t = trim_leading_ws(fl)
+    let is_helper = t.starts_with("throw ")
+        || t.starts_with("raise ")
+        || t.starts_with("panic!(")
+        || t.starts_with("panic(")
+        || t.contains(".unwrap()")
+        || t.contains(".expect(")
+        || t.contains("t.Fatal")
+        || t.contains("t.Error")
+        || t.contains("assert(")
+        || t.contains("assert!(")
+        || t.starts_with("assert ")
+    if !is_helper {
+        return .None
+    }
+    let xs = src_frames(root, mut cache, frames, msg, site_file, 2u64)
+    if xs.len() >= 2u64 { .Some(xs[1u64].clone()) } else { .None }
+}
+
+/// When `loc` (`file:line`) is an `else` branch or inside a short (`<=3` line)
+/// `if` block, return the enclosing `if` header.
+pub fn else_guard(
+    root: str,
+    mut cache: FileCache,
+    loc: str,
+) -> Option<CodeHint> needs { fasttest_exec.ExecFfi } {
+    let (file, line_s) = match rsplit_once_byte(loc, 58u8) {
+        .Some(p) => p
+        .None => return .None
+    }
+    let line = match parse_u32_ascii(line_s) {
+        .Some(n) if n > 0u32 => n.to_u64()
+        _ => return .None
+    }
+    let bytes = match FileCache.load(mut cache, root, file) {
+        .Some(b) => b
+        .None => return .None
+    }
+    let text = std.text.from_utf8_lossy(bytes.view_of())
+    let lines = split_lines_vec(text)
+    if line > lines.len() {
+        return .None
+    }
+    let at = lines[line - 1u64]
+    let t = trim_leading_ws(at)
+    let indent = at.len() - t.len()
+    let is_else = t == "else"
+        || t.starts_with("else ")
+        || t.starts_with("else{")
+        || t.starts_with("else:")
+        || t.starts_with("} else")
+    if is_else {
+        if t.contains("else if") {
+            return .None
+        }
+        let start = if line >= 60u64 { line - 60u64 } else { 0u64 }
+        let i = line - 1u64
+        loop {
+            if i <= start { break }
+            i -= 1u64
+            let l = lines[i]
+            let lt = trim_leading_ws(l)
+            if lt.is_empty() { continue }
+            let li = l.len() - lt.len()
+            if li < indent {
+                return .None
+            }
+            if li == indent && (lt.starts_with("if ") || lt.starts_with("if(")) {
+                return .Some(CodeHint { loc: "$file:${i + 1u64}", code: lt })
+            }
+        }
+        return .None
+    }
+    let start = if line >= 4u64 { line - 4u64 } else { 0u64 }
+    let i = line - 1u64
+    loop {
+        if i <= start { break }
+        i -= 1u64
+        let l = lines[i]
+        let lt = trim_leading_ws(l)
+        if lt.is_empty() { continue }
+        let li = l.len() - lt.len()
+        if li < indent {
+            if lt.starts_with("if ") || lt.starts_with("if(") {
+                return .Some(CodeHint { loc: "$file:${i + 1u64}", code: lt })
+            }
+            return .None
+        }
+    }
+    .None
+}
+
+/// Locate the definition of the first function called in a guard condition,
+/// under the guard file's top-level dir, same extension, bounded at 500 files (T4-confined).
+pub fn guard_callee_def(
+    root: str,
+    guard_file: str,
+    code: str,
+) -> Option<CodeHint> needs { fasttest_exec.ExecFfi } {
+    let cond = match split_once_str(code, "(") {
+        .Some(p) => p.1
+        .None => code.clone()
+    }
+    let cb = std.bytes.of_str(cond)
+    let cstart = 0u64
+    loop {
+        if cstart >= cb.len() { break }
+        let c = cb[cstart]
+        if c == 33u8 || c == 40u8 || c == 32u8 {
+            cstart += 1u64
+        } else {
+            break
+        }
+    }
+    let nend = cstart
+    loop {
+        if nend >= cb.len() { break }
+        let c = cb[nend]
+        let ok = (c >= 48u8 && c <= 57u8)
+            || (c >= 65u8 && c <= 90u8)
+            || (c >= 97u8 && c <= 122u8)
+            || c == 95u8
+        if ok { nend += 1u64 } else { break }
+    }
+    let name_len = nend - cstart
+    if name_len < 3u64 || nend >= cb.len() || cb[nend] != 40u8 {
+        return .None
+    }
+    let name = fasttest_core.adapters.sub_str(cond, cstart, nend)
+    let ext = match path_ext(guard_file) {
+        .Some(e) => e
+        .None => return .None
+    }
+    let top = match split_once_str(guard_file, "/") {
+        .Some(p) => p.0
+        .None => guard_file.clone()
+    }
+    let canon_root = match fasttest_exec.realpath(root) {
+        .Some(r) => r
+        .None => return .None
+    }
+    let top_joined = fasttest.adapters.join_path(canon_root, top)
+    let top_canon = match fasttest_exec.realpath(top_joined) {
+        .Some(t) => t
+        .None => return .None
+    }
+    let base = try {
+        fasttest_core.distill.confine_path(canon_root, top_canon)?
+    } catch {
+        _ => return .None
+    }
+    let starts: Vec<str> = [
+        "function $name(",
+        "export function $name(",
+        "def $name(",
+        "func $name(",
+        "fn $name(",
+        "pub fn $name(",
+        "export const $name =",
+        "const $name =",
+    ]
+    let canon_prefix = "$canon_root/"
+    let stack: Vec<str> = [base]
+    let seen = 0u64
+    loop {
+        if stack.is_empty() { break }
+        let dir = stack[stack.len() - 1u64].clone()
+        stack.truncate(stack.len() - 1u64)
+        let entries = match fasttest_exec.list_dir_entries(dir) {
+            .Some(es) => es
+            .None => continue
+        }
+        sort_strs(mut entries)
+        for fname in entries {
+            if fname.starts_with(".") || fname == "node_modules" {
+                continue
+            }
+            let full = fasttest.adapters.join_path(dir, fname)
+            let full_canon = match fasttest_exec.realpath(full) {
+                .Some(fc) => fc
+                .None => continue
+            }
+            let confined = try {
+                fasttest_core.distill.confine_path(canon_root, full_canon)?
+            } catch {
+                _ => continue
+            }
+            if fasttest.select.fs_is_dir(confined) {
+                stack.push(confined)
+                continue
+            }
+            seen += 1u64
+            if seen > 500u64 {
+                return .None
+            }
+            match path_ext(confined) {
+                .Some(e) if e == ext => {}
+                _ => continue
+            }
+            if !confined.starts_with(canon_prefix) {
+                continue
+            }
+            let rel = fasttest_core.adapters.sub_str(confined, canon_prefix.len(), confined.len())
+            if is_test_path(rel) {
+                continue
+            }
+            let text = match fasttest_exec.read_file_str(confined, fasttest_core.distill.MAX_SNIPPET_SOURCE_BYTES) {
+                .Some(s) => s
+                .None => continue
+            }
+            let lines = split_lines_vec(text)
+            for li in 0u64..lines.len() {
+                let lt = trim_leading_ws(lines[li])
+                for pref in starts {
+                    if lt.starts_with(pref) {
+                        let sig = trim_end_ws(lt)
+                        if sig.ends_with("{") {
+                            sig = fasttest_core.adapters.sub_str(sig, 0u64, sig.len() - 1u64).trim()
+                        }
+                        return .Some(CodeHint { loc: "$rel:${li + 1u64}", code: sig })
+                    }
+                }
+            }
+        }
+    }
+    .None
+}
+
+/// Source of the test-frame line (`file:line`), prepending enclosing `with ...:` header.
+pub fn test_frame_code(
+    root: str,
+    mut cache: FileCache,
+    frame: str,
+) -> Option<str> needs { fasttest_exec.ExecFfi } {
+    let (file, line_s) = match rsplit_once_byte(frame, 58u8) {
+        .Some(p) => p
+        .None => return .None
+    }
+    let line_no = match parse_u32_ascii(line_s) {
+        .Some(n) if n > 0u32 => n
+        _ => return .None
+    }
+    let snip = match FileCache.snippet_for_site(mut cache, root, file, line_no) {
+        .Some(s) => s
+        .None => return .None
+    }
+    if snip.highlight_line < snip.start_line {
+        return .None
+    }
+    let idx = (snip.highlight_line - snip.start_line).to_u64()
+    if idx >= snip.lines.len() {
+        return .None
+    }
+    let cur = snip.lines[idx].trim()
+    if cur.is_empty() {
+        return .None
+    }
+    let code = if idx > 0u64 {
+        let prev = snip.lines[idx - 1u64].trim()
+        if prev.starts_with("with ") && prev.ends_with(":") {
+            "$prev $cur"
+        } else {
+            cur
+        }
+    } else {
+        cur
+    }
+    .Some(head_truncate_chars(code, 160u64))
+}
+
+/// Repo-relative dir of a failing Go test's package from `go.mod` (`""` for root).
+pub fn go_pkg_dir(
+    root: str,
+    t: fasttest_core.model.TestId,
+) -> Option<str> needs { fasttest_exec.ExecFfi } {
+    if t.ecosystem != .Go || t.suite.is_empty() {
+        return .None
+    }
+    let pkg = t.suite[0u64]
+    let canon_root = match fasttest_exec.realpath(root) {
+        .Some(r) => r
+        .None => return .None
+    }
+    let gomod_path = fasttest.adapters.join_path(canon_root, "go.mod")
+    let gomod_canon = match fasttest_exec.realpath(gomod_path) {
+        .Some(p) => p
+        .None => return .None
+    }
+    let confined = try {
+        fasttest_core.distill.confine_path(canon_root, gomod_canon)?
+    } catch {
+        _ => return .None
+    }
+    let gomod = match fasttest_exec.read_file_str(confined, 65536u64) {
+        .Some(s) => s
+        .None => return .None
+    }
+    let mod_name: Option<str> = .None
+    for line in split_lines_vec(gomod) {
+        let lt = line.trim()
+        if lt.starts_with("module ") {
+            let rest = fasttest_core.adapters.sub_str(lt, 7u64, lt.len()).trim()
+            if rest.starts_with("\"") && rest.ends_with("\"") && rest.len() >= 2u64 {
+                rest = fasttest_core.adapters.sub_str(rest, 1u64, rest.len() - 1u64)
+            }
+            mod_name = .Some(rest)
+            break
+        }
+    }
+    let module = match mod_name {
+        .Some(m) if !m.is_empty() => m
+        _ => return .None
+    }
+    if pkg == module {
+        return .Some("")
+    }
+    let pref = "$module/"
+    if !pkg.starts_with(pref) {
+        return .None
+    }
+    let dir = fasttest_core.adapters.sub_str(pkg, pref.len(), pkg.len())
+    if dir.is_empty() || dir.starts_with("/") || dir.ends_with("/") || dir.contains("//") {
+        return .None
+    }
+    // Check for "." or ".." segments
+    let start = 0u64
+    let db = std.bytes.of_str(dir)
+    for i in 0u64..(db.len() + 1u64) {
+        if i == db.len() || db[i] == 47u8 {
+            let seg = fasttest_core.adapters.sub_str(dir, start, i)
+            if seg.is_empty() || seg == "." || seg == ".." {
+                return .None
+            }
+            start = i + 1u64
+        }
+    }
+    .Some(dir)
+}
+
+/// The function a Go test is named after (`TestDir/sub` -> `func Dir`), in the package's non-test files.
+pub fn go_subject(
+    root: str,
+    dir: str,
+    test_name: str,
+) -> Option<CodeHint> needs { fasttest_exec.ExecFfi } {
+    let head = match split_once_str(test_name, "/") {
+        .Some(p) => p.0
+        .None => test_name.clone()
+    }
+    if !head.starts_with("Test") {
+        return .None
+    }
+    let sym = fasttest_core.adapters.sub_str(head, 4u64, head.len())
+    if sym.starts_with("_") {
+        sym = fasttest_core.adapters.sub_str(sym, 1u64, sym.len())
+    }
+    if sym.is_empty() {
+        return .None
+    }
+    let sb = std.bytes.of_str(sym)
+    let lower_first = if sb[0u64] >= 65u8 && sb[0u64] <= 90u8 {
+        let out = std.bytes.Bytes.with_capacity(sb.len())
+        out.push_byte(sb[0u64] + 32u8)
+        for i in 1u64..sb.len() { out.push_byte(sb[i]) }
+        try { out.to_str()? } catch { std.Malformed { .. } => sym.clone() }
+    } else {
+        sym.clone()
+    }
+    let canon_root = match fasttest_exec.realpath(root) {
+        .Some(r) => r
+        .None => return .None
+    }
+    let pkg_joined = if dir.is_empty() { canon_root.clone() } else { fasttest.adapters.join_path(canon_root, dir) }
+    let pkg_canon = match fasttest_exec.realpath(pkg_joined) {
+        .Some(p) => p
+        .None => return .None
+    }
+    let pkg_dir = try {
+        fasttest_core.distill.confine_path(canon_root, pkg_canon)?
+    } catch {
+        _ => return .None
+    }
+    let raw_entries = match fasttest_exec.list_dir_entries(pkg_dir) {
+        .Some(es) => es
+        .None => return .None
+    }
+    let files: Vec<str> = []
+    for n in raw_entries {
+        if n.ends_with(".go") && !n.ends_with("_test.go") {
+            files.push(n.clone())
+        }
+    }
+    sort_strs(mut files)
+    let targets: Vec<(str, bool)> = [
+        (sym.clone(), false),
+        (lower_first.clone(), false),
+        (sym.clone(), true),
+        (lower_first.clone(), true),
+    ]
+    for tgt in targets {
+        let name = tgt.0
+        let is_method = tgt.1
+        for file in files {
+            let rel = join_dir(dir, file)
+            let full = fasttest.adapters.join_path(pkg_dir, file)
+            let text = match fasttest_exec.read_file_str(full, fasttest_core.distill.MAX_SNIPPET_SOURCE_BYTES) {
+                .Some(s) => s
+                .None => continue
+            }
+            let lines = split_lines_vec(text)
+            for li in 0u64..lines.len() {
+                let line = lines[li]
+                if !line.starts_with("func ") { continue }
+                let rest = fasttest_core.adapters.sub_str(line, 5u64, line.len())
+                let after_recv = if rest.starts_with("(") {
+                    if !is_method { continue }
+                    match split_once_str(rest, ")") {
+                        .Some(p) => trim_leading_ws(p.1)
+                        .None => continue
+                    }
+                } else {
+                    if is_method { continue }
+                    rest
+                }
+                if after_recv.starts_with(name) {
+                    let rem = fasttest_core.adapters.sub_str(after_recv, name.len(), after_recv.len())
+                    if rem.starts_with("(") || rem.starts_with("[") {
+                        let sig = trim_end_ws(line)
+                        if sig.ends_with("{") {
+                            sig = fasttest_core.adapters.sub_str(sig, 0u64, sig.len() - 1u64).trim()
+                        }
+                        return .Some(CodeHint {
+                            loc: "$rel:${li + 1u64}",
+                            code: head_truncate_chars(sig, 120u64),
+                        })
+                    }
+                }
+            }
+        }
+    }
+    .None
+}
+
+// ---------------------------------------------------------------------------
+// Cause roll-up & diverse cluster selection (ADR-036)
+
+/// Cause key for the text rollup: test failures and thrown collection errors.
+pub fn cause_key(
+    g: fasttest_core.distill.AmbGroup,
+    root: Option<str>,
+    mut cache: FileCache,
+) -> Option<str> needs { fasttest_exec.ExecFfi } {
+    let rep = g.group.representative
+    let headline = headline_for_text(rep.message)
+    let is_test_or_coll = rep.kind == .TestFailure || rep.kind == .CollectionError
+    let err_not_assert = match rep.error_type {
+        .Some(e) => !ascii_lower(e).contains("assert")
+        .None => true
+    }
+    if is_test_or_coll && err_not_assert && is_thrown_error(headline) {
+        let normalized = if headline.starts_with("Error: ") {
+            fasttest_core.adapters.sub_str(headline, 7u64, headline.len())
+        } else {
+            headline
+        }
+        return .Some("thrown|${mask_literals(normalized)}")
+    }
+    if rep.test_id.is_none() {
+        return .None
+    }
+    let site = match rep.site {
+        .Some(s) => s
+        .None => return .None
+    }
+    let anchor = "${site.file}:${site.line}"
+    if is_test_path(site.file) {
+        match root {
+            .Some(r) => match causal_src_frame(r, mut cache, rep.frames.view_of(), rep.message, site.file) {
+                .Some(pair) => anchor = pair.0
+                .None => {}
+            }
+            .None => {}
+        }
+    }
+    let orig_s = fasttest_core.model.Origin.as_str(rep.origin)
+    let kind_s = fasttest_core.model.DiagKind.as_str(rep.kind)
+    .Some("$orig_s|$kind_s|$anchor|${mask_literals(headline)}")
+}
+
+struct ClusterSig {
+    headline: str
+    site_file: str
+    src_anchor: str
+    kind: fasttest_core.model.DiagKind
+}
+
+fn is_high_severity_kind(k: fasttest_core.model.DiagKind) -> bool {
+    k == .CompileError
+        || k == .TypeError
+        || k == .CollectionError
+        || k == .Crash
+        || k == .SuiteError
+        || k == .ParseError
+}
+
+/// Choose diverse cluster indices for expanded slots.
+pub fn select_diverse_order(
+    clusters: [CauseCluster],
+    root: Option<str>,
+    mut cache: FileCache,
+    max_groups: u64,
+) -> Vec<u64> needs { fasttest_exec.ExecFfi } {
+    let picked: Vec<u64> = []
+    if clusters.is_empty() {
+        return picked
+    }
+    let sigs: Vec<ClusterSig> = []
+    for cl in clusters {
+        let rep = cl.members[0u64].group.representative
+        let hl = mask_literals(headline_for_text(rep.message))
+        let sf = match rep.site {
+            .Some(s) => s.file.clone()
+            .None => ""
+        }
+        let anchor = match root {
+            .Some(r) => match causal_src_frame(r, mut cache, rep.frames.view_of(), rep.message, sf) {
+                .Some(p) => p.0
+                .None => ""
+            }
+            .None => ""
+        }
+        sigs.push(ClusterSig {
+            headline: hl,
+            site_file: sf,
+            src_anchor: anchor,
+            kind: rep.kind,
+        })
+    }
+    let limit = if max_groups < clusters.len() { max_groups } else { clusters.len() }
+    let used: Vec<bool> = []
+    for _ in 0u64..clusters.len() { used.push(false) }
+    let seen_h: Vec<str> = []
+    let seen_a: Vec<str> = []
+    let seen_f: Vec<str> = []
+    let seen_ska: Vec<str> = []
+
+    let first_idx = 0u64
+    for i in 0u64..clusters.len() {
+        if is_high_severity_kind(sigs[i].kind) {
+            first_idx = i
+            break
+        }
+    }
+    // Take first_idx
+    used[first_idx] = true
+    picked.push(first_idx)
+    let s0 = sigs[first_idx]
+    seen_h.push(s0.headline.clone())
+    if !s0.src_anchor.is_empty() { seen_a.push(s0.src_anchor.clone()) }
+    if !s0.site_file.is_empty() { seen_f.push(s0.site_file.clone()) }
+    let ks0 = fasttest_core.model.DiagKind.as_str(s0.kind)
+    seen_ska.push("${s0.site_file}|$ks0|${s0.src_anchor}")
+
+    loop {
+        if picked.len() >= limit { break }
+        let high_left = false
+        for i in 0u64..clusters.len() {
+            if !used[i] && is_high_severity_kind(sigs[i].kind) {
+                high_left = true
+                break
+            }
+        }
+        let best: Option<u64> = .None
+        // Pass 1: unseen (site_file, kind, src_anchor) AND unseen headline.
+        for i in 0u64..clusters.len() {
+            if used[i] || (high_left && !is_high_severity_kind(sigs[i].kind)) { continue }
+            let ks = fasttest_core.model.DiagKind.as_str(sigs[i].kind)
+            let ska = "${sigs[i].site_file}|$ks|${sigs[i].src_anchor}"
+            if !fasttest.adapters.str_in(seen_ska.view_of(), ska)
+                && !fasttest.adapters.str_in(seen_h.view_of(), sigs[i].headline)
+            {
+                best = .Some(i)
+                break
+            }
+        }
+        // Pass 2: any novel headline, src_anchor, or site_file.
+        if best.is_none() {
+            for i in 0u64..clusters.len() {
+                if used[i] || (high_left && !is_high_severity_kind(sigs[i].kind)) { continue }
+                let novel = !fasttest.adapters.str_in(seen_h.view_of(), sigs[i].headline)
+                    || (!sigs[i].src_anchor.is_empty() && !fasttest.adapters.str_in(seen_a.view_of(), sigs[i].src_anchor))
+                    || (!sigs[i].site_file.is_empty() && !fasttest.adapters.str_in(seen_f.view_of(), sigs[i].site_file))
+                if novel {
+                    best = .Some(i)
+                    break
+                }
+            }
+        }
+        // Pass 3: next unpicked in rank order.
+        if best.is_none() {
+            for i in 0u64..clusters.len() {
+                if !used[i] && (!high_left || is_high_severity_kind(sigs[i].kind)) {
+                    best = .Some(i)
+                    break
+                }
+            }
+        }
+        match best {
+            .Some(ni) => {
+                used[ni] = true
+                picked.push(ni)
+                let sn = sigs[ni]
+                if !fasttest.adapters.str_in(seen_h.view_of(), sn.headline) { seen_h.push(sn.headline.clone()) }
+                if !sn.src_anchor.is_empty() && !fasttest.adapters.str_in(seen_a.view_of(), sn.src_anchor) {
+                    seen_a.push(sn.src_anchor.clone())
+                }
+                if !sn.site_file.is_empty() && !fasttest.adapters.str_in(seen_f.view_of(), sn.site_file) {
+                    seen_f.push(sn.site_file.clone())
+                }
+                let ksn = fasttest_core.model.DiagKind.as_str(sn.kind)
+                let skan = "${sn.site_file}|$ksn|${sn.src_anchor}"
+                if !fasttest.adapters.str_in(seen_ska.view_of(), skan) { seen_ska.push(skan) }
+            }
+            .None => break
+        }
+    }
+    picked
+}
+
+// ---------------------------------------------------------------------------
+// JSON value helpers for `render_read_text_for`
+
+fn jval_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            for i in 0u64..keys.len() {
+                if keys[i] == key {
+                    return .Some(values[i].clone())
+                }
+            }
+            .None
+        }
+        _ => .None
+    }
+}
+
+fn jval_str(v: std.json.Value, key: str) -> Option<str> {
+    match jval_get(v, key) {
+        .Some(.Str { value: s }) => .Some(s)
+        _ => .None
+    }
+}
+
+fn jval_str_or(v: std.json.Value, key: str, def: str) -> str {
+    match jval_str(v, key) {
+        .Some(s) => s
+        .None => def.clone()
+    }
+}
+
+fn jval_u64(v: std.json.Value, key: str) -> Option<u64> {
+    match jval_get(v, key) {
+        .Some(.Number { value: n }) => try {
+            .Some(std.num.parse_u64(n.text)?)
+        } catch {
+            _ => .None
+        }
+        _ => .None
+    }
+}
+
+fn jval_bool(v: std.json.Value, key: str) -> bool {
+    match jval_get(v, key) {
+        .Some(.Bool { value: b }) => b
+        _ => false
+    }
+}
+
+fn jval_array(v: std.json.Value, key: str) -> Option<Vec<std.json.Value>> {
+    match jval_get(v, key) {
+        .Some(.List { items }) => {
+            let out: Vec<std.json.Value> = []
+            for i in 0u64..items.len() {
+                out.push(items[i].clone())
+            }
+            .Some(out)
+        }
+        _ => .None
+    }
+}
+
+fn jval_display(v: std.json.Value, key: str) -> str {
+    match jval_get(v, key) {
+        .Some(inner) => inner.encode()
+        .None => "null"
+    }
+}
+
+/// Structured agent-readable text rendering for read/lifecycle commands.
+pub fn render_read_text_structured(
+    command: str,
+    result: ReadResult,
+    surface: RenderSurface,
+) -> str {
+    let data: std.json.Value = try {
+        std.json.Value.parse(result.data_json)?
+    } catch {
+        _ => return trim_end_ws(result.data_json)
+    }
+    let out = ""
+    if command == "failures" {
+        let rid = match result.run_id {
+            .Some(id) => id
+            .None => "?"
+        }
+        let gtotal = jval_display(data, "groups_total")
+        let page_disp = jval_display(data, "page")
+        out = "run $rid groups $gtotal (page $page_disp)\n"
+
+        // Fold groups on this page sharing one cause key (ADR-036).
+        let row_keys: Vec<str> = []
+        let row_members: Vec<Vec<std.json.Value>> = []
+        match jval_array(data, "groups") {
+            .Some(gs) => {
+                for g in gs {
+                    let kind_s = jval_str_or(g, "kind", "")
+                    let site_s = jval_str_or(g, "site", "")
+                    let msg_s = jval_str_or(g, "message", "")
+                    let key = failures_row_key(kind_s, site_s, msg_s)
+                    let found_idx: Option<u64> = .None
+                    for ri in 0u64..row_keys.len() {
+                        if row_keys[ri] == key {
+                            found_idx = .Some(ri)
+                            break
+                        }
+                    }
+                    match found_idx {
+                        .Some(ri) => row_members[ri].push(g.clone())
+                        .None => {
+                            row_keys.push(key)
+                            row_members.push([g.clone()])
+                        }
+                    }
+                }
+            }
+            .None => {}
+        }
+        for ri in 0u64..row_members.len() {
+            let members = row_members[ri]
+            let g = members[0u64]
+            let count = 0u64
+            let distinct_sites: Vec<str> = []
+            let any_flaky = false
+            let any_reg = false
+            for m in members {
+                count += jval_u64(m, "count") ?? 0u64
+                let ms = jval_str_or(m, "site", "")
+                if !fasttest.adapters.str_in(distinct_sites.view_of(), ms) {
+                    distinct_sites.push(ms)
+                }
+                if jval_bool(m, "flaky") { any_flaky = true }
+                if jval_bool(m, "regression") { any_reg = true }
+            }
+            let similar = if members.len() <= 1u64 {
+                ""
+            } else if distinct_sites.len() <= 1u64 {
+                " (+${members.len() - 1u64} similar)"
+            } else {
+                " (+${members.len() - 1u64} similar at ${distinct_sites.len()} sites)"
+            }
+            let orig_s = jval_str_or(g, "origin", "")
+            let kind_s = jval_str_or(g, "kind", "")
+            let ref_s = jval_str_or(g, "ref", "")
+            let site_s = jval_str_or(g, "site", "")
+            let hl = headline_for_text(jval_str_or(g, "message", ""))
+            let is_bl = orig_s == "build" || orig_s == "lint"
+            let is_dk = kind_s == "compile_error" || kind_s == "type_error" || kind_s == "lint_error"
+            let badge = diagnostic_code_badge(is_bl, is_dk, jval_str(g, "error_type"), hl)
+            let tags = ""
+            if any_flaky { tags = "$tags flaky" }
+            if any_reg { tags = "$tags regression" }
+            out = "$out  $ref_s $orig_s $kind_s x$count $site_s$badge$similar$tags\n    $hl\n"
+        }
+        let total = jval_u64(data, "groups_total") ?? 0u64
+        let raw_size = jval_u64(data, "page_size") ?? 0u64
+        let size = if raw_size == 0u64 { 1u64 } else { raw_size }
+        let page = jval_u64(data, "page") ?? 1u64
+        let pages = if total == 0u64 { 0u64 } else { (total + size - 1u64) / size }
+        if page < pages {
+            let next_p = page + 1u64
+            match surface {
+                .Cli => out = "${out}page $page/$pages: next `fasttest failures --page $next_p`\n"
+                .Mcp => out = "${out}page $page/$pages: next `get_failures` (page $next_p)\n"
+            }
+        }
+    } else if command == "detail" {
+        let ref_s = jval_str_or(data, "ref", "")
+        let tot = jval_display(data, "total")
+        let off = jval_display(data, "offset")
+        out = "$ref_s total $tot (offset $off)\n"
+        match jval_str(data, "message") {
+            .Some(msg) => {
+                let hl = headline_for_text(msg)
+                out = "$out  $hl\n"
+                for line in body_for_detail(msg, hl) {
+                    out = "$out    $line\n"
+                }
+                match crash_args(msg) {
+                    .Some(args) => out = "$out    args: $args\n"
+                    .None => {}
+                }
+            }
+            .None => {}
+        }
+        match jval_array(data, "occurrences") {
+            .Some(occs) => {
+                for occ in occs {
+                    let t_s = jval_str_or(occ, "test", "(no test)")
+                    out = "$out  $t_s\n"
+                    match jval_array(occ, "frames") {
+                        .Some(fs) => {
+                            let shown_f = 0u64
+                            for f in fs {
+                                if shown_f >= 6u64 { break }
+                                shown_f += 1u64
+                                if jval_str_or(f, "origin", "") != "user" { continue }
+                                let ff = jval_str_or(f, "file", "")
+                                let fl = jval_display(f, "line")
+                                let fn_part = match jval_str(f, "func") {
+                                    .Some(x) if !x.is_empty() => " $x"
+                                    _ => ""
+                                }
+                                out = "$out    at $ff:$fl$fn_part\n"
+                            }
+                        }
+                        .None => {}
+                    }
+                }
+            }
+            .None => {}
+        }
+        match jval_get(data, "snippet") {
+            .Some(sn) => out = "$out${snippet_for_text_json(sn)}"
+            .None => {}
+        }
+        match jval_str(data, "run_id") {
+            .Some(run) => match surface {
+                .Cli => out = "${out}full output: fasttest raw $run --stream stdout\n"
+                .Mcp => out = "${out}full output: `read_raw` (run_id $run, stream stdout)\n"
+            }
+            .None => {}
+        }
+        out = "${out}history: ${jval_display(data, "history")}\n"
+    } else if command == "status" {
+        let ver = if jval_bool(data, "verified") { "verified" } else { "unverified" }
+        let th = jval_str_or(data, "tree_hash", "-")
+        out = "$ver tree_hash=$th\n"
+    } else if command == "plan" {
+        out = "scope: ${jval_display(data, "scope")}\nspawns: false\n"
+    } else if command == "history" {
+        match jval_array(data, "entries") {
+            .Some(entries) => {
+                for e in entries {
+                    out = "$out${e.encode()}\n"
+                }
+            }
+            .None => {}
+        }
+        if out.is_empty() {
+            out = "no entries\n"
+        }
+    } else if command == "flaky" {
+        match jval_array(data, "flaky") {
+            .Some(entries) => {
+                for e in entries {
+                    let t_s = jval_str_or(e, "test", "")
+                    let flips = jval_display(e, "flips")
+                    out = "$out$t_s flips=$flips\n"
+                }
+            }
+            .None => {}
+        }
+        if out.is_empty() {
+            out = "no flaky tests observed\n"
+        }
+    } else if command == "trust" {
+        if jval_bool(data, "trusted") {
+            let sha = jval_str_or(data, "sha256", "")
+            out = "trusted $sha\n"
+        } else {
+            out = "untrusted\n"
+        }
+    } else if command == "cancel" {
+        let cancelled = jval_display(data, "cancelled")
+        let phase = jval_str_or(data, "phase", "")
+        out = "cancelled=$cancelled phase=$phase\n"
+    } else if command == "gc" || command == "reindex" || command == "doctor" {
+        match jval_array(data, "checks") {
+            .Some(checks) => {
+                for c in checks {
+                    let nm = jval_str_or(c, "name", "")
+                    let ok_s = if jval_bool(c, "ok") { "ok" } else { "FAIL" }
+                    let det = jval_str_or(c, "detail", "")
+                    out = "$out$nm: $ok_s ($det)\n"
+                }
+            }
+            .None => out = "${data.encode()}\n"
+        }
+    } else {
+        out = "${data.encode()}\n"
+    }
+    trim_end_ws(out)
+}

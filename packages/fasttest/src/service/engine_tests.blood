@@ -122,7 +122,7 @@ test "engine_real_run_lifecycle_and_reads" {
         eng_write_script(script, "#!/bin/sh\necho 'hello secret_tok_98765'\necho 'BOOM line 1' >&2\nexit 1\n")
 
         let req = eng_generic_req(root, state, [script.clone()])
-        req.extra_env = ["API_KEY=secret_tok_98765"]
+        req.inherited_secrets = ["secret_tok_98765"]
         let out = run(req)?
         assert(!out.run_id.is_empty())
         assert(out.status.exit_code() == 1u8 || out.status.exit_code() == 7u8)

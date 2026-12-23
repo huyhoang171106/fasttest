@@ -424,7 +424,7 @@ test "render_error_and_read_envelopes_schema_v2" {
     assert rj.contains("\"data\":{\"runs\":[]}")
     assert rj.contains("\"code\":\"plugin_failed\"")
     let rt = render_read_text("status", rr)
-    assert rt.contains("status (run 01ARZ3NDEKTSV4RRFFQ69G5FAV)")
+    assert rt == "unverified tree_hash=-"
 }
 
 test "headline_for_text_prefers_pytest_e_line_and_rust_panic_reason" {
@@ -647,5 +647,290 @@ test "interrogate_regressions_redact_args_utf8_and_sidecar" {
         assert !res.warned
         assert res.order == .Some([1u64, 0u64])
         rm_tmp_dir(dir)
+    }
+}
+
+// --- ADR-036 text rendering & code-quality improvement tests ---
+
+test "compact_argv_strips_internal_junit_and_timeout_flags" {
+    let argv: Vec<str> = [
+        ".venv/bin/pytest",
+        "--junitxml=/tmp/state/workspaces/abc/runs/01M9/junit.xml",
+        "-o",
+        "junit_family=xunit1",
+        "-rfExX",
+        "-o",
+        "faulthandler_timeout=1785",
+        "tests/test_fields.py",
+    ]
+    let compact = compact_argv_for_text(argv.view_of())
+    assert compact.len() == 3u64
+    assert compact[0u64] == ".venv/bin/pytest"
+    assert compact[1u64] == "-rfExX"
+    assert compact[2u64] == "tests/test_fields.py"
+}
+
+test "cause_rollup_more_causes_and_diverse_order" {
+    provide { fasttest_exec.ExecFfi } {
+        let diags: Vec<fasttest_core.model.Diagnostic> = []
+        for cause in 0u32..12u32 {
+            for v in 0u32..4u32 {
+                let tid = mk_test_id("tests/test_a.py", [], "test_c${cause}_v${v}", "")
+                diags.push(fasttest_core.model.Diagnostic {
+                    origin: .Test,
+                    kind: .TestFailure,
+                    test_id: .Some(tid),
+                    error_type: .None,
+                    message: "E   Cause${cause}Error: 'value${v}'",
+                    site: .Some(fasttest_core.model.Site {
+                        file: "pkg/mod${cause}.py",
+                        line: 10u32 + cause,
+                        symbol: .None,
+                    }),
+                    frames: [],
+                    raw_span: .None,
+                    evidence: fasttest_core.adapters.parsed_evidence(),
+                })
+            }
+        }
+        let groups = fasttest_core.distill.group_diagnostics(diags, .None, "pytest")
+        assert groups.len() >= 24u64
+        let outcome = mk_outcome("01ARZ3NDEKTSV4RRFFQ69G5FAV", .Failed, groups, 0u64, 48u64, [], [], .None)
+        let text = render_run_text("run", outcome, .None, [], [])
+        assert text.len() <= 4096u64
+        for cause in 0u32..12u32 {
+            assert text.contains("pkg/mod${cause}.py:${10u32 + cause}")
+        }
+        assert text.contains("more causes:")
+        assert text.contains("+3 similar [test_c0_v1, test_c0_v2]")
+        assert !text.contains("more groups")
+        assert text.contains("one bug often fails many groups")
+
+        // High-severity CompileError is selected first by select_diverse_order.
+        let g_test = mk_amb_group("AssertionError: bad", "tests/test_x.py", 5u32, "1")
+        let g_comp = mk_amb_group("cannot find value `foo`", "src/lib.rs", 12u32, "2")
+        g_comp.group.representative.origin = .Build
+        g_comp.group.representative.kind = .CompileError
+        let cls: Vec<CauseCluster> = [
+            CauseCluster { key: .None, members: [g_test] },
+            CauseCluster { key: .None, members: [g_comp] },
+        ]
+        let empty_cache = FileCache.empty()
+        let order = select_diverse_order(cls.view_of(), .None, mut empty_cache, 2u64)
+        assert order.len() == 2u64
+        assert order[0u64] == 1u64
+        assert order[1u64] == 0u64
+    }
+}
+
+test "src_from_guard_def_and_test_frame_code_hints" {
+    provide { fasttest_exec.ExecFfi } {
+        let dir = mk_tmp_dir("render-hints")
+        let _ = fasttest_exec.ExecFfi.ft_exec_mkdir_all(std.bytes.of_str(fasttest.adapters.join_path(dir, "src/core")).view_of())
+        let _ = fasttest_exec.ExecFfi.ft_exec_mkdir_all(std.bytes.of_str(fasttest.adapters.join_path(dir, "src/utils")).view_of())
+        let _ = fasttest_exec.ExecFfi.ft_exec_mkdir_all(std.bytes.of_str(fasttest.adapters.join_path(dir, "tests")).view_of())
+        let _ = fasttest_exec.write_file_bytes(
+            fasttest.adapters.join_path(dir, "src/core/errors.ts"),
+            std.bytes.of_str("export function die(m) {\n  throw new Error(m)\n}\n").view_of(),
+        )
+        let _ = fasttest_exec.write_file_bytes(
+            fasttest.adapters.join_path(dir, "src/core/immer.ts"),
+            std.bytes.of_str("function produce(base) {\n  if (isDraftable(base)) {\n    return base\n  } else die(base)\n}\n").view_of(),
+        )
+        let _ = fasttest_exec.write_file_bytes(
+            fasttest.adapters.join_path(dir, "src/utils/common.ts"),
+            std.bytes.of_str("// helpers\nexport function isDraftable(value: any): boolean {\n  return false\n}\n").view_of(),
+        )
+        let _ = fasttest_exec.write_file_bytes(
+            fasttest.adapters.join_path(dir, "tests/test_c.py"),
+            std.bytes.of_str("def test_x(url):\n    with pytest.raises(UnsupportedProtocol):\n        client.get(url)\n").view_of(),
+        )
+        let _ = fasttest_exec.write_file_bytes(
+            fasttest.adapters.join_path(dir, "tests/base.test.ts"),
+            std.bytes.of_str("test('a', () => {\n  const x = setup({\n    v: 1\n  })\n  expect(produce(x)).toBe(1)\n})\n").view_of(),
+        )
+
+        let msg = "Error: bad\n ❯ die src/core/errors.ts:2:3\n ❯ produce src/core/immer.ts:4:10\n ❯ tests/base.test.ts:5:3"
+        let g = mk_amb_group(msg, "tests/base.test.ts", 5u32, "a")
+        let outcome = mk_outcome("01ARZ3NDEKTSV4RRFFQ69G5FAV", .Failed, [g], 0u64, 1u64, [], [], .None)
+        let text = render_run_text("run", outcome, .Some(dir.clone()), [], [])
+        assert text.contains("> expect(produce(x)).toBe(1)")
+        assert text.contains("| const x = setup({")
+        assert text.contains("src: src/core/errors.ts:2 | throw new Error(m)")
+        assert text.contains("from: src/core/immer.ts:4 | } else die(base)")
+        assert text.contains("guard: src/core/immer.ts:2 | if (isDraftable(base)) {")
+        assert text.contains("def: src/utils/common.ts:2 | export function isDraftable(value: any): boolean")
+
+        // test_frame_code prepends enclosing `with ...:` header.
+        let cache = FileCache.new(dir)
+        let tfc = test_frame_code(dir, mut cache, "tests/test_c.py:3")
+        assert tfc == .Some("with pytest.raises(UnsupportedProtocol): client.get(url)")
+        rm_tmp_dir(dir)
+    }
+}
+
+test "go_subject_pytest_args_and_passing_variants" {
+    provide { fasttest_exec.ExecFfi } {
+        let dir = mk_tmp_dir("render-go")
+        let _ = fasttest_exec.ExecFfi.ft_exec_mkdir_all(std.bytes.of_str(fasttest.adapters.join_path(dir, "common/paths")).view_of())
+        let _ = fasttest_exec.write_file_bytes(
+            fasttest.adapters.join_path(dir, "go.mod"),
+            std.bytes.of_str("module example.com/m\n\ngo 1.22\n").view_of(),
+        )
+        let _ = fasttest_exec.write_file_bytes(
+            fasttest.adapters.join_path(dir, "common/paths/path.go"),
+            std.bytes.of_str("package paths\n\nfunc Dir(s string) string {\n\treturn s\n}\n").view_of(),
+        )
+        let _ = fasttest_exec.write_file_bytes(
+            fasttest.adapters.join_path(dir, "common/paths/path_test.go"),
+            std.bytes.of_str("package paths\n\nfunc TestDir(t *testing.T) {\n\tassertEq(Dir(\"/\"), \"/\")\n}\n").view_of(),
+        )
+        let go_tid = fasttest_core.model.TestId {
+            ecosystem: .Go,
+            file: "",
+            suite: ["example.com/m/common/paths"],
+            name: "TestDir/root",
+            params: "",
+        }
+        let g = mk_amb_group("got: \"\"\nwant: \"/\"", "path_test.go", 4u32, "g")
+        g.group.representative.test_id = .Some(go_tid.clone())
+        g.group.representative.error_type = .None
+        g.occurrences[0u64].test_id = .Some(go_tid)
+        let outcome = mk_outcome("01ARZ3NDEKTSV4RRFFQ69G5FAV", .Failed, [g], 0u64, 1u64, [], [], .None)
+        let text = render_run_text("run", outcome, .Some(dir.clone()), [], [])
+        rm_tmp_dir(dir)
+        assert text.contains("common/paths/path_test.go:4")
+        assert text.contains("> assertEq(Dir(\"/\"), \"/\")")
+        assert text.contains("subject: common/paths/path.go:3 | func Dir(s string) string")
+
+        // crash_args reads pytest frame locals and skips `self`.
+        let py_tb = "tests/t.py:3: \n_ _ _ _ _\n\nself = <A>\nchallenge = C(algorithm='MD5\"')\n\n    def f(self, challenge):\nE       KeyError: 'MD5\"'\n"
+        assert crash_args(py_tb) == .Some("challenge = C(algorithm='MD5\"')")
+        assert crash_args("E   assert 1 == 2").is_none()
+
+        // passing_variants names passing parameter variants.
+        let t_fail = mk_test_id("tests/test_a.py", [], "test_url", "no-host")
+        let outcomes: Vec<fasttest_core.adapters.TestOutcomeRecord> = [
+            fasttest_core.adapters.TestOutcomeRecord { test_id: t_fail.clone(), outcome: .Failed, duration_ms: .None },
+            fasttest_core.adapters.TestOutcomeRecord { test_id: mk_test_id("tests/test_a.py", [], "test_url", "no-scheme"), outcome: .Passed, duration_ms: .None },
+            fasttest_core.adapters.TestOutcomeRecord { test_id: mk_test_id("tests/test_a.py", [], "test_url", "bad-port"), outcome: .Passed, duration_ms: .None },
+            fasttest_core.adapters.TestOutcomeRecord { test_id: mk_test_id("tests/test_a.py", [], "test_other", "no-scheme"), outcome: .Passed, duration_ms: .None },
+        ]
+        let g2 = mk_amb_group("E   AssertionError: bad url", "tests/test_a.py", 10u32, "p")
+        g2.group.representative.test_id = .Some(t_fail.clone())
+        g2.occurrences[0u64].test_id = .Some(t_fail)
+        let out2 = mk_outcome("01ARZ3NDEKTSV4RRFFQ69G5FAV", .Failed, [g2], 3u64, 1u64, [], [], .None)
+        out2.result.outcomes = outcomes
+        let text2 = render_run_text("run", out2, .None, [], [])
+        assert text2.contains("passes: [no-scheme], [bad-port] (2 of 3 variants pass)")
+    }
+}
+
+test "render_read_text_for_failures_and_detail_cli_and_mcp" {
+    let thrown = "Error: [Immer] produce can only be called on things that are draftable. Got '[object Set]'"
+    let thrown_j = json_str(thrown)
+    let fail_json = "{\"groups_total\":6,\"page\":1,\"page_size\":4,\"groups\":[{\"ref\":\"r1:aaaa\",\"origin\":\"test\",\"kind\":\"test_failure\",\"count\":2,\"site\":\"t/base.js:10\",\"message\":${thrown_j},\"flaky\":false,\"regression\":true},{\"ref\":\"r1:bbbb\",\"origin\":\"test\",\"kind\":\"test_failure\",\"count\":2,\"site\":\"t/base.js:20\",\"message\":${thrown_j},\"flaky\":false,\"regression\":false},{\"ref\":\"r1:cccc\",\"origin\":\"build\",\"kind\":\"type_error\",\"error_type\":\"TS2322\",\"count\":1,\"site\":\"src/a.ts:5\",\"message\":\"Type 'string' is not assignable to type 'number'\",\"flaky\":false,\"regression\":false},{\"ref\":\"r1:dddd\",\"origin\":\"test\",\"kind\":\"test_failure\",\"count\":1,\"site\":\"t/base.js:40\",\"message\":\"AssertionError: expected false to be true\",\"flaky\":true,\"regression\":false}]}"
+    let rr = ReadResult.new(fail_json)
+    rr.run_id = .Some("r1")
+    let cli_f = render_read_text_for("failures", rr, .Cli)
+    let mcp_f = render_read_text_for("failures", rr, .Mcp)
+    assert cli_f.contains("run r1 groups 6 (page 1)")
+    assert cli_f.contains("x4 t/base.js:10 (+1 similar at 2 sites) regression")
+    assert !cli_f.contains("r1:bbbb")
+    assert cli_f.contains("src/a.ts:5 [TS2322]")
+    assert cli_f.contains("t/base.js:40 flaky")
+    assert cli_f.contains("page 1/2: next `fasttest failures --page 2`")
+    assert mcp_f.contains("page 1/2: next `get_failures` (page 2)")
+
+    // detail rendering: headline, folded body, args, user frames only, numbered snippet, raw command, history.
+    let det_msg = "url_test.go:10:\n  got:\n    \"/a\"\n  want:\n    \"/a/\"\n  stack:\n    x/url_test.go:10\n      <cannot parse>"
+    let det_json = "{\"ref\":\"r1:aaaa\",\"run_id\":\"r1\",\"total\":1,\"offset\":0,\"message\":${json_str(det_msg)},\"occurrences\":[{\"test\":\"TestUrl\",\"frames\":[{\"origin\":\"user\",\"file\":\"src/url.go\",\"line\":42,\"func\":\"Normalize\"},{\"origin\":\"runtime\",\"file\":\"testing.go\",\"line\":99,\"func\":\"tRunner\"}]}],\"snippet\":{\"start\":4,\"highlight\":5,\"lines\":[\"def f():\",\"    assert x\"]},\"history\":{\"seen_runs\":1}}"
+    let dr = ReadResult.new(det_json)
+    let cli_d = render_read_text_for("detail", dr, .Cli)
+    let mcp_d = render_read_text_for("detail", dr, .Mcp)
+    assert cli_d.contains("r1:aaaa total 1 (offset 0)")
+    assert cli_d.contains("    got: \"/a\"")
+    assert cli_d.contains("    want: \"/a/\"")
+    assert !cli_d.contains("cannot parse")
+    assert cli_d.contains("    at src/url.go:42 Normalize")
+    assert !cli_d.contains("testing.go:99")
+    assert cli_d.contains("  >    5 |     assert x")
+    assert cli_d.contains("full output: fasttest raw r1 --stream stdout")
+    assert mcp_d.contains("full output: `read_raw` (run_id r1, stream stdout)")
+    assert cli_d.contains("history: {\"seen_runs\":1}")
+
+    // status, plan, flaky, trust, cancel, doctor
+    assert render_read_text("status", ReadResult.new("{\"verified\":true,\"tree_hash\":\"abc\"}")) == "verified tree_hash=abc"
+    assert render_read_text("plan", ReadResult.new("{\"scope\":{\"kind\":\"full\"}}")).contains("spawns: false")
+    assert render_read_text("flaky", ReadResult.new("{\"flaky\":[]}")) == "no flaky tests observed"
+    assert render_read_text("trust", ReadResult.new("{\"trusted\":true,\"sha256\":\"deadbeef\"}")) == "trusted deadbeef"
+    assert render_read_text("cancel", ReadResult.new("{\"cancelled\":true,\"phase\":\"running\"}")) == "cancelled=true phase=running"
+    assert render_read_text("doctor", ReadResult.new("{\"checks\":[{\"name\":\"db\",\"ok\":true,\"detail\":\"ok\"}]}")) == "db: ok (ok)"
+}
+
+test "code_quality_badges_help_note_regression_lint_warnings_and_origin_next" {
+    provide { fasttest_exec.ExecFfi } {
+        // 1. Rule / error code badges + non-duplication
+        let g_ts = mk_amb_group("Type 'string' is not assignable to type 'number'", "src/app.ts", 10u32, "1")
+        g_ts.group.representative.origin = .Build
+        g_ts.group.representative.kind = .TypeError
+        g_ts.group.representative.error_type = .Some("TS2322")
+        g_ts.group.representative.test_id = .None
+        g_ts.occurrences[0u64].test_id = .None
+
+        let g_clippy = mk_amb_group("used `unwrap()` on an `Option` value\nhelp: consider using `match` or `if let`\nnote: `#[deny(clippy::unwrap_used)]` implied by `-D warnings`\nnote: run with `RUST_BACKTRACE=1` for a backtrace\nnote: Some details are omitted, run with `RUST_BACKTRACE=full`", "src/main.rs", 20u32, "2")
+        g_clippy.group.representative.origin = .Lint
+        g_clippy.group.representative.kind = .LintError
+        g_clippy.group.representative.error_type = .Some("clippy::unwrap_used")
+        g_clippy.group.representative.test_id = .None
+        g_clippy.occurrences[0u64].test_id = .None
+
+        let g_ruff = mk_amb_group("F401 `os` imported but unused", "src/a.py", 1u32, "3")
+        g_ruff.group.representative.origin = .Lint
+        g_ruff.group.representative.kind = .LintError
+        g_ruff.group.representative.error_type = .Some("F401")
+        g_ruff.group.representative.test_id = .None
+        g_ruff.occurrences[0u64].test_id = .None
+
+        let out_lint = mk_outcome("01ARZ3NDEKTSV4RRFFQ69G5FAV", .Failed, [g_ts, g_clippy, g_ruff], 0u64, 3u64, [], [], .None)
+        out_lint.invocation = .Lint
+        out_lint.duration_ms = 25000u64
+        let cli_txt = render_run_text_for("run", out_lint, .None, 4096u64, .Cli, [], [])
+        let mcp_txt = render_run_text_for("run", out_lint, .None, 4096u64, .Mcp, [], [])
+
+        // Badges present for TS2322 & clippy::unwrap_used, NOT duplicated when headline starts with F401
+        assert cli_txt.contains("src/app.ts:10 [TS2322]")
+        assert cli_txt.contains("src/main.rs:20 [clippy::unwrap_used]")
+        assert !cli_txt.contains("src/a.py:1 [F401]")
+
+        // 2. Actionable help:/note: preserved, RUST_BACKTRACE boilerplate dropped
+        assert cli_txt.contains("help: consider using `match` or `if let`")
+        assert cli_txt.contains("note: `#[deny(clippy::unwrap_used)]` implied by `-D warnings`")
+        assert !cli_txt.contains("RUST_BACKTRACE")
+        assert !cli_txt.contains("Some details are omitted")
+
+        // 5. Origin-aware next: for Build/Lint (no `fasttest rerun`)
+        assert cli_txt.contains("next: fix the compile/lint errors above, then `fasttest run`")
+        assert !cli_txt.contains("fasttest rerun")
+        assert mcp_txt.contains("next: fix the compile/lint errors above, then `run_tests`")
+        assert !mcp_txt.contains("rerun_failed")
+
+        // 3. Regression tag alongside flaky
+        let g_reg = mk_amb_group("assert 1 == 2", "tests/test_r.py", 8u32, "4")
+        g_reg.is_flaky = true
+        g_reg.is_regression = true
+        let out_reg = mk_outcome("01ARZ3NDEKTSV4RRFFQ69G5FAV", .Failed, [g_reg], 0u64, 1u64, [], [], .None)
+        let reg_txt = render_run_text("run", out_reg, .None, [], [])
+        assert reg_txt.contains(" flaky regression")
+
+        // 4. Surface lint_warnings on passing runs
+        let out_pass = mk_outcome("01ARZ3NDEKTSV4RRFFQ69G5FAV", .Passed, [], 5u64, 0u64, [], [], .None)
+        out_pass.result.lint_warnings = 2u32
+        assert render_run_text("run", out_pass, .None, [], []) == "ok 5 passed, 2 warnings (42ms)"
+        out_pass.result.lint_warnings = 1u32
+        assert render_run_text("run", out_pass, .None, [], []) == "ok 5 passed, 1 warning (42ms)"
+        out_pass.result.totals.passed = 0u32
+        out_pass.result.lint_warnings = 2u32
+        assert render_run_text("run", out_pass, .None, [], []) == "ok, 2 warnings (42ms)"
     }
 }
