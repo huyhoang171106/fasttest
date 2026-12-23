@@ -1,0 +1,1651 @@
+namespace fasttest_store.store
+
+const MAX_ID_ATTEMPTS: u32 = 16u32
+
+pub struct NewRun {
+    pub scope_key: str
+    pub parent_run_id: Option<str> = .None
+    pub kind: str
+    pub scope_kind: fasttest_core.model.ScopeKind
+    pub scope_json: str
+    pub framework: str
+    pub invocation: str
+    pub argv: Vec<str> = []
+    pub cwd: str
+    pub env_fp: str
+    pub tool_versions_json: Option<str> = .None
+    pub tree_hash: Option<str> = .None
+    pub git_head: Option<str> = .None
+    pub supervisor_pid: Option<i64> = .None
+    pub recovered_runs: Vec<str> = []
+    pub started_at: Option<i64> = .None
+}
+
+pub struct Completion {
+    pub derive_input: fasttest_core.derive.DeriveInput
+    pub totals: Option<fasttest_store.meta.Totals> = .None
+    pub ended_at: Option<i64> = .None
+    pub raw_bytes: Option<i64> = .None
+    pub raw_limit: Option<fasttest_store.meta.RawLimit> = .None
+    pub tests: Vec<fasttest_store.meta.ResultRecord> = []
+    pub groups: Vec<fasttest_store.meta.MetaGroup> = []
+    pub occurrences: Vec<fasttest_store.meta.MetaOccurrence> = []
+    pub manifests: Vec<fasttest_store.meta.ManifestEntry> = []
+}
+
+@derive(Eq)
+pub struct RunRow {
+    pub id: str
+    pub scope_key: str
+    pub parent_run_id: Option<str>
+    pub kind: str
+    pub scope_json: str
+    pub framework: str
+    pub invocation: str
+    pub argv_json: str
+    pub cwd: str
+    pub env_fp: str
+    pub tool_versions_json: Option<str>
+    pub tree_hash: Option<str>
+    pub git_head: Option<str>
+    pub status: str
+    pub verdict: Option<str>
+    pub verified: bool
+    pub exit_code: Option<i64>
+    pub supervisor_pid: Option<i64>
+    pub started_at: i64
+    pub ended_at: Option<i64>
+    pub raw_bytes: Option<i64>
+    pub raw_pruned: bool
+    pub schema_version: i64
+}
+
+@derive(Eq)
+pub struct GroupRow {
+    pub run_id: str
+    pub fp_strict: str
+    pub fp_stable: str
+    pub cluster: str
+    pub origin: str
+    pub kind: str
+    pub error_type: Option<str>
+    pub message: str
+    pub file: Option<str>
+    pub line: Option<i64>
+    pub symbol: Option<str>
+    pub count: i64
+    pub evidence_json: str
+    pub rank: i64
+    pub fp_inputs_json: str
+    pub snippet_json: Option<str>
+    pub cluster_size: i64
+}
+
+@derive(Eq)
+pub struct OccurrenceRow {
+    pub run_id: str
+    pub fp_strict: str
+    pub seq: i64
+    pub test_id: Option<i64>
+    pub raw_stream: Option<str>
+    pub raw_start: Option<i64>
+    pub raw_end: Option<i64>
+    pub frames_json: Option<str>
+}
+
+@derive(Eq)
+pub struct ReindexReport {
+    pub runs_indexed: u64 = 0u64
+    pub groups_indexed: u64 = 0u64
+    pub occurrences_indexed: u64 = 0u64
+    pub results_indexed: u64 = 0u64
+    pub manifests_indexed: u64 = 0u64
+    pub skipped_metas: Vec<str> = []
+    pub corrupt_backup: Option<str> = .None
+}
+
+pub struct Store {
+    priv dir: str
+    priv handle: i64
+    priv read_only: bool
+    priv newer_schema: Option<i64>
+    priv corrupt_backup: Option<str>
+    priv recovered_ids: Vec<str>
+}
+
+pub fn Store.dir(s: Store) -> str { s.dir.clone() }
+pub fn Store.read_only(s: Store) -> bool { s.read_only }
+pub fn Store.newer_schema_version(s: Store) -> Option<i64> { s.newer_schema }
+pub fn Store.recovered_from_corruption(s: Store) -> Option<str> { s.corrupt_backup.clone() }
+pub fn Store.last_recovery(s: Store) -> Vec<str> { s.recovered_ids.clone() }
+pub fn Store.handle_for_test(s: Store) -> i64 { s.handle }
+
+pub fn Store.close(move s: Store) -> () needs { fasttest_store.StoreFfi } {
+    if s.handle > 0i64 {
+        if !s.read_only {
+            fasttest_store.sql_exec_ignore(s.handle, "PRAGMA synchronous = OFF;")
+        }
+        let _ = fasttest_store.StoreFfi.ft_sql_close(s.handle)
+    }
+}
+
+fn db_path_for(dir: str) -> str {
+    fasttest_store.layout.path_join(dir, "state.db")
+}
+
+fn runs_dir_for(dir: str) -> str {
+    fasttest_store.layout.path_join(dir, "runs")
+}
+
+fn run_dir_for(dir: str, id: str) -> str {
+    fasttest_store.layout.path_join(runs_dir_for(dir), id)
+}
+
+fn meta_path_for(dir: str, id: str) -> str {
+    fasttest_store.layout.path_join(run_dir_for(dir, id), "meta.json")
+}
+
+fn set_writer_pragmas(handle: i64) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    fasttest_store.sql_exec(handle, "PRAGMA busy_timeout = 5000;")?
+    fasttest_store.sql_exec(handle, "PRAGMA journal_mode = WAL;")?
+    fasttest_store.sql_exec(handle, "PRAGMA synchronous = NORMAL;")?
+    fasttest_store.sql_exec(handle, "PRAGMA foreign_keys = ON;")?
+}
+
+fn set_reader_pragmas(handle: i64) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    fasttest_store.sql_exec(handle, "PRAGMA busy_timeout = 5000;")?
+    fasttest_store.sql_exec(handle, "PRAGMA foreign_keys = ON;")?
+    fasttest_store.sql_exec(handle, "PRAGMA query_only = ON;")?
+}
+
+fn open_raw(path: str, flags: i64) -> i64 needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let pb = std.bytes.of_str(path)
+    let h = fasttest_store.StoreFfi.ft_sql_open(pb.view_of(), flags)
+    if h <= 0i64 {
+        fail fasttest_store.StoreError.Sqlite { code: -h, message: "failed to open sqlite db $path" }
+    }
+    h
+}
+
+fn peek_user_version(db_path: str) -> i64 needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let h = open_raw(db_path, fasttest_store.SQLITE_OPEN_READONLY)?
+    let res = try {
+        fasttest_store.sql_exec_ignore(h, "PRAGMA busy_timeout = 5000;")
+        fasttest_store.migrate.user_version(h)?
+    } catch {
+        e => {
+            let _ = fasttest_store.StoreFfi.ft_sql_close(h)
+            fail e
+        }
+    }
+    let _ = fasttest_store.StoreFfi.ft_sql_close(h)
+    res
+}
+
+fn tighten_db_files(dir: str) -> () needs { fasttest_store.StoreFfi } {
+    let db = db_path_for(dir)
+    fasttest_store.layout.tighten_file_0600(db)
+    fasttest_store.layout.tighten_file_0600("$db-wal")
+    fasttest_store.layout.tighten_file_0600("$db-shm")
+}
+
+fn rename_corrupt_aside(dir: str) -> str needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let ts = fasttest_store.layout.now_ms()
+    let db = db_path_for(dir)
+    let backup = "$db.corrupt-$ts"
+    if fasttest_store.layout.lstat_kind(db) == fasttest_store.KIND_FILE {
+        fasttest_store.layout.rename_path(db, backup)?
+    }
+    let wal = "$db-wal"
+    if fasttest_store.layout.lstat_kind(wal) == fasttest_store.KIND_FILE {
+        try { fasttest_store.layout.rename_path(wal, "$backup-wal")? } catch { _ => {} }
+    }
+    let shm = "$db-shm"
+    if fasttest_store.layout.lstat_kind(shm) == fasttest_store.KIND_FILE {
+        try { fasttest_store.layout.rename_path(shm, "$backup-shm")? } catch { _ => {} }
+    }
+    backup
+}
+
+fn quick_check_ok(handle: i64) -> bool needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let res = try {
+        let v = fasttest_store.sql_query_str(handle, "PRAGMA quick_check(1)")?
+        v == .Some("ok")
+    } catch {
+        e => {
+            if fasttest_store.migrate.is_corruption_error(e) {
+                false
+            } else {
+                fail e
+            }
+        }
+    }
+    res
+}
+
+fn open_fresh_writer(dir: str, corrupt_backup: Option<str>) -> Store needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let db_path = db_path_for(dir)
+    fasttest_store.layout.tighten_file_0600(db_path)
+    let flags = fasttest_store.SQLITE_OPEN_READWRITE | fasttest_store.SQLITE_OPEN_CREATE
+    let h = open_raw(db_path, flags)?
+    let res = try {
+        set_writer_pragmas(h)?
+        fasttest_store.migrate.migrate(h)?
+        let ver = fasttest_store.migrate.user_version(h)?
+        ver
+    } catch {
+        e => {
+            let _ = fasttest_store.StoreFfi.ft_sql_close(h)
+            fail e
+        }
+    }
+    tighten_db_files(dir)
+    let newer: Option<i64> = if res > fasttest_store.migrate.CURRENT_USER_VERSION { .Some(res) } else { .None }
+    Store {
+        dir: dir.clone()
+        handle: h
+        read_only: newer.is_some()
+        newer_schema: newer
+        corrupt_backup: corrupt_backup.clone()
+        recovered_ids: []
+    }
+}
+
+pub fn Store.open_writer(dir: str) -> Store needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let anchor = fasttest_store.layout.path_parent(dir)
+    fasttest_store.layout.check_no_symlink_components(anchor, dir)?
+    let resolved = fasttest_store.layout.ResolvedStateDir {
+        root: .None
+        dir: dir.clone()
+        anchor
+        in_repo: dir.ends_with("/.fasttest") || dir == ".fasttest"
+        source: .Explicit
+    }
+    fasttest_store.layout.ensure_layout(resolved)?
+
+    let db_path = db_path_for(dir)
+    if fasttest_store.layout.lstat_kind(db_path) == fasttest_store.KIND_FILE {
+        if fasttest_store.migrate.looks_corrupt_file(db_path) {
+            let backup = rename_corrupt_aside(dir)?
+            let store = open_fresh_writer(dir, .Some(backup))?
+            let _ = store.rebuild_from_metas()?
+            return store
+        }
+        let peek = try {
+            Option.Some(peek_user_version(db_path)?)
+        } catch {
+            e => {
+                if fasttest_store.migrate.is_corruption_error(e) {
+                    let backup = rename_corrupt_aside(dir)?
+                    let store = open_fresh_writer(dir, .Some(backup))?
+                    let _ = store.rebuild_from_metas()?
+                    return store
+                }
+                fail e
+            }
+        }
+        match peek {
+            .Some(v) if v > fasttest_store.migrate.CURRENT_USER_VERSION => {
+                let h = open_raw(db_path, fasttest_store.SQLITE_OPEN_READONLY)?
+                set_reader_pragmas(h)?
+                return Store {
+                    dir: dir.clone()
+                    handle: h
+                    read_only: true
+                    newer_schema: .Some(v)
+                    corrupt_backup: .None
+                    recovered_ids: []
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let store = open_fresh_writer(dir, .None)?
+    if !store.read_only && !quick_check_ok(store.handle)? {
+        let _ = fasttest_store.StoreFfi.ft_sql_close(store.handle)
+        let backup = rename_corrupt_aside(dir)?
+        let fresh = open_fresh_writer(dir, .Some(backup))?
+        let _ = fresh.rebuild_from_metas()?
+        return fresh
+    }
+    if !store.read_only {
+        let rec = store.recover_abandoned()?
+        store.recovered_ids = rec
+    }
+    store
+}
+
+pub fn Store.open_reader(dir: str) -> Store needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let anchor = fasttest_store.layout.path_parent(dir)
+    fasttest_store.layout.check_no_symlink_components(anchor, dir)?
+    let db_path = db_path_for(dir)
+    let h = open_raw(db_path, fasttest_store.SQLITE_OPEN_READONLY)?
+    set_reader_pragmas(h)?
+    let ver = fasttest_store.migrate.user_version(h)?
+    let newer: Option<i64> = if ver > fasttest_store.migrate.CURRENT_USER_VERSION { .Some(ver) } else { .None }
+    Store {
+        dir: dir.clone()
+        handle: h
+        read_only: true
+        newer_schema: newer
+        corrupt_backup: .None
+        recovered_ids: []
+    }
+}
+
+fn ensure_writable(s: Store) -> () fails { fasttest_store.StoreError } {
+    if s.read_only {
+        fail fasttest_store.StoreError.ReadOnly
+    }
+}
+
+pub fn Store.pragma_str(s: Store, name: str) -> Option<str> needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    fasttest_store.sql_query_str(s.handle, "PRAGMA $name")?
+}
+
+pub fn Store.pragma_i64(s: Store, name: str) -> Option<i64> needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    fasttest_store.sql_query_i64(s.handle, "PRAGMA $name")?
+}
+
+pub fn Store.check_integrity(s: Store) -> bool needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let v = fasttest_store.sql_query_str(s.handle, "PRAGMA integrity_check")?
+    v == .Some("ok")
+}
+
+// -- Meta IO ----------------------------------------------------------------
+
+pub fn Store.load_meta(s: Store, id: str) -> Option<fasttest_store.meta.RunMeta> needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let text = fasttest_store.layout.read_file_text(meta_path_for(s.dir, id))
+    match text {
+        .Some(t) => .Some(fasttest_store.meta.RunMeta.from_json(t)?)
+        .None => .None
+    }
+}
+
+fn save_meta(dir: str, meta: fasttest_store.meta.RunMeta) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let json = fasttest_store.meta.RunMeta.to_json(meta)
+    fasttest_store.layout.write_file_0600_atomic(meta_path_for(dir, meta.run_id), json)?
+}
+
+fn create_run_dir(dir: str, meta: fasttest_store.meta.RunMeta) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let rdir = run_dir_for(dir, meta.run_id)
+    fasttest_store.layout.secure_dir(rdir)?
+    fasttest_store.layout.secure_dir(fasttest_store.layout.path_join(rdir, "artifacts"))?
+    fasttest_store.layout.create_empty_file_0600(fasttest_store.layout.path_join(rdir, "stdout"))?
+    fasttest_store.layout.create_empty_file_0600(fasttest_store.layout.path_join(rdir, "stderr"))?
+    fasttest_store.layout.create_empty_file_0600(fasttest_store.layout.path_join(rdir, "events.jsonl"))?
+    save_meta(dir, meta)?
+}
+
+// -- Low-level SQL inserts (used by begin/complete/reindex) -----------------
+
+fn insert_run_row(handle: i64, meta: fasttest_store.meta.RunMeta) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let stmt = fasttest_store.sql_prepare(
+        handle
+        "INSERT INTO runs(id, scope_key, parent_run_id, kind, scope_json, framework, invocation, argv_json, cwd, env_fp, tool_versions_json, tree_hash, git_head, status, verdict, verified, exit_code, supervisor_pid, started_at, ended_at, raw_bytes, raw_pruned, schema_version) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)"
+    )?
+    let res = try {
+        fasttest_store.sql_bind_text(stmt, 1i64, meta.run_id)?
+        fasttest_store.sql_bind_text(stmt, 2i64, meta.scope_key)?
+        fasttest_store.sql_bind_opt_text(stmt, 3i64, meta.parent_run_id)?
+        fasttest_store.sql_bind_text(stmt, 4i64, meta.kind)?
+        fasttest_store.sql_bind_text(stmt, 5i64, meta.scope_json)?
+        fasttest_store.sql_bind_text(stmt, 6i64, meta.framework)?
+        fasttest_store.sql_bind_text(stmt, 7i64, meta.invocation)?
+        fasttest_store.sql_bind_text(stmt, 8i64, std.json.encode(meta.argv))?
+        fasttest_store.sql_bind_text(stmt, 9i64, meta.cwd)?
+        fasttest_store.sql_bind_text(stmt, 10i64, meta.env_fp)?
+        fasttest_store.sql_bind_opt_text(stmt, 11i64, meta.tool_versions_json)?
+        fasttest_store.sql_bind_opt_text(stmt, 12i64, meta.tree_hash)?
+        fasttest_store.sql_bind_opt_text(stmt, 13i64, meta.git_head)?
+        fasttest_store.sql_bind_text(stmt, 14i64, meta.phase)?
+        fasttest_store.sql_bind_opt_text(stmt, 15i64, meta.verdict)?
+        let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(stmt, 16i64, if meta.verified { 1i64 } else { 0i64 })
+        fasttest_store.sql_bind_opt_i64(stmt, 17i64, meta.exit_code)?
+        fasttest_store.sql_bind_opt_i64(stmt, 18i64, meta.supervisor_pid)?
+        let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(stmt, 19i64, meta.started_at)
+        fasttest_store.sql_bind_opt_i64(stmt, 20i64, meta.ended_at)?
+        fasttest_store.sql_bind_opt_i64(stmt, 21i64, meta.raw_bytes)?
+        let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(stmt, 22i64, 0i64)
+        let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(stmt, 23i64, meta.schema_version.to_i64())
+        let rc = fasttest_store.StoreFfi.ft_sql_step(stmt)
+        if rc != fasttest_store.SQLITE_DONE {
+            let msg = fasttest_store.sql_errmsg(handle)
+            fail fasttest_store.StoreError.Sqlite { code: rc, message: msg }
+        }
+    } catch {
+        e => {
+            let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+            fail e
+        }
+    }
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+    res
+}
+
+fn upsert_test_cached(
+    handle: i64
+    sel_stmt: i64
+    ins_stmt: i64
+    r#test: fasttest_store.meta.TestIdMeta
+) -> i64 needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let suite_json = std.json.encode(r#test.suite)
+    let _ = fasttest_store.StoreFfi.ft_sql_reset(sel_stmt)
+    let _ = fasttest_store.StoreFfi.ft_sql_clear_bindings(sel_stmt)
+    fasttest_store.sql_bind_text(sel_stmt, 1i64, r#test.ecosystem)?
+    fasttest_store.sql_bind_text(sel_stmt, 2i64, r#test.file)?
+    fasttest_store.sql_bind_text(sel_stmt, 3i64, suite_json)?
+    fasttest_store.sql_bind_text(sel_stmt, 4i64, r#test.name)?
+    fasttest_store.sql_bind_text(sel_stmt, 5i64, r#test.params)?
+    let src = fasttest_store.StoreFfi.ft_sql_step(sel_stmt)
+    if src == fasttest_store.SQLITE_ROW {
+        return fasttest_store.StoreFfi.ft_sql_column_int64(sel_stmt, 0i64)
+    }
+    let _ = fasttest_store.StoreFfi.ft_sql_reset(ins_stmt)
+    let _ = fasttest_store.StoreFfi.ft_sql_clear_bindings(ins_stmt)
+    fasttest_store.sql_bind_text(ins_stmt, 1i64, r#test.ecosystem)?
+    fasttest_store.sql_bind_text(ins_stmt, 2i64, r#test.file)?
+    fasttest_store.sql_bind_text(ins_stmt, 3i64, suite_json)?
+    fasttest_store.sql_bind_text(ins_stmt, 4i64, r#test.name)?
+    fasttest_store.sql_bind_text(ins_stmt, 5i64, r#test.params)?
+    let irc = fasttest_store.StoreFfi.ft_sql_step(ins_stmt)
+    if irc != fasttest_store.SQLITE_DONE {
+        let msg = fasttest_store.sql_errmsg(handle)
+        fail fasttest_store.StoreError.Sqlite { code: irc, message: msg }
+    }
+    fasttest_store.StoreFfi.ft_sql_last_insert_rowid(handle)
+}
+
+fn insert_results_batch(
+    handle: i64
+    run_id: str
+    tests: [fasttest_store.meta.ResultRecord]
+) -> Vec<i64> needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let affected: Vec<i64> = []
+    if tests.is_empty() {
+        return affected
+    }
+    let sel_t = fasttest_store.sql_prepare(handle, "SELECT id FROM tests WHERE ecosystem=?1 AND file=?2 AND suite=?3 AND name=?4 AND params=?5")?
+    let ins_t = fasttest_store.sql_prepare(handle, "INSERT OR IGNORE INTO tests(ecosystem, file, suite, name, params) VALUES(?1,?2,?3,?4,?5)")?
+    let ins_r = fasttest_store.sql_prepare(handle, "INSERT INTO results(run_id, test_id, attempt, outcome, duration_ms) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(run_id, test_id, attempt) DO UPDATE SET outcome=excluded.outcome, duration_ms=excluded.duration_ms")?
+    let seen: Set<i64> = Set.new()
+
+    let res = try {
+        for rec in tests {
+            let tid = upsert_test_cached(handle, sel_t, ins_t, rec.r#test)?
+            if seen.insert(tid) {
+                affected.push(tid)
+            }
+            let _ = fasttest_store.StoreFfi.ft_sql_reset(ins_r)
+            let _ = fasttest_store.StoreFfi.ft_sql_clear_bindings(ins_r)
+            fasttest_store.sql_bind_text(ins_r, 1i64, run_id)?
+            let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(ins_r, 2i64, tid)
+            let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(ins_r, 3i64, rec.attempt)
+            fasttest_store.sql_bind_text(ins_r, 4i64, rec.outcome)?
+            fasttest_store.sql_bind_opt_i64(ins_r, 5i64, rec.duration_ms)?
+            let rc = fasttest_store.StoreFfi.ft_sql_step(ins_r)
+            if rc != fasttest_store.SQLITE_DONE {
+                let msg = fasttest_store.sql_errmsg(handle)
+                fail fasttest_store.StoreError.Sqlite { code: rc, message: msg }
+            }
+        }
+    } catch {
+        e => {
+            let _ = fasttest_store.StoreFfi.ft_sql_finalize(sel_t)
+            let _ = fasttest_store.StoreFfi.ft_sql_finalize(ins_t)
+            let _ = fasttest_store.StoreFfi.ft_sql_finalize(ins_r)
+            fail e
+        }
+    }
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(sel_t)
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(ins_t)
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(ins_r)
+    let _ = res
+    affected
+}
+
+fn insert_groups_batch(
+    handle: i64
+    run_id: str
+    groups: [fasttest_store.meta.MetaGroup]
+) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    if groups.is_empty() {
+        return
+    }
+    let stmt = fasttest_store.sql_prepare(
+        handle
+        "INSERT INTO groups(run_id, fp_strict, fp_stable, cluster, origin, kind, error_type, message, file, line, symbol, count, evidence_json, rank, fp_inputs_json, snippet_json, cluster_size) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17) ON CONFLICT(run_id, fp_strict) DO UPDATE SET fp_stable=excluded.fp_stable, cluster=excluded.cluster, origin=excluded.origin, kind=excluded.kind, error_type=excluded.error_type, message=excluded.message, file=excluded.file, line=excluded.line, symbol=excluded.symbol, count=excluded.count, evidence_json=excluded.evidence_json, rank=excluded.rank, fp_inputs_json=excluded.fp_inputs_json, snippet_json=excluded.snippet_json, cluster_size=excluded.cluster_size"
+    )?
+    let res = try {
+        for g in groups {
+            let _ = fasttest_store.StoreFfi.ft_sql_reset(stmt)
+            let _ = fasttest_store.StoreFfi.ft_sql_clear_bindings(stmt)
+            fasttest_store.sql_bind_text(stmt, 1i64, run_id)?
+            fasttest_store.sql_bind_text(stmt, 2i64, g.fp_strict)?
+            fasttest_store.sql_bind_text(stmt, 3i64, g.fp_stable)?
+            fasttest_store.sql_bind_text(stmt, 4i64, g.cluster)?
+            fasttest_store.sql_bind_text(stmt, 5i64, g.origin)?
+            fasttest_store.sql_bind_text(stmt, 6i64, g.kind)?
+            fasttest_store.sql_bind_opt_text(stmt, 7i64, g.error_type)?
+            fasttest_store.sql_bind_text(stmt, 8i64, g.message)?
+            fasttest_store.sql_bind_opt_text(stmt, 9i64, g.file)?
+            fasttest_store.sql_bind_opt_i64(stmt, 10i64, g.line)?
+            fasttest_store.sql_bind_opt_text(stmt, 11i64, g.symbol)?
+            let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(stmt, 12i64, g.count)
+            fasttest_store.sql_bind_text(stmt, 13i64, g.evidence_json)?
+            let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(stmt, 14i64, g.rank)
+            fasttest_store.sql_bind_text(stmt, 15i64, g.fp_inputs_json)?
+            fasttest_store.sql_bind_opt_text(stmt, 16i64, g.snippet_json)?
+            let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(stmt, 17i64, g.cluster_size)
+            let rc = fasttest_store.StoreFfi.ft_sql_step(stmt)
+            if rc != fasttest_store.SQLITE_DONE {
+                let msg = fasttest_store.sql_errmsg(handle)
+                fail fasttest_store.StoreError.Sqlite { code: rc, message: msg }
+            }
+        }
+    } catch {
+        e => {
+            let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+            fail e
+        }
+    }
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+    res
+}
+
+fn insert_occurrences_batch(
+    handle: i64
+    run_id: str
+    occs: [fasttest_store.meta.MetaOccurrence]
+) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    if occs.is_empty() {
+        return
+    }
+    let sel_t = fasttest_store.sql_prepare(handle, "SELECT id FROM tests WHERE ecosystem=?1 AND file=?2 AND suite=?3 AND name=?4 AND params=?5")?
+    let ins_t = fasttest_store.sql_prepare(handle, "INSERT OR IGNORE INTO tests(ecosystem, file, suite, name, params) VALUES(?1,?2,?3,?4,?5)")?
+    let stmt = fasttest_store.sql_prepare(
+        handle
+        "INSERT INTO occurrences(run_id, fp_strict, seq, test_id, raw_stream, raw_start, raw_end, frames_json) VALUES(?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT(run_id, fp_strict, seq) DO UPDATE SET test_id=excluded.test_id, raw_stream=excluded.raw_stream, raw_start=excluded.raw_start, raw_end=excluded.raw_end, frames_json=excluded.frames_json"
+    )?
+    let res = try {
+        for o in occs {
+            let tid_opt: Option<i64> = match o.r#test {
+                .Some(t) => .Some(upsert_test_cached(handle, sel_t, ins_t, t)?)
+                .None => .None
+            }
+            let _ = fasttest_store.StoreFfi.ft_sql_reset(stmt)
+            let _ = fasttest_store.StoreFfi.ft_sql_clear_bindings(stmt)
+            fasttest_store.sql_bind_text(stmt, 1i64, run_id)?
+            fasttest_store.sql_bind_text(stmt, 2i64, o.fp_strict)?
+            let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(stmt, 3i64, o.seq)
+            fasttest_store.sql_bind_opt_i64(stmt, 4i64, tid_opt)?
+            fasttest_store.sql_bind_opt_text(stmt, 5i64, o.raw_stream)?
+            fasttest_store.sql_bind_opt_i64(stmt, 6i64, o.raw_start)?
+            fasttest_store.sql_bind_opt_i64(stmt, 7i64, o.raw_end)?
+            fasttest_store.sql_bind_opt_text(stmt, 8i64, o.frames_json)?
+            let rc = fasttest_store.StoreFfi.ft_sql_step(stmt)
+            if rc != fasttest_store.SQLITE_DONE {
+                let msg = fasttest_store.sql_errmsg(handle)
+                fail fasttest_store.StoreError.Sqlite { code: rc, message: msg }
+            }
+        }
+    } catch {
+        e => {
+            let _ = fasttest_store.StoreFfi.ft_sql_finalize(sel_t)
+            let _ = fasttest_store.StoreFfi.ft_sql_finalize(ins_t)
+            let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+            fail e
+        }
+    }
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(sel_t)
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(ins_t)
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+    res
+}
+
+fn insert_manifests_batch(
+    handle: i64
+    run_id: str
+    manifests: [fasttest_store.meta.ManifestEntry]
+) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    if manifests.is_empty() {
+        return
+    }
+    let stmt = fasttest_store.sql_prepare(
+        handle
+        "INSERT INTO manifests(run_id, path, mode, digest) VALUES(?1,?2,?3,?4) ON CONFLICT(run_id, path) DO UPDATE SET mode=excluded.mode, digest=excluded.digest"
+    )?
+    let res = try {
+        for m in manifests {
+            let _ = fasttest_store.StoreFfi.ft_sql_reset(stmt)
+            let _ = fasttest_store.StoreFfi.ft_sql_clear_bindings(stmt)
+            fasttest_store.sql_bind_text(stmt, 1i64, run_id)?
+            fasttest_store.sql_bind_text(stmt, 2i64, m.path)?
+            let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(stmt, 3i64, m.mode)
+            fasttest_store.sql_bind_text(stmt, 4i64, m.digest)?
+            let rc = fasttest_store.StoreFfi.ft_sql_step(stmt)
+            if rc != fasttest_store.SQLITE_DONE {
+                let msg = fasttest_store.sql_errmsg(handle)
+                fail fasttest_store.StoreError.Sqlite { code: rc, message: msg }
+            }
+        }
+    } catch {
+        e => {
+            let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+            fail e
+        }
+    }
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+    res
+}
+
+fn refresh_test_stats_for_ids(handle: i64, test_ids: [i64]) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    if test_ids.is_empty() {
+        return
+    }
+    let q_obs = fasttest_store.sql_prepare(
+        handle
+        "SELECT runs.id, runs.started_at, r.outcome, r.duration_ms, runs.tree_hash, runs.env_fp, runs.kind, runs.parent_run_id, runs.verified, runs.git_head FROM results r JOIN runs ON runs.id = r.run_id WHERE r.test_id = ?1 AND runs.status = 'done' ORDER BY runs.started_at ASC, runs.id ASC, r.attempt ASC"
+    )?
+    let upsert = fasttest_store.sql_prepare(
+        handle
+        "INSERT INTO test_stats(test_id, runs, fails, flips, last_outcome, last_run_id, ewma_duration_ms, flaky_score) VALUES(?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT(test_id) DO UPDATE SET runs=excluded.runs, fails=excluded.fails, flips=excluded.flips, last_outcome=excluded.last_outcome, last_run_id=excluded.last_run_id, ewma_duration_ms=excluded.ewma_duration_ms, flaky_score=excluded.flaky_score"
+    )?
+    let res = try {
+        for tid in test_ids {
+            let _ = fasttest_store.StoreFfi.ft_sql_reset(q_obs)
+            let _ = fasttest_store.StoreFfi.ft_sql_clear_bindings(q_obs)
+            let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(q_obs, 1i64, tid)
+            let obs: Vec<fasttest_store.history.Obs> = []
+            let runs_rows: i64 = 0i64
+            let fails_rows: i64 = 0i64
+            let last_outcome: Option<str> = .None
+            let last_run_id: Option<str> = .None
+            loop (rr: i64 = 0i64, fr: i64 = 0i64, lo: Option<str> = .None, lr: Option<str> = .None) {
+                let rc = fasttest_store.StoreFfi.ft_sql_step(q_obs)
+                if rc == fasttest_store.SQLITE_DONE {
+                    runs_rows = rr
+                    fails_rows = fr
+                    last_outcome = lo
+                    last_run_id = lr
+                    break
+                }
+                if rc != fasttest_store.SQLITE_ROW {
+                    let msg = fasttest_store.sql_errmsg(handle)
+                    fail fasttest_store.StoreError.Sqlite { code: rc, message: msg }
+                }
+                let rid = fasttest_store.sql_col_text(q_obs, 0i64)
+                let started_at = fasttest_store.StoreFfi.ft_sql_column_int64(q_obs, 1i64)
+                let outcome = fasttest_store.sql_col_text(q_obs, 2i64)
+                let duration_ms = fasttest_store.sql_col_opt_i64(q_obs, 3i64)
+                let tree_hash = fasttest_store.sql_col_opt_text(q_obs, 4i64)
+                let env_fp = fasttest_store.sql_col_text(q_obs, 5i64)
+                let kind = fasttest_store.sql_col_text(q_obs, 6i64)
+                let parent_run_id = fasttest_store.sql_col_opt_text(q_obs, 7i64)
+                let verified = fasttest_store.StoreFfi.ft_sql_column_int64(q_obs, 8i64) != 0i64
+                let git_head = fasttest_store.sql_col_opt_text(q_obs, 9i64)
+                let is_fail = outcome == "failed" || outcome == "errored"
+                let o = fasttest_store.history.Obs {
+                    run_id: rid.clone()
+                    started_at
+                    outcome: outcome.clone()
+                    duration_ms
+                    tree_hash
+                    env_fp
+                    kind
+                    parent_run_id
+                    verified
+                    git_head
+                }
+                // Collapse to highest attempt per run_id (rows ordered by attempt ASC).
+                if obs.len() > 0u64 && obs[obs.len() - 1u64].run_id == rid {
+                    obs.truncate(obs.len() - 1u64)
+                obs.push(move o)
+                } else {
+                    obs.push(move o)
+                }
+                continue(rr + 1i64, if is_fail { fr + 1i64 } else { fr }, .Some(outcome), .Some(rid))
+            }
+            let stats = fasttest_store.history.flaky_stats(obs.view_of())
+            let ewma = fasttest_store.history.ewma_duration(obs.view_of())
+            let _ = fasttest_store.StoreFfi.ft_sql_reset(upsert)
+            let _ = fasttest_store.StoreFfi.ft_sql_clear_bindings(upsert)
+            let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(upsert, 1i64, tid)
+            let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(upsert, 2i64, runs_rows)
+            let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(upsert, 3i64, fails_rows)
+            let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(upsert, 4i64, stats.flips_total)
+            fasttest_store.sql_bind_opt_text(upsert, 5i64, last_outcome)?
+            fasttest_store.sql_bind_opt_text(upsert, 6i64, last_run_id)?
+            fasttest_store.sql_bind_opt_f64(upsert, 7i64, ewma)?
+            let score_opt: Option<f64> = if stats.eligible > 0u64 { .Some(stats.flaky_score) } else { .None }
+            fasttest_store.sql_bind_opt_f64(upsert, 8i64, score_opt)?
+            let rc = fasttest_store.StoreFfi.ft_sql_step(upsert)
+            if rc != fasttest_store.SQLITE_DONE {
+                let msg = fasttest_store.sql_errmsg(handle)
+                fail fasttest_store.StoreError.Sqlite { code: rc, message: msg }
+            }
+        }
+    } catch {
+        e => {
+            let _ = fasttest_store.StoreFfi.ft_sql_finalize(q_obs)
+            let _ = fasttest_store.StoreFfi.ft_sql_finalize(upsert)
+            fail e
+        }
+    }
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(q_obs)
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(upsert)
+    res
+}
+
+fn recompute_all_test_stats(handle: i64) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let stmt = fasttest_store.sql_prepare(handle, "SELECT id FROM tests ORDER BY id")?
+    let ids: Vec<i64> = []
+    loop {
+        let rc = fasttest_store.StoreFfi.ft_sql_step(stmt)
+        if rc == fasttest_store.SQLITE_DONE { break }
+        if rc != fasttest_store.SQLITE_ROW {
+            let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+            fail fasttest_store.StoreError.Sqlite { code: rc, message: "failed to list tests" }
+        }
+        ids.push(fasttest_store.StoreFfi.ft_sql_column_int64(stmt, 0i64))
+        continue
+    }
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+    refresh_test_stats_for_ids(handle, ids.view_of())?
+}
+
+// -- Lifecycle --------------------------------------------------------------
+
+fn insert_run(s: Store, id: str, nr: NewRun) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let started_at = nr.started_at ?? fasttest_store.layout.now_ms()
+    let meta = fasttest_store.meta.RunMeta {
+        schema_version: fasttest_core.SCHEMA_VERSION
+        run_id: id.clone()
+        scope_key: nr.scope_key.clone()
+        parent_run_id: nr.parent_run_id.clone()
+        kind: nr.kind.clone()
+        scope_kind: fasttest_core.model.ScopeKind.as_str(nr.scope_kind)
+        scope_json: nr.scope_json.clone()
+        framework: nr.framework.clone()
+        invocation: nr.invocation.clone()
+        argv: nr.argv.clone()
+        cwd: nr.cwd.clone()
+        env_fp: nr.env_fp.clone()
+        tool_versions_json: nr.tool_versions_json.clone()
+        tree_hash: nr.tree_hash.clone()
+        git_head: nr.git_head.clone()
+        supervisor_pid: nr.supervisor_pid
+        recovered_runs: nr.recovered_runs.clone()
+        started_at
+        phase: "running"
+    }
+    fasttest_store.sql_exec(s.handle, "BEGIN IMMEDIATE")?
+    let db_res = try {
+        insert_run_row(s.handle, meta.clone())?
+        fasttest_store.sql_exec(s.handle, "COMMIT")?
+    } catch {
+        e => {
+            fasttest_store.sql_exec_ignore(s.handle, "ROLLBACK")
+            fail e
+        }
+    }
+    let _ = db_res
+    let dir_res = try {
+        create_run_dir(s.dir, meta)?
+    } catch {
+        e => {
+            let pb = std.bytes.of_str("DELETE FROM runs WHERE id = ?1")
+            let dstmt = fasttest_store.StoreFfi.ft_sql_prepare(s.handle, pb.view_of())
+            if dstmt > 0i64 {
+                let ib = std.bytes.of_str(id)
+                let _ = fasttest_store.StoreFfi.ft_sql_bind_text(dstmt, 1i64, ib.view_of())
+                let _ = fasttest_store.StoreFfi.ft_sql_step(dstmt)
+                let _ = fasttest_store.StoreFfi.ft_sql_finalize(dstmt)
+            }
+            fail e
+        }
+    }
+    dir_res
+}
+
+fn try_insert_run(s: Store, id: str, nr: NewRun) -> bool needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    try {
+        insert_run(s, id, nr)?
+        true
+    } catch {
+        fasttest_store.StoreError.Sqlite { code, .. } if (code & 255i64) == fasttest_store.SQLITE_CONSTRAINT => false
+        e => fail e
+    }
+}
+
+pub fn Store.begin_run(s: Store, nr: NewRun) -> str needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    ensure_writable(s)?
+    loop (attempt: u32 = 0u32) {
+        if attempt >= MAX_ID_ATTEMPTS {
+            fail fasttest_store.StoreError.RunIdCollision { attempts: MAX_ID_ATTEMPTS }
+        }
+        let id = fasttest_store.ids.new_run_id()
+        if try_insert_run(s, id.clone(), nr.clone())? {
+            break id
+        }
+        continue(attempt + 1u32)
+    }
+}
+
+pub fn Store.begin_run_with_id(s: Store, id: str, nr: NewRun) -> str needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    ensure_writable(s)?
+    let _ = fasttest_store.ids.parse_run_id(id)?
+    insert_run(s, id, nr)?
+    id.clone()
+}
+
+/// Batch finalize a running run inside ONE single SQLite transaction with
+/// reused prepared statements: tests, results, groups, occurrences, manifests,
+/// test_stats refresh, and runs status flip all commit atomically.
+pub fn Store.complete_run(s: Store, id: str, completion: Completion) -> fasttest_core.derive.RunStatus needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    ensure_writable(s)?
+    let meta = s.load_meta(id)? ?? (fail fasttest_store.StoreError.RunNotFound { reference: id.clone() })
+    let meta_scope = fasttest_core.model.ScopeKind.parse(meta.scope_kind)
+    if Option.Some(completion.derive_input.scope_kind) != meta_scope {
+        fail fasttest_store.StoreError.Invariant {
+            message: "run $id began with scope ${meta.scope_kind} but completion derives for ${fasttest_core.model.ScopeKind.as_str(completion.derive_input.scope_kind)}"
+        }
+    }
+    let derived = fasttest_core.derive.RunStatus.derive(completion.derive_input)
+    let ended_at = completion.ended_at ?? fasttest_store.layout.now_ms()
+    let verdict_s = fasttest_core.model.Verdict.as_str(derived.verdict())
+
+    fasttest_store.sql_exec(s.handle, "BEGIN IMMEDIATE")?
+    let res = try {
+        let upd = fasttest_store.sql_prepare(
+            s.handle
+            "UPDATE runs SET status='done', verdict=?2, verified=?3, exit_code=?4, ended_at=?5, raw_bytes=?6 WHERE id=?1 AND status='running'"
+        )?
+        let ures = try {
+            fasttest_store.sql_bind_text(upd, 1i64, id)?
+            fasttest_store.sql_bind_text(upd, 2i64, verdict_s)?
+            let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(upd, 3i64, if derived.verified() { 1i64 } else { 0i64 })
+            let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(upd, 4i64, derived.exit_code().to_i64())
+            let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(upd, 5i64, ended_at)
+            fasttest_store.sql_bind_opt_i64(upd, 6i64, completion.raw_bytes)?
+            let rc = fasttest_store.StoreFfi.ft_sql_step(upd)
+            if rc != fasttest_store.SQLITE_DONE {
+                let msg = fasttest_store.sql_errmsg(s.handle)
+                fail fasttest_store.StoreError.Sqlite { code: rc, message: msg }
+            }
+        } catch {
+            e => {
+                let _ = fasttest_store.StoreFfi.ft_sql_finalize(upd)
+                fail e
+            }
+        }
+        let _ = fasttest_store.StoreFfi.ft_sql_finalize(upd)
+        let _ = ures
+        if fasttest_store.StoreFfi.ft_sql_changes(s.handle) == 0i64 {
+            fail fasttest_store.StoreError.Invariant { message: "run $id is not running; cannot complete it twice" }
+        }
+
+        // Batch-insert all completion payload rows in the SAME transaction.
+        let affected = insert_results_batch(s.handle, id, completion.tests.view_of())?
+        insert_groups_batch(s.handle, id, completion.groups.view_of())?
+        insert_occurrences_batch(s.handle, id, completion.occurrences.view_of())?
+        insert_manifests_batch(s.handle, id, completion.manifests.view_of())?
+
+        // Also refresh stats for any tests recorded earlier while running.
+        let all_ids: Vec<i64> = []
+        let seen: Set<i64> = Set.new()
+        for tid in affected {
+            if seen.insert(tid) { all_ids.push(tid) }
+        }
+        let q_prev = fasttest_store.sql_prepare(s.handle, "SELECT DISTINCT test_id FROM results WHERE run_id = ?1")?
+        let _ = fasttest_store.sql_bind_text(q_prev, 1i64, id)?
+        loop {
+            let rc = fasttest_store.StoreFfi.ft_sql_step(q_prev)
+            if rc != fasttest_store.SQLITE_ROW { break }
+            let tid = fasttest_store.StoreFfi.ft_sql_column_int64(q_prev, 0i64)
+            if seen.insert(tid) { all_ids.push(tid) }
+            continue
+        }
+        let _ = fasttest_store.StoreFfi.ft_sql_finalize(q_prev)
+        refresh_test_stats_for_ids(s.handle, all_ids.view_of())?
+
+        fasttest_store.sql_exec(s.handle, "COMMIT")?
+    } catch {
+        e => {
+            fasttest_store.sql_exec_ignore(s.handle, "ROLLBACK")
+            fail e
+        }
+    }
+    let _ = res
+
+    let updated_meta = fasttest_store.meta.RunMeta {
+        phase: "done"
+        derive_input: .Some(fasttest_store.meta.DeriveInputMeta.from_core(completion.derive_input))
+        verdict: .Some(verdict_s)
+        verified: derived.verified()
+        exit_code: .Some(derived.exit_code().to_i64())
+        totals: if completion.totals.is_some() { completion.totals } else { meta.totals }
+        ended_at: .Some(ended_at)
+        raw_bytes: if completion.raw_bytes.is_some() { completion.raw_bytes } else { meta.raw_bytes }
+        raw_limit: if completion.raw_limit.is_some() { completion.raw_limit } else { meta.raw_limit }
+        tests: if completion.tests.is_empty() { meta.tests } else { completion.tests }
+        groups: if completion.groups.is_empty() { meta.groups } else { completion.groups }
+        occurrences: if completion.occurrences.is_empty() { meta.occurrences } else { completion.occurrences }
+        manifests: if completion.manifests.is_empty() { meta.manifests } else { completion.manifests }
+        ..meta
+    }
+    save_meta(s.dir, updated_meta)?
+    tighten_db_files(s.dir)
+    derived
+}
+
+/// Mark stale `running` runs whose supervisor pid is dead (or missing) as `abandoned`.
+pub fn Store.recover_abandoned(s: Store) -> Vec<str> needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    ensure_writable(s)?
+    let stale: Vec<str> = []
+    let stmt = fasttest_store.sql_prepare(s.handle, "SELECT id, supervisor_pid FROM runs WHERE status = 'running' ORDER BY started_at, id")?
+    loop {
+        let rc = fasttest_store.StoreFfi.ft_sql_step(stmt)
+        if rc != fasttest_store.SQLITE_ROW { break }
+        let id = fasttest_store.sql_col_text(stmt, 0i64)
+        let pid_opt = fasttest_store.sql_col_opt_i64(stmt, 1i64)
+        let dead = match pid_opt {
+            .Some(pid) => !fasttest_store.layout.pid_alive(pid)
+            .None => true
+        }
+        if dead {
+            stale.push(id)
+        }
+        continue
+    }
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+    if stale.is_empty() {
+        return stale
+    }
+    let now = fasttest_store.layout.now_ms()
+    fasttest_store.sql_exec(s.handle, "BEGIN IMMEDIATE")?
+    let res = try {
+        let upd = fasttest_store.sql_prepare(s.handle, "UPDATE runs SET status='abandoned', ended_at=?2 WHERE id=?1 AND status='running'")?
+        for id in stale {
+            let _ = fasttest_store.StoreFfi.ft_sql_reset(upd)
+            let _ = fasttest_store.StoreFfi.ft_sql_clear_bindings(upd)
+            fasttest_store.sql_bind_text(upd, 1i64, id)?
+            let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(upd, 2i64, now)
+            let _ = fasttest_store.StoreFfi.ft_sql_step(upd)
+        }
+        let _ = fasttest_store.StoreFfi.ft_sql_finalize(upd)
+        fasttest_store.sql_exec(s.handle, "COMMIT")?
+    } catch {
+        e => {
+            fasttest_store.sql_exec_ignore(s.handle, "ROLLBACK")
+            fail e
+        }
+    }
+    let _ = res
+    for id in stale {
+        match s.load_meta(id)? {
+            .Some(m) if m.phase == "running" => {
+                let ab = fasttest_store.meta.RunMeta { phase: "abandoned", ended_at: .Some(now), ..m }
+                save_meta(s.dir, ab)?
+            }
+            _ => {}
+        }
+    }
+    stale
+}
+
+/// Lifecycle phase of a run. Done runs rebuild RunStatus strictly via `RunStatus.derive`.
+pub fn Store.phase(s: Store, id: str) -> fasttest_core.derive.RunPhase needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let row = s.run_row(id)? ?? (fail fasttest_store.StoreError.RunNotFound { reference: id.clone() })
+    match row.status {
+        "running" => .Running
+        "abandoned" => .Abandoned
+        "done" => {
+            let vs = row.verdict ?? (fail fasttest_store.StoreError.Invariant { message: "done run $id has no verdict" })
+            let ec = row.exit_code ?? (fail fasttest_store.StoreError.Invariant { message: "done run $id has no exit_code" })
+            let verdict = fasttest_core.model.Verdict.parse(vs) ?? (fail fasttest_store.StoreError.Invariant { message: "bad verdict $vs" })
+            let scope_kind = extract_scope_kind(row.scope_json)
+            let st = fasttest_store.status.rebuild_status(verdict, row.verified, ec.to_u8(), scope_kind)?
+            .Done(st)
+        }
+        other => fail fasttest_store.StoreError.Invariant { message: "run $id has unknown status $other" }
+    }
+}
+
+fn extract_scope_kind(scope_json: str) -> fasttest_core.model.ScopeKind {
+    if scope_json.contains("\"affected\"") {
+        .Affected
+    } else if scope_json.contains("\"rerun\"") {
+        .Rerun
+    } else if scope_json.contains("\"filtered\"") {
+        .Filtered
+    } else if scope_json.contains("\"wrap\"") {
+        .Wrap
+    } else {
+        .Full
+    }
+}
+
+// -- Incremental recording --------------------------------------------------
+
+pub fn Store.record_results(s: Store, id: str, records: [fasttest_store.meta.ResultRecord]) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    ensure_writable(s)?
+    let meta = s.load_meta(id)? ?? (fail fasttest_store.StoreError.RunNotFound { reference: id.clone() })
+    fasttest_store.sql_exec(s.handle, "BEGIN IMMEDIATE")?
+    let res = try {
+        let affected = insert_results_batch(s.handle, id, records)?
+        if meta.phase == "done" {
+            refresh_test_stats_for_ids(s.handle, affected.view_of())?
+        }
+        fasttest_store.sql_exec(s.handle, "COMMIT")?
+    } catch {
+        e => {
+            fasttest_store.sql_exec_ignore(s.handle, "ROLLBACK")
+            fail e
+        }
+    }
+    let _ = res
+    let merged: Vec<fasttest_store.meta.ResultRecord> = meta.tests.clone()
+    for r in records { merged.push(r.clone()) }
+    save_meta(s.dir, fasttest_store.meta.RunMeta { tests: merged, ..meta })?
+}
+
+pub fn Store.record_groups(s: Store, id: str, groups: [fasttest_store.meta.MetaGroup]) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    ensure_writable(s)?
+    let meta = s.load_meta(id)? ?? (fail fasttest_store.StoreError.RunNotFound { reference: id.clone() })
+    fasttest_store.sql_exec(s.handle, "BEGIN IMMEDIATE")?
+    let res = try {
+        insert_groups_batch(s.handle, id, groups)?
+        fasttest_store.sql_exec(s.handle, "COMMIT")?
+    } catch {
+        e => {
+            fasttest_store.sql_exec_ignore(s.handle, "ROLLBACK")
+            fail e
+        }
+    }
+    let _ = res
+    let merged: Vec<fasttest_store.meta.MetaGroup> = meta.groups.clone()
+    for g in groups { merged.push(g.clone()) }
+    save_meta(s.dir, fasttest_store.meta.RunMeta { groups: merged, ..meta })?
+}
+
+pub fn Store.record_occurrences(s: Store, id: str, occs: [fasttest_store.meta.MetaOccurrence]) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    ensure_writable(s)?
+    let meta = s.load_meta(id)? ?? (fail fasttest_store.StoreError.RunNotFound { reference: id.clone() })
+    fasttest_store.sql_exec(s.handle, "BEGIN IMMEDIATE")?
+    let res = try {
+        insert_occurrences_batch(s.handle, id, occs)?
+        fasttest_store.sql_exec(s.handle, "COMMIT")?
+    } catch {
+        e => {
+            fasttest_store.sql_exec_ignore(s.handle, "ROLLBACK")
+            fail e
+        }
+    }
+    let _ = res
+    let merged: Vec<fasttest_store.meta.MetaOccurrence> = meta.occurrences.clone()
+    for o in occs { merged.push(o.clone()) }
+    save_meta(s.dir, fasttest_store.meta.RunMeta { occurrences: merged, ..meta })?
+}
+
+pub fn Store.record_manifest(s: Store, id: str, manifests: [fasttest_store.meta.ManifestEntry]) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    ensure_writable(s)?
+    let meta = s.load_meta(id)? ?? (fail fasttest_store.StoreError.RunNotFound { reference: id.clone() })
+    fasttest_store.sql_exec(s.handle, "BEGIN IMMEDIATE")?
+    let res = try {
+        insert_manifests_batch(s.handle, id, manifests)?
+        fasttest_store.sql_exec(s.handle, "COMMIT")?
+    } catch {
+        e => {
+            fasttest_store.sql_exec_ignore(s.handle, "ROLLBACK")
+            fail e
+        }
+    }
+    let _ = res
+    let merged: Vec<fasttest_store.meta.ManifestEntry> = meta.manifests.clone()
+    for m in manifests { merged.push(m.clone()) }
+    save_meta(s.dir, fasttest_store.meta.RunMeta { manifests: merged, ..meta })?
+}
+
+// -- Queries ----------------------------------------------------------------
+
+fn parse_run_row(stmt: i64) -> RunRow needs { fasttest_store.StoreFfi } {
+    RunRow {
+        id: fasttest_store.sql_col_text(stmt, 0i64)
+        scope_key: fasttest_store.sql_col_text(stmt, 1i64)
+        parent_run_id: fasttest_store.sql_col_opt_text(stmt, 2i64)
+        kind: fasttest_store.sql_col_text(stmt, 3i64)
+        scope_json: fasttest_store.sql_col_text(stmt, 4i64)
+        framework: fasttest_store.sql_col_text(stmt, 5i64)
+        invocation: fasttest_store.sql_col_text(stmt, 6i64)
+        argv_json: fasttest_store.sql_col_text(stmt, 7i64)
+        cwd: fasttest_store.sql_col_text(stmt, 8i64)
+        env_fp: fasttest_store.sql_col_text(stmt, 9i64)
+        tool_versions_json: fasttest_store.sql_col_opt_text(stmt, 10i64)
+        tree_hash: fasttest_store.sql_col_opt_text(stmt, 11i64)
+        git_head: fasttest_store.sql_col_opt_text(stmt, 12i64)
+        status: fasttest_store.sql_col_text(stmt, 13i64)
+        verdict: fasttest_store.sql_col_opt_text(stmt, 14i64)
+        verified: fasttest_store.StoreFfi.ft_sql_column_int64(stmt, 15i64) != 0i64
+        exit_code: fasttest_store.sql_col_opt_i64(stmt, 16i64)
+        supervisor_pid: fasttest_store.sql_col_opt_i64(stmt, 17i64)
+        started_at: fasttest_store.StoreFfi.ft_sql_column_int64(stmt, 18i64)
+        ended_at: fasttest_store.sql_col_opt_i64(stmt, 19i64)
+        raw_bytes: fasttest_store.sql_col_opt_i64(stmt, 20i64)
+        raw_pruned: fasttest_store.StoreFfi.ft_sql_column_int64(stmt, 21i64) != 0i64
+        schema_version: fasttest_store.StoreFfi.ft_sql_column_int64(stmt, 22i64)
+    }
+}
+
+const RUN_COLS: str = "id, scope_key, parent_run_id, kind, scope_json, framework, invocation, argv_json, cwd, env_fp, tool_versions_json, tree_hash, git_head, status, verdict, verified, exit_code, supervisor_pid, started_at, ended_at, raw_bytes, raw_pruned, schema_version"
+
+pub fn Store.run_row(s: Store, id: str) -> Option<RunRow> needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let stmt = fasttest_store.sql_prepare(s.handle, "SELECT $RUN_COLS FROM runs WHERE id = ?1")?
+    fasttest_store.sql_bind_text(stmt, 1i64, id)?
+    let rc = fasttest_store.StoreFfi.ft_sql_step(stmt)
+    let out: Option<RunRow> = if rc == fasttest_store.SQLITE_ROW {
+        .Some(parse_run_row(stmt))
+    } else {
+        .None
+    }
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+    out
+}
+
+pub fn Store.last_run_id(s: Store) -> Option<str> needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    fasttest_store.sql_query_str(s.handle, "SELECT id FROM runs ORDER BY started_at DESC, id DESC LIMIT 1")?
+}
+
+pub fn Store.resolve_run_ref(s: Store, reference: str) -> str needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    fasttest_store.ids.validate_run_ref(reference)?
+    if reference == "last" {
+        return s.last_run_id()? ?? (fail fasttest_store.StoreError.RunNotFound { reference: reference.clone() })
+    }
+    let stmt = fasttest_store.sql_prepare(s.handle, "SELECT id FROM runs WHERE substr(id, 1, ?1) = ?2 ORDER BY id")?
+    let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(stmt, 1i64, reference.len().to_i64())
+    fasttest_store.sql_bind_text(stmt, 2i64, reference)?
+    let found: Vec<str> = []
+    loop {
+        let rc = fasttest_store.StoreFfi.ft_sql_step(stmt)
+        if rc != fasttest_store.SQLITE_ROW { break }
+        found.push(fasttest_store.sql_col_text(stmt, 0i64))
+        if found.len() > 1u64 { break }
+        continue
+    }
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+    if found.is_empty() {
+        fail fasttest_store.StoreError.RunNotFound { reference: reference.clone() }
+    } else if found.len() > 1u64 {
+        fail fasttest_store.StoreError.AmbiguousRunRef { reference: reference.clone(), matches: found.len() }
+    } else {
+        found[0].clone()
+    }
+}
+
+pub fn Store.resolve_group_ref(s: Store, reference: str) -> (str, str) needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let parsed = fasttest_store.ids.parse_group_ref(reference)?
+    let run_id = s.resolve_run_ref(parsed.run_prefix)?
+    let stmt = fasttest_store.sql_prepare(s.handle, "SELECT fp_strict FROM groups WHERE run_id = ?1 AND substr(lower(fp_strict), 1, 12) = ?2 ORDER BY fp_strict")?
+    fasttest_store.sql_bind_text(stmt, 1i64, run_id)?
+    fasttest_store.sql_bind_text(stmt, 2i64, parsed.fp12)?
+    let found: Vec<str> = []
+    loop {
+        let rc = fasttest_store.StoreFfi.ft_sql_step(stmt)
+        if rc != fasttest_store.SQLITE_ROW { break }
+        found.push(fasttest_store.sql_col_text(stmt, 0i64))
+        if found.len() > 1u64 { break }
+        continue
+    }
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+    if found.is_empty() {
+        fail fasttest_store.StoreError.GroupNotFound { reference: reference.clone() }
+    } else if found.len() > 1u64 {
+        fail fasttest_store.StoreError.AmbiguousGroupRef { reference: reference.clone(), matches: found.len() }
+    } else {
+        (run_id, found[0].clone())
+    }
+}
+
+pub fn Store.groups(s: Store, run_id: str) -> Vec<GroupRow> needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let stmt = fasttest_store.sql_prepare(
+        s.handle
+        "SELECT run_id, fp_strict, fp_stable, cluster, origin, kind, error_type, message, file, line, symbol, count, evidence_json, rank, fp_inputs_json, snippet_json, cluster_size FROM groups WHERE run_id = ?1 ORDER BY rank ASC, fp_strict ASC"
+    )?
+    fasttest_store.sql_bind_text(stmt, 1i64, run_id)?
+    let out: Vec<GroupRow> = []
+    loop {
+        let rc = fasttest_store.StoreFfi.ft_sql_step(stmt)
+        if rc != fasttest_store.SQLITE_ROW { break }
+        out.push(GroupRow {
+            run_id: fasttest_store.sql_col_text(stmt, 0i64)
+            fp_strict: fasttest_store.sql_col_text(stmt, 1i64)
+            fp_stable: fasttest_store.sql_col_text(stmt, 2i64)
+            cluster: fasttest_store.sql_col_text(stmt, 3i64)
+            origin: fasttest_store.sql_col_text(stmt, 4i64)
+            kind: fasttest_store.sql_col_text(stmt, 5i64)
+            error_type: fasttest_store.sql_col_opt_text(stmt, 6i64)
+            message: fasttest_store.sql_col_text(stmt, 7i64)
+            file: fasttest_store.sql_col_opt_text(stmt, 8i64)
+            line: fasttest_store.sql_col_opt_i64(stmt, 9i64)
+            symbol: fasttest_store.sql_col_opt_text(stmt, 10i64)
+            count: fasttest_store.StoreFfi.ft_sql_column_int64(stmt, 11i64)
+            evidence_json: fasttest_store.sql_col_text(stmt, 12i64)
+            rank: fasttest_store.StoreFfi.ft_sql_column_int64(stmt, 13i64)
+            fp_inputs_json: fasttest_store.sql_col_text(stmt, 14i64)
+            snippet_json: fasttest_store.sql_col_opt_text(stmt, 15i64)
+            cluster_size: fasttest_store.StoreFfi.ft_sql_column_int64(stmt, 16i64)
+        })
+        continue
+    }
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+    out
+}
+
+pub fn Store.occurrences(s: Store, run_id: str, fp_strict: str) -> Vec<OccurrenceRow> needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let stmt = fasttest_store.sql_prepare(
+        s.handle
+        "SELECT run_id, fp_strict, seq, test_id, raw_stream, raw_start, raw_end, frames_json FROM occurrences WHERE run_id = ?1 AND fp_strict = ?2 ORDER BY seq ASC"
+    )?
+    fasttest_store.sql_bind_text(stmt, 1i64, run_id)?
+    fasttest_store.sql_bind_text(stmt, 2i64, fp_strict)?
+    let out: Vec<OccurrenceRow> = []
+    loop {
+        let rc = fasttest_store.StoreFfi.ft_sql_step(stmt)
+        if rc != fasttest_store.SQLITE_ROW { break }
+        out.push(OccurrenceRow {
+            run_id: fasttest_store.sql_col_text(stmt, 0i64)
+            fp_strict: fasttest_store.sql_col_text(stmt, 1i64)
+            seq: fasttest_store.StoreFfi.ft_sql_column_int64(stmt, 2i64)
+            test_id: fasttest_store.sql_col_opt_i64(stmt, 3i64)
+            raw_stream: fasttest_store.sql_col_opt_text(stmt, 4i64)
+            raw_start: fasttest_store.sql_col_opt_i64(stmt, 5i64)
+            raw_end: fasttest_store.sql_col_opt_i64(stmt, 6i64)
+            frames_json: fasttest_store.sql_col_opt_text(stmt, 7i64)
+        })
+        continue
+    }
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+    out
+}
+
+pub fn Store.recent_runs(s: Store, limit: i64) -> Vec<RunRow> needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let stmt = fasttest_store.sql_prepare(s.handle, "SELECT $RUN_COLS FROM runs ORDER BY started_at DESC, id DESC LIMIT ?1")?
+    let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(stmt, 1i64, limit)
+    let out: Vec<RunRow> = []
+    loop {
+        let rc = fasttest_store.StoreFfi.ft_sql_step(stmt)
+        if rc != fasttest_store.SQLITE_ROW { break }
+        out.push(parse_run_row(stmt))
+        continue
+    }
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+    out
+}
+
+pub fn Store.history_depth(s: Store) -> i64 needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let v = fasttest_store.sql_query_i64(s.handle, "SELECT COUNT(*) FROM runs WHERE status = 'done'")?
+    v ?? 0i64
+}
+
+pub fn Store.test_id_of(s: Store, r#test: fasttest_store.meta.TestIdMeta) -> Option<i64> needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let stmt = fasttest_store.sql_prepare(s.handle, "SELECT id FROM tests WHERE ecosystem=?1 AND file=?2 AND suite=?3 AND name=?4 AND params=?5")?
+    fasttest_store.sql_bind_text(stmt, 1i64, r#test.ecosystem)?
+    fasttest_store.sql_bind_text(stmt, 2i64, r#test.file)?
+    fasttest_store.sql_bind_text(stmt, 3i64, std.json.encode(r#test.suite))?
+    fasttest_store.sql_bind_text(stmt, 4i64, r#test.name)?
+    fasttest_store.sql_bind_text(stmt, 5i64, r#test.params)?
+    let rc = fasttest_store.StoreFfi.ft_sql_step(stmt)
+    let out: Option<i64> = if rc == fasttest_store.SQLITE_ROW {
+        .Some(fasttest_store.StoreFfi.ft_sql_column_int64(stmt, 0i64))
+    } else {
+        .None
+    }
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+    out
+}
+
+pub fn Store.observations(s: Store, test_id: i64) -> Vec<fasttest_store.history.Obs> needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let stmt = fasttest_store.sql_prepare(
+        s.handle
+        "SELECT runs.id, runs.started_at, r.outcome, r.duration_ms, runs.tree_hash, runs.env_fp, runs.kind, runs.parent_run_id, runs.verified, runs.git_head FROM results r JOIN runs ON runs.id = r.run_id WHERE r.test_id = ?1 AND runs.status = 'done' ORDER BY runs.started_at ASC, runs.id ASC, r.attempt ASC"
+    )?
+    let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(stmt, 1i64, test_id)
+    let obs: Vec<fasttest_store.history.Obs> = []
+    loop {
+        let rc = fasttest_store.StoreFfi.ft_sql_step(stmt)
+        if rc != fasttest_store.SQLITE_ROW { break }
+        let rid = fasttest_store.sql_col_text(stmt, 0i64)
+        let o = fasttest_store.history.Obs {
+            run_id: rid.clone()
+            started_at: fasttest_store.StoreFfi.ft_sql_column_int64(stmt, 1i64)
+            outcome: fasttest_store.sql_col_text(stmt, 2i64)
+            duration_ms: fasttest_store.sql_col_opt_i64(stmt, 3i64)
+            tree_hash: fasttest_store.sql_col_opt_text(stmt, 4i64)
+            env_fp: fasttest_store.sql_col_text(stmt, 5i64)
+            kind: fasttest_store.sql_col_text(stmt, 6i64)
+            parent_run_id: fasttest_store.sql_col_opt_text(stmt, 7i64)
+            verified: fasttest_store.StoreFfi.ft_sql_column_int64(stmt, 8i64) != 0i64
+            git_head: fasttest_store.sql_col_opt_text(stmt, 9i64)
+        }
+        if obs.len() > 0u64 && obs[obs.len() - 1u64].run_id == rid {
+            obs.truncate(obs.len() - 1u64)
+            obs.push(move o)
+        } else {
+            obs.push(move o)
+        }
+        continue
+    }
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+    obs
+}
+
+pub fn Store.test_stats_row(s: Store, test_id: i64) -> Option<fasttest_store.history.TestStatsRow> needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let stmt = fasttest_store.sql_prepare(s.handle, "SELECT runs, fails, flips, last_outcome, last_run_id, ewma_duration_ms, flaky_score FROM test_stats WHERE test_id = ?1")?
+    let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(stmt, 1i64, test_id)
+    let rc = fasttest_store.StoreFfi.ft_sql_step(stmt)
+    let out: Option<fasttest_store.history.TestStatsRow> = if rc == fasttest_store.SQLITE_ROW {
+        .Some(fasttest_store.history.TestStatsRow {
+            runs: fasttest_store.sql_col_opt_i64(stmt, 0i64) ?? 0i64
+            fails: fasttest_store.sql_col_opt_i64(stmt, 1i64) ?? 0i64
+            flips: fasttest_store.sql_col_opt_i64(stmt, 2i64) ?? 0i64
+            last_outcome: fasttest_store.sql_col_opt_text(stmt, 3i64)
+            last_run_id: fasttest_store.sql_col_opt_text(stmt, 4i64)
+            ewma_duration_ms: fasttest_store.sql_col_opt_f64(stmt, 5i64)
+            flaky_score: fasttest_store.sql_col_opt_f64(stmt, 6i64)
+        })
+    } else {
+        .None
+    }
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+    out
+}
+
+pub fn Store.flaky_stats_for(s: Store, test_id: i64) -> fasttest_store.history.FlakyStats needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let obs = s.observations(test_id)?
+    fasttest_store.history.flaky_stats(obs.view_of())
+}
+
+// -- Leases & GC ------------------------------------------------------------
+
+pub fn Store.acquire_lease(s: Store, run_id: str, holder_pid: i64, expires_at: i64) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    ensure_writable(s)?
+    let stmt = fasttest_store.sql_prepare(s.handle, "INSERT INTO leases(run_id, holder_pid, expires_at) VALUES(?1,?2,?3) ON CONFLICT(run_id, holder_pid) DO UPDATE SET expires_at=excluded.expires_at")?
+    fasttest_store.sql_bind_text(stmt, 1i64, run_id)?
+    let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(stmt, 2i64, holder_pid)
+    let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(stmt, 3i64, expires_at)
+    let rc = fasttest_store.StoreFfi.ft_sql_step(stmt)
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+    if rc != fasttest_store.SQLITE_DONE {
+        fail fasttest_store.StoreError.Sqlite { code: rc, message: "acquire_lease failed" }
+    }
+}
+
+pub fn Store.prune_expired_leases(s: Store, now_ms: i64) -> u64 needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    ensure_writable(s)?
+    let stmt = fasttest_store.sql_prepare(s.handle, "DELETE FROM leases WHERE expires_at <= ?1")?
+    let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(stmt, 1i64, now_ms)
+    let _ = fasttest_store.StoreFfi.ft_sql_step(stmt)
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+    let c = fasttest_store.StoreFfi.ft_sql_changes(s.handle)
+    if c > 0i64 { c.to_u64() } else { 0u64 }
+}
+
+fn effective_raw_bytes(dir: str, row: RunRow) -> i64 needs { fasttest_store.StoreFfi } {
+    let col = row.raw_bytes ?? 0i64
+    let rdir = run_dir_for(dir, row.id)
+    let s1 = fasttest_store.layout.stat_size(fasttest_store.layout.path_join(rdir, "stdout"))
+    let s2 = fasttest_store.layout.stat_size(fasttest_store.layout.path_join(rdir, "stderr"))
+    let disk = (if s1 > 0i64 { s1 } else { 0i64 }) + (if s2 > 0i64 { s2 } else { 0i64 })
+    if col > disk { col } else { disk }
+}
+
+fn pinned_runs(handle: i64, now_ms: i64) -> Set<str> needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let pinned: Set<str> = Set.new()
+    let lstmt = fasttest_store.sql_prepare(handle, "SELECT DISTINCT run_id FROM leases WHERE expires_at > ?1")?
+    let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(lstmt, 1i64, now_ms)
+    loop {
+        if fasttest_store.StoreFfi.ft_sql_step(lstmt) != fasttest_store.SQLITE_ROW { break }
+        pinned.insert(fasttest_store.sql_col_text(lstmt, 0i64))
+        continue
+    }
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(lstmt)
+
+    let rstmt = fasttest_store.sql_prepare(handle, "SELECT id, scope_key, status, verdict, verified FROM runs ORDER BY started_at DESC, id DESC")?
+    let base_done: Set<str> = Set.new()
+    let fail_done: Set<str> = Set.new()
+    loop {
+        if fasttest_store.StoreFfi.ft_sql_step(rstmt) != fasttest_store.SQLITE_ROW { break }
+        let id = fasttest_store.sql_col_text(rstmt, 0i64)
+        let scope_key = fasttest_store.sql_col_text(rstmt, 1i64)
+        let status = fasttest_store.sql_col_text(rstmt, 2i64)
+        let verdict = fasttest_store.sql_col_opt_text(rstmt, 3i64)
+        let verified = fasttest_store.StoreFfi.ft_sql_column_int64(rstmt, 4i64) != 0i64
+        if status == "running" {
+            pinned.insert(id)
+            continue
+        }
+        if status != "done" {
+            continue
+        }
+        if verified && base_done.insert(scope_key.clone()) {
+            pinned.insert(id)
+            continue
+        }
+        if (verdict == .Some("failed") || verdict == .Some("passed_with_flaky")) && fail_done.insert(scope_key) {
+            pinned.insert(id)
+        }
+        continue
+    }
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(rstmt)
+    pinned
+}
+
+fn prune_one_run(s: Store, id: str) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let rdir = run_dir_for(s.dir, id)
+    let trash = fasttest_store.layout.path_join(fasttest_store.layout.path_join(s.dir, ".trash"), id)
+    if fasttest_store.layout.lstat_kind(rdir) == fasttest_store.KIND_DIR {
+        if fasttest_store.layout.lstat_kind(trash) > 0i64 {
+            fasttest_store.layout.rm_rf(trash)?
+        }
+        fasttest_store.layout.rename_path(rdir, trash)?
+    }
+    let stmt = fasttest_store.sql_prepare(s.handle, "UPDATE runs SET raw_pruned = 1 WHERE id = ?1")?
+    fasttest_store.sql_bind_text(stmt, 1i64, id)?
+    let _ = fasttest_store.StoreFfi.ft_sql_step(stmt)
+    let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+    if fasttest_store.layout.lstat_kind(trash) == fasttest_store.KIND_DIR {
+        fasttest_store.layout.rm_rf(trash)?
+    }
+}
+
+pub fn Store.run_gc(s: Store, cfg: fasttest_store.history.RetentionConfig, now_ms: i64) -> fasttest_store.history.GcReport needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    ensure_writable(s)?
+    let lock_path = std.bytes.of_str(fasttest_store.layout.path_join(s.dir, "gc.lock"))
+    let lock_fd = fasttest_store.StoreFfi.ft_fs_flock_excl(lock_path.view_of())
+    if lock_fd < 0i64 {
+        fail fasttest_store.StoreError.Io { code: -lock_fd, message: "failed to lock gc.lock" }
+    }
+    let res = try {
+        // Resume interrupted .trash deletions.
+        let trash_dir = fasttest_store.layout.path_join(s.dir, ".trash")
+        let trash_resumed: u64 = 0u64
+        for name in fasttest_store.layout.list_dir_names(trash_dir) {
+            let p = fasttest_store.layout.path_join(trash_dir, name)
+            if fasttest_store.layout.lstat_kind(p) != fasttest_store.KIND_DIR {
+                continue
+            }
+            let ust = fasttest_store.sql_prepare(s.handle, "UPDATE runs SET raw_pruned = 1 WHERE id = ?1")?
+            fasttest_store.sql_bind_text(ust, 1i64, name)?
+            let _ = fasttest_store.StoreFfi.ft_sql_step(ust)
+            let _ = fasttest_store.StoreFfi.ft_sql_finalize(ust)
+            fasttest_store.layout.rm_rf(p)?
+            trash_resumed = trash_resumed + 1u64
+        }
+
+        let leases_pruned = s.prune_expired_leases(now_ms)?
+
+        // Retained runs, oldest first.
+        let retained: Vec<RunRow> = []
+        let stmt = fasttest_store.sql_prepare(s.handle, "SELECT $RUN_COLS FROM runs WHERE raw_pruned = 0 ORDER BY started_at ASC, id ASC")?
+        loop {
+            if fasttest_store.StoreFfi.ft_sql_step(stmt) != fasttest_store.SQLITE_ROW { break }
+            retained.push(parse_run_row(stmt))
+            continue
+        }
+        let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+
+        let pinned = pinned_runs(s.handle, now_ms)?
+        let retained_raw: i64 = loop (i: u64 = 0u64, sum: i64 = 0i64) {
+            if i >= retained.len() { break sum }
+            continue(i + 1u64, sum + effective_raw_bytes(s.dir, retained[i].clone()))
+        }
+
+        let pruned_runs: Vec<str> = []
+        let pruned_bytes: i64 = 0i64
+        loop (ret_raw: i64 = retained_raw, pbytes: i64 = 0i64) {
+            let over_runs = retained.len() > cfg.max_runs
+            let over_bytes = ret_raw > cfg.max_raw_bytes.to_i64()
+            if !over_runs && !over_bytes {
+                retained_raw = ret_raw
+                pruned_bytes = pbytes
+                break
+            }
+            let pos: Option<u64> = loop (j: u64 = 0u64) {
+                if j >= retained.len() { break .None }
+                if !pinned.contains(retained[j].id) {
+                    break .Some(j)
+                }
+                continue(j + 1u64)
+            }
+            match pos {
+                .Some(idx) => {
+                    let row = retained[idx].clone()
+                    let next_ret: Vec<RunRow> = []
+                    loop (k: u64 = 0u64) {
+                        if k >= retained.len() { break }
+                        if k != idx { next_ret.push(retained[k].clone()) }
+                        continue(k + 1u64)
+                    }
+                    retained = next_ret
+                    let eff = effective_raw_bytes(s.dir, row.clone())
+                    prune_one_run(s, row.id)?
+                    pruned_runs.push(row.id)
+                    continue(ret_raw - eff, pbytes + eff)
+                }
+                .None => {
+                    retained_raw = ret_raw
+                    pruned_bytes = pbytes
+                    break
+                }
+            }
+        }
+
+        let raw_retained = if retained_raw > 0i64 { retained_raw } else { 0i64 }
+        let pinned_exceeds = retained.len() > cfg.max_runs || raw_retained > cfg.max_raw_bytes.to_i64()
+
+        // Fold results older than the newest `results_runs` runs.
+        let total_runs = fasttest_store.sql_query_i64(s.handle, "SELECT COUNT(*) FROM runs")? ?? 0i64
+        let folded_results: u64 = if cfg.results_runs.to_i64() >= total_runs {
+            0u64
+        } else {
+            let dstmt = fasttest_store.sql_prepare(s.handle, "DELETE FROM results WHERE run_id NOT IN (SELECT id FROM runs ORDER BY started_at DESC, id DESC LIMIT ?1)")?
+            let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(dstmt, 1i64, cfg.results_runs.to_i64())
+            let _ = fasttest_store.StoreFfi.ft_sql_step(dstmt)
+            let _ = fasttest_store.StoreFfi.ft_sql_finalize(dstmt)
+            let ch = fasttest_store.StoreFfi.ft_sql_changes(s.handle)
+            if ch > 0i64 { ch.to_u64() } else { 0u64 }
+        }
+
+        fasttest_store.history.GcReport {
+            pruned_runs
+            pruned_bytes
+            leases_pruned
+            pinned_runs: pinned.len()
+            pinned_exceeds_budget: pinned_exceeds
+            folded_results
+            trash_resumed
+            runs_retained: retained.len()
+            raw_bytes_retained: raw_retained
+        }
+    } catch {
+        e => {
+            let _ = fasttest_store.StoreFfi.ft_fs_unlock_close(lock_fd)
+            fail e
+        }
+    }
+    let _ = fasttest_store.StoreFfi.ft_fs_unlock_close(lock_fd)
+    res
+}
+
+// -- Reindex ----------------------------------------------------------------
+
+/// Losslessly rebuild all SQLite tables from `runs/*/meta.json` in one transaction.
+pub fn Store.rebuild_from_metas(s: Store) -> ReindexReport needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    ensure_writable(s)?
+    let runs_dir = runs_dir_for(s.dir)
+    let names = fasttest_store.layout.list_dir_names(runs_dir)
+    names.sort()
+
+    let metas: Vec<fasttest_store.meta.RunMeta> = []
+    let skipped: Vec<str> = []
+    for name in names {
+        let rdir = fasttest_store.layout.path_join(runs_dir, name)
+        if fasttest_store.layout.lstat_kind(rdir) != fasttest_store.KIND_DIR {
+            continue
+        }
+        let mpath = fasttest_store.layout.path_join(rdir, "meta.json")
+        let text = fasttest_store.layout.read_file_text(mpath)
+        match text {
+            .None => {}
+            .Some(t) => {
+                let parsed: Option<fasttest_store.meta.RunMeta> = try {
+                    let m = fasttest_store.meta.RunMeta.from_json(t)?
+                    fasttest_store.meta.RunMeta.check_done_triple(m.clone())?
+                    Option.Some(m)
+                } catch {
+                    _ => Option.None
+                }
+                match parsed {
+                    .Some(m) => metas.push(m)
+                    .None => skipped.push(mpath)
+                }
+            }
+        }
+    }
+
+    let report = ReindexReport {
+        skipped_metas: skipped
+        corrupt_backup: s.corrupt_backup.clone()
+    }
+    fasttest_store.sql_exec(s.handle, "BEGIN IMMEDIATE")?
+    let res = try {
+        fasttest_store.sql_exec(s.handle, "DELETE FROM occurrences; DELETE FROM groups; DELETE FROM results; DELETE FROM manifests; DELETE FROM leases; DELETE FROM test_stats; DELETE FROM tests; DELETE FROM runs;")?
+        for m in metas {
+            insert_run_row(s.handle, m.clone())?
+            let _ = insert_results_batch(s.handle, m.run_id, m.tests.view_of())?
+            insert_groups_batch(s.handle, m.run_id, m.groups.view_of())?
+            insert_occurrences_batch(s.handle, m.run_id, m.occurrences.view_of())?
+            insert_manifests_batch(s.handle, m.run_id, m.manifests.view_of())?
+            report.runs_indexed = report.runs_indexed + 1u64
+            report.results_indexed = report.results_indexed + m.tests.len()
+            report.groups_indexed = report.groups_indexed + m.groups.len()
+            report.occurrences_indexed = report.occurrences_indexed + m.occurrences.len()
+            report.manifests_indexed = report.manifests_indexed + m.manifests.len()
+        }
+        recompute_all_test_stats(s.handle)?
+        fasttest_store.sql_exec(s.handle, "COMMIT")?
+    } catch {
+        e => {
+            fasttest_store.sql_exec_ignore(s.handle, "ROLLBACK")
+            fail e
+        }
+    }
+    let _ = res
+    tighten_db_files(s.dir)
+    report
+}
+
+pub fn Store.reindex(s: Store) -> ReindexReport needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    s.rebuild_from_metas()?
+}
