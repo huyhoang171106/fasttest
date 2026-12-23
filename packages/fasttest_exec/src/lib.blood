@@ -1,0 +1,34 @@
+namespace fasttest_exec
+
+pub const DEFAULT_WALL_TIMEOUT_MS: u64 = 1800000u64
+pub const DEFAULT_GRACE_MS: u64 = 2000u64
+pub const DEFAULT_MAX_RAW_BYTES: u64 = 67108864u64
+pub const DEFAULT_MIN_FREE_BYTES: u64 = 1073741824u64
+pub const SIZE_POLL_INTERVAL_MS: u64 = 250u64
+pub const FALLBACK_POLL_INTERVAL_MS: u64 = 50u64
+
+extern service ExecFfi {
+    fn ft_exec_getpid() -> i64 = "ft_exec_getpid";
+    fn ft_exec_pidfd_open(pid: i64) -> i64 = "ft_exec_pidfd_open";
+    fn ft_exec_pidfd_send_signal(pidfd: i64, sig: i64) -> i64 = "ft_exec_pidfd_send_signal";
+    fn ft_exec_killpg(pgid: i64, sig: i64) -> i64 = "ft_exec_killpg";
+    fn ft_exec_set_child_subreaper(enable: i64) -> i64 = "ft_exec_set_child_subreaper";
+    fn ft_exec_statvfs_avail(path: [u8]) -> i64 = "ft_exec_statvfs_avail";
+    fn ft_exec_close_fd(fd: i64) -> i64 = "ft_exec_close_fd";
+}
+
+pub fn probe_pidfd_self() -> bool needs { ExecFfi } {
+    let pid = ExecFfi.ft_exec_getpid()
+    let fd = ExecFfi.ft_exec_pidfd_open(pid)
+    if fd >= 0i64 {
+        let _ = ExecFfi.ft_exec_close_fd(fd)
+        true
+    } else {
+        false
+    }
+}
+
+test "exec_ffi_pidfd_probe" {
+    let ok = provide { ExecFfi } { probe_pidfd_self() }
+    assert ok
+}

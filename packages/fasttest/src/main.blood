@@ -1,0 +1,8 @@
+namespace fasttest
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let (code, out) = fasttest.cli.dispatch(args)
+    std.sys.Stdio.write_out(out)?
+    code
+}

@@ -1,0 +1,5 @@
+namespace fasttest.mcp
+
+pub fn server_name() -> str {
+    "fasttest"
+}

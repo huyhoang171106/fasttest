@@ -1,0 +1,5 @@
+namespace fasttest.service
+
+pub fn main_help_text() -> str {
+    "fasttest (Blood scaffold) — run `fasttest --help` after Wave 2 slices land\n"
+}

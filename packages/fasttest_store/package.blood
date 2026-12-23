@@ -1,0 +1,15 @@
+Package {
+    name: "fasttest_store"
+    version: "0.1.0"
+    src: "src"
+    deps: [
+        Dep { name: "fasttest_core" }
+    ]
+    ffi: Ffi {
+        symbols: ["ft_sql_*", "ft_fs_*"]
+        linux: Link {
+            c_sources: ["csrc/sqlite_shim.c"]
+            libs: ["sqlite3"]
+        }
+    }
+}

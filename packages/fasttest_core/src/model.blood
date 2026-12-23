@@ -1,0 +1,548 @@
+namespace fasttest_core.model
+
+/// Scope discriminator carried by DeriveInput (CONTRACTS.md §2).
+@derive(Copy, Eq, Hash)
+pub enum ScopeKind {
+    Full
+    Affected
+    Rerun
+    Filtered
+    Wrap
+}
+
+pub fn ScopeKind.as_str(s: ScopeKind) -> str {
+    match s {
+        .Full => "full"
+        .Affected => "affected"
+        .Rerun => "rerun"
+        .Filtered => "filtered"
+        .Wrap => "wrap"
+    }
+}
+
+pub fn ScopeKind.parse(s: str) -> Option<ScopeKind> {
+    match s {
+        "full" => .Some(.Full)
+        "affected" => .Some(.Affected)
+        "rerun" => .Some(.Rerun)
+        "filtered" => .Some(.Filtered)
+        "wrap" => .Some(.Wrap)
+        _ => .None
+    }
+}
+
+/// Full scope value with payloads (service/store layer).
+@derive(Eq)
+pub enum Scope {
+    Full { reasons: Vec<str> }
+    Affected { reasons: Vec<str>, tier: Option<str>, selected: Vec<str> }
+    Rerun { of: str }
+    Filtered
+    Wrap
+}
+
+pub fn Scope.full_plain() -> Scope {
+    Scope.Full { reasons: [] }
+}
+
+pub fn Scope.full_with_reasons(move reasons: Vec<str>) -> Scope {
+    Scope.Full { reasons }
+}
+
+pub fn Scope.affected(tier: str, move reasons: Vec<str>, move selected: Vec<str>) -> Scope {
+    Scope.Affected { reasons, tier: .Some(tier.clone()), selected }
+}
+
+pub fn Scope.kind(s: Scope) -> ScopeKind {
+    match s {
+        .Full { .. } => .Full
+        .Affected { .. } => .Affected
+        .Rerun { .. } => .Rerun
+        .Filtered => .Filtered
+        .Wrap => .Wrap
+    }
+}
+
+/// What kind of invocation ran (ADR-013); defines the V1 success rule.
+@derive(Copy, Eq, Hash)
+pub enum InvocationKind {
+    Test
+    Build
+    Lint
+}
+
+pub fn InvocationKind.as_str(k: InvocationKind) -> str {
+    match k {
+        .Test => "test"
+        .Build => "build"
+        .Lint => "lint"
+    }
+}
+
+pub fn InvocationKind.parse(s: str) -> Option<InvocationKind> {
+    match s {
+        "test" => .Some(.Test)
+        "build" => .Some(.Build)
+        "lint" => .Some(.Lint)
+        _ => .None
+    }
+}
+
+/// Runner framework (CONTRACTS §3). Junit is parse provenance only.
+@derive(Copy, Eq, Hash)
+pub enum Framework {
+    Cargo
+    Nextest
+    Igl
+    Pytest
+    Vitest
+    Jest
+    GoTest
+    Tsc
+    Eslint
+    Ruff
+    Clippy
+    Maven
+    Gradle
+    Dotnet
+    Playwright
+    Junit
+    Generic
+}
+
+pub fn Framework.as_str(fw: Framework) -> str {
+    match fw {
+        .Cargo => "cargo"
+        .Nextest => "nextest"
+        .Igl => "igl"
+        .Pytest => "pytest"
+        .Vitest => "vitest"
+        .Jest => "jest"
+        .GoTest => "go"
+        .Tsc => "tsc"
+        .Eslint => "eslint"
+        .Ruff => "ruff"
+        .Clippy => "clippy"
+        .Maven => "maven"
+        .Gradle => "gradle"
+        .Dotnet => "dotnet"
+        .Playwright => "playwright"
+        .Junit => "junit"
+        .Generic => "generic"
+    }
+}
+
+pub fn Framework.parse(s: str) -> Option<Framework> {
+    match s {
+        "cargo" => .Some(.Cargo)
+        "nextest" => .Some(.Nextest)
+        "igl" => .Some(.Igl)
+        "pytest" => .Some(.Pytest)
+        "vitest" => .Some(.Vitest)
+        "jest" => .Some(.Jest)
+        "go" | "go_test" => .Some(.GoTest)
+        "tsc" => .Some(.Tsc)
+        "eslint" => .Some(.Eslint)
+        "ruff" => .Some(.Ruff)
+        "clippy" => .Some(.Clippy)
+        "maven" => .Some(.Maven)
+        "gradle" => .Some(.Gradle)
+        "dotnet" => .Some(.Dotnet)
+        "playwright" => .Some(.Playwright)
+        "junit" => .Some(.Junit)
+        "generic" => .Some(.Generic)
+        _ => .None
+    }
+}
+
+/// Ecosystem a test id belongs to (shared across cargo/nextest/igl).
+@derive(Copy, Eq, Hash)
+pub enum Ecosystem {
+    Rust
+    Python
+    Js
+    Go
+    Ts
+    Jvm
+    Dotnet
+    Other
+}
+
+pub fn Ecosystem.as_str(e: Ecosystem) -> str {
+    match e {
+        .Rust => "rust"
+        .Python => "python"
+        .Js => "js"
+        .Go => "go"
+        .Ts => "ts"
+        .Jvm => "jvm"
+        .Dotnet => "dotnet"
+        .Other => "other"
+    }
+}
+
+pub fn Ecosystem.parse(s: str) -> Option<Ecosystem> {
+    match s {
+        "rust" => .Some(.Rust)
+        "python" => .Some(.Python)
+        "js" => .Some(.Js)
+        "go" => .Some(.Go)
+        "ts" => .Some(.Ts)
+        "jvm" => .Some(.Jvm)
+        "dotnet" => .Some(.Dotnet)
+        "other" => .Some(.Other)
+        _ => .None
+    }
+}
+
+/// Canonical test identity. file and params are "" when empty (never NULL).
+@derive(Eq, Hash)
+pub struct TestId {
+    pub ecosystem: Ecosystem
+    pub file: str = ""
+    pub suite: Vec<str> = []
+    pub name: str = ""
+    pub params: str = ""
+}
+
+/// Per-test outcome.
+@derive(Copy, Eq, Hash)
+pub enum Outcome {
+    Passed
+    Failed
+    Errored
+    Skipped
+    XFailed
+    XPassed
+    Timeout
+    NotRun
+}
+
+pub fn Outcome.as_str(o: Outcome) -> str {
+    match o {
+        .Passed => "passed"
+        .Failed => "failed"
+        .Errored => "errored"
+        .Skipped => "skipped"
+        .XFailed => "x_failed"
+        .XPassed => "x_passed"
+        .Timeout => "timeout"
+        .NotRun => "not_run"
+    }
+}
+
+pub fn Outcome.parse(s: str) -> Option<Outcome> {
+    match s {
+        "passed" => .Some(.Passed)
+        "failed" => .Some(.Failed)
+        "errored" => .Some(.Errored)
+        "skipped" => .Some(.Skipped)
+        "x_failed" | "xfailed" => .Some(.XFailed)
+        "x_passed" | "xpassed" => .Some(.XPassed)
+        "timeout" => .Some(.Timeout)
+        "not_run" => .Some(.NotRun)
+        _ => .None
+    }
+}
+
+/// Diagnostic origin (ADR-013).
+@derive(Copy, Eq, Hash)
+pub enum Origin {
+    Build
+    Lint
+    Test
+    Collection
+    Crash
+    Harness
+}
+
+pub fn Origin.as_str(o: Origin) -> str {
+    match o {
+        .Build => "build"
+        .Lint => "lint"
+        .Test => "test"
+        .Collection => "collection"
+        .Crash => "crash"
+        .Harness => "harness"
+    }
+}
+
+pub fn Origin.parse(s: str) -> Option<Origin> {
+    match s {
+        "build" => .Some(.Build)
+        "lint" => .Some(.Lint)
+        "test" => .Some(.Test)
+        "collection" => .Some(.Collection)
+        "crash" => .Some(.Crash)
+        "harness" => .Some(.Harness)
+        _ => .None
+    }
+}
+
+/// Evidence strength: Heuristic < Parsed < Structured.
+@derive(Copy, Eq, Hash)
+pub enum Evidence {
+    Heuristic
+    Parsed
+    Structured
+}
+
+pub fn Evidence.rank(e: Evidence) -> u8 {
+    match e {
+        .Heuristic => 0u8
+        .Parsed => 1u8
+        .Structured => 2u8
+    }
+}
+
+pub fn Evidence.min(a: Evidence, b: Evidence) -> Evidence {
+    if a.rank() <= b.rank() { a } else { b }
+}
+
+pub fn Evidence.at_least_parsed(e: Evidence) -> bool {
+    e.rank() >= 1u8
+}
+
+pub fn Evidence.as_str(e: Evidence) -> str {
+    match e {
+        .Heuristic => "heuristic"
+        .Parsed => "parsed"
+        .Structured => "structured"
+    }
+}
+
+pub fn Evidence.parse(s: str) -> Option<Evidence> {
+    match s {
+        "heuristic" => .Some(.Heuristic)
+        "parsed" => .Some(.Parsed)
+        "structured" => .Some(.Structured)
+        _ => .None
+    }
+}
+
+/// Per-field evidence (ADR-007).
+@derive(Copy, Eq, Hash)
+pub struct FieldEvidence {
+    pub outcome: Evidence
+    pub message: Evidence
+    pub frames: Evidence
+    pub location: Evidence
+}
+
+pub fn FieldEvidence.minimum(fe: FieldEvidence) -> Evidence {
+    Evidence.min(Evidence.min(fe.outcome, fe.message), Evidence.min(fe.frames, fe.location))
+}
+
+pub fn FieldEvidence.all(e: Evidence) -> FieldEvidence {
+    FieldEvidence { outcome: e, message: e, frames: e, location: e }
+}
+
+/// Diagnostic kind within an origin.
+@derive(Copy, Eq, Hash)
+pub enum DiagKind {
+    CompileError
+    TypeError
+    CollectionError
+    TestFailure
+    TestError
+    SuiteError
+    LintError
+    Crash
+    Timeout
+    ParseError
+}
+
+pub fn DiagKind.as_str(k: DiagKind) -> str {
+    match k {
+        .CompileError => "compile_error"
+        .TypeError => "type_error"
+        .CollectionError => "collection_error"
+        .TestFailure => "test_failure"
+        .TestError => "test_error"
+        .SuiteError => "suite_error"
+        .LintError => "lint_error"
+        .Crash => "crash"
+        .Timeout => "timeout"
+        .ParseError => "parse_error"
+    }
+}
+
+pub fn DiagKind.parse(s: str) -> Option<DiagKind> {
+    match s {
+        "compile_error" => .Some(.CompileError)
+        "type_error" => .Some(.TypeError)
+        "collection_error" => .Some(.CollectionError)
+        "test_failure" => .Some(.TestFailure)
+        "test_error" => .Some(.TestError)
+        "suite_error" => .Some(.SuiteError)
+        "lint_error" => .Some(.LintError)
+        "crash" => .Some(.Crash)
+        "timeout" => .Some(.Timeout)
+        "parse_error" => .Some(.ParseError)
+        _ => .None
+    }
+}
+
+/// Coarse frame classification (ARCHITECTURE §4).
+@derive(Copy, Eq, Hash)
+pub enum FrameOrigin {
+    Dependency
+    Runtime
+    User
+    Unknown
+}
+
+pub fn FrameOrigin.as_str(f: FrameOrigin) -> str {
+    match f {
+        .Dependency => "dependency"
+        .Runtime => "runtime"
+        .User => "user"
+        .Unknown => "unknown"
+    }
+}
+
+/// One stack frame (capped at 64 per diagnostic).
+@derive(Eq, Hash)
+pub struct Frame {
+    pub file: str
+    pub line: u32
+    pub col: Option<u32> = .None
+    pub func: Option<str> = .None
+    pub origin: FrameOrigin = .Unknown
+}
+
+/// A source site (fingerprint input).
+@derive(Eq, Hash)
+pub struct Site {
+    pub file: str
+    pub line: u32
+    pub col: Option<u32> = .None
+    pub symbol: Option<str> = .None
+}
+
+/// Which raw stream a span points into.
+@derive(Copy, Eq, Hash)
+pub enum RawStream {
+    Stdout
+    Stderr
+}
+
+pub fn RawStream.as_str(s: RawStream) -> str {
+    match s {
+        .Stdout => "stdout"
+        .Stderr => "stderr"
+    }
+}
+
+/// Byte range into a persisted raw log.
+@derive(Copy, Eq, Hash)
+pub struct RawSpan {
+    pub stream: RawStream
+    pub start: u64
+    pub end: u64
+}
+
+/// One parsed diagnostic. Message is capped at 8 KiB by parsers.
+@derive(Eq)
+pub struct Diagnostic {
+    pub origin: Origin
+    pub kind: DiagKind
+    pub test_id: Option<TestId> = .None
+    pub error_type: Option<str> = .None
+    pub message: str = ""
+    pub site: Option<Site> = .None
+    pub frames: Vec<Frame> = []
+    pub raw_span: Option<RawSpan> = .None
+    pub evidence: FieldEvidence
+}
+
+/// Presentation-only cluster key (ADR-006). Clusters never merge groups.
+@derive(Eq, Hash)
+pub struct ClusterKey {
+    pub origin: Origin
+    pub kind: DiagKind
+    pub file: str
+    pub line: u32
+    pub discriminant: str
+}
+
+/// A group of diagnostics sharing one fp_strict.
+@derive(Eq)
+pub struct Group {
+    pub fp_strict: str
+    pub fp_stable: str
+    pub cluster: ClusterKey
+    pub cluster_size: u32
+    pub representative: Diagnostic
+    pub count: u32
+}
+
+/// Exit/parse contradiction (ADR-008).
+@derive(Copy, Eq, Hash)
+pub enum Contradiction {
+    NonZeroExitWithoutParsedFailures
+    ZeroExitWithParsedFailures
+    KilledByUnsentSignal { signal: i32 }
+}
+
+pub fn Contradiction.group_kind(c: Contradiction) -> str {
+    match c {
+        .NonZeroExitWithoutParsedFailures => "nonzero_exit_without_parsed_failures"
+        .ZeroExitWithParsedFailures => "zero_exit_with_parsed_failures"
+        .KilledByUnsentSignal { .. } => "crash"
+    }
+}
+
+/// Adapter-computed agreement between child exit and parsed results.
+@derive(Copy, Eq, Hash)
+pub enum ExitAgreement {
+    Agrees
+    Contradicts(Contradiction)
+    Unknown
+}
+
+/// Terminal run verdict (CONTRACTS §2).
+@derive(Copy, Eq, Hash)
+pub enum Verdict {
+    Passed
+    PassedWithFlaky
+    Failed
+    NoTests
+    Timeout
+    Interrupted
+    OutputLimit
+    InfraError
+    Unparsed
+    Internal
+}
+
+pub fn Verdict.as_str(v: Verdict) -> str {
+    match v {
+        .Passed => "passed"
+        .PassedWithFlaky => "passed_with_flaky"
+        .Failed => "failed"
+        .NoTests => "no_tests"
+        .Timeout => "timeout"
+        .Interrupted => "interrupted"
+        .OutputLimit => "output_limit"
+        .InfraError => "infra_error"
+        .Unparsed => "unparsed"
+        .Internal => "internal"
+    }
+}
+
+pub fn Verdict.parse(s: str) -> Option<Verdict> {
+    match s {
+        "passed" => .Some(.Passed)
+        "passed_with_flaky" => .Some(.PassedWithFlaky)
+        "failed" => .Some(.Failed)
+        "no_tests" => .Some(.NoTests)
+        "timeout" => .Some(.Timeout)
+        "interrupted" => .Some(.Interrupted)
+        "output_limit" => .Some(.OutputLimit)
+        "infra_error" => .Some(.InfraError)
+        "unparsed" => .Some(.Unparsed)
+        "internal" => .Some(.Internal)
+        _ => .None
+    }
+}

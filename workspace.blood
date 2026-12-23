@@ -1,0 +1,8 @@
+Workspace {
+    members: [
+        "packages/fasttest_core"
+        "packages/fasttest_exec"
+        "packages/fasttest_store"
+        "packages/fasttest"
+    ]
+}

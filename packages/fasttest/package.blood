@@ -1,0 +1,16 @@
+Package {
+    name: "fasttest"
+    version: "0.1.0"
+    entry: "fasttest.main"
+    src: "src"
+    deps: [
+        Dep { name: "fasttest_core" }
+        Dep { name: "fasttest_exec", allow_ffi: true }
+        Dep { name: "fasttest_store", allow_ffi: true }
+        Dep { name: "regex", source: .Blood }
+        Dep { name: "toml", source: .Blood }
+        Dep { name: "xml", source: .Blood }
+        Dep { name: "ansi", source: .Blood }
+        Dep { name: "jsonrpc", source: .Blood }
+    ]
+}
