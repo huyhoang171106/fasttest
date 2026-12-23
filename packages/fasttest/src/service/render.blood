@@ -558,46 +558,6 @@ pub fn render_read_envelope(command: str, result: ReadResult) -> str {
     "{\"schema_version\":${fasttest_core.SCHEMA_VERSION},\"command\":${json_str(command)},\"run_id\":$run_id_j,\"status\":$status_j,\"data\":${result.data_json},\"warnings\":$warnings_j,\"next\":$next_j}"
 }
 
-fn head_truncate(s: str, max_bytes: u64) -> str {
-    if s.len() <= max_bytes {
-        return s.clone()
-    }
-    if max_bytes <= 3u64 {
-        return ""
-    }
-    let end = max_bytes - 3u64
-    let b = std.bytes.of_str(s)
-    loop {
-        if end == 0u64 { break }
-        if (b[end] & 0xc0u8) == 0x80u8 {
-            end -= 1u64
-        } else {
-            break
-        }
-    }
-    "${fasttest_core.adapters.sub_str(s, 0u64, end)}…"
-}
-
-fn tail_truncate(s: str, max_bytes: u64) -> str {
-    if s.len() <= max_bytes {
-        return s.clone()
-    }
-    if max_bytes <= 3u64 {
-        return ""
-    }
-    let b = std.bytes.of_str(s)
-    let start = b.len() - (max_bytes - 3u64)
-    loop {
-        if start >= b.len() { break }
-        if (b[start] & 0xc0u8) == 0x80u8 {
-            start += 1u64
-        } else {
-            break
-        }
-    }
-    "…${fasttest_core.adapters.sub_str(s, start, b.len())}"
-}
-
 /// Pick the most actionable single headline line for text/index output.
 /// Prefers pytest's `E   ...` root-cause line over a leading `def test_...`
 /// signature, and appends the panic reason line when Rust emits a two-line
@@ -655,16 +615,17 @@ fn trim_leading_ws(s: str) -> str {
     fasttest_core.adapters.sub_str(s, i, b.len())
 }
 
-fn compact_argv_for_text(argv: [str]) -> Vec<str> {
-    let out: Vec<str> = []
-    for a in argv {
-        if out.len() >= 8u64 {
-            out.push("…")
-            break
-        }
-        out.push(head_truncate(a, 60u64))
+fn all_groups_build_or_lint(groups: [fasttest_core.distill.AmbGroup]) -> bool {
+    if groups.is_empty() {
+        return false
     }
-    out
+    for g in groups {
+        let orig = g.group.representative.origin
+        if orig != .Build && orig != .Lint {
+            return false
+        }
+    }
+    true
 }
 
 fn next_for_text(outcome: RunOutcome, causes: u64, surface: RenderSurface) -> Option<str> {
@@ -691,12 +652,22 @@ fn next_for_text(outcome: RunOutcome, causes: u64, surface: RenderSurface) -> Op
         return .Some("unverified pass (exit ${status.exit_code()}, not a crash): $why.$next")
     }
     if verdict == .Failed && !outcome.groups.is_empty() {
-        let fast = outcome.duration_ms < 15000u64
-        let base = match (fast, surface) {
-            (true, .Cli) => "next: fix the sites above, then `fasttest run`"
-            (false, .Cli) => "next: fix the sites above, `fasttest rerun` (failed tests only), then `fasttest run`"
-            (true, .Mcp) => "next: fix the sites above, then `run_tests`"
-            (false, .Mcp) => "next: fix the sites above, `rerun_failed` (failed tests only), then `run_tests`"
+        let is_build_or_lint = outcome.invocation == .Build
+            || outcome.invocation == .Lint
+            || all_groups_build_or_lint(outcome.groups.view_of())
+        let base = if is_build_or_lint {
+            match surface {
+                .Cli => "next: fix the compile/lint errors above, then `fasttest run`"
+                .Mcp => "next: fix the compile/lint errors above, then `run_tests`"
+            }
+        } else {
+            let fast = outcome.duration_ms < 15000u64
+            match (fast, surface) {
+                (true, .Cli) => "next: fix the sites above, then `fasttest run`"
+                (false, .Cli) => "next: fix the sites above, `fasttest rerun` (failed tests only), then `fasttest run`"
+                (true, .Mcp) => "next: fix the sites above, then `run_tests`"
+                (false, .Mcp) => "next: fix the sites above, `rerun_failed` (failed tests only), then `run_tests`"
+            }
         }
         if causes > 1u64 {
             return .Some("$base\none bug often fails many groups: fix what the sites show, and if a cause is unclear, fix the top one and rerun before reading more code")
@@ -713,19 +684,7 @@ pub fn render_read_text(command: str, result: ReadResult) -> str {
 
 /// Text rendering of a read result for a specific surface (CLI or MCP).
 pub fn render_read_text_for(command: str, result: ReadResult, surface: RenderSurface) -> str {
-    let run_id_s = match result.run_id {
-        .Some(id) => " (run $id)"
-        .None => ""
-    }
-    let out = "$command$run_id_s: ${result.data_json}"
-    if !result.warnings.is_empty() {
-        let wj = warning_objects(result.warnings.view_of(), result.recovered_runs.view_of())
-        out = "$out\nwarnings: $wj"
-    }
-    match surface {
-        .Cli => out
-        .Mcp => out
-    }
+    render_read_text_structured(command, result, surface)
 }
 
 /// Text rendering of a run outcome for CLI text mode.
@@ -764,10 +723,18 @@ pub fn render_run_text_for(
         && outcome.raw_limit.is_none()
     {
         let passed = outcome.result.totals.passed
-        let head = if passed > 0u64 {
-            "ok $passed passed (${outcome.duration_ms}ms)"
+        let lw = outcome.result.lint_warnings
+        let warn_part = if lw == 1u32 {
+            ", 1 warning"
+        } else if lw > 1u32 {
+            ", $lw warnings"
         } else {
-            "ok (${outcome.duration_ms}ms)"
+            ""
+        }
+        let head = if passed > 0u32 {
+            "ok $passed passed$warn_part (${outcome.duration_ms}ms)"
+        } else {
+            "ok$warn_part (${outcome.duration_ms}ms)"
         }
         return match next_for_text(outcome, 0u64, surface) {
             .Some(next) => "$head\n$next"
@@ -788,7 +755,7 @@ pub fn render_run_text_for(
     }
 
     let t = outcome.result.totals
-    let counts = if t.failed + t.errored + t.passed > 0u64 {
+    let counts = if t.failed + t.errored + t.passed > 0u32 {
         ", ${t.failed + t.errored} failed/${t.passed} passed, ${outcome.duration_ms}ms"
     } else {
         ""
@@ -796,8 +763,47 @@ pub fn render_run_text_for(
     let verdict_s = fasttest_core.model.Verdict.as_str(verdict)
     out = "$out$command \"$verdict_s\" (run ${outcome.run_id}, exit ${outcome.status.exit_code()}$counts)\n"
 
+    let cache = match root {
+        .Some(r) => FileCache.new(r)
+        .None => FileCache.empty()
+    }
+    let total_groups = outcome.groups.len()
+
+    // ADR-036: roll up groups sharing one cause key (presentation only).
+    let clusters: Vec<CauseCluster> = []
+    for g in outcome.groups {
+        let key = cause_key(g, root, mut cache)
+        let matched_idx: Option<u64> = .None
+        if key.is_some() {
+            for ci in 0u64..clusters.len() {
+                if clusters[ci].key == key {
+                    matched_idx = .Some(ci)
+                    break
+                }
+            }
+        }
+        match matched_idx {
+            .Some(ci) => {
+                let head_is_coll = clusters[ci].members[0u64].group.representative.kind == .CollectionError
+                let incoming_is_test = g.group.representative.kind == .TestFailure
+                if head_is_coll && incoming_is_test {
+                    let reordered: Vec<fasttest_core.distill.AmbGroup> = [g.clone()]
+                    for m in clusters[ci].members {
+                        reordered.push(m.clone())
+                    }
+                    clusters[ci].members = reordered
+                } else {
+                    clusters[ci].members.push(g.clone())
+                }
+            }
+            .None => {
+                clusters.push(CauseCluster { key, members: [g.clone()] })
+            }
+        }
+    }
+
     let next_opt: Option<str> = if command != "status" {
-        next_for_text(outcome, outcome.groups.len(), surface)
+        next_for_text(outcome, clusters.len(), surface)
     } else {
         .None
     }
@@ -811,25 +817,51 @@ pub fn render_run_text_for(
 
     let shown_groups = 0u64
     let max_groups = if outcome.framework == .Generic && outcome.run_dir.is_some() { 3u64 } else { MAX_TEXT_GROUPS }
+    let expanded_order = select_diverse_order(clusters.view_of(), root, mut cache, max_groups)
+    let shown_cluster_indices: Vec<bool> = []
+    for _ in 0u64..clusters.len() {
+        shown_cluster_indices.push(false)
+    }
+    let detail_limit = if clusters.len() == 1u64 { 6u64 } else { 4u64 }
+    let many_threshold = if max_groups < 4u64 { max_groups } else { 4u64 }
 
-    for i in 0u64..outcome.groups.len() {
-        if shown_groups >= max_groups {
+    for ci in 0u64..expanded_order.len() {
+        if ci > 0u64 && clusters.len() > many_threshold && out.len() > detail_cap {
             break
         }
-        if i > 0u64 && outcome.groups.len() > 4u64 && out.len() > detail_cap {
-            break
-        }
-        let g = outcome.groups[i]
+        let cluster_idx = expanded_order[ci]
+        let members = clusters[cluster_idx].members
+        let g = members[0u64]
         let rep = g.group.representative
-        let site_s = match rep.site {
-            .Some(s) => derived_text("${s.file}:${s.line}", secrets, patterns)
-            .None => ""
+
+        let go_dir: Option<str> = match (root, rep.test_id) {
+            (.Some(r), .Some(tid)) => go_pkg_dir(r, tid)
+            _ => .None
+        }
+        let site_file: Option<str> = match rep.site {
+            .Some(s) => match (go_dir, root) {
+                (.Some(d), .Some(r)) if !s.file.contains("/") => {
+                    let cand_rel = join_dir(d, s.file)
+                    let cand_abs = fasttest.adapters.join_path(r, cand_rel)
+                    if fasttest.select.fs_is_file(cand_abs) {
+                        .Some(cand_rel)
+                    } else {
+                        .Some(s.file.clone())
+                    }
+                }
+                _ => .Some(s.file.clone())
+            }
+            .None => .None
+        }
+        let site_s = match (rep.site, site_file) {
+            (.Some(s), .Some(f)) => derived_text("$f:${s.line}", secrets, patterns)
+            _ => ""
         }
         let test_tag = ""
         for occ in g.occurrences {
             match occ.test_id {
                 .Some(tt) => {
-                    test_tag = tail_truncate(derived_text(test_label(tt), secrets, patterns), 90u64)
+                    test_tag = tail_truncate_chars(derived_text(test_label(tt), secrets, patterns), 90u64)
                     break
                 }
                 .None => {}
@@ -839,60 +871,338 @@ pub fn render_run_text_for(
         if g.is_flaky {
             reference = "$reference flaky"
         }
+        if g.is_regression {
+            reference = "$reference regression"
+        }
+        let headline_raw = headline_for_text(rep.message)
+        let headline_safe = derived_text(headline_raw, secrets, patterns)
+        let err_type_safe: Option<str> = match rep.error_type {
+            .Some(et) => .Some(derived_text(et, secrets, patterns))
+            .None => .None
+        }
+        let is_bl = rep.origin == .Build || rep.origin == .Lint
+        let is_dk = rep.kind == .CompileError || rep.kind == .TypeError || rep.kind == .LintError
+        let badge = diagnostic_code_badge(is_bl, is_dk, err_type_safe, headline_safe)
+
         let orig_s = fasttest_core.model.Origin.as_str(rep.origin)
         let kind_s = fasttest_core.model.DiagKind.as_str(rep.kind)
         let block = if test_tag.is_empty() {
-            "  $orig_s $kind_s x${g.group.count} $site_s $reference\n"
+            "  $orig_s $kind_s x${g.group.count} $site_s$badge $reference\n"
         } else {
-            "  $orig_s $kind_s x${g.group.count} $site_s [$test_tag] $reference\n"
+            "  $orig_s $kind_s x${g.group.count} $site_s$badge [$test_tag] $reference\n"
         }
-        let hl = head_truncate(headline_for_text(derived_text(rep.message, secrets, patterns)), 160u64)
-        if !hl.is_empty() {
-            block = "$block    $hl\n"
-        }
+
+        // Inline source context & causal chain (T4-confined).
         match (root, rep.site) {
-            (.Some(r), .Some(s)) => match snippet_for_site(r, s.file, s.line) {
-                .Some(sn) => {
-                    for li in 0u64..sn.lines.len() {
-                        let line_num = sn.start_line + li.to_u32()
-                        let mark = if line_num == sn.highlight_line { ">" } else { "|" }
-                        let safe_line = head_truncate(derived_text(sn.lines[li], secrets, patterns), 140u64)
-                        block = "$block    $mark $safe_line\n"
+            (.Some(r), .Some(s)) => {
+                let f_for_ctx = match site_file {
+                    .Some(sf) => sf
+                    .None => s.file.clone()
+                }
+                let ctx_lines = site_context_lines(r, mut cache, f_for_ctx, s.line, ci < 3u64)
+                for pair in ctx_lines {
+                    let safe = derived_text(pair.1, secrets, patterns)
+                    let clipped = head_truncate_chars(safe, 140u64)
+                    let mark = if pair.0 { ">" } else { "|" }
+                    block = "$block    $mark $clipped\n"
+                }
+                match causal_src_frame(r, mut cache, rep.frames.view_of(), rep.message, s.file) {
+                    .Some(src_pair) => {
+                        let frame = src_pair.0
+                        let frame_line = src_pair.1
+                        let caller = thrower_caller(r, mut cache, rep.frames.view_of(), rep.message, s.file, frame_line)
+                        match frame_line {
+                            .Some(fl) if !fl.is_empty() => {
+                                let safe_fl = head_truncate_chars(derived_text(fl, secrets, patterns), 120u64)
+                                block = "$block    src: ${derived_text(frame, secrets, patterns)} | $safe_fl\n"
+                            }
+                            _ => {
+                                block = "$block    src: ${derived_text(frame, secrets, patterns)}\n"
+                            }
+                        }
+                        match caller {
+                            .Some(cp) => {
+                                let cf = cp.0
+                                let cl_raw = match cp.1 { .Some(x) => x, .None => "" }
+                                let safe_cl = head_truncate_chars(derived_text(cl_raw, secrets, patterns), 120u64)
+                                block = "$block    from: ${derived_text(cf, secrets, patterns)} | $safe_cl\n"
+                                match else_guard(r, mut cache, cf) {
+                                    .Some(gh) => {
+                                        let safe_gc = head_truncate_chars(derived_text(gh.code, secrets, patterns), 120u64)
+                                        block = "$block    guard: ${derived_text(gh.loc, secrets, patterns)} | $safe_gc\n"
+                                        let gfile = match rsplit_once_byte(gh.loc, 58u8) {
+                                            .Some(gp) => gp.0
+                                            .None => gh.loc.clone()
+                                        }
+                                        match guard_callee_def(r, gfile, gh.code) {
+                                            .Some(dh) => {
+                                                let safe_dc = head_truncate_chars(derived_text(dh.code, secrets, patterns), 120u64)
+                                                block = "$block    def: ${derived_text(dh.loc, secrets, patterns)} | $safe_dc\n"
+                                            }
+                                            .None => {}
+                                        }
+                                    }
+                                    .None => {}
+                                }
+                            }
+                            .None => {}
+                        }
+                    }
+                    .None => {}
+                }
+            }
+            _ => {}
+        }
+
+        // Test frame + enclosing `with ...:` line when site is outside test file.
+        match (rep.test_id, rep.site) {
+            (.Some(tid), .Some(s)) => match test_frame(rep.message, tid.file, s.file) {
+                .Some(tf) => {
+                    let tf_code: Option<str> = match root {
+                        .Some(r) => test_frame_code(r, mut cache, tf)
+                        .None => .None
+                    }
+                    match tf_code {
+                        .Some(code) => {
+                            block = "$block    test: ${derived_text(tf, secrets, patterns)} | ${derived_text(code, secrets, patterns)}\n"
+                        }
+                        .None => {
+                            block = "$block    test: ${derived_text(tf, secrets, patterns)}\n"
+                        }
                     }
                 }
                 .None => {}
             }
             _ => {}
         }
-        if out.len() + block.len() > fill_bytes && shown_groups > 0u64 {
+
+        // Go subject function signature.
+        let is_go_test = match site_file {
+            .Some(sf) => sf.ends_with("_test.go")
+            .None => false
+        }
+        if is_go_test {
+            match (root, go_dir, rep.test_id) {
+                (.Some(r), .Some(d), .Some(tid)) => match go_subject(r, d, tid.name) {
+                    .Some(subj) => {
+                        block = "$block    subject: ${derived_text(subj.loc, secrets, patterns)} | ${derived_text(subj.code, secrets, patterns)}\n"
+                    }
+                    .None => {}
+                }
+                _ => {}
+            }
+        }
+
+        block = "$block    $headline_safe\n"
+        match crash_args(rep.message) {
+            .Some(args) => {
+                block = "$block    args: ${derived_text(args, secrets, patterns)}\n"
+            }
+            .None => {}
+        }
+        for det in details_for_text_with_limit(rep.message, headline_raw, detail_limit) {
+            block = "$block      ${derived_text(det, secrets, patterns)}\n"
+        }
+
+        // Top 3 causes: passing variants of the failing test.
+        if ci < 3u64 {
+            match rep.test_id {
+                .Some(tid) => match passing_variants(outcome.result.outcomes.view_of(), tid) {
+                    .Some(pv) => {
+                        let passing = pv.0
+                        let pass_n = pv.1
+                        let total_n = pv.2
+                        let shown_s = ""
+                        let take_n = if passing.len() < 3u64 { passing.len() } else { 3u64 }
+                        for pi in 0u64..take_n {
+                            if pi > 0u64 { shown_s = "$shown_s, " }
+                            let raw_v = if passing[pi].is_empty() { "(none)" } else { passing[pi] }
+                            let safe_v = head_truncate_chars(derived_text(raw_v, secrets, patterns), 100u64)
+                            shown_s = "$shown_s[$safe_v]"
+                        }
+                        let more_p = if passing.len() > 3u64 { " +${passing.len() - 3u64}" } else { "" }
+                        block = "$block    passes: $shown_s$more_p ($pass_n of $total_n variants pass)\n"
+                    }
+                    .None => {}
+                }
+                .None => {}
+            }
+        }
+
+        // Similar siblings collapsed into this cause cluster.
+        if members.len() > 1u64 {
+            let prefix = "    +${members.len() - 1u64} similar"
+            let labels: Vec<str> = []
+            for mi in 1u64..members.len() {
+                if labels.len() >= 2u64 { break }
+                let found_t: Option<fasttest_core.model.TestId> = .None
+                for occ in members[mi].occurrences {
+                    match occ.test_id {
+                        .Some(tt) => { found_t = .Some(tt.clone()); break }
+                        .None => {}
+                    }
+                }
+                let tid = match found_t {
+                    .Some(tt) => tt
+                    .None => continue
+                }
+                let raw_leaf = leaf_test_name(tid)
+                if raw_leaf.is_empty() { continue }
+                let leaf = head_truncate_chars(derived_text(raw_leaf, secrets, patterns), 50u64)
+                if leaf.is_empty() { continue }
+                let cand_tail = if labels.is_empty() {
+                    " [$leaf]"
+                } else {
+                    " [${labels[0u64]}, $leaf]"
+                }
+                if char_count(prefix) + char_count(cand_tail) <= 140u64 {
+                    labels.push(leaf)
+                } else if labels.is_empty() {
+                    let used = char_count(prefix) + 3u64
+                    if 140u64 > used + 2u64 {
+                        labels.push(head_truncate_chars(leaf, 140u64 - used))
+                    }
+                    break
+                } else {
+                    break
+                }
+            }
+            if labels.is_empty() {
+                block = "$block$prefix\n"
+            } else if labels.len() == 1u64 {
+                block = "$block$prefix [${labels[0u64]}]\n"
+            } else {
+                block = "$block$prefix [${labels[0u64]}, ${labels[1u64]}]\n"
+            }
+        }
+
+        // Strict hard cap: never exceed `body_cap`.
+        if ci > 0u64 && out.len() + block.len() > body_cap {
+            break
+        }
+        if out.len() + block.len() > body_cap {
+            let avail = if body_cap > out.len() { body_cap - out.len() } else { 0u64 }
+            if avail > 0u64 {
+                let clipped = truncate_utf8_bytes(block, avail)
+                out = "$out$clipped"
+                if !out.ends_with("\n") {
+                    out = "$out\n"
+                }
+            }
+            shown_cluster_indices[cluster_idx] = true
+            shown_groups += members.len()
             break
         }
         out = "$out$block"
-        shown_groups += 1u64
+        shown_cluster_indices[cluster_idx] = true
+        shown_groups += members.len()
     }
 
-    if shown_groups < outcome.groups.len() {
-        let omitted = outcome.groups.len() - shown_groups
-        let more = "  ... $omitted more group(s)\n"
-        if out.len() + more.len() <= body_cap {
-            out = "$out$more"
+    // One line per remaining cause (in rank order) while the budget lasts.
+    let remaining: Vec<u64> = []
+    for ci in 0u64..clusters.len() {
+        if !shown_cluster_indices[ci] {
+            remaining.push(ci)
+        }
+    }
+    let more_groups_reserve = 64u64
+    if !remaining.is_empty() && out.len() + 13u64 + more_groups_reserve <= body_cap {
+        out = "${out}more causes:\n"
+        let more_cap_a = if body_cap > more_groups_reserve { body_cap - more_groups_reserve } else { 0u64 }
+        let more_cap = if fill_bytes < more_cap_a { fill_bytes } else { more_cap_a }
+        for cluster_idx in remaining {
+            let members = clusters[cluster_idx].members
+            let rep = members[0u64].group.representative
+            let site_s = match rep.site {
+                .Some(s) => derived_text("${s.file}:${s.line}", secrets, patterns)
+                .None => ""
+            }
+            let tid_opt: Option<fasttest_core.model.TestId> = .None
+            for occ in members[0u64].occurrences {
+                match occ.test_id {
+                    .Some(tt) => { tid_opt = .Some(tt.clone()); break }
+                    .None => {}
+                }
+            }
+            if tid_opt.is_none() {
+                tid_opt = rep.test_id.clone()
+            }
+            let leaf_tag = match tid_opt {
+                .Some(tt) => {
+                    let rl = leaf_test_name(tt)
+                    if rl.is_empty() {
+                        ""
+                    } else {
+                        let lf = head_truncate_chars(derived_text(rl, secrets, patterns), 44u64)
+                        if lf.is_empty() { "" } else { " [$lf]" }
+                    }
+                }
+                .None => ""
+            }
+            let count = 0u32
+            for m in members {
+                count += m.group.count
+            }
+            let similar = if members.len() > 1u64 {
+                " (+${members.len() - 1u64} similar)"
+            } else {
+                ""
+            }
+            let prefix = "  x$count $site_s$leaf_tag "
+            let used_c = char_count(prefix) + char_count(similar)
+            let avail_hl = if 160u64 > used_c + 20u64 { 160u64 - used_c } else { 20u64 }
+            let hl = head_truncate_chars(derived_text(headline_for_text(rep.message), secrets, patterns), avail_hl)
+            let row = "$prefix$hl$similar\n"
+            if out.len() + row.len() > more_cap {
+                break
+            }
+            out = "$out$row"
+            shown_groups += members.len()
         }
     }
 
+    if total_groups > shown_groups {
+        let more_line = match surface {
+            .Cli => "  ... +${total_groups - shown_groups} more groups (run `fasttest failures`)\n"
+            .Mcp => "  ... +${total_groups - shown_groups} more groups (call `get_failures`)\n"
+        }
+        if out.len() + more_line.len() <= body_cap {
+            out = "$out$more_line"
+        }
+    }
+
+    for w in outcome.warnings {
+        let line = "warning: ${derived_text(w, secrets, patterns)}\n"
+        if out.len() + line.len() <= body_cap {
+            out = "$out$line"
+        }
+    }
+
+    match outcome.raw_limit {
+        .Some(lim) => {
+            let tr = if lim.truncated { "true" } else { "false" }
+            let ae = if lim.after_exit { "true" } else { "false" }
+            let line = "raw limit: ${lim.reason} cap=${lim.cap_bytes} overshoot=${lim.overshoot_bytes} truncated=$tr after_exit=$ae\n"
+            if out.len() + line.len() <= body_cap {
+                out = "$out$line"
+            }
+        }
+        .None => {}
+    }
+
     // Raw output backfill for failing runs (ADR-033).
-    if verdict == .Failed && out.len() + 64u64 < fill_bytes {
+    let code = outcome.status.exit_code()
+    if code != 0u8 && code != 7u8 && out.len() + 200u64 < fill_bytes {
         match outcome.run_dir {
             .Some(rd) => {
-                let raw_budget = fill_bytes - out.len() - 8u64
+                let raw_budget = if fill_bytes > out.len() + 120u64 { fill_bytes - out.len() - 120u64 } else { 0u64 }
                 let excerpt_lines = fasttest.service.excerpt.raw_excerpt(rd, out, raw_budget)
-                if !excerpt_lines.is_empty() {
-                    let raw_block = "raw:\n"
+                if !excerpt_lines.is_empty() && out.len() + 5u64 <= body_cap {
+                    out = "${out}raw:\n"
                     for el in excerpt_lines {
-                        let safe_el = derived_text(el, secrets, patterns)
-                        raw_block = "$raw_block    $safe_el\n"
-                    }
-                    if out.len() + raw_block.len() <= fill_bytes {
-                        out = "$out$raw_block"
+                        let row = "    ${derived_text(el, secrets, patterns)}\n"
+                        if out.len() + row.len() > body_cap { break }
+                        out = "$out$row"
                     }
                 }
             }
@@ -900,29 +1210,20 @@ pub fn render_run_text_for(
         }
     }
 
-    if !outcome.warnings.is_empty() {
-        let wline = "warnings:"
-        for w in outcome.warnings {
-            wline = "$wline ${derived_text(w, secrets, patterns)}"
-        }
-        wline = "$wline\n"
-        if out.len() + wline.len() <= body_cap {
-            out = "$out$wline"
-        }
-    }
-
-    if out.len() > body_cap {
-        out = head_truncate(out, body_cap)
-    }
-
     match next_opt {
         .Some(ns) => {
-            if out.ends_with("\n") {
-                "$out$ns"
-            } else {
-                "$out\n$ns"
+            if !out.is_empty() && !out.ends_with("\n") {
+                out = "$out\n"
             }
+            out = "$out$ns"
         }
-        .None => out
+        .None => {}
+    }
+
+    let trimmed = trim_end_ws(out)
+    if trimmed.len() > summary_max_bytes {
+        trim_end_ws(truncate_utf8_bytes(trimmed, summary_max_bytes))
+    } else {
+        trimmed
     }
 }

@@ -1057,3 +1057,20 @@ Status: accepted (2026-12-15)
   - Unstripped release binary drops from 14.16 MB (Rust) to 4.20 MB (Blood, 3.37x smaller).
   - Full `scripts/verify.sh` gate drops from ~182s (Rust) to <20s (Blood).
   - `trim-2/` remains untouched and read-only.
+
+---
+
+## ADR-040: Restore ADR-036 Text Rendering in Blood and Add Code-Quality Signals
+
+- **Status:** Accepted (2026-12-24)
+- **Context:** The Blood migration (ADR-039) preserved JSON envelopes, V1, exit codes, and `fp1` fingerprints, but left `packages/fasttest/src/service/render.blood` with a simplified text renderer. `render_read_text_for` dumped raw JSON for `failures`, `detail`, `status`, `plan`, `history`, `flaky`, `trust`, `cancel`, and `gc`/`reindex`/`doctor`. `render_run_text_for` omitted ADR-036 cause roll-up, diverse cause ordering, source-context chains (`src:`/`from:`/`guard:`/`def:`/`test:`/`subject:`/`args:`/`passes:`), and aligned `failures` text paging. In addition, agents diagnosing build, lint, and type-check failures lacked error-code badges, compiler `help:`/`note:` guidance, `regression` tags, passing-run lint warning counts, and build/lint-aware `next:` instructions.
+- **Decision:** Text-only changes; JSON envelopes, `schema_version = 2`, V1 (ADR-007), exit codes (ADR-008), `fp1` fingerprints (ADR-006), and CLI help goldens do not change.
+  1. **Module split (`packages/fasttest/src/service/render_text.blood`):** Pure text-analysis helpers (`CauseCluster`, `CodeHint`, `cause_key`, `mask_literals`, `is_thrown_error`, `select_diverse_order`, `failures_row_key`, `diagnostic_code_badge`, `details_for_text_with_limit`, `body_for_detail`, `fold_labels`, `render_read_text_structured`) live separately from `ExecFfi` source-inspection helpers (`FileCache`, `site_context_lines`, `causal_src_frame`, `thrower_caller`, `else_guard`, `guard_callee_def`, `test_frame_code`, `go_subject`). Every disk read is confined to `root` via `fasttest_core.distill.confine_path` (T4) and every emitted line passes through `derived_text` redaction.
+  2. **ADR-036 parity in `render.blood` and `read.blood`:** Restores cause roll-up, `more causes:` listing, `+N similar [leaf...]` folding, `args:`/`passes:`/`src:`/`from:`/`guard:`/`def:`/`test:`/`subject:` lines, smart ±1 `site_context_lines`, compact argv rendering (stripping injected JUnit flags), structured read-command text (`failures`, `detail`, `status`, `plan`, `history`, `flaky`, `trust`, `cancel`, `doctor`/`gc`/`reindex`), and `failures` text-row paging aligned via `failures_row_key`.
+  3. **Five additive code-quality signals in text output:**
+     - **Rule/error-code badges:** Build, Lint, and TypeError diagnostics display `[code]` (such as `[TS2322]`, `[clippy::unwrap_used]`, `[F401]`, `[E0308]`) when `error_type` is present and not already at the start of the headline.
+     - **Actionable `help:` and `note:` lines preserved:** `is_frame_noise` drops only Rust backtrace boilerplate (`note: run with \`RUST_BACKTRACE=`, `note: Some details are omitted`) rather than all `note:` lines.
+     - **`regression` tag:** Group headers in run text and `failures` text print `regression` alongside `flaky` when a previously-passing test breaks.
+     - **Lint warnings on passing runs:** Passing runs with `lint_warnings > 0` print `ok N passed, W warnings (Tms)` (or `ok, W warnings (Tms)`) instead of hiding warnings.
+     - **Origin-aware `next:` guidance:** Failing runs whose invocation or groups are Build/Lint emit `next: fix the compile/lint errors above, then \`fasttest run\`` (CLI) or `run_tests` (MCP) instead of suggesting `fasttest rerun (failed tests only)`.
+- **Tests:** `packages/fasttest/src/service/support_render_tests.blood` adds 6 regression tests covering rule-code badges + preserved `help:`/`note:` + build/lint `next:`, `regression` tag, passing-run `lint_warnings`, ADR-036 cause roll-up + `more causes:`, structured `failures`/`detail` text rendering, and `src:`/`from:`/`guard:`/`def:` causal chains.
