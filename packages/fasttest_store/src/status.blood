@@ -1,0 +1,71 @@
+namespace fasttest_store.status
+
+/// Rebuild a RunStatus from its persisted `(verdict, verified, exit_code, scope_kind)`
+/// triple strictly via `fasttest_core.derive.RunStatus.derive` (V1 invariant, ADR-007).
+/// Fabricated triples that `derive` cannot produce are rejected with StoreError.Invariant.
+pub fn rebuild_status(
+    verdict: fasttest_core.model.Verdict
+    verified: bool
+    exit_code: u8
+    scope_kind: fasttest_core.model.ScopeKind
+) -> fasttest_core.derive.RunStatus fails { fasttest_store.StoreError } {
+    let input = synthetic_input(verdict, verified, exit_code, scope_kind)
+    let rebuilt = fasttest_core.derive.RunStatus.derive(input)
+    if rebuilt.verdict() != verdict
+        || rebuilt.verified() != verified
+        || rebuilt.exit_code() != exit_code
+    {
+        let vs = fasttest_core.model.Verdict.as_str(verdict)
+        let rs = fasttest_core.model.Verdict.as_str(rebuilt.verdict())
+        let ss = fasttest_core.model.ScopeKind.as_str(scope_kind)
+        fail fasttest_store.StoreError.Invariant {
+            message: "stored triple ($vs, verified=$verified, exit=$exit_code, scope=$ss) is not producible by RunStatus.derive (got $rs, verified=${rebuilt.verified()}, exit=${rebuilt.exit_code()})"
+        }
+    }
+    rebuilt
+}
+
+fn synthetic_input(
+    verdict: fasttest_core.model.Verdict
+    verified: bool
+    exit_code: u8
+    scope_kind: fasttest_core.model.ScopeKind
+) -> fasttest_core.derive.DeriveInput {
+    let base = fasttest_core.derive.DeriveInput {
+        scope_kind
+        candidate_verdict: verdict
+        min_evidence: .Parsed
+        exit_agreement: .Agrees
+        invocation: .Test
+        tests_run: 1u32
+        error_diagnostics: 0u32
+        doctests_complete: true
+        plugin_loaded: false
+        allow_unverified: false
+        flaky_pass: false
+        allow_empty: false
+        scoped_pass: false
+    }
+    if verified {
+        return base
+    }
+    match verdict {
+        .Passed => match exit_code {
+            5u8 => fasttest_core.derive.DeriveInput { exit_agreement: .Unknown, ..base }
+            0u8 => {
+                if scope_kind == .Filtered {
+                    fasttest_core.derive.DeriveInput { scoped_pass: true, ..base }
+                } else {
+                    fasttest_core.derive.DeriveInput { allow_unverified: true, plugin_loaded: true, ..base }
+                }
+            }
+            _ => fasttest_core.derive.DeriveInput { plugin_loaded: true, ..base }
+        }
+        .PassedWithFlaky => match exit_code {
+            0u8 => fasttest_core.derive.DeriveInput { flaky_pass: true, ..base }
+            5u8 => fasttest_core.derive.DeriveInput { flaky_pass: true, exit_agreement: .Unknown, ..base }
+            _ => fasttest_core.derive.DeriveInput { flaky_pass: false, ..base }
+        }
+        _ => base
+    }
+}

@@ -1,0 +1,224 @@
+namespace fasttest_store.meta
+
+@derive(Copy, Eq, std.Json)
+pub struct Totals {
+    pub passed: i64 = 0i64
+    pub failed: i64 = 0i64
+    pub errored: i64 = 0i64
+    pub skipped: i64 = 0i64
+    pub flaky: i64 = 0i64
+    pub xfailed: i64 = 0i64
+    pub xpassed: i64 = 0i64
+    pub timeout: i64 = 0i64
+    pub not_run: i64 = 0i64
+    pub diagnostics_total: i64 = 0i64
+}
+
+@derive(Eq, std.Json)
+pub struct TestIdMeta {
+    pub ecosystem: str
+    pub file: str = ""
+    pub suite: Vec<str> = []
+    pub name: str = ""
+    pub params: str = ""
+}
+
+@derive(Eq, std.Json)
+pub struct ResultRecord {
+    pub r#test: TestIdMeta
+    pub attempt: i64 = 0i64
+    pub outcome: str
+    pub duration_ms: Option<i64> = .None
+}
+
+@derive(Eq, std.Json)
+pub struct ManifestEntry {
+    pub path: str
+    pub mode: i64
+    pub digest: str
+}
+
+@derive(Eq, std.Json)
+pub struct DeriveInputMeta {
+    pub scope_kind: str
+    pub candidate_verdict: str
+    pub min_evidence: str
+    pub exit_agreement: str
+    pub signal: i32 = 0i32
+    pub invocation: str
+    pub tests_run: u32
+    pub error_diagnostics: u32
+    pub doctests_complete: bool
+    pub plugin_loaded: bool
+    pub allow_unverified: bool
+    pub flaky_pass: bool
+    pub allow_empty: bool = false
+    pub scoped_pass: bool = false
+}
+
+pub fn DeriveInputMeta.from_core(d: fasttest_core.derive.DeriveInput) -> DeriveInputMeta {
+    let (ea, sig) = match d.exit_agreement {
+        .Agrees => ("agrees", 0i32)
+        .Unknown => ("unknown", 0i32)
+        .Contradicts(c) => match c {
+            .NonZeroExitWithoutParsedFailures => ("nonzero_without_failures", 0i32)
+            .ZeroExitWithParsedFailures => ("zero_with_failures", 0i32)
+            .KilledByUnsentSignal { signal } => ("killed_by_signal", signal)
+        }
+    }
+    DeriveInputMeta {
+        scope_kind: fasttest_core.model.ScopeKind.as_str(d.scope_kind)
+        candidate_verdict: fasttest_core.model.Verdict.as_str(d.candidate_verdict)
+        min_evidence: fasttest_core.model.Evidence.as_str(d.min_evidence)
+        exit_agreement: ea
+        signal: sig
+        invocation: fasttest_core.model.InvocationKind.as_str(d.invocation)
+        tests_run: d.tests_run
+        error_diagnostics: d.error_diagnostics
+        doctests_complete: d.doctests_complete
+        plugin_loaded: d.plugin_loaded
+        allow_unverified: d.allow_unverified
+        flaky_pass: d.flaky_pass
+        allow_empty: d.allow_empty
+        scoped_pass: d.scoped_pass
+    }
+}
+
+pub fn DeriveInputMeta.to_core(m: DeriveInputMeta) -> fasttest_core.derive.DeriveInput fails { fasttest_store.StoreError } {
+    let sk = fasttest_core.model.ScopeKind.parse(m.scope_kind) ?? (fail fasttest_store.StoreError.Invariant { message: "bad scope_kind: ${m.scope_kind}" })
+    let cv = fasttest_core.model.Verdict.parse(m.candidate_verdict) ?? (fail fasttest_store.StoreError.Invariant { message: "bad verdict: ${m.candidate_verdict}" })
+    let ev = fasttest_core.model.Evidence.parse(m.min_evidence) ?? (fail fasttest_store.StoreError.Invariant { message: "bad evidence: ${m.min_evidence}" })
+    let inv = fasttest_core.model.InvocationKind.parse(m.invocation) ?? (fail fasttest_store.StoreError.Invariant { message: "bad invocation: ${m.invocation}" })
+    let ea: fasttest_core.model.ExitAgreement = match m.exit_agreement {
+        "agrees" => .Agrees
+        "unknown" => .Unknown
+        "nonzero_without_failures" => .Contradicts(.NonZeroExitWithoutParsedFailures)
+        "zero_with_failures" => .Contradicts(.ZeroExitWithParsedFailures)
+        "killed_by_signal" => .Contradicts(.KilledByUnsentSignal { signal: m.signal })
+        _ => fail fasttest_store.StoreError.Invariant { message: "bad exit_agreement: ${m.exit_agreement}" }
+    }
+    fasttest_core.derive.DeriveInput {
+        scope_kind: sk
+        candidate_verdict: cv
+        min_evidence: ev
+        exit_agreement: ea
+        invocation: inv
+        tests_run: m.tests_run
+        error_diagnostics: m.error_diagnostics
+        doctests_complete: m.doctests_complete
+        plugin_loaded: m.plugin_loaded
+        allow_unverified: m.allow_unverified
+        flaky_pass: m.flaky_pass
+        allow_empty: m.allow_empty
+        scoped_pass: m.scoped_pass
+    }
+}
+
+@derive(Eq, std.Json)
+pub struct MetaGroup {
+    pub fp_strict: str
+    pub fp_stable: str
+    pub cluster: str
+    pub origin: str
+    pub kind: str
+    pub error_type: Option<str> = .None
+    pub message: str
+    pub file: Option<str> = .None
+    pub line: Option<i64> = .None
+    pub symbol: Option<str> = .None
+    pub count: i64
+    pub evidence_json: str
+    pub rank: i64
+    pub fp_inputs_json: str
+    pub snippet_json: Option<str> = .None
+    pub cluster_size: i64 = 1i64
+}
+
+@derive(Eq, std.Json)
+pub struct MetaOccurrence {
+    pub fp_strict: str
+    pub seq: i64
+    pub r#test: Option<TestIdMeta> = .None
+    pub raw_stream: Option<str> = .None
+    pub raw_start: Option<i64> = .None
+    pub raw_end: Option<i64> = .None
+    pub frames_json: Option<str> = .None
+}
+
+@derive(Eq, std.Json)
+pub struct RawLimit {
+    pub reason: str
+    pub cap_bytes: u64
+    pub overshoot_bytes: u64
+    pub truncated: bool
+    pub after_exit: bool
+}
+
+@derive(Eq, std.Json)
+pub struct RunMeta {
+    pub schema_version: u32
+    pub run_id: str
+    pub scope_key: str
+    pub parent_run_id: Option<str> = .None
+    pub kind: str
+    pub scope_kind: str
+    pub scope_json: str
+    pub framework: str
+    pub invocation: str
+    pub argv: Vec<str> = []
+    pub cwd: str
+    pub env_fp: str
+    pub tool_versions_json: Option<str> = .None
+    pub tree_hash: Option<str> = .None
+    pub git_head: Option<str> = .None
+    pub supervisor_pid: Option<i64> = .None
+    pub recovered_runs: Vec<str> = []
+    pub started_at: i64
+    pub ended_at: Option<i64> = .None
+    pub raw_bytes: Option<i64> = .None
+    pub raw_limit: Option<RawLimit> = .None
+    pub phase: str // "running" | "done" | "abandoned"
+    pub derive_input: Option<DeriveInputMeta> = .None
+    pub verdict: Option<str> = .None
+    pub verified: bool = false
+    pub exit_code: Option<i64> = .None
+    pub totals: Option<Totals> = .None
+    pub tests: Vec<ResultRecord> = []
+    pub groups: Vec<MetaGroup> = []
+    pub occurrences: Vec<MetaOccurrence> = []
+    pub manifests: Vec<ManifestEntry> = []
+}
+
+pub fn RunMeta.to_json(m: RunMeta) -> str {
+    std.json.encode(m)
+}
+
+pub fn RunMeta.from_json(text: str) -> RunMeta fails { fasttest_store.StoreError } {
+    try {
+        std.json.decode(text)?
+    } catch {
+        std.json.Bad { .. } => fail fasttest_store.StoreError.Json { message: "invalid meta.json" }
+    }
+}
+
+/// Cross-check a `done` meta: re-deriving from its stored `derive_input`
+/// MUST reproduce `(verdict, verified, exit_code)` exactly.
+pub fn RunMeta.check_done_triple(m: RunMeta) -> () fails { fasttest_store.StoreError } {
+    if m.phase != "done" {
+        return
+    }
+    let di_meta = m.derive_input ?? (fail fasttest_store.StoreError.Invariant { message: "done meta missing derive_input for ${m.run_id}" })
+    let vs = m.verdict ?? (fail fasttest_store.StoreError.Invariant { message: "done meta missing verdict for ${m.run_id}" })
+    let ec = m.exit_code ?? (fail fasttest_store.StoreError.Invariant { message: "done meta missing exit_code for ${m.run_id}" })
+    let di = DeriveInputMeta.to_core(di_meta)?
+    let derived = fasttest_core.derive.RunStatus.derive(di)
+    let want_v = fasttest_core.model.Verdict.parse(vs) ?? (fail fasttest_store.StoreError.Invariant { message: "bad verdict in meta: $vs" })
+    if derived.verdict() != want_v
+        || derived.verified() != m.verified
+        || derived.exit_code().to_i64() != ec
+    {
+        fail fasttest_store.StoreError.Invariant {
+            message: "meta for ${m.run_id} carries triple ($vs, ${m.verified}, $ec) but derive produces (${fasttest_core.model.Verdict.as_str(derived.verdict())}, ${derived.verified()}, ${derived.exit_code()})"
+        }
+    }
+}

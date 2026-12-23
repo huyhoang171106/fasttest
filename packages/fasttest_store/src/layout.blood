@@ -1,0 +1,384 @@
+namespace fasttest_store.layout
+
+@derive(Copy, Eq)
+pub enum StateDirSource {
+    Explicit
+    InRepoUser
+    DefaultXdg
+}
+
+pub struct ResolvedStateDir {
+    pub root: Option<str>
+    pub dir: str
+    pub anchor: str
+    pub in_repo: bool
+    pub source: StateDirSource
+}
+
+pub struct PreparedStateDir {
+    pub dir: str
+    pub in_repo: bool
+    pub state_in_repo_warning: bool
+}
+
+pub fn now_ms() -> i64 needs { fasttest_store.StoreFfi } {
+    fasttest_store.StoreFfi.ft_fs_now_ms()
+}
+
+pub fn pid_alive(pid: i64) -> bool needs { fasttest_store.StoreFfi } {
+    fasttest_store.StoreFfi.ft_fs_pid_alive(pid) != 0i64
+}
+
+pub fn current_pid() -> i64 needs { fasttest_store.StoreFfi } {
+    fasttest_store.StoreFfi.ft_fs_getpid()
+}
+
+pub fn current_euid() -> i64 needs { fasttest_store.StoreFfi } {
+    fasttest_store.StoreFfi.ft_fs_geteuid()
+}
+
+pub fn lstat_kind(path: str) -> i64 needs { fasttest_store.StoreFfi } {
+    let b = std.bytes.of_str(path)
+    fasttest_store.StoreFfi.ft_fs_lstat_kind(b.view_of())
+}
+
+pub fn stat_mode(path: str) -> i64 needs { fasttest_store.StoreFfi } {
+    let b = std.bytes.of_str(path)
+    fasttest_store.StoreFfi.ft_fs_stat_mode(b.view_of())
+}
+
+pub fn stat_uid(path: str) -> i64 needs { fasttest_store.StoreFfi } {
+    let b = std.bytes.of_str(path)
+    fasttest_store.StoreFfi.ft_fs_stat_uid(b.view_of())
+}
+
+pub fn stat_size(path: str) -> i64 needs { fasttest_store.StoreFfi } {
+    let b = std.bytes.of_str(path)
+    fasttest_store.StoreFfi.ft_fs_stat_size(b.view_of())
+}
+
+pub fn realpath(path: str) -> str needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let b = std.bytes.of_str(path)
+    let buf = fasttest_store.alloc_zero_vec(4096u64)
+    let n = fasttest_store.StoreFfi.ft_fs_realpath(b.view_of(), mut buf.items.slice_mut(0u64, 4096u64))
+    if n < 0i64 {
+        fail fasttest_store.StoreError.Io { code: -n, message: "realpath failed for $path" }
+    }
+    let out = fasttest_store.copy_prefix_bytes(buf, n.to_u64())
+    try { std.text.from_utf8(out)? } catch {
+        std.Malformed { .. } => fail fasttest_store.StoreError.Io { code: 22i64, message: "realpath non-utf8" }
+    }
+}
+
+pub fn sha256_hex(data: str) -> str needs { fasttest_store.StoreFfi } {
+    let b = std.bytes.of_str(data)
+    let buf = fasttest_store.alloc_zero_vec(64u64)
+    let _ = fasttest_store.StoreFfi.ft_fs_sha256_hex(b.view_of(), mut buf.items.slice_mut(0u64, 64u64))
+    try { std.text.from_utf8(buf)? } catch { std.Malformed { .. } => "" }
+}
+
+/// `sha256(realpath(root))[..16]` hex (ADR-010 workspace naming).
+pub fn workspace_dir_name(root: str) -> str needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let canon = realpath(root)?
+    let digest = sha256_hex(canon)
+    let out = std.bytes.Bytes.with_capacity(16u64)
+    loop (i: u64 = 0u64) {
+        if i >= 16u64 || i >= digest.len() { break }
+        out.push_byte(digest.byte(i))
+        continue(i + 1u64)
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+pub fn check_symlink(path: str) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let kind = lstat_kind(path)
+    if kind == fasttest_store.KIND_SYMLINK {
+        fail fasttest_store.StoreError.SymlinkRefused { path: path.clone() }
+    }
+}
+
+pub fn check_owner(path: str) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let kind = lstat_kind(path)
+    if kind <= 0i64 {
+        return
+    }
+    let uid = stat_uid(path)
+    let euid = current_euid()
+    if uid >= 0i64 && euid >= 0i64 && uid != euid {
+        fail fasttest_store.StoreError.NotOwned { path: path.clone(), uid, euid }
+    }
+}
+
+pub fn path_join(base: str, name: str) -> str {
+    if base.is_empty() {
+        return name.clone()
+    }
+    if base.ends_with("/") {
+        "$base$name"
+    } else {
+        "$base/$name"
+    }
+}
+
+pub fn path_parent(path: str) -> str {
+    try {
+        std.path.parent(path)?
+    } catch {
+        NotFound { .. } => "/"
+    }
+}
+
+/// Refuse if any existing component of `path` strictly below `anchor`
+/// (anchor exclusive, path inclusive) is a symlink (T12).
+pub fn check_no_symlink_components(anchor: str, path: str) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let clean_anchor: str = if anchor.ends_with("/") && anchor.len() > 1u64 {
+        let s: view str = anchor[0u64..anchor.len() - 1u64]
+        s.to_owned()
+    } else {
+        anchor.clone()
+    }
+    if !path.starts_with(clean_anchor) {
+        check_symlink(path)?
+        return
+    }
+    let start = if clean_anchor == "/" {
+        1u64
+    } else if path.len() > clean_anchor.len() && path.byte(clean_anchor.len()) == 47u8 {
+        clean_anchor.len() + 1u64
+    } else if path.len() == clean_anchor.len() {
+        check_symlink(path)?
+        return
+    } else {
+        check_symlink(path)?
+        return
+    }
+    let tail_v: view str = path[start..path.len()]
+    let tail: str = tail_v.to_owned()
+    let parts = tail.split("/")
+    loop (i: u64 = 0u64, cur: str = clean_anchor.clone()) {
+        if i >= parts.len() { break }
+        let part: str = parts[i].clone()
+        if part.is_empty() || part == "." {
+            continue(i + 1u64, cur)
+        }
+        let next = path_join(cur, part)
+        check_symlink(next)?
+        continue(i + 1u64, next)
+    }
+}
+
+/// Create `path` as a 0700 directory (tighten existing dirs, refuse symlinks).
+pub fn secure_dir(path: str) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    check_symlink(path)?
+    let kind = lstat_kind(path)
+    if kind == fasttest_store.KIND_DIR {
+        let b = std.bytes.of_str(path)
+        let rc = fasttest_store.StoreFfi.ft_fs_chmod(b.view_of(), 448i64) // 0700
+        if rc < 0i64 {
+            fail fasttest_store.StoreError.Io { code: -rc, message: "chmod 0700 failed for $path" }
+        }
+        return
+    }
+    if kind > 0i64 {
+        fail fasttest_store.StoreError.InvalidStateDir { path: path.clone(), reason: "exists and is not a directory" }
+    }
+    let b = std.bytes.of_str(path)
+    let rc = fasttest_store.StoreFfi.ft_fs_mkdir_0700(b.view_of())
+    if rc == 0i64 {
+        return
+    }
+    // EEXIST (17): accept if another process created a real dir.
+    if rc == -17i64 && lstat_kind(path) == fasttest_store.KIND_DIR {
+        let _ = fasttest_store.StoreFfi.ft_fs_chmod(b.view_of(), 448i64)
+        return
+    }
+    fail fasttest_store.StoreError.Io { code: -rc, message: "mkdir 0700 failed for $path" }
+}
+
+pub fn create_dir_all_0700(path: str) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    if path.is_empty() || path == "/" {
+        return
+    }
+    let kind = lstat_kind(path)
+    if kind == fasttest_store.KIND_SYMLINK {
+        fail fasttest_store.StoreError.SymlinkRefused { path: path.clone() }
+    }
+    if kind == fasttest_store.KIND_DIR {
+        return
+    }
+    let is_abs = path.starts_with("/")
+    let parts = path.split("/")
+    let init = if is_abs { "/" } else { "" }
+    loop (i: u64 = 0u64, cur: str = init) {
+        if i >= parts.len() { break }
+        let part: str = parts[i].clone()
+        if part.is_empty() || part == "." {
+            continue(i + 1u64, cur)
+        }
+        let next = path_join(cur, part)
+        let nk = lstat_kind(next)
+        if nk == fasttest_store.KIND_SYMLINK {
+            fail fasttest_store.StoreError.SymlinkRefused { path: next.clone() }
+        }
+        if nk != fasttest_store.KIND_DIR {
+            secure_dir(next)?
+        }
+        continue(i + 1u64, next)
+    }
+}
+
+pub fn create_empty_file_0600(path: str) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    check_symlink(path)?
+    let kind = lstat_kind(path)
+    if kind == fasttest_store.KIND_FILE {
+        return
+    }
+    if kind > 0i64 {
+        fail fasttest_store.StoreError.InvalidStateDir { path: path.clone(), reason: "exists and is not a regular file" }
+    }
+    let pb = std.bytes.of_str(path)
+    let empty: Vec<u8> = []
+    let rc = fasttest_store.StoreFfi.ft_fs_write_0600_new(pb.view_of(), empty.view_of())
+    if rc == 0i64 || (rc == -17i64 && lstat_kind(path) == fasttest_store.KIND_FILE) {
+        return
+    }
+    fail fasttest_store.StoreError.Io { code: -rc, message: "create 0600 file failed for $path" }
+}
+
+pub fn write_file_0600_atomic(path: str, data: str) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    check_symlink(path)?
+    let pb = std.bytes.of_str(path)
+    let db = std.bytes.of_str(data)
+    let rc = fasttest_store.StoreFfi.ft_fs_write_0600_atomic(pb.view_of(), db.view_of())
+    if rc < 0i64 {
+        if rc == -40i64 { // ELOOP
+            fail fasttest_store.StoreError.SymlinkRefused { path: path.clone() }
+        }
+        fail fasttest_store.StoreError.Io { code: -rc, message: "atomic write 0600 failed for $path" }
+    }
+}
+
+pub fn tighten_file_0600(path: str) -> () needs { fasttest_store.StoreFfi } {
+    if lstat_kind(path) == fasttest_store.KIND_FILE {
+        let pb = std.bytes.of_str(path)
+        let _ = fasttest_store.StoreFfi.ft_fs_chmod(pb.view_of(), 384i64) // 0600
+    }
+}
+
+pub fn read_file_text(path: str) -> Option<str> needs { fasttest_store.StoreFfi } {
+    let sz = stat_size(path)
+    if sz < 0i64 {
+        return .None
+    }
+    if sz == 0i64 {
+        return .Some("")
+    }
+    let len = sz.to_u64()
+    let buf = fasttest_store.alloc_zero_vec(len)
+    let pb = std.bytes.of_str(path)
+    let n = fasttest_store.StoreFfi.ft_fs_read_file(pb.view_of(), mut buf.items.slice_mut(0u64, len))
+    if n < 0i64 {
+        return .None
+    }
+    let take = if n.to_u64() < len { n.to_u64() } else { len }
+    let out = fasttest_store.copy_prefix_bytes(buf, take)
+    try { Option.Some(std.text.from_utf8(out)?) } catch { std.Malformed { .. } => .None }
+}
+
+pub fn list_dir_names(path: str) -> Vec<str> needs { fasttest_store.StoreFfi } {
+    let pb = std.bytes.of_str(path)
+    let probe: Vec<u8> = []
+    let needed = fasttest_store.StoreFfi.ft_fs_list_dir_names(pb.view_of(), mut probe.items.slice_mut(0u64, 0u64))
+    if needed <= 0i64 {
+        return []
+    }
+    let len = needed.to_u64()
+    let buf = fasttest_store.alloc_zero_vec(len)
+    let _ = fasttest_store.StoreFfi.ft_fs_list_dir_names(pb.view_of(), mut buf.items.slice_mut(0u64, len))
+    let text = try { std.text.from_utf8(buf)? } catch { std.Malformed { .. } => "" }
+    if text.is_empty() {
+        return []
+    }
+    text.split("\n")
+}
+
+pub fn rename_path(old_p: str, new_p: str) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let ob = std.bytes.of_str(old_p)
+    let nb = std.bytes.of_str(new_p)
+    let rc = fasttest_store.StoreFfi.ft_fs_rename(ob.view_of(), nb.view_of())
+    if rc < 0i64 {
+        fail fasttest_store.StoreError.Io { code: -rc, message: "rename failed: $old_p -> $new_p" }
+    }
+}
+
+pub fn rm_rf(path: str) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let pb = std.bytes.of_str(path)
+    let rc = fasttest_store.StoreFfi.ft_fs_rm_rf(pb.view_of())
+    if rc < 0i64 {
+        fail fasttest_store.StoreError.Io { code: -rc, message: "rm_rf failed for $path" }
+    }
+}
+
+pub fn create_symlink(target: str, linkpath: str) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let tb = std.bytes.of_str(target)
+    let lb = std.bytes.of_str(linkpath)
+    let rc = fasttest_store.StoreFfi.ft_fs_symlink(tb.view_of(), lb.view_of())
+    if rc < 0i64 {
+        fail fasttest_store.StoreError.Io { code: -rc, message: "symlink failed: $linkpath -> $target" }
+    }
+}
+
+pub fn ensure_layout(resolved: ResolvedStateDir) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    check_no_symlink_components(resolved.anchor, resolved.dir)?
+    create_dir_all_0700(resolved.dir)?
+    secure_dir(resolved.dir)?
+    check_owner(resolved.dir)?
+    secure_dir(path_join(resolved.dir, "runs"))?
+    secure_dir(path_join(resolved.dir, ".trash"))?
+    create_empty_file_0600(path_join(resolved.dir, "gc.lock"))?
+    match resolved.root {
+        .Some(root) => {
+            let escaped = json_escape(root)
+            write_file_0600_atomic(
+                path_join(resolved.dir, "workspace.json")
+                "{\"root_path\":\"$escaped\",\"git_common_dir\":null}\n"
+            )?
+        }
+        .None => {}
+    }
+    if resolved.in_repo {
+        let gi = path_join(resolved.dir, ".gitignore")
+        let cur = read_file_text(gi)
+        if cur != .Some("*\n") {
+            write_file_0600_atomic(gi, "*\n")?
+        }
+    }
+}
+
+pub fn json_escape(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    loop (i: u64 = 0u64) {
+        if i >= s.len() { break }
+        let b = s.byte(i)
+        if b == 34u8 { // '"'
+            out.push_byte(92u8)
+            out.push_byte(34u8)
+        } else if b == 92u8 { // '\\'
+            out.push_byte(92u8)
+            out.push_byte(92u8)
+        } else if b == 10u8 { // '\n'
+            out.push_byte(92u8)
+            out.push_byte(110u8)
+        } else if b == 13u8 { // '\r'
+            out.push_byte(92u8)
+            out.push_byte(114u8)
+        } else if b == 9u8 { // '\t'
+            out.push_byte(92u8)
+            out.push_byte(116u8)
+        } else {
+            out.push_byte(b)
+        }
+        continue(i + 1u64)
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
