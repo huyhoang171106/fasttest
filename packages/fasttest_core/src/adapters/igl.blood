@@ -1,0 +1,301 @@
+namespace fasttest_core.adapters
+
+// igl parser: `--message-format=json` incl. `test-suite-finished` events.
+
+priv fn igl_starts_with(s: str, prefix: str) -> bool {
+    if s.len() < prefix.len() { return false }
+    sub_str(s, 0u64, prefix.len()) == prefix
+}
+
+priv fn igl_ends_with(s: str, suffix: str) -> bool {
+    if s.len() < suffix.len() { return false }
+    sub_str(s, s.len() - suffix.len(), s.len()) == suffix
+}
+
+priv fn igl_contains(haystack: str, needle: str) -> bool {
+    if needle.len() == 0u64 { return true }
+    if haystack.len() < needle.len() { return false }
+    let n = needle.len()
+    let limit = haystack.len() - n
+    let i: u64 = 0u64
+    while i <= limit {
+        if sub_str(haystack, i, i + n) == needle { return true }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn igl_find_str(haystack: str, needle: str) -> Option<u64> {
+    if needle.len() == 0u64 { return .Some(0u64) }
+    if haystack.len() < needle.len() { return .None }
+    let n = needle.len()
+    let limit = haystack.len() - n
+    let i: u64 = 0u64
+    while i <= limit {
+        if sub_str(haystack, i, i + n) == needle { return .Some(i) }
+        i = i + 1u64
+    }
+    .None
+}
+
+priv fn igl_trim(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let start: u64 = 0u64
+    let end = bytes.len()
+    while start < end && (bytes[start] == 32u8 || bytes[start] == 9u8 || bytes[start] == 10u8 || bytes[start] == 13u8) {
+        start = start + 1u64
+    }
+    while end > start && (bytes[end - 1u64] == 32u8 || bytes[end - 1u64] == 9u8 || bytes[end - 1u64] == 10u8 || bytes[end - 1u64] == 13u8) {
+        end = end - 1u64
+    }
+    sub_str(s, start, end)
+}
+
+priv fn igl_trim_start(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let start: u64 = 0u64
+    while start < bytes.len() && (bytes[start] == 32u8 || bytes[start] == 9u8 || bytes[start] == 10u8 || bytes[start] == 13u8) {
+        start = start + 1u64
+    }
+    sub_str(s, start, bytes.len())
+}
+
+priv fn crate_from_suite_label(label: str) -> str {
+    if igl_find_str(label, " (") is .Some(idx) {
+        igl_trim(sub_str(label, 0u64, idx))
+    } else {
+        igl_trim(label)
+    }
+}
+
+priv fn is_doctest_suite(label: str) -> bool {
+    igl_contains(label, "(doc-tests)")
+}
+
+pub fn parse_igl(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
+    let out_lines = split_lines_lossy(stdout)
+    let err_lines = split_lines_lossy(stderr)
+
+    let warnings: Vec<str> = []
+    let incomplete = stdout.len() > MAX_STREAM_BYTES || stderr.len() > MAX_STREAM_BYTES
+    let diagnostics: Vec<fasttest_core.model.Diagnostic> = []
+    let lint_warnings: u32 = 0u32
+    let outcomes: Vec<TestOutcomeRecord> = []
+    let ignored_diff: u32 = 0u32
+    let doc_suite_seen = false
+    let suites_seen: u64 = 0u64
+    let text_lines: Vec<RawLine> = []
+    let saw_json = false
+    let flaky: u32 = 0u32
+
+    for rl in out_lines {
+        let trimmed = igl_trim_start(rl.text)
+        if !igl_starts_with(trimmed, "{") {
+            text_lines.push(rl.clone())
+            continue
+        }
+        if !json_object_is_valid(trimmed) {
+            if igl_contains(trimmed, "\"reason\"") {
+                incomplete = true
+                push_warning(mut warnings, "parse_error")
+            } else {
+                text_lines.push(rl.clone())
+            }
+            continue
+        }
+        let .Some(reason) = json_string_field(trimmed, "reason") else {
+            text_lines.push(rl.clone())
+            continue
+        }
+        saw_json = true
+        if reason == "compiler-message" {
+            if json_raw_field(trimmed, "message") is .Some(msg_raw) {
+                if ctx.invocation == .Lint && is_clippy_warning_json(msg_raw) {
+                    lint_warnings = lint_warnings + 1u32
+                } else if compiler_diag_json(msg_raw, ctx.invocation) is .Some(d) {
+                    diagnostics.push(d.clone())
+                }
+            }
+        } else if reason == "test-suite-finished" {
+            suites_seen = suites_seen + 1u64
+            let label = if json_string_field(trimmed, "suite") is .Some(s) { s } else { "" }
+            let krate = crate_from_suite_label(label)
+            if is_doctest_suite(label) {
+                doc_suite_seen = true
+            }
+            let tests_raw = if json_raw_field(trimmed, "tests") is .Some(tr) {
+                json_array_elements(tr)
+            } else {
+                []
+            }
+            let passed_opt = json_u64_field(trimmed, "passed")
+            let failed_opt = json_u64_field(trimmed, "failed")
+            let ignored_opt = json_u64_field(trimmed, "ignored")
+            let declared_p: u64 = if passed_opt is .Some(v) { v } else { 0u64 }
+            let declared_f: u64 = if failed_opt is .Some(v) { v } else { 0u64 }
+            let declared_i: u64 = if ignored_opt is .Some(v) { v } else { 0u64 }
+            let declared = declared_p + declared_f + declared_i
+            if passed_opt is .Some(_) && declared != tests_raw.len() {
+                let listed_pf: u64 = 0u64
+                let listed_ignored: u64 = 0u64
+                for t in tests_raw {
+                    let st = if json_string_field(t, "status") is .Some(s) { s } else { "" }
+                    if st == "ignored" || st == "skipped" {
+                        listed_ignored = listed_ignored + 1u64
+                    } else {
+                        listed_pf = listed_pf + 1u64
+                    }
+                }
+                if declared_p + declared_f != listed_pf {
+                    incomplete = true
+                }
+                if declared_i > listed_ignored {
+                    ignored_diff = ignored_diff + (declared_i - listed_ignored).to_u32()
+                }
+            }
+            for t in tests_raw {
+                let name = if json_string_field(t, "name") is .Some(s) { s } else { "" }
+                let status = if json_string_field(t, "status") is .Some(s) { s } else { "" }
+                let outcome: fasttest_core.model.Outcome = if status == "passed" {
+                    .Passed
+                } else if status == "failed" {
+                    .Failed
+                } else if status == "ignored" || status == "skipped" {
+                    .Skipped
+                } else {
+                    .Errored
+                }
+                let suite: Vec<str> = if krate.len() > 0u64 { [krate.clone()] } else { [] }
+                let test_id = fasttest_core.model.TestId {
+                    ecosystem: .Rust
+                    file: ""
+                    suite
+                    name: name.clone()
+                    params: ""
+                }
+                outcomes.push(TestOutcomeRecord {
+                    test_id: test_id.clone()
+                    outcome
+                    duration_ms: .None
+                })
+                if outcome == .Failed || outcome == .Errored {
+                    let output = if json_string_field(t, "output") is .Some(s) { s } else { "" }
+                    let pd = panic_diagnostic(output, name, ctx.root)
+                    diagnostics.push(fasttest_core.model.Diagnostic {
+                        origin: .Test
+                        kind: .TestFailure
+                        test_id: .Some(test_id)
+                        error_type: .None
+                        message: pd.message
+                        site: pd.site
+                        frames: pd.frames
+                        raw_span: .None
+                        evidence: structured_evidence()
+                    })
+                }
+            }
+        }
+    }
+
+    let source_evidence: fasttest_core.model.Evidence = .Structured
+    if suites_seen == 0u64 && ctx.invocation == .Test {
+        let junit_bytes: Option<Vec<u8>> = .None
+        for a in ctx.artifacts {
+            if igl_ends_with(a.name, ".xml") {
+                junit_bytes = .Some(a.bytes.clone())
+                break
+            }
+        }
+        if junit_bytes is .Some(xml_bytes) {
+            let res = parse_junit(xml_bytes.view_of(), JunitCtx.new(.Rust))
+            outcomes = res.records
+            for d in res.diagnostics { diagnostics.push(d.clone()) }
+            flaky = flaky + res.flaky
+            if res.incomplete {
+                incomplete = true
+                push_warning(mut warnings, "parse_error")
+            }
+        } else {
+            source_evidence = .Parsed
+            let stderr_running = stderr_running_basenames(err_lines)
+            let empty_map: std.Map<str, str> = std.Map.new()
+            let lib = parse_libtest_text(text_lines, stderr_running, empty_map, ctx.root)
+            if lib.incomplete { incomplete = true }
+            outcomes = lib.outcomes
+            for d in lib.diagnostics { diagnostics.push(d.clone()) }
+            if lib.doctest_sections > 0u64 {
+                doc_suite_seen = true
+            }
+        }
+    }
+
+    if diagnostics.len() == 0u64 && ctx.invocation != .Test && !saw_json {
+        let err_buf = std.bytes.Bytes.new()
+        let ei: u64 = 0u64
+        while ei < err_lines.len() {
+            if ei > 0u64 { err_buf.push_byte(10u8) }
+            err_buf.push_str(err_lines[ei].text)
+            ei = ei + 1u64
+        }
+        let err_text = try { err_buf.to_str()? } catch { std.Malformed { .. } => "" }
+        for d in parse_human_rustc_errors(err_text, ctx.root) {
+            diagnostics.push(d.clone())
+        }
+    }
+
+    let doctests_complete = true
+    if ctx.invocation == .Test {
+        let doc_outcomes = false
+        for o in outcomes {
+            if is_doctest_name(o.test_id.name) {
+                doc_outcomes = true
+                break
+            }
+        }
+        doctests_complete = if ctx.doctest_capable is .Some(true) {
+            doc_suite_seen || doc_outcomes
+        } else {
+            true
+        }
+        if !doctests_complete {
+            push_warning(mut warnings, "doctests_not_run")
+        }
+    }
+
+    let totals = totals_from_outcomes(outcomes)
+    totals.flaky = flaky
+    totals.skipped = totals.skipped + ignored_diff
+    let err_diags: u32 = 0u32
+    for d in diagnostics {
+        if d.origin is .Build | .Lint | .Collection {
+            err_diags = err_diags + 1u32
+        }
+    }
+    let facts = ParsedFacts {
+        failures: totals.failures()
+        error_diagnostics: err_diags
+        tests_run: totals.executed()
+        incomplete
+        flaky: totals.flaky
+    }
+    let assessed = ExitPolicy.Igl.assess(ctx.exit, ctx.invocation, facts)
+    let fallback: fasttest_core.model.Evidence = if source_evidence == .Structured && suites_seen > 0u64 {
+        .Structured
+    } else {
+        source_evidence
+    }
+    let min_ev = min_evidence_of(diagnostics, fallback)
+
+    ParseResult {
+        diagnostics
+        outcomes
+        totals
+        candidate_verdict: assessed.0
+        exit_agreement: assessed.1
+        min_evidence: min_ev
+        doctests_complete
+        incomplete
+        warnings
+        lint_warnings
+    }
+}

@@ -1,0 +1,601 @@
+namespace fasttest_core.adapters
+
+// Generic/wrap parser (VAL-ADAPT1-007): arbitrary commands get
+// ANSI-stripped `file:line` heuristics at `evidence: heuristic`.
+
+priv const GENERIC_MAX_CONTEXT: u64 = 3u64
+
+pub fn heuristic_evidence() -> fasttest_core.model.FieldEvidence {
+    fasttest_core.model.FieldEvidence.all(.Heuristic)
+}
+
+/// Strip ANSI CSI sequences and carriage returns (T5-lite for wrap text).
+pub fn strip_ansi(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.with_capacity(bytes.len())
+    let i: u64 = 0u64
+    let n = bytes.len()
+    while i < n {
+        if bytes[i] == 27u8 && i + 1u64 < n && bytes[i + 1u64] == 91u8 {
+            i = i + 2u64
+            while i < n && !(bytes[i] >= 64u8 && bytes[i] <= 126u8) {
+                i = i + 1u64
+            }
+            if i < n {
+                i = i + 1u64
+            }
+            continue
+        }
+        if bytes[i] == 13u8 {
+            i = i + 1u64
+            continue
+        }
+        let b = bytes[i]
+        let ch_len: u64 = if b < 128u8 {
+            1u64
+        } else if (b >> 5u8) == 6u8 {
+            2u64
+        } else if (b >> 4u8) == 14u8 {
+            3u64
+        } else {
+            4u64
+        }
+        let end = i + ch_len
+        if end > n { end = n }
+        let j = i
+        while j < end {
+            out.push_byte(bytes[j])
+            j = j + 1u64
+        }
+        i = end
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+priv fn gen_is_digit(b: u8) -> bool {
+    b >= 48u8 && b <= 57u8
+}
+
+priv fn gen_is_alpha(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
+}
+
+priv fn gen_is_alnum(b: u8) -> bool {
+    gen_is_alpha(b) || gen_is_digit(b)
+}
+
+priv fn gen_is_ws(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 || b == 12u8 || b == 11u8
+}
+
+priv fn gen_contains_byte(s: str, b: u8) -> bool {
+    let bytes = std.bytes.of_str(s)
+    let i: u64 = 0u64
+    while i < bytes.len() {
+        if bytes[i] == b { return true }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn gen_contains_str(haystack: str, needle: str) -> bool {
+    if needle.len() == 0u64 { return true }
+    if haystack.len() < needle.len() { return false }
+    let n = needle.len()
+    let limit = haystack.len() - n
+    let i: u64 = 0u64
+    while i <= limit {
+        if sub_str(haystack, i, i + n) == needle {
+            return true
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn gen_starts_with(s: str, prefix: str) -> bool {
+    if s.len() < prefix.len() { return false }
+    sub_str(s, 0u64, prefix.len()) == prefix
+}
+
+priv fn gen_trim(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let start: u64 = 0u64
+    let end = bytes.len()
+    while start < end && gen_is_ws(bytes[start]) {
+        start = start + 1u64
+    }
+    while end > start && gen_is_ws(bytes[end - 1u64]) {
+        end = end - 1u64
+    }
+    sub_str(s, start, end)
+}
+
+priv fn gen_trim_end(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let end = bytes.len()
+    while end > 0u64 && gen_is_ws(bytes[end - 1u64]) {
+        end = end - 1u64
+    }
+    sub_str(s, 0u64, end)
+}
+
+priv fn gen_trim_start(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let start: u64 = 0u64
+    while start < bytes.len() && gen_is_ws(bytes[start]) {
+        start = start + 1u64
+    }
+    sub_str(s, start, bytes.len())
+}
+
+priv fn gen_trim_file(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let start: u64 = 0u64
+    let end = bytes.len()
+    while start < end && (bytes[start] == 58u8 || bytes[start] == 44u8) {
+        start = start + 1u64
+    }
+    while end > start && (bytes[end - 1u64] == 58u8 || bytes[end - 1u64] == 44u8) {
+        end = end - 1u64
+    }
+    sub_str(s, start, end)
+}
+
+priv fn gen_parse_u32(s: str) -> Option<u32> {
+    let bytes = std.bytes.of_str(s)
+    if bytes.len() == 0u64 { return .None }
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < bytes.len() {
+        let b = bytes[i]
+        if !gen_is_digit(b) { return .None }
+        acc = acc * 10u64 + (b - 48u8).to_u64()
+        if acc > 4294967295u64 { return .None }
+        i = i + 1u64
+    }
+    .Some(acc.to_u32())
+}
+
+priv fn gen_to_lower(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.with_capacity(bytes.len())
+    let i: u64 = 0u64
+    while i < bytes.len() {
+        let b = bytes[i]
+        if b >= 65u8 && b <= 90u8 {
+            out.push_byte(b + 32u8)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+priv fn gen_rfind_byte(s: str, b: u8) -> Option<u64> {
+    let bytes = std.bytes.of_str(s)
+    let i = bytes.len()
+    while i > 0u64 {
+        i = i - 1u64
+        if bytes[i] == b { return .Some(i) }
+    }
+    .None
+}
+
+priv fn gen_last_cr_segment(raw: str) -> str {
+    let bytes = std.bytes.of_str(raw)
+    let end = bytes.len()
+    while end > 0u64 {
+        let start = end
+        while start > 0u64 && bytes[start - 1u64] != 13u8 {
+            start = start - 1u64
+        }
+        let seg = sub_str(raw, start, end)
+        if gen_trim(seg).len() > 0u64 {
+            return seg
+        }
+        if start == 0u64 {
+            break
+        }
+        end = start - 1u64
+    }
+    ""
+}
+
+pub fn find_location(line: str) -> Option<fasttest_core.model.Site> {
+    let bytes = std.bytes.of_str(line)
+    let n = bytes.len()
+    let i: u64 = 0u64
+    while i < n {
+        if bytes[i] == 58u8 {
+            let j = i + 1u64
+            while j < n && gen_is_digit(bytes[j]) {
+                j = j + 1u64
+            }
+            if j > i + 1u64 {
+                if gen_parse_u32(sub_str(line, i + 1u64, j)) is .Some(line_no) {
+                    if line_no > 0u32 {
+                        let col: Option<u32> = .None
+                        if j < n && bytes[j] == 58u8 {
+                            let d = j + 1u64
+                            while d < n && gen_is_digit(bytes[d]) {
+                                d = d + 1u64
+                            }
+                            if d > j + 1u64 {
+                                col = gen_parse_u32(sub_str(line, j + 1u64, d))
+                            }
+                        }
+                        let start = i
+                        while start > 0u64 {
+                            let c = bytes[start - 1u64]
+                            if c == 32u8 || c == 9u8 || c == 34u8 || c == 39u8 || c == 40u8 {
+                                break
+                            }
+                            start = start - 1u64
+                        }
+                        let file = sub_str(line, start, i)
+                        if gen_contains_byte(file, 46u8) || gen_contains_byte(file, 47u8) {
+                            return .Some(fasttest_core.model.Site {
+                                file: gen_trim_file(file)
+                                line: line_no
+                                col
+                                symbol: .None
+                            })
+                        }
+                    }
+                }
+            }
+        }
+        i = i + 1u64
+    }
+    .None
+}
+
+priv fn source_site(move site: fasttest_core.model.Site) -> Option<fasttest_core.model.Site> {
+    let f = site.file.clone()
+    let fbytes = std.bytes.of_str(f)
+    let drive = fbytes.len() > 2u64 && fbytes[1u64] == 58u8 && gen_is_alpha(fbytes[0u64])
+    if !drive {
+        if gen_rfind_byte(f, 58u8) is .Some(ci) {
+            f = sub_str(f, ci + 1u64, f.len())
+        }
+    }
+    let name = f.clone()
+    let last_sep: Option<u64> = .None
+    let i: u64 = 0u64
+    let nb = std.bytes.of_str(f)
+    while i < nb.len() {
+        if nb[i] == 47u8 || nb[i] == 92u8 {
+            last_sep = .Some(i)
+        }
+        i = i + 1u64
+    }
+    if last_sep is .Some(si) {
+        name = sub_str(f, si + 1u64, f.len())
+    }
+    let ext_ok = false
+    if gen_rfind_byte(name, 46u8) is .Some(di) {
+        let stem = sub_str(name, 0u64, di)
+        let ext = sub_str(name, di + 1u64, name.len())
+        let eb = std.bytes.of_str(ext)
+        if stem.len() > 0u64 && eb.len() >= 1u64 && eb.len() <= 6u64 && gen_is_alpha(eb[0u64]) {
+            let all_an = true
+            let j: u64 = 0u64
+            while j < eb.len() {
+                if !gen_is_alnum(eb[j]) {
+                    all_an = false
+                    break
+                }
+                j = j + 1u64
+            }
+            if all_an && ext != "com" && ext != "org" && ext != "net" && ext != "io" && ext != "dev" {
+                ext_ok = true
+            }
+        }
+    }
+    let body = if drive { sub_str(f, 2u64, f.len()) } else { f.clone() }
+    let bad_body = gen_contains_byte(body, 58u8)
+        || gen_contains_byte(body, 124u8)
+        || gen_contains_byte(body, 61u8)
+        || gen_contains_byte(body, 60u8)
+        || gen_contains_byte(body, 62u8)
+    let ok_name = ext_ok || gen_starts_with(name, "Makefile") || gen_starts_with(name, "Dockerfile")
+    if ok_name && body.len() > 0u64 && !bad_body && !gen_contains_str(f, "//") {
+        .Some(fasttest_core.model.Site {
+            file: f
+            line: site.line
+            col: site.col
+            symbol: site.symbol
+        })
+    } else {
+        .None
+    }
+}
+
+priv fn failure_word(line: str) -> bool {
+    let t = gen_trim_start(line)
+    gen_starts_with(t, "--- FAIL")
+        || gen_starts_with(t, "FAIL ")
+        || gen_starts_with(t, "FAILED")
+        || gen_contains_str(t, ": error")
+        || gen_contains_str(t, " error:")
+}
+
+priv fn strong_marker(line: str) -> bool {
+    let low = gen_to_lower(line)
+    failure_word(line)
+        || gen_contains_str(low, "error")
+        || gen_contains_str(low, "fail")
+        || gen_contains_str(low, "exception")
+        || gen_contains_str(low, "traceback")
+        || gen_contains_str(low, "fatal")
+        || gen_contains_str(low, "panic")
+        || gen_contains_str(low, "err!")
+        || gen_contains_str(low, "assert")
+        || gen_starts_with(low, "not ok")
+        || gen_starts_with(low, "reason:")
+        || gen_contains_str(line, "✗")
+        || gen_contains_str(line, "×")
+}
+
+priv fn has_ws(s: str) -> bool {
+    let bytes = std.bytes.of_str(s)
+    let i: u64 = 0u64
+    while i < bytes.len() {
+        if gen_is_ws(bytes[i]) { return true }
+        i = i + 1u64
+    }
+    false
+}
+
+priv struct GenCand {
+    word: bool
+    head: str
+    head_end: u64
+    pos: u64
+    diag: fasttest_core.model.Diagnostic
+}
+
+priv struct GenLine {
+    text: str
+    start: u64
+    end: u64
+}
+
+priv fn gen_cand_before(a: GenCand, b: GenCand) -> bool {
+    let la = a.diag.site is .Some(_)
+    let lb = b.diag.site is .Some(_)
+    if la != lb {
+        return la
+    }
+    if la {
+        return a.pos < b.pos
+    }
+    if a.word != b.word {
+        return a.word
+    }
+    a.pos > b.pos
+}
+
+priv fn nonzero_diagnostics(out_bytes: [u8], err_bytes: [u8]) -> Vec<fasttest_core.model.Diagnostic> {
+    let cands: Vec<GenCand> = []
+    let pos: u64 = 0u64
+    let stream_idx: u64 = 0u64
+    while stream_idx < 2u64 {
+        let bytes = if stream_idx == 0u64 { out_bytes } else { err_bytes }
+        let stream: fasttest_core.model.RawStream = if stream_idx == 0u64 { .Stdout } else { .Stderr }
+        let raw_lines = split_lines_lossy(bytes)
+        let lines: Vec<GenLine> = []
+        for rl in raw_lines {
+            let last = gen_last_cr_segment(rl.text)
+            let cleaned = gen_trim_end(strip_ansi(last))
+            lines.push(GenLine { text: cleaned, start: rl.start, end: rl.end })
+        }
+        let i: u64 = 0u64
+        let n = lines.len()
+        while i < n {
+            pos = pos + 1u64
+            let line = lines[i].text.clone()
+            let trimmed = gen_trim(line)
+            if trimmed.len() == 0u64 {
+                i = i + 1u64
+                continue
+            }
+            let site: Option<fasttest_core.model.Site> = .None
+            if find_location(trimmed) is .Some(s) {
+                site = source_site(move s)
+            }
+            let marker = strong_marker(trimmed)
+            if site is .None && (!marker || !has_ws(trimmed)) {
+                i = i + 1u64
+                continue
+            }
+            let msg_buf = std.bytes.Bytes.new()
+            msg_buf.push_str(trimmed)
+            let span_end = lines[i].end
+            let j: u64 = 1u64
+            while j <= GENERIC_MAX_CONTEXT && i + j < n {
+                let next = lines[i + j].text.clone()
+                let nt = gen_trim(next)
+                let nb = std.bytes.of_str(next)
+                let indented = nb.len() > 0u64 && (nb[0u64] == 32u8 || nb[0u64] == 9u8)
+                let next_has_site = false
+                if find_location(nt) is .Some(ns) {
+                    next_has_site = source_site(move ns) is .Some(_)
+                }
+                if nt.len() == 0u64 || !indented || strong_marker(nt) || next_has_site {
+                    break
+                }
+                msg_buf.push_byte(10u8)
+                msg_buf.push_str(nt)
+                span_end = lines[i + j].end
+                j = j + 1u64
+            }
+            let message = try { msg_buf.to_str()? } catch { std.Malformed { .. } => trimmed.clone() }
+            cands.push(GenCand {
+                word: failure_word(trimmed)
+                head: trimmed
+                head_end: lines[i].end
+                pos
+                diag: fasttest_core.model.Diagnostic {
+                    origin: .Test
+                    kind: .TestFailure
+                    test_id: .None
+                    error_type: .None
+                    message: cap_message(message)
+                    site
+                    frames: []
+                    raw_span: .Some(fasttest_core.model.RawSpan { stream, start: lines[i].start, end: span_end })
+                    evidence: heuristic_evidence()
+                }
+            })
+            i = i + 1u64
+        }
+        stream_idx = stream_idx + 1u64
+    }
+
+    let compiler_shaped = false
+    for c in cands {
+        if c.word && (c.diag.site is .Some(_)) {
+            compiler_shaped = true
+            break
+        }
+    }
+    if compiler_shaped {
+        let filtered: Vec<GenCand> = []
+        for c in cands {
+            if c.word || (c.diag.site is .Some(_)) {
+                let rs: Option<fasttest_core.model.RawSpan> = if c.diag.raw_span is .Some(sp) {
+                    .Some(fasttest_core.model.RawSpan { stream: sp.stream, start: sp.start, end: c.head_end })
+                } else {
+                    .None
+                }
+                filtered.push(GenCand {
+                    word: c.word
+                    head: c.head.clone()
+                    head_end: c.head_end
+                    pos: c.pos
+                    diag: fasttest_core.model.Diagnostic {
+                        origin: c.diag.origin
+                        kind: c.diag.kind
+                        test_id: c.diag.test_id.clone()
+                        error_type: c.diag.error_type.clone()
+                        message: cap_message(c.head.clone())
+                        site: c.diag.site.clone()
+                        frames: c.diag.frames.clone()
+                        raw_span: rs
+                        evidence: c.diag.evidence
+                    }
+                })
+            }
+        }
+        cands = filtered
+    }
+
+    // Insertion sort preserving relative order of ties.
+    let n = cands.len()
+    let si: u64 = 1u64
+    while si < n {
+        let sj = si
+        while sj > 0u64 && gen_cand_before(cands[sj], cands[sj - 1u64]) {
+            let tmp = cands[sj - 1u64].clone()
+            let cur = cands[sj].clone()
+            try { let _ = std.Vec.replace(mut cands, sj - 1u64, move cur)? } catch { std.NotFound => {} }
+            try { let _ = std.Vec.replace(mut cands, sj, move tmp)? } catch { std.NotFound => {} }
+            sj = sj - 1u64
+        }
+        si = si + 1u64
+    }
+
+    let out: Vec<fasttest_core.model.Diagnostic> = []
+    for c in cands {
+        if out.len() >= MAX_JUNIT_TESTCASES {
+            break
+        }
+        out.push(c.diag.clone())
+    }
+    out
+}
+
+pub fn parse_generic(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
+    let warnings: Vec<str> = ["heuristic_evidence"]
+    let incomplete = stdout.len() > MAX_STREAM_BYTES || stderr.len() > MAX_STREAM_BYTES
+    if incomplete {
+        push_warning(mut warnings, "output_truncated")
+    }
+    let diagnostics: Vec<fasttest_core.model.Diagnostic> = []
+    if ctx.exit != .Code(0i32) {
+        diagnostics = nonzero_diagnostics(stdout, stderr)
+    } else {
+        let stream_idx: u64 = 0u64
+        while stream_idx < 2u64 {
+            let bytes = if stream_idx == 0u64 { stdout } else { stderr }
+            let stream: fasttest_core.model.RawStream = if stream_idx == 0u64 { .Stdout } else { .Stderr }
+            for rl in split_lines_lossy(bytes) {
+                let line = strip_ansi(rl.text)
+                let trimmed = gen_trim(line)
+                if trimmed.len() == 0u64 {
+                    continue
+                }
+                let site = find_location(trimmed)
+                if site is .None && !failure_word(trimmed) {
+                    continue
+                }
+                diagnostics.push(fasttest_core.model.Diagnostic {
+                    origin: .Test
+                    kind: .TestFailure
+                    test_id: .None
+                    error_type: .None
+                    message: cap_message(trimmed)
+                    site
+                    frames: []
+                    raw_span: .Some(fasttest_core.model.RawSpan { stream, start: rl.start, end: rl.end })
+                    evidence: heuristic_evidence()
+                })
+                if diagnostics.len() >= MAX_JUNIT_TESTCASES {
+                    break
+                }
+            }
+            stream_idx = stream_idx + 1u64
+        }
+    }
+
+    let error_diagnostics: u32 = 0u32
+    for d in diagnostics {
+        if d.origin == .Build {
+            error_diagnostics = error_diagnostics + 1u32
+        }
+    }
+    let facts = ParsedFacts {
+        failures: 0u32
+        error_diagnostics
+        tests_run: 0u32
+        incomplete
+        flaky: 0u32
+    }
+    let assessed = ExitPolicy.Generic.assess(ctx.exit, .Build, facts)
+    let candidate = assessed.0
+    let agreement = assessed.1
+    if ctx.exit == .Code(0i32) {
+        if diagnostics.len() == 0u64 && !incomplete {
+            candidate = .Passed
+            agreement = .Agrees
+        } else if diagnostics.len() > 0u64 {
+            candidate = .Failed
+            agreement = .Contradicts(.ZeroExitWithParsedFailures)
+        }
+    }
+    ParseResult {
+        diagnostics
+        outcomes: []
+        totals: TestTotals.zero()
+        candidate_verdict: candidate
+        exit_agreement: agreement
+        min_evidence: .Heuristic
+        doctests_complete: true
+        incomplete
+        warnings
+        lint_warnings: 0u32
+    }
+}

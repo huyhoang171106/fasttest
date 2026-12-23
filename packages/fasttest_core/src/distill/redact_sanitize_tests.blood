@@ -1,0 +1,93 @@
+namespace fasttest_core.distill
+
+test "env_secrets_collected_by_name_pattern_and_length" {
+    let env: Vec<(str, str)> = [
+        ("API_TOKEN", "supersecretvalue1"),
+        ("db_password", "hunter2hunter2"),
+        ("MY_KEY", "short"),
+        ("HOME", "/home/user"),
+        ("SESSION_ID", "sessionvalue99"),
+    ]
+    let secrets = secrets_from_env(env)
+    assert secrets.contains("supersecretvalue1")
+    assert secrets.contains("hunter2hunter2")
+    assert secrets.contains("sessionvalue99")
+    assert !secrets.contains("short")
+    assert !secrets.contains("/home/user")
+}
+
+test "env_secret_values_and_shapes_redacted" {
+    let out = redact_text("token is supersecretvalue1 ok", ["supersecretvalue1"], [])
+    assert !out.contains("supersecretvalue1")
+    assert out.contains(REDACTED)
+
+    let cases: Vec<str> = [
+        "ghp_1234567890abcdefghijklmnopqrst",
+        "github_pat_11ABCDEFG0aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789abcd",
+        "sk-proj-abcdefghijklmnop",
+        "AKIAIOSFODNN7EXAMPLE",
+        "xoxb-123456789012-abcdefghijkl",
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signaturepart123",
+        "Bearer abcdef1234567890token",
+        "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBg==\n-----END PRIVATE KEY-----",
+    ]
+    let i: u64 = 0u64
+    while i < cases.len() {
+        let c = cases[i]
+        let r = redact_text("prefix ${c} suffix", [], [])
+        assert !r.contains(c)
+        assert r.contains(REDACTED)
+        i = i + 1u64
+    }
+}
+
+test "extra_patterns_and_invalid_pattern_safe" {
+    let out = redact_text("customer ACME-12345 paid", [], ["ACME-\\d+"])
+    assert !out.contains("ACME-12345")
+    assert redact_text("hello world", [], ["(unclosed"]) == "hello world"
+}
+
+test "split_secret_caught_by_widened_window" {
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < 600u64 {
+        buf.push_byte('a')
+        i = i + 1u64
+    }
+    buf.push_str("\nMY_SECRET_TOKEN=splitsecretvalue99\n")
+    let j: u64 = 0u64
+    while j < 600u64 {
+        buf.push_byte('b')
+        j = j + 1u64
+    }
+    buf.push_byte('\n')
+    let raw = buf.view_of()
+    let raw_s = std.text.from_utf8_lossy(raw)
+    let start = raw_s.find("splitsecretvalue99")?
+    let mid = start + 5u64
+    let secrets: Vec<str> = ["splitsecretvalue99"]
+    let first = redact_range(raw, 0u64, mid, secrets, [])
+    let second = redact_range(raw, mid, raw.len() - mid, secrets, [])
+    let first_s = std.text.from_utf8_lossy(first.view_of())
+    let second_s = std.text.from_utf8_lossy(second.view_of())
+    assert !first_s.contains("splitsecretvalue99")
+    assert !first_s.contains("splitsecret")
+    assert !second_s.contains("splitsecretvalue99")
+    assert !second_s.contains("value99")
+}
+
+test "sanitize_strips_injection_controls" {
+    let dirty = "ok\x1b[31mred\x1b[0m osc\x1b]8;;http://evil\x07link\x1b]8;;\x07 crlf\r\n nul\x00 bidi\u{202e} zwsp\u{200b}zwj\u{200d}del\x7f end"
+    let out = sanitize(dirty)
+    assert !out.contains("\x1b")
+    assert !out.contains("\r")
+    assert !out.contains("\x00")
+    assert !out.contains("\u{202e}")
+    assert !out.contains("\u{200b}")
+    assert !out.contains("\u{200d}")
+    assert !out.contains("\x7f")
+    assert !out.contains("\x07")
+    assert out.contains("okred")
+    assert out.contains("crlf")
+    assert sanitize("a\tb\nc").contains("\t")
+}

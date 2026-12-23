@@ -1,0 +1,346 @@
+namespace fasttest_core.distill
+
+/// Replacement text for a redacted span (ADR-012).
+pub const REDACTED: str = "[redacted]"
+/// Minimum secret length collected from the environment.
+pub const MIN_SECRET_LEN: u64 = 8u64
+/// Bytes of padding widened on each side of a raw read (ADR-012).
+priv const WIDEN_PAD: u64 = 4096u64
+
+@derive(Copy, Eq)
+priv struct RedactSpan {
+    start: u64
+    end: u64
+}
+
+priv fn to_ascii_lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b >= 'A' && b <= 'Z' {
+            out.push_byte(b + 32u8)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+priv fn is_secret_name(name: str) -> bool {
+    let n = to_ascii_lower(name)
+    n.contains("token")
+        || n.contains("secret")
+        || n.contains("key")
+        || n.contains("passw")
+        || n.contains("auth")
+        || n.contains("cred")
+        || n.contains("session")
+        || n.contains("cookie")
+        || n.contains("dsn")
+        || n.contains("database_url")
+        || n.ends_with("_pass")
+        || n.ends_with("_pwd")
+}
+
+priv fn char_count(s: str) -> u64 {
+    let n: u64 = 0u64
+    for _c in s.chars() {
+        n = n + 1u64
+    }
+    n
+}
+
+/// Collect env secret values whose names match secret heuristics and len >= 8 chars.
+pub fn secrets_from_env(env: Vec<(str, str)>) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0u64
+    while i < env.len() {
+        let pair = env[i]
+        let name = pair.0
+        let val = pair.1
+        if is_secret_name(name) && char_count(val) >= MIN_SECRET_LEN && !out.contains(val) {
+            out.push(val.clone())
+        }
+        i = i + 1u64
+    }
+    out
+}
+
+priv fn compile_redact_re(pattern: str) -> Option<regex.Matcher> {
+    try {
+        .Some(regex.Matcher.compile(pattern, regex.CompileOptions { budget: .Runtime })?)
+    } catch {
+        regex.Refused { .. } => .None
+    }
+}
+
+priv fn shape_pattern_list() -> Vec<str> {
+    [
+        "gh[opusr]_[A-Za-z0-9]{20,}",
+        "github_pat_[A-Za-z0-9_]{20,}",
+        "(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}",
+        "sk-[A-Za-z0-9_-]{8,}",
+        "\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b",
+        "\\bAIza[0-9A-Za-z_-]{35}\\b",
+        "\\bglpat-[0-9A-Za-z_-]{20,}\\b",
+        "\\bnpm_[0-9A-Za-z]{20,}\\b",
+        "\\bpypi-[0-9A-Za-z_-]{20,}\\b",
+        "xox[abprs]-[A-Za-z0-9-]{10,}",
+        "\\beyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\b",
+        "-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\\s\\S]*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----",
+        "-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----",
+        "(?i)\\bBearer\\s+[A-Za-z0-9._~+/=-]+",
+        "(?i)\\bBasic\\s+[A-Za-z0-9+/]{8,}={0,2}",
+        "[a-zA-Z][a-zA-Z0-9+.-]*://[^\\s/:@]+:[^\\s/@]+@",
+    ]
+}
+
+priv fn span_before(a: RedactSpan, b: RedactSpan) -> bool {
+    if a.start != b.start {
+        a.start < b.start
+    } else {
+        a.end > b.end
+    }
+}
+
+priv fn sort_spans(mut spans: Vec<RedactSpan>) {
+    let n = spans.len()
+    let i: u64 = 1u64
+    while i < n {
+        let j = i
+        while j > 0u64 && span_before(spans[j], spans[j - 1u64]) {
+            let tmp = spans[j - 1u64]
+            try { let _ = std.Vec.replace(mut spans, j - 1u64, spans[j])? } catch { std.NotFound => {} }
+            try { let _ = std.Vec.replace(mut spans, j, tmp)? } catch { std.NotFound => {} }
+            j = j - 1u64
+        }
+        i = i + 1u64
+    }
+}
+
+priv fn collect_spans(text: str, secrets: Vec<str>, extra_patterns: Vec<str>) -> Vec<RedactSpan> {
+    let spans: Vec<RedactSpan> = []
+    // Filter and sort secrets longest first.
+    let sorted: Vec<str> = []
+    let s_idx: u64 = 0u64
+    while s_idx < secrets.len() {
+        let sec = secrets[s_idx]
+        if char_count(sec) >= MIN_SECRET_LEN {
+            sorted.push(sec.clone())
+        }
+        s_idx = s_idx + 1u64
+    }
+    let si: u64 = 1u64
+    while si < sorted.len() {
+        let sj = si
+        while sj > 0u64 && sorted[sj].len() > sorted[sj - 1u64].len() {
+            let tmp = sorted[sj - 1u64].clone()
+            let cur = sorted[sj].clone()
+            try { let _ = std.Vec.replace(mut sorted, sj - 1u64, move cur)? } catch { std.NotFound => {} }
+            try { let _ = std.Vec.replace(mut sorted, sj, move tmp)? } catch { std.NotFound => {} }
+            sj = sj - 1u64
+        }
+        si = si + 1u64
+    }
+    // Literal secret matches.
+    let k: u64 = 0u64
+    while k < sorted.len() {
+        let sec = sorted[k]
+        let from: u64 = 0u64
+        loop {
+            let pos = try {
+                text.find_from(sec, from)?
+            } catch {
+                std.NotFound => break
+            }
+            let end = pos + sec.len()
+            spans.push(RedactSpan { start: pos, end })
+            from = end
+        }
+        k = k + 1u64
+    }
+    // Known secret shapes.
+    let shapes = shape_pattern_list()
+    let p: u64 = 0u64
+    while p < shapes.len() {
+        if compile_redact_re(shapes[p]) is .Some(m) {
+            let found = regex.find_all(m, text)
+            let fi: u64 = 0u64
+            while fi < found.len() {
+                let sp = found[fi]
+                if sp.lo < sp.hi {
+                    spans.push(RedactSpan { start: sp.lo, end: sp.hi })
+                }
+                fi = fi + 1u64
+            }
+        }
+        p = p + 1u64
+    }
+    // Extra config patterns (invalid patterns skipped).
+    let ep: u64 = 0u64
+    while ep < extra_patterns.len() {
+        if compile_redact_re(extra_patterns[ep]) is .Some(m) {
+            let found = regex.find_all(m, text)
+            let fi: u64 = 0u64
+            while fi < found.len() {
+                let sp = found[fi]
+                if sp.lo < sp.hi {
+                    spans.push(RedactSpan { start: sp.lo, end: sp.hi })
+                }
+                fi = fi + 1u64
+            }
+        }
+        ep = ep + 1u64
+    }
+    sort_spans(mut spans)
+    // Merge overlapping spans.
+    let merged: Vec<RedactSpan> = []
+    let mi: u64 = 0u64
+    while mi < spans.len() {
+        let sp = spans[mi]
+        if merged.len() > 0u64 {
+            let last_idx = merged.len() - 1u64
+            let last = merged[last_idx]
+            if sp.start < last.end {
+                if sp.end > last.end {
+                    try { let _ = std.Vec.replace(mut merged, last_idx, RedactSpan { start: last.start, end: sp.end })? } catch { std.NotFound => {} }
+                }
+                mi = mi + 1u64
+                continue
+            }
+        }
+        merged.push(sp)
+        mi = mi + 1u64
+    }
+    merged
+}
+
+/// Redact `text`: env secrets (>= 8 chars), known shapes, and extra_patterns become `[redacted]`.
+pub fn redact_text(text: str, secrets: Vec<str>, extra_patterns: Vec<str>) -> str {
+    let spans = collect_spans(text, secrets, extra_patterns)
+    if spans.len() == 0u64 {
+        return text.clone()
+    }
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let cursor: u64 = 0u64
+    let i: u64 = 0u64
+    while i < spans.len() {
+        let sp = spans[i]
+        let pfx: view str = text[cursor..sp.start]
+        out.push_str(pfx)
+        out.push_str(REDACTED)
+        cursor = sp.end
+        i = i + 1u64
+    }
+    let tail: view str = text[cursor..text.len()]
+    out.push_str(tail)
+    try { out.to_str()? } catch { std.Malformed { .. } => text.clone() }
+}
+
+priv fn line_start_bytes(bytes: [u8], idx_in: u64) -> u64 {
+    let idx = if idx_in > bytes.len() { bytes.len() } else { idx_in }
+    while idx > 0u64 && bytes[idx - 1u64] != 10u8 {
+        idx = idx - 1u64
+    }
+    idx
+}
+
+priv fn line_end_bytes(bytes: [u8], idx_in: u64) -> u64 {
+    let idx = if idx_in > bytes.len() { bytes.len() } else { idx_in }
+    while idx < bytes.len() && bytes[idx] != 10u8 {
+        idx = idx + 1u64
+    }
+    idx
+}
+
+@derive(Copy, Eq)
+priv struct PlacedSpan {
+    os: u64
+    oe: u64
+    rs: u64
+    re: u64
+}
+
+priv fn map_cut(placed: Vec<PlacedSpan>, redacted: str, orig: u64, is_start: bool) -> u64 {
+    let delta: i64 = 0i64
+    let i: u64 = 0u64
+    while i < placed.len() {
+        let ps = placed[i]
+        if orig <= ps.os {
+            break
+        }
+        if orig < ps.oe {
+            return if is_start { ps.re } else { ps.rs }
+        }
+        delta = delta + (ps.re.to_i64() - ps.rs.to_i64()) - (ps.oe.to_i64() - ps.os.to_i64())
+        i = i + 1u64
+    }
+    let raw_pos = orig.to_i64() + delta
+    let mapped = if raw_pos < 0i64 {
+        0u64
+    } else if raw_pos.to_u64() > redacted.len() {
+        redacted.len()
+    } else {
+        raw_pos.to_u64()
+    }
+    if is_start {
+        while mapped < redacted.len() && !redacted.is_char_boundary(mapped) {
+            mapped = mapped + 1u64
+        }
+    } else {
+        while mapped > 0u64 && !redacted.is_char_boundary(mapped) {
+            mapped = mapped - 1u64
+        }
+    }
+    mapped
+}
+
+/// Redact the raw range `[offset, offset+len)` widening by 4 KiB to line boundaries (ADR-012).
+pub fn redact_range(
+    raw: [u8],
+    offset: u64,
+    len: u64,
+    secrets: Vec<str>,
+    extra_patterns: Vec<str>,
+) -> Vec<u8> {
+    let n = raw.len()
+    let start = if offset < n { offset } else { n }
+    let end = if n - start < len { n } else { start + len }
+    let sub_start = if start > WIDEN_PAD { start - WIDEN_PAD } else { 0u64 }
+    let add_end = if n - end < WIDEN_PAD { n } else { end + WIDEN_PAD }
+    let win_start = line_start_bytes(raw, sub_start)
+    let win_end = line_end_bytes(raw, add_end)
+    let window = std.text.from_utf8_lossy(raw[win_start..win_end])
+    let spans = collect_spans(window, secrets, extra_patterns)
+
+    let out = std.bytes.Bytes.with_capacity(window.len())
+    let cursor: u64 = 0u64
+    let placed: Vec<PlacedSpan> = []
+    let i: u64 = 0u64
+    while i < spans.len() {
+        let sp = spans[i]
+        let pfx: view str = window[cursor..sp.start]
+        out.push_str(pfx)
+        let rs = out.len()
+        out.push_str(REDACTED)
+        let re = out.len()
+        placed.push(PlacedSpan { os: sp.start, oe: sp.end, rs, re })
+        cursor = sp.end
+        i = i + 1u64
+    }
+    let tail: view str = window[cursor..window.len()]
+    out.push_str(tail)
+    let redacted = try { out.to_str()? } catch { std.Malformed { .. } => window }
+
+    let cut_start_orig = std.text.from_utf8_lossy(raw[win_start..start]).len()
+    let cut_end_orig = std.text.from_utf8_lossy(raw[win_start..end]).len()
+    let rs = map_cut(placed, redacted, cut_start_orig, true)
+    let re = map_cut(placed, redacted, cut_end_orig, false)
+    if rs >= re {
+        return []
+    }
+    let slice: view str = redacted[rs..re]
+    std.bytes.of_str(slice.to_owned())
+}

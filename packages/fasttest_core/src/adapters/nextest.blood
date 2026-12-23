@@ -1,0 +1,289 @@
+namespace fasttest_core.adapters
+
+// nextest parser: JUnit via `--tool-config-file` parsed with the shared
+// JUnit parser; text fallback when the report is missing.
+
+priv fn nx_starts_with(s: str, prefix: str) -> bool {
+    if s.len() < prefix.len() { return false }
+    sub_str(s, 0u64, prefix.len()) == prefix
+}
+
+priv fn nx_ends_with(s: str, suffix: str) -> bool {
+    if s.len() < suffix.len() { return false }
+    sub_str(s, s.len() - suffix.len(), s.len()) == suffix
+}
+
+priv fn nx_contains(haystack: str, needle: str) -> bool {
+    if needle.len() == 0u64 { return true }
+    if haystack.len() < needle.len() { return false }
+    let n = needle.len()
+    let limit = haystack.len() - n
+    let i: u64 = 0u64
+    while i <= limit {
+        if sub_str(haystack, i, i + n) == needle { return true }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn nx_find_str(haystack: str, needle: str) -> Option<u64> {
+    if needle.len() == 0u64 { return .Some(0u64) }
+    if haystack.len() < needle.len() { return .None }
+    let n = needle.len()
+    let limit = haystack.len() - n
+    let i: u64 = 0u64
+    while i <= limit {
+        if sub_str(haystack, i, i + n) == needle { return .Some(i) }
+        i = i + 1u64
+    }
+    .None
+}
+
+priv fn nx_is_ws(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8
+}
+
+priv fn nx_is_digit(b: u8) -> bool {
+    b >= 48u8 && b <= 57u8
+}
+
+priv fn nx_trim_start(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let start: u64 = 0u64
+    while start < bytes.len() && nx_is_ws(bytes[start]) { start = start + 1u64 }
+    sub_str(s, start, bytes.len())
+}
+
+priv fn nx_split_ws(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let bytes = std.bytes.of_str(s)
+    let i: u64 = 0u64
+    let n = bytes.len()
+    while i < n {
+        while i < n && nx_is_ws(bytes[i]) { i = i + 1u64 }
+        let start = i
+        while i < n && !nx_is_ws(bytes[i]) { i = i + 1u64 }
+        if i > start {
+            out.push(sub_str(s, start, i))
+        }
+    }
+    out
+}
+
+priv fn nx_split_lines(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let bytes = std.bytes.of_str(s)
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    while i < bytes.len() {
+        if bytes[i] == 10u8 {
+            let end = i
+            if end > start && bytes[end - 1u64] == 13u8 { end = end - 1u64 }
+            out.push(sub_str(s, start, end))
+            start = i + 1u64
+        }
+        i = i + 1u64
+    }
+    if start < bytes.len() {
+        let end = bytes.len()
+        if end > start && bytes[end - 1u64] == 13u8 { end = end - 1u64 }
+        out.push(sub_str(s, start, end))
+    }
+    out
+}
+
+priv fn nx_parse_u32(s: str) -> Option<u32> {
+    let bytes = std.bytes.of_str(s)
+    if bytes.len() == 0u64 { return .None }
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < bytes.len() {
+        if !nx_is_digit(bytes[i]) { return .None }
+        acc = acc * 10u64 + (bytes[i] - 48u8).to_u64()
+        if acc > 4294967295u64 { return .None }
+        i = i + 1u64
+    }
+    .Some(acc.to_u32())
+}
+
+pub struct NextestProgress {
+    pub krate: str
+    pub name: str
+    pub status: str
+}
+
+/// Parse one nextest stderr summary line (`PASS`/`FAIL`/`SKIP`/`FLAKY`).
+/// Intermediate `TRY n FAIL`/`TRY n PASS` lines return `.None`.
+pub fn parse_nextest_progress_line(line: str) -> Option<NextestProgress> {
+    let t = nx_trim_start(line)
+    let status = if nx_starts_with(t, "PASS ") {
+        "PASS"
+    } else if nx_starts_with(t, "FAIL ") {
+        "FAIL"
+    } else if nx_starts_with(t, "SKIP ") {
+        "SKIP"
+    } else if nx_starts_with(t, "FLAKY ") {
+        "FLAKY"
+    } else {
+        return .None
+    }
+    let tokens = nx_split_ws(t)
+    let counter: Option<u64> = .None
+    let i: u64 = 0u64
+    while i < tokens.len() {
+        let tok = tokens[i]
+        if nx_starts_with(tok, "(") && nx_ends_with(tok, ")") && nx_contains(tok, "/") {
+            counter = .Some(i)
+            break
+        }
+        i = i + 1u64
+    }
+    let .Some(cidx) = counter else { return .None }
+    if cidx + 2u64 >= tokens.len() { return .None }
+    let krate = tokens[cidx + 1u64].clone()
+    let name_buf = std.bytes.Bytes.new()
+    let j = cidx + 2u64
+    while j < tokens.len() {
+        if j > cidx + 2u64 { name_buf.push_byte(32u8) }
+        name_buf.push_str(tokens[j])
+        j = j + 1u64
+    }
+    let name = try { name_buf.to_str()? } catch { std.Malformed { .. } => "" }
+    .Some(NextestProgress { krate, name, status })
+}
+
+pub fn parse_nextest_summary_skipped(text: str) -> Option<u32> {
+    for line in nx_split_lines(text) {
+        let t = nx_trim_start(line)
+        if !nx_starts_with(t, "Summary") { continue }
+        if nx_find_str(t, " skipped") is .Some(idx) {
+            let bytes = std.bytes.of_str(t)
+            let start = idx
+            while start > 0u64 && nx_is_digit(bytes[start - 1u64]) {
+                start = start - 1u64
+            }
+            if nx_parse_u32(sub_str(t, start, idx)) is .Some(n) {
+                return .Some(n)
+            }
+        }
+    }
+    .None
+}
+
+pub fn parse_nextest(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
+    let err_lines = split_lines_lossy(stderr)
+    let err_buf = std.bytes.Bytes.new()
+    for rl in err_lines {
+        err_buf.push_str(rl.text)
+        err_buf.push_byte(10u8)
+    }
+    let err_text = try { err_buf.to_str()? } catch { std.Malformed { .. } => "" }
+
+    let warnings: Vec<str> = []
+    let incomplete = stdout.len() > MAX_STREAM_BYTES || stderr.len() > MAX_STREAM_BYTES
+    let outcomes: Vec<TestOutcomeRecord> = []
+    let diagnostics: Vec<fasttest_core.model.Diagnostic> = []
+    let source: fasttest_core.model.Evidence = .Structured
+    let extra_skipped: u32 = 0u32
+    let flaky: u32 = 0u32
+
+    let junit_bytes: Option<Vec<u8>> = .None
+    for a in ctx.artifacts {
+        if nx_ends_with(a.name, ".xml") {
+            junit_bytes = .Some(a.bytes.clone())
+            break
+        }
+    }
+    if junit_bytes is .Some(xml_bytes) {
+        let jctx = JunitCtx { ecosystem: .Rust, line_zero_based: false, root: ctx.root.clone() }
+        let res = parse_junit(xml_bytes.view_of(), jctx)
+        outcomes = res.records
+        diagnostics = res.diagnostics
+        flaky = res.flaky
+        if res.incomplete {
+            incomplete = true
+            push_warning(mut warnings, "parse_error")
+        }
+        if res.nameless_ignored > 0u32 {
+            push_warning(mut warnings, "nameless_testcase_ignored")
+        }
+    } else {
+        source = .Parsed
+        push_warning(mut warnings, "junit_missing_text_fallback")
+        for d in parse_human_rustc_errors(err_text, ctx.root) {
+            diagnostics.push(d.clone())
+        }
+        for rl in err_lines {
+            if parse_nextest_progress_line(rl.text) is .Some(p) {
+                let outcome: fasttest_core.model.Outcome = if p.status == "PASS" || p.status == "FLAKY" {
+                    .Passed
+                } else if p.status == "FAIL" {
+                    .Failed
+                } else {
+                    .Skipped
+                }
+                if p.status == "FLAKY" {
+                    flaky = flaky + 1u32
+                }
+                outcomes.push(TestOutcomeRecord {
+                    test_id: fasttest_core.model.TestId {
+                        ecosystem: .Rust
+                        file: ""
+                        suite: [p.krate]
+                        name: p.name
+                        params: ""
+                    }
+                    outcome
+                    duration_ms: .None
+                })
+            }
+        }
+        if parse_nextest_summary_skipped(err_text) is .Some(skipped) {
+            let have: u32 = 0u32
+            for o in outcomes {
+                if o.outcome == .Skipped { have = have + 1u32 }
+            }
+            extra_skipped = if skipped > have { skipped - have } else { 0u32 }
+        }
+    }
+
+    let totals = totals_from_outcomes(outcomes)
+    totals.flaky = flaky
+    totals.skipped = totals.skipped + extra_skipped
+
+    let doctests_complete = true
+    if ctx.invocation == .Test {
+        let capable = if ctx.doctest_capable is .Some(b) { b } else { false }
+        doctests_complete = !capable
+        if !doctests_complete {
+            push_warning(mut warnings, "doctests_not_run")
+        }
+    }
+    let err_diags: u32 = 0u32
+    for d in diagnostics {
+        if d.origin is .Build | .Lint | .Collection {
+            err_diags = err_diags + 1u32
+        }
+    }
+    let facts = ParsedFacts {
+        failures: totals.failures()
+        error_diagnostics: err_diags
+        tests_run: totals.executed()
+        incomplete
+        flaky: totals.flaky
+    }
+    let assessed = ExitPolicy.Nextest.assess(ctx.exit, ctx.invocation, facts)
+    let min_ev = min_evidence_of(diagnostics, source)
+    ParseResult {
+        diagnostics
+        outcomes
+        totals
+        candidate_verdict: assessed.0
+        exit_agreement: assessed.1
+        min_evidence: min_ev
+        doctests_complete
+        incomplete
+        warnings
+        lint_warnings: 0u32
+    }
+}

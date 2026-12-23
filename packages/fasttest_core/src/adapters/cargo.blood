@@ -1,0 +1,836 @@
+namespace fasttest_core.adapters
+
+// Cargo parser: `--message-format=json` compiler events plus libtest text.
+
+pub struct LibtestText {
+    pub outcomes: Vec<TestOutcomeRecord> = []
+    pub diagnostics: Vec<fasttest_core.model.Diagnostic> = []
+    pub incomplete: bool = false
+    pub doctest_outcomes: u64 = 0u64
+    pub doctest_sections: u64 = 0u64
+}
+
+priv fn cg_starts_with(s: str, prefix: str) -> bool {
+    if s.len() < prefix.len() { return false }
+    sub_str(s, 0u64, prefix.len()) == prefix
+}
+
+priv fn cg_contains(haystack: str, needle: str) -> bool {
+    if needle.len() == 0u64 { return true }
+    if haystack.len() < needle.len() { return false }
+    let n = needle.len()
+    let limit = haystack.len() - n
+    let i: u64 = 0u64
+    while i <= limit {
+        if sub_str(haystack, i, i + n) == needle { return true }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn cg_trim(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let start: u64 = 0u64
+    let end = bytes.len()
+    while start < end && (bytes[start] == 32u8 || bytes[start] == 9u8 || bytes[start] == 10u8 || bytes[start] == 13u8) {
+        start = start + 1u64
+    }
+    while end > start && (bytes[end - 1u64] == 32u8 || bytes[end - 1u64] == 9u8 || bytes[end - 1u64] == 10u8 || bytes[end - 1u64] == 13u8) {
+        end = end - 1u64
+    }
+    sub_str(s, start, end)
+}
+
+priv fn cg_trim_start(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let start: u64 = 0u64
+    while start < bytes.len() && (bytes[start] == 32u8 || bytes[start] == 9u8 || bytes[start] == 10u8 || bytes[start] == 13u8) {
+        start = start + 1u64
+    }
+    sub_str(s, start, bytes.len())
+}
+
+priv fn cg_basename(path: str) -> Option<str> {
+    let bytes = std.bytes.of_str(path)
+    let i = bytes.len()
+    while i > 0u64 {
+        i = i - 1u64
+        if bytes[i] == 47u8 {
+            return .Some(sub_str(path, i + 1u64, bytes.len()))
+        }
+    }
+    if bytes.len() > 0u64 { .Some(path.clone()) } else { .None }
+}
+
+priv fn cg_join_nl(parts: Vec<str>) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < parts.len() {
+        if i > 0u64 { out.push_byte(10u8) }
+        out.push_str(parts[i])
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+priv struct PendingTest {
+    name: str
+    test_id: fasttest_core.model.TestId
+}
+
+priv struct OpenBlock {
+    name: str
+    start: u64
+    body: Vec<str>
+}
+
+priv fn finalize_open_block(
+    move blk: OpenBlock,
+    end: u64,
+    pending: Vec<PendingTest>,
+    block_crate: Option<str>,
+    root: str,
+    mut out: LibtestText,
+) {
+    let output = cg_join_nl(blk.body)
+    let pd = panic_diagnostic(output, blk.name, root)
+    let test_id: Option<fasttest_core.model.TestId> = .None
+    let i = pending.len()
+    while i > 0u64 {
+        i = i - 1u64
+        if pending[i].name == blk.name {
+            test_id = .Some(pending[i].test_id.clone())
+            break
+        }
+    }
+    if test_id is .None {
+        if block_crate is .Some(c) {
+            test_id = .Some(fasttest_core.model.TestId {
+                ecosystem: .Rust
+                file: ""
+                suite: [c.clone()]
+                name: blk.name.clone()
+                params: ""
+            })
+        }
+    }
+    out.diagnostics.push(fasttest_core.model.Diagnostic {
+        origin: .Test
+        kind: .TestFailure
+        test_id
+        error_type: .None
+        message: pd.message
+        site: pd.site
+        frames: pd.frames
+        raw_span: .Some(stdout_span(blk.start, end))
+        evidence: parsed_evidence()
+    })
+}
+
+pub fn parse_libtest_text(
+    lines: Vec<RawLine>,
+    stderr_running: Vec<str>,
+    exe_map: std.Map<str, str>,
+    root: str,
+) -> LibtestText {
+    let out = LibtestText {}
+    let current_crate: Option<str> = .None
+    let block_crate: Option<str> = .None
+    let blocks_started: u64 = 0u64
+    let saw_result_since_running = false
+    let pending: Vec<PendingTest> = []
+    let open: Option<OpenBlock> = .None
+
+    for rl in lines {
+        let t = rl.text.clone()
+        if parse_failure_header(t) is .Some(name) {
+            if open is .Some(blk) {
+                open = .None
+                finalize_open_block(move blk, rl.start, pending, block_crate.clone(), root, mut out)
+            }
+            open = .Some(OpenBlock { name, start: rl.start, body: [] })
+            continue
+        }
+        if open is .Some(blk) {
+            if cg_trim(t) == "failures:" || cg_starts_with(t, "test result:") {
+                let blk_owned = blk.clone()
+                open = .None
+                finalize_open_block(move blk_owned, rl.start, pending, block_crate.clone(), root, mut out)
+                if cg_starts_with(t, "test result:") {
+                    saw_result_since_running = true
+                }
+                continue
+            }
+            let blk_mut = blk.clone()
+            blk_mut.body.push(t)
+            open = .Some(move blk_mut)
+            continue
+        }
+        if parse_running_line(t) is .Some(running) {
+            match running {
+                .Binary(path) => {
+                    if cg_basename(path) is .Some(base) {
+                        current_crate = exe_map.lookup(base)
+                    } else {
+                        current_crate = .None
+                    }
+                }
+                .DocTests(k) => {
+                    current_crate = .Some(k)
+                    out.doctest_sections = out.doctest_sections + 1u64
+                }
+            }
+            continue
+        }
+        if is_running_header(t) {
+            blocks_started = blocks_started + 1u64
+            saw_result_since_running = false
+            if current_crate is .Some(cc) {
+                block_crate = .Some(cc.clone())
+            } else if blocks_started - 1u64 < stderr_running.len() {
+                block_crate = exe_map.lookup(stderr_running[blocks_started - 1u64])
+            } else {
+                block_crate = .None
+            }
+            continue
+        }
+        if parse_test_result_summary(t) is .Some(_) {
+            saw_result_since_running = true
+            continue
+        }
+        if (blocks_started > 0u64 || (current_crate is .Some(_))) {
+            if parse_test_result_line(t) is .Some(res) {
+                let outcome: fasttest_core.model.Outcome = if res.status == "ok" || res.status == "measured" {
+                    .Passed
+                } else if res.status == "FAILED" {
+                    .Failed
+                } else {
+                    .Skipped
+                }
+                let suite: Vec<str> = if block_crate is .Some(bc) {
+                    [bc.clone()]
+                } else if current_crate is .Some(cc) {
+                    [cc.clone()]
+                } else {
+                    []
+                }
+                let test_id = fasttest_core.model.TestId {
+                    ecosystem: .Rust
+                    file: ""
+                    suite
+                    name: res.name.clone()
+                    params: ""
+                }
+                if is_doctest_name(res.name) {
+                    out.doctest_outcomes = out.doctest_outcomes + 1u64
+                }
+                pending.push(PendingTest { name: res.name, test_id: test_id.clone() })
+                out.outcomes.push(TestOutcomeRecord {
+                    test_id
+                    outcome
+                    duration_ms: .None
+                })
+            }
+        }
+    }
+    if open is .Some(blk) {
+        out.incomplete = true
+        let last_end = if lines.len() > 0u64 { lines[lines.len() - 1u64].end } else { 0u64 }
+        finalize_open_block(move blk, last_end, pending, block_crate, root, mut out)
+    }
+    if blocks_started > 0u64 && !saw_result_since_running {
+        out.incomplete = true
+    }
+    out
+}
+
+pub fn stderr_running_basenames(lines: Vec<RawLine>) -> Vec<str> {
+    let out: Vec<str> = []
+    for rl in lines {
+        if parse_running_line(rl.text) is .Some(.Binary(p)) {
+            if cg_basename(p) is .Some(base) {
+                out.push(base)
+            }
+        }
+    }
+    out
+}
+
+/// Minimal JSON DTOs for `cargo --message-format=json`.
+@derive(std.Json)
+pub struct CargoCodeJson {
+    pub code: str = ""
+}
+
+@derive(std.Json)
+pub struct CargoSpanJson {
+    pub file_name: str = ""
+    pub line_start: u64 = 0u64
+    pub column_start: Option<u64> = .None
+    pub is_primary: bool = false
+}
+
+@derive(std.Json)
+pub struct CargoMessageJson {
+    pub level: str = ""
+    pub message: str = ""
+    pub rendered: Option<str> = .None
+    pub code: Option<CargoCodeJson> = .None
+    pub spans: Vec<CargoSpanJson> = []
+}
+
+@derive(std.Json)
+pub struct CargoTargetJson {
+    pub doctest: bool = false
+    pub is_test: bool = false
+}
+
+/// Extract a JSON string field at the top level of `json` (returns `.None` if absent).
+pub fn json_string_field(json: str, key: str) -> Option<str> {
+    let pattern_buf = std.bytes.Bytes.new()
+    pattern_buf.push_byte(34u8)
+    pattern_buf.push_str(key)
+    pattern_buf.push_byte(34u8)
+    let pat = try { pattern_buf.to_str()? } catch { std.Malformed { .. } => return .None }
+    let bytes = std.bytes.of_str(json)
+    let n = bytes.len()
+    let pat_len = pat.len()
+    let i: u64 = 0u64
+    let depth: u64 = 0u64
+    let in_str = false
+    while i < n {
+        let b = bytes[i]
+        if in_str {
+            if b == 92u8 {
+                i = i + 2u64
+                continue
+            }
+            if b == 34u8 {
+                in_str = false
+            }
+            i = i + 1u64
+            continue
+        }
+        if b == 123u8 || b == 91u8 {
+            depth = depth + 1u64
+            i = i + 1u64
+            continue
+        }
+        if b == 125u8 || b == 93u8 {
+            if depth > 0u64 { depth = depth - 1u64 }
+            i = i + 1u64
+            continue
+        }
+        if b == 34u8 {
+            if depth == 1u64 && i + pat_len <= n && sub_str(json, i, i + pat_len) == pat {
+                let j = i + pat_len
+                while j < n && (bytes[j] == 32u8 || bytes[j] == 9u8 || bytes[j] == 10u8 || bytes[j] == 13u8) {
+                    j = j + 1u64
+                }
+                if j < n && bytes[j] == 58u8 {
+                    j = j + 1u64
+                    while j < n && (bytes[j] == 32u8 || bytes[j] == 9u8 || bytes[j] == 10u8 || bytes[j] == 13u8) {
+                        j = j + 1u64
+                    }
+                    if j < n && bytes[j] == 34u8 {
+                        return parse_json_str_at(json, j)
+                    }
+                    return .None
+                }
+            }
+            in_str = true
+            i = i + 1u64
+            continue
+        }
+        i = i + 1u64
+    }
+    .None
+}
+
+priv fn parse_json_str_at(json: str, quote_pos: u64) -> Option<str> {
+    let bytes = std.bytes.of_str(json)
+    let n = bytes.len()
+    if quote_pos >= n || bytes[quote_pos] != 34u8 { return .None }
+    let out = std.bytes.Bytes.new()
+    let i = quote_pos + 1u64
+    while i < n {
+        let b = bytes[i]
+        if b == 34u8 {
+            return try { .Some(out.to_str()?) } catch { std.Malformed { .. } => .None }
+        }
+        if b == 92u8 {
+            if i + 1u64 >= n { return .None }
+            let esc = bytes[i + 1u64]
+            if esc == 34u8 { out.push_byte(34u8); i = i + 2u64 }
+            else if esc == 92u8 { out.push_byte(92u8); i = i + 2u64 }
+            else if esc == 47u8 { out.push_byte(47u8); i = i + 2u64 }
+            else if esc == 98u8 { out.push_byte(8u8); i = i + 2u64 }
+            else if esc == 102u8 { out.push_byte(12u8); i = i + 2u64 }
+            else if esc == 110u8 { out.push_byte(10u8); i = i + 2u64 }
+            else if esc == 114u8 { out.push_byte(13u8); i = i + 2u64 }
+            else if esc == 116u8 { out.push_byte(9u8); i = i + 2u64 }
+            else if esc == 117u8 && i + 6u64 <= n {
+                // \uXXXX -> decode BMP scalar (enough for ANSI/JSON escapes).
+                let hex = sub_str(json, i + 2u64, i + 6u64)
+                let val: u32 = 0u32
+                let ok = true
+                let k: u64 = 0u64
+                let hb = std.bytes.of_str(hex)
+                while k < 4u64 {
+                    let c = hb[k]
+                    let d: u32 = if c >= 48u8 && c <= 57u8 { (c - 48u8).to_u32() }
+                        else if c >= 97u8 && c <= 102u8 { (c - 87u8).to_u32() }
+                        else if c >= 65u8 && c <= 70u8 { (c - 55u8).to_u32() }
+                        else { ok = false; 0u32 }
+                    val = val * 16u32 + d
+                    k = k + 1u64
+                }
+                if ok {
+                    if val < 128u32 {
+                        out.push_byte(val.to_u8())
+                    } else if val < 2048u32 {
+                        out.push_byte((192u32 | (val >> 6u32)).to_u8())
+                        out.push_byte((128u32 | (val & 63u32)).to_u8())
+                    } else {
+                        out.push_byte((224u32 | (val >> 12u32)).to_u8())
+                        out.push_byte((128u32 | ((val >> 6u32) & 63u32)).to_u8())
+                        out.push_byte((128u32 | (val & 63u32)).to_u8())
+                    }
+                }
+                i = i + 6u64
+            } else {
+                out.push_byte(esc)
+                i = i + 2u64
+            }
+            continue
+        }
+        out.push_byte(b)
+        i = i + 1u64
+    }
+    .None
+}
+
+/// Extract the raw JSON value slice (object/array/scalar) of a top-level field.
+pub fn json_raw_field(json: str, key: str) -> Option<str> {
+    let pattern_buf = std.bytes.Bytes.new()
+    pattern_buf.push_byte(34u8)
+    pattern_buf.push_str(key)
+    pattern_buf.push_byte(34u8)
+    let pat = try { pattern_buf.to_str()? } catch { std.Malformed { .. } => return .None }
+    let bytes = std.bytes.of_str(json)
+    let n = bytes.len()
+    let pat_len = pat.len()
+    let i: u64 = 0u64
+    let depth: u64 = 0u64
+    let in_str = false
+    while i < n {
+        let b = bytes[i]
+        if in_str {
+            if b == 92u8 { i = i + 2u64; continue }
+            if b == 34u8 { in_str = false }
+            i = i + 1u64
+            continue
+        }
+        if b == 123u8 || b == 91u8 { depth = depth + 1u64; i = i + 1u64; continue }
+        if b == 125u8 || b == 93u8 { if depth > 0u64 { depth = depth - 1u64 }; i = i + 1u64; continue }
+        if b == 34u8 {
+            if depth == 1u64 && i + pat_len <= n && sub_str(json, i, i + pat_len) == pat {
+                let j = i + pat_len
+                while j < n && (bytes[j] == 32u8 || bytes[j] == 9u8 || bytes[j] == 10u8 || bytes[j] == 13u8) { j = j + 1u64 }
+                if j < n && bytes[j] == 58u8 {
+                    j = j + 1u64
+                    while j < n && (bytes[j] == 32u8 || bytes[j] == 9u8 || bytes[j] == 10u8 || bytes[j] == 13u8) { j = j + 1u64 }
+                    if j >= n { return .None }
+                    let vstart = j
+                    let fb = bytes[j]
+                    if fb == 123u8 || fb == 91u8 {
+                        let d: u64 = 1u64
+                        let s = false
+                        j = j + 1u64
+                        while j < n && d > 0u64 {
+                            let c = bytes[j]
+                            if s {
+                                if c == 92u8 { j = j + 2u64; continue }
+                                if c == 34u8 { s = false }
+                            } else {
+                                if c == 34u8 { s = true }
+                                else if c == 123u8 || c == 91u8 { d = d + 1u64 }
+                                else if c == 125u8 || c == 93u8 { d = d - 1u64 }
+                            }
+                            j = j + 1u64
+                        }
+                        if d == 0u64 { return .Some(sub_str(json, vstart, j)) }
+                        return .None
+                    } else if fb == 34u8 {
+                        j = j + 1u64
+                        while j < n {
+                            if bytes[j] == 92u8 { j = j + 2u64; continue }
+                            if bytes[j] == 34u8 { return .Some(sub_str(json, vstart, j + 1u64)) }
+                            j = j + 1u64
+                        }
+                        return .None
+                    } else {
+                        while j < n && bytes[j] != 44u8 && bytes[j] != 125u8 && bytes[j] != 93u8 && bytes[j] != 32u8 && bytes[j] != 10u8 && bytes[j] != 13u8 {
+                            j = j + 1u64
+                        }
+                        return .Some(sub_str(json, vstart, j))
+                    }
+                }
+            }
+            in_str = true
+            i = i + 1u64
+            continue
+        }
+        i = i + 1u64
+    }
+    .None
+}
+
+pub fn json_bool_field(json: str, key: str) -> Option<bool> {
+    let raw = json_raw_field(json, key)?
+    if raw == "true" { .Some(true) }
+    else if raw == "false" { .Some(false) }
+    else { .None }
+}
+
+pub fn json_u64_field(json: str, key: str) -> Option<u64> {
+    let raw = json_raw_field(json, key)?
+    try { .Some(std.num.parse_u64(raw)?) } catch { _ => .None }
+}
+
+pub fn json_f64_field(json: str, key: str) -> Option<f64> {
+    let raw = json_raw_field(json, key)?
+    try { .Some(std.num.parse_f64(raw)?) } catch { _ => .None }
+}
+
+/// Split a JSON array raw string `[a, b, ...]` into element raw slices.
+pub fn json_array_elements(arr_json: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let t = cg_trim(arr_json)
+    let bytes = std.bytes.of_str(t)
+    let n = bytes.len()
+    if n < 2u64 || bytes[0u64] != 91u8 || bytes[n - 1u64] != 93u8 {
+        return out
+    }
+    let i: u64 = 1u64
+    let end = n - 1u64
+    while i < end {
+        while i < end && (bytes[i] == 32u8 || bytes[i] == 9u8 || bytes[i] == 10u8 || bytes[i] == 13u8 || bytes[i] == 44u8) {
+            i = i + 1u64
+        }
+        if i >= end { break }
+        let estart = i
+        let depth: u64 = 0u64
+        let in_str = false
+        while i < end {
+            let c = bytes[i]
+            if in_str {
+                if c == 92u8 { i = i + 2u64; continue }
+                if c == 34u8 { in_str = false }
+            } else {
+                if c == 34u8 { in_str = true }
+                else if c == 123u8 || c == 91u8 { depth = depth + 1u64 }
+                else if c == 125u8 || c == 93u8 { if depth > 0u64 { depth = depth - 1u64 } }
+                else if c == 44u8 && depth == 0u64 { break }
+            }
+            i = i + 1u64
+        }
+        let elem = cg_trim(sub_str(t, estart, i))
+        if elem.len() > 0u64 {
+            out.push(elem)
+        }
+    }
+    out
+}
+
+pub fn json_object_is_valid(s: str) -> bool {
+    let t = cg_trim(s)
+    let bytes = std.bytes.of_str(t)
+    let n = bytes.len()
+    if n < 2u64 || bytes[0u64] != 123u8 || bytes[n - 1u64] != 125u8 {
+        return false
+    }
+    let depth: u64 = 0u64
+    let in_str = false
+    let i: u64 = 0u64
+    while i < n {
+        let c = bytes[i]
+        if in_str {
+            if c == 92u8 { i = i + 2u64; continue }
+            if c == 34u8 { in_str = false }
+        } else {
+            if c == 34u8 { in_str = true }
+            else if c == 123u8 || c == 91u8 { depth = depth + 1u64 }
+            else if c == 125u8 || c == 93u8 {
+                if depth == 0u64 { return false }
+                depth = depth - 1u64
+            }
+        }
+        i = i + 1u64
+    }
+    !in_str && depth == 0u64
+}
+
+pub fn is_clippy_warning_json(msg_json: str) -> bool {
+    if json_string_field(msg_json, "level") is .Some(level) {
+        if level != "warning" { return false }
+    } else {
+        return false
+    }
+    if json_raw_field(msg_json, "code") is .Some(code_obj) {
+        if json_string_field(code_obj, "code") is .Some(code) {
+            return cg_starts_with(code, "clippy::")
+        }
+    }
+    false
+}
+
+pub fn compiler_diag_json(msg_json: str, invocation: fasttest_core.model.InvocationKind) -> Option<fasttest_core.model.Diagnostic> {
+    let .Some(level) = json_string_field(msg_json, "level") else { return .None }
+    if level != "error" { return .None }
+    let code: Option<str> = .None
+    if json_raw_field(msg_json, "code") is .Some(code_obj) {
+        code = json_string_field(code_obj, "code")
+    }
+    let plain = if json_string_field(msg_json, "message") is .Some(m) { m } else { "" }
+    if cg_starts_with(plain, "aborting due to") {
+        return .None
+    }
+    let msg_text = if json_string_field(msg_json, "rendered") is .Some(r) { r } else { plain }
+    let message = cap_message(cg_trim(msg_text))
+    let site: Option<fasttest_core.model.Site> = .None
+    if json_raw_field(msg_json, "spans") is .Some(spans_raw) {
+        let spans = json_array_elements(spans_raw)
+        let chosen: Option<str> = .None
+        for sp in spans {
+            if json_bool_field(sp, "is_primary") is .Some(true) {
+                chosen = .Some(sp.clone())
+                break
+            }
+        }
+        if chosen is .None && spans.len() > 0u64 {
+            chosen = .Some(spans[0u64].clone())
+        }
+        if chosen is .Some(sp) {
+            if json_string_field(sp, "file_name") is .Some(file) {
+                if json_u64_field(sp, "line_start") is .Some(ls) {
+                    let col: Option<u32> = if json_u64_field(sp, "column_start") is .Some(cs) {
+                        .Some(cs.to_u32())
+                    } else {
+                        .None
+                    }
+                    site = .Some(fasttest_core.model.Site {
+                        file
+                        line: ls.to_u32()
+                        col
+                        symbol: .None
+                    })
+                }
+            }
+        }
+    }
+    let origin: fasttest_core.model.Origin = if invocation == .Lint { .Lint } else { .Build }
+    let kind: fasttest_core.model.DiagKind = if invocation == .Lint { .LintError } else { .CompileError }
+    .Some(fasttest_core.model.Diagnostic {
+        origin
+        kind
+        test_id: .None
+        error_type: code
+        message
+        site
+        frames: []
+        raw_span: .None
+        evidence: structured_evidence()
+    })
+}
+
+pub fn parse_cargo(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
+    let out_lines = split_lines_lossy(stdout)
+    let err_lines = split_lines_lossy(stderr)
+
+    let exe_map: std.Map<str, str> = std.Map.new()
+    let doctest_capable_crates: std.Set<str> = std.Set.new()
+    let diagnostics: Vec<fasttest_core.model.Diagnostic> = []
+    let lint_warnings: u32 = 0u32
+    let warnings: Vec<str> = []
+    let incomplete = stdout.len() > MAX_STREAM_BYTES || stderr.len() > MAX_STREAM_BYTES
+    let json_build_diags: u64 = 0u64
+    let saw_json_events = false
+    let text_lines: Vec<RawLine> = []
+
+    for rl in out_lines {
+        let trimmed = cg_trim_start(rl.text)
+        if cg_starts_with(trimmed, "{") {
+            if json_object_is_valid(trimmed) {
+                if json_string_field(trimmed, "reason") is .Some(reason) {
+                    saw_json_events = true
+                    if reason == "compiler-message" {
+                        if json_raw_field(trimmed, "message") is .Some(msg_raw) {
+                            if ctx.invocation == .Lint && is_clippy_warning_json(msg_raw) {
+                                lint_warnings = lint_warnings + 1u32
+                            } else if compiler_diag_json(msg_raw, ctx.invocation) is .Some(d) {
+                                diagnostics.push(d)
+                                json_build_diags = json_build_diags + 1u64
+                            }
+                        }
+                    } else if reason == "compiler-artifact" {
+                        let pkg = if json_string_field(trimmed, "package_id") is .Some(p) { p } else { "" }
+                        let krate = crate_name_from_package_id(pkg)
+                        if json_string_field(trimmed, "executable") is .Some(exe) {
+                            if cg_basename(exe) is .Some(base) {
+                                exe_map.insert(move base, krate.clone())
+                            }
+                        }
+                        if json_raw_field(trimmed, "target") is .Some(target_raw) {
+                            let is_dt = json_bool_field(target_raw, "doctest") is .Some(true)
+                            let is_t = json_bool_field(target_raw, "test") is .Some(true)
+                            if is_dt && is_t {
+                                let _ = doctest_capable_crates.insert(move krate)
+                            }
+                        }
+                    }
+                    continue
+                }
+            } else if cg_contains(trimmed, "\"reason\"") {
+                incomplete = true
+                push_warning(mut warnings, "parse_error")
+                text_lines.push(rl.clone())
+                continue
+            }
+        }
+        text_lines.push(rl.clone())
+    }
+
+    let stderr_running = stderr_running_basenames(err_lines)
+    let libtest = if ctx.invocation == .Test {
+        parse_libtest_text(text_lines, stderr_running, exe_map, ctx.root)
+    } else {
+        LibtestText {}
+    }
+    if libtest.incomplete { incomplete = true }
+    for d in libtest.diagnostics {
+        diagnostics.push(d.clone())
+    }
+
+    if json_build_diags == 0u64 && ctx.invocation != .Lint {
+        let err_buf = std.bytes.Bytes.new()
+        let ei: u64 = 0u64
+        while ei < err_lines.len() {
+            if ei > 0u64 { err_buf.push_byte(10u8) }
+            err_buf.push_str(err_lines[ei].text)
+            ei = ei + 1u64
+        }
+        let err_text = try { err_buf.to_str()? } catch { std.Malformed { .. } => "" }
+        let human = parse_human_rustc_errors(err_text, ctx.root)
+        if human.len() > 0u64 && (ctx.exit != .Code(0i32) || !saw_json_events) {
+            for hd in human { diagnostics.push(hd.clone()) }
+        }
+    }
+
+    // Duplicate-name heuristic (merged stream ambiguity).
+    let by_name: std.Map<str, std.Set<str>> = std.Map.new()
+    for o in libtest.outcomes {
+        let krate = if o.test_id.suite.len() > 0u64 { o.test_id.suite[0u64].clone() } else { "" }
+        let set: std.Set<str> = if by_name.lookup(o.test_id.name) is .Some(s) { s } else { std.Set.new() }
+        let _ = set.insert(move krate)
+        by_name.insert(o.test_id.name.clone(), move set)
+    }
+    let dup_names: std.Set<str> = std.Set.new()
+    for name in by_name.keys_view() {
+        if by_name.lookup(name) is .Some(s) {
+            if s.len() > 1u64 && !is_doctest_name(name) {
+                let _ = dup_names.insert(name.clone())
+            }
+        }
+    }
+    let heuristic_location = false
+    if dup_names.len() > 0u64 {
+        push_warning(mut warnings, "duplicate_test_names")
+        heuristic_location = true
+        let di: u64 = 0u64
+        while di < diagnostics.len() {
+            if diagnostics[di].test_id is .Some(t) {
+                if dup_names.contains(t.name) {
+                    let old = diagnostics[di].clone()
+                    let new_d = fasttest_core.model.Diagnostic {
+                        evidence: fasttest_core.model.FieldEvidence {
+                            outcome: old.evidence.outcome
+                            message: old.evidence.message
+                            frames: old.evidence.frames
+                            location: .Heuristic
+                        }
+                        ..old
+                    }
+                    try { let _ = std.Vec.replace(mut diagnostics, di, move new_d)? } catch { std.NotFound => {} }
+                }
+            }
+            di = di + 1u64
+        }
+    }
+
+    let doctests_complete = true
+    if ctx.invocation == .Test {
+        let capable = if ctx.doctest_capable is .Some(b) { b } else { doctest_capable_crates.len() > 0u64 }
+        let ran = libtest.doctest_outcomes > 0u64 || libtest.doctest_sections > 0u64
+        doctests_complete = !capable || ran
+        if !doctests_complete {
+            push_warning(mut warnings, "doctests_not_run")
+        }
+    }
+
+    let totals = totals_from_outcomes(libtest.outcomes)
+    let err_diags: u32 = 0u32
+    for d in diagnostics {
+        if d.origin is .Build | .Lint | .Collection {
+            err_diags = err_diags + 1u32
+        }
+    }
+    let facts = ParsedFacts {
+        failures: totals.failures()
+        error_diagnostics: err_diags
+        tests_run: totals.executed()
+        incomplete
+        flaky: totals.flaky
+    }
+    let assessed = ExitPolicy.Cargo.assess(ctx.exit, ctx.invocation, facts)
+
+    let all_structured = true
+    for d in diagnostics {
+        if d.evidence.outcome != .Structured {
+            all_structured = false
+            break
+        }
+    }
+    let fallback: fasttest_core.model.Evidence = if saw_json_events && libtest.outcomes.len() == 0u64 && all_structured {
+        .Structured
+    } else {
+        .Parsed
+    }
+    let min_ev = min_evidence_of(diagnostics, fallback)
+    if heuristic_location {
+        min_ev = .Heuristic
+    }
+
+    let result = ParseResult {
+        diagnostics
+        outcomes: libtest.outcomes
+        totals
+        candidate_verdict: assessed.0
+        exit_agreement: assessed.1
+        min_evidence: min_ev
+        doctests_complete
+        incomplete
+        warnings
+        lint_warnings
+    }
+    synthesize_contradictions(mut result, failure_tail(stdout, stderr, 8192u64))
+    result
+}
+
+pub fn doctest_symbol(name: str) -> Option<str> {
+    if parse_doctest_header(name) is .Some(h) {
+        .Some(h.item)
+    } else {
+        .None
+    }
+}

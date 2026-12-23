@@ -1,0 +1,689 @@
+namespace fasttest_core.adapters
+
+// Shared JUnit XML parser (ARCHITECTURE §4, ADR-021, VAL-ADAPT1-008).
+// Pure Blood implementation backed by the `xml` package scanner.
+
+pub struct JunitCtx {
+    pub ecosystem: fasttest_core.model.Ecosystem
+    pub line_zero_based: bool = false
+    pub root: str = ""
+}
+
+pub fn JunitCtx.new(ecosystem: fasttest_core.model.Ecosystem) -> JunitCtx {
+    JunitCtx { ecosystem, line_zero_based: false, root: "" }
+}
+
+pub struct JunitOutcome {
+    pub records: Vec<TestOutcomeRecord> = []
+    pub diagnostics: Vec<fasttest_core.model.Diagnostic> = []
+    pub incomplete: bool = false
+    pub error_offset: Option<u64> = .None
+    pub nameless_ignored: u32 = 0u32
+    pub flaky: u32 = 0u32
+    pub count_mismatch_only: bool = false
+}
+
+priv struct CaseBuilder {
+    name: Option<str> = .None
+    classname: str = ""
+    file: str = ""
+    line: Option<u32> = .None
+    time_ms: Option<u64> = .None
+    failure_body: str = ""
+    failure_message: str = ""
+    failure_type: str = ""
+    error_body: str = ""
+    error_message: str = ""
+    error_type: str = ""
+    skipped_message: str = ""
+    system_out: str = ""
+    system_err: str = ""
+    has_failure: bool = false
+    has_error: bool = false
+    has_skipped: bool = false
+    has_flaky: bool = false
+    flaky_depth: u32 = 0u32
+}
+
+priv struct SuiteDecl {
+    tests: Option<u32> = .None
+    failures: Option<u32> = .None
+    errors: Option<u32> = .None
+    skipped: Option<u32> = .None
+}
+
+priv fn junit_trim(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let start: u64 = 0u64
+    let end = bytes.len()
+    while start < end && (bytes[start] == 32u8 || bytes[start] == 9u8 || bytes[start] == 10u8 || bytes[start] == 13u8) {
+        start = start + 1u64
+    }
+    while end > start && (bytes[end - 1u64] == 32u8 || bytes[end - 1u64] == 9u8 || bytes[end - 1u64] == 10u8 || bytes[end - 1u64] == 13u8) {
+        end = end - 1u64
+    }
+    sub_str(s, start, end)
+}
+
+priv fn junit_starts_with(s: str, prefix: str) -> bool {
+    if s.len() < prefix.len() { return false }
+    sub_str(s, 0u64, prefix.len()) == prefix
+}
+
+priv fn junit_ends_with(s: str, suffix: str) -> bool {
+    if s.len() < suffix.len() { return false }
+    sub_str(s, s.len() - suffix.len(), s.len()) == suffix
+}
+
+priv fn junit_contains(haystack: str, needle: str) -> bool {
+    if needle.len() == 0u64 { return true }
+    if haystack.len() < needle.len() { return false }
+    let n = needle.len()
+    let limit = haystack.len() - n
+    let i: u64 = 0u64
+    while i <= limit {
+        if sub_str(haystack, i, i + n) == needle { return true }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn junit_rfind_byte(s: str, b: u8) -> Option<u64> {
+    let bytes = std.bytes.of_str(s)
+    let i = bytes.len()
+    while i > 0u64 {
+        i = i - 1u64
+        if bytes[i] == b { return .Some(i) }
+    }
+    .None
+}
+
+priv fn junit_find_str(haystack: str, needle: str) -> Option<u64> {
+    if needle.len() == 0u64 { return .Some(0u64) }
+    if haystack.len() < needle.len() { return .None }
+    let n = needle.len()
+    let limit = haystack.len() - n
+    let i: u64 = 0u64
+    while i <= limit {
+        if sub_str(haystack, i, i + n) == needle { return .Some(i) }
+        i = i + 1u64
+    }
+    .None
+}
+
+priv fn junit_is_digit(b: u8) -> bool {
+    b >= 48u8 && b <= 57u8
+}
+
+priv fn junit_parse_u32(s: str) -> Option<u32> {
+    let t = junit_trim(s)
+    let bytes = std.bytes.of_str(t)
+    if bytes.len() == 0u64 { return .None }
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < bytes.len() {
+        if !junit_is_digit(bytes[i]) { return .None }
+        acc = acc * 10u64 + (bytes[i] - 48u8).to_u64()
+        if acc > 4294967295u64 { return .None }
+        i = i + 1u64
+    }
+    .Some(acc.to_u32())
+}
+
+priv fn junit_parse_time_ms(s: str) -> Option<u64> {
+    let t = junit_trim(s)
+    if t.len() == 0u64 { return .None }
+    try {
+        let secs = std.num.parse_f64(t)?
+        if secs < 0.0 { return .None }
+        .Some((secs * 1000.0).to_u64())
+    } catch {
+        std.Malformed { .. } => .None
+    }
+}
+
+priv fn junit_concat(a: str, b: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(a.len() + b.len())
+    out.push_str(a)
+    out.push_str(b)
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+priv fn junit_append_capped(slot: str, chunk: str, max_bytes: u64) -> str {
+    if slot.len() >= max_bytes { return slot.clone() }
+    let room = max_bytes - slot.len()
+    let take = if chunk.len() <= room { chunk } else {
+        let cut = chunk.floor_char_boundary(room)
+        sub_str(chunk, 0u64, cut)
+    }
+    junit_concat(slot, take)
+}
+
+priv fn junit_split_lines(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let bytes = std.bytes.of_str(s)
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    while i < bytes.len() {
+        if bytes[i] == 10u8 {
+            let end = i
+            if end > start && bytes[end - 1u64] == 13u8 {
+                end = end - 1u64
+            }
+            out.push(sub_str(s, start, end))
+            start = i + 1u64
+        }
+        i = i + 1u64
+    }
+    if start < bytes.len() {
+        let end = bytes.len()
+        if end > start && bytes[end - 1u64] == 13u8 {
+            end = end - 1u64
+        }
+        out.push(sub_str(s, start, end))
+    }
+    out
+}
+
+priv fn junit_parse_error_diag(offset: u64, bytes: [u8]) -> fasttest_core.model.Diagnostic {
+    let start = if offset > 80u64 { offset - 80u64 } else { 0u64 }
+    let end = if offset + 80u64 < bytes.len() { offset + 80u64 } else { bytes.len() }
+    let tail = if start <= end && end <= bytes.len() {
+        std.text.from_utf8_lossy(bytes[start..end])
+    } else {
+        ""
+    }
+    let off_s = ""
+    std.text.push_u64(mut off_s, offset)
+    let msg = junit_concat(junit_concat(junit_concat("malformed JUnit XML at byte ", off_s), ": "), junit_trim(tail))
+    fasttest_core.model.Diagnostic {
+        origin: .Harness
+        kind: .ParseError
+        test_id: .None
+        error_type: .Some("parse_error")
+        message: cap_message(msg)
+        site: .None
+        frames: []
+        raw_span: .None
+        evidence: parsed_evidence()
+    }
+}
+
+priv fn junit_split_name_params(raw_name: str) -> (str, str) {
+    if junit_ends_with(raw_name, "]") {
+        if junit_rfind_byte(raw_name, 91u8) is .Some(i) {
+            if i + 1u64 < raw_name.len() {
+                return (sub_str(raw_name, 0u64, i), sub_str(raw_name, i + 1u64, raw_name.len() - 1u64))
+            }
+        }
+    }
+    (raw_name.clone(), "")
+}
+
+priv fn python_crash_site(body: str) -> Option<fasttest_core.model.Site> {
+    let last: Option<fasttest_core.model.Site> = .None
+    for line in junit_split_lines(body) {
+        let t = junit_trim(line)
+        if junit_find_str(t, ".py:") is .Some(idx) {
+            let file = sub_str(t, 0u64, idx + 3u64)
+            let rest = sub_str(t, idx + 4u64, t.len())
+            let rb = std.bytes.of_str(rest)
+            let d: u64 = 0u64
+            while d < rb.len() && junit_is_digit(rb[d]) {
+                d = d + 1u64
+            }
+            if d > 0u64 && d < rb.len() && rb[d] == 58u8 {
+                if junit_parse_u32(sub_str(rest, 0u64, d)) is .Some(line_no) {
+                    if line_no > 0u32 && !junit_contains(file, " ") {
+                        last = .Some(fasttest_core.model.Site {
+                            file
+                            line: line_no
+                            col: .None
+                            symbol: .None
+                        })
+                    }
+                }
+            }
+        }
+    }
+    last
+}
+
+priv fn java_stack_site(body: str) -> Option<fasttest_core.model.Site> {
+    for line in junit_split_lines(body) {
+        let t = junit_trim(line)
+        if !junit_starts_with(t, "at ") { continue }
+        if junit_contains(t, "java.") || junit_contains(t, "jdk.") || junit_contains(t, "org.junit.") {
+            continue
+        }
+        if junit_rfind_byte(t, 40u8) is .Some(open) {
+            if junit_ends_with(t, ")") && open + 1u64 < t.len() - 1u64 {
+                let inner = sub_str(t, open + 1u64, t.len() - 1u64)
+                if junit_rfind_byte(inner, 58u8) is .Some(colon) {
+                    let file = sub_str(inner, 0u64, colon)
+                    let line_s = sub_str(inner, colon + 1u64, inner.len())
+                    if junit_parse_u32(line_s) is .Some(line_no) {
+                        if file.len() > 0u64 && line_no > 0u32 {
+                            return .Some(fasttest_core.model.Site {
+                                file
+                                line: line_no
+                                col: .None
+                                symbol: .None
+                            })
+                        }
+                    }
+                }
+            }
+        }
+    }
+    .None
+}
+
+priv fn pytest_error_headline(body: str) -> Option<str> {
+    let last_e: Option<str> = .None
+    for line in junit_split_lines(body) {
+        let t = junit_trim(line)
+        if junit_starts_with(t, "E   ") {
+            let msg = junit_trim(sub_str(t, 4u64, t.len()))
+            if msg.len() > 0u64 {
+                last_e = .Some(msg)
+            }
+        }
+    }
+    last_e
+}
+
+priv fn finalize_case(move c: CaseBuilder, ctx: JunitCtx, mut out: JunitOutcome) {
+    let .Some(raw_name) = c.name else {
+        out.nameless_ignored = out.nameless_ignored + 1u32
+        return
+    }
+    if junit_trim(raw_name).len() == 0u64 {
+        out.nameless_ignored = out.nameless_ignored + 1u32
+        return
+    }
+    let outcome: fasttest_core.model.Outcome = if c.has_error {
+        .Errored
+    } else if c.has_failure {
+        .Failed
+    } else if c.has_skipped {
+        .Skipped
+    } else {
+        .Passed
+    }
+    if outcome == .Passed && c.has_flaky {
+        out.flaky = out.flaky + 1u32
+    }
+    let split = junit_split_name_params(raw_name)
+    let suite: Vec<str> = if c.classname.len() > 0u64 { [c.classname.clone()] } else { [] }
+    let test_id = fasttest_core.model.TestId {
+        ecosystem: ctx.ecosystem
+        file: c.file.clone()
+        suite
+        name: split.0
+        params: split.1
+    }
+    out.records.push(TestOutcomeRecord {
+        test_id: test_id.clone()
+        outcome
+        duration_ms: c.time_ms
+    })
+    if outcome == .Failed || outcome == .Errored {
+        let ty = if outcome == .Errored { c.error_type.clone() } else { c.failure_type.clone() }
+        let body = if outcome == .Errored { c.error_body.clone() } else { c.failure_body.clone() }
+        let attr_msg = if outcome == .Errored { c.error_message.clone() } else { c.failure_message.clone() }
+        let raw_msg = if junit_trim(body).len() > 0u64 {
+            body.clone()
+        } else if junit_trim(attr_msg).len() > 0u64 {
+            attr_msg.clone()
+        } else if junit_trim(c.system_err).len() > 0u64 {
+            c.system_err.clone()
+        } else if junit_trim(c.system_out).len() > 0u64 {
+            c.system_out.clone()
+        } else {
+            junit_concat(raw_name, " failed")
+        }
+        let message_src = if ctx.ecosystem == .Python {
+            if pytest_error_headline(raw_msg) is .Some(head) {
+                junit_concat(junit_concat(head, "\n"), raw_msg)
+            } else {
+                raw_msg
+            }
+        } else {
+            raw_msg
+        }
+        let pd = panic_diagnostic(message_src, raw_name, ctx.root)
+        let raw_case_line: u32 = if c.line is .Some(l) { l } else { 0u32 }
+        let case_line = if ctx.line_zero_based && c.file.len() > 0u64 {
+            raw_case_line + 1u32
+        } else {
+            raw_case_line
+        }
+        let py_crash: Option<fasttest_core.model.Site> = if ctx.ecosystem == .Python {
+            python_crash_site(message_src)
+        } else {
+            .None
+        }
+        let site: Option<fasttest_core.model.Site> = .None
+        if py_crash is .Some(ps) {
+            site = .Some(ps)
+        } else if c.file.len() > 0u64 && case_line > 0u32 {
+            site = .Some(fasttest_core.model.Site {
+                file: c.file.clone()
+                line: case_line
+                col: .None
+                symbol: .None
+            })
+        } else if pd.site is .Some(s) {
+            site = .Some(s)
+        } else if java_stack_site(message_src) is .Some(js) {
+            site = .Some(js)
+        } else {
+            let js_frame: Option<fasttest_core.model.Site> = .None
+            for f in pd.frames {
+                if !junit_contains(f.file, "node_modules")
+                    && (junit_ends_with(f.file, ".js")
+                        || junit_ends_with(f.file, ".ts")
+                        || junit_ends_with(f.file, ".mjs")
+                        || junit_ends_with(f.file, ".cjs"))
+                {
+                    js_frame = .Some(fasttest_core.model.Site {
+                        file: f.file.clone()
+                        line: f.line
+                        col: f.col
+                        symbol: .None
+                    })
+                    break
+                }
+            }
+            if js_frame is .Some(jf) {
+                site = .Some(jf)
+            } else if c.file.len() > 0u64 {
+                site = .Some(fasttest_core.model.Site {
+                    file: c.file.clone()
+                    line: case_line
+                    col: .None
+                    symbol: .None
+                })
+            }
+        }
+        out.diagnostics.push(fasttest_core.model.Diagnostic {
+            origin: .Test
+            kind: if outcome == .Errored { .TestError } else { .TestFailure }
+            test_id: .Some(test_id)
+            error_type: if ty.len() == 0u64 { .None } else { .Some(ty) }
+            message: pd.message
+            site
+            frames: pd.frames
+            raw_span: .None
+            evidence: structured_evidence()
+        })
+    }
+}
+
+priv fn apply_case_attrs(mut c: CaseBuilder, tok: xml.Token, buf: [u8]) {
+    if tok.attr(buf, "name") is .Some(a) {
+        c.name = .Some(a.value(buf))
+    }
+    if tok.attr(buf, "classname") is .Some(a) {
+        c.classname = a.value(buf)
+    }
+    if tok.attr(buf, "file") is .Some(a) {
+        c.file = a.value(buf)
+    }
+    if tok.attr(buf, "line") is .Some(a) {
+        c.line = junit_parse_u32(a.value(buf))
+    }
+    if tok.attr(buf, "time") is .Some(a) {
+        c.time_ms = junit_parse_time_ms(a.value(buf))
+    }
+}
+
+priv fn read_suite_decl(tok: xml.Token, buf: [u8]) -> SuiteDecl {
+    let decl = SuiteDecl {}
+    if tok.attr(buf, "tests") is .Some(a) { decl.tests = junit_parse_u32(a.value(buf)) }
+    if tok.attr(buf, "failures") is .Some(a) { decl.failures = junit_parse_u32(a.value(buf)) }
+    if tok.attr(buf, "errors") is .Some(a) { decl.errors = junit_parse_u32(a.value(buf)) }
+    if tok.attr(buf, "skipped") is .Some(a) { decl.skipped = junit_parse_u32(a.value(buf)) }
+    decl
+}
+
+priv fn check_suite_decl(decl: SuiteDecl, out: JunitOutcome) -> bool {
+    let totals = totals_from_outcomes(out.records)
+    if decl.tests is .Some(n) {
+        if totals.recorded() != n { return true }
+    }
+    if decl.failures is .Some(n) {
+        if totals.failed != n { return true }
+    }
+    if decl.errors is .Some(n) {
+        if totals.errored != n { return true }
+    }
+    if decl.skipped is .Some(n) {
+        if totals.skipped != n { return true }
+    }
+    false
+}
+
+pub fn parse_junit(bytes: [u8], ctx: JunitCtx) -> JunitOutcome {
+    let out = JunitOutcome {}
+    if bytes.len() == 0u64 {
+        return out
+    }
+    let scanner = xml.Scanner.new()
+    scanner.push(bytes)
+    scanner.finish()
+
+    let has_open_case = false
+    let cur_case = CaseBuilder {}
+    let active_tag = ""
+    let suite_depth: u32 = 0u32
+    let saw_suite = false
+    let root_decl: Option<SuiteDecl> = .None
+    let scan_failed = false
+
+    while true {
+        let step_res: Result<xml.Step, xml.Error> = try {
+            scanner.next()?
+        }
+        match step_res {
+            .Err(err) => {
+                let off: u64 = match err {
+                    .Malformed { at, .. } => at
+                    .Truncated { at } => at
+                    .TooLarge { at, .. } => at
+                    .TooManyAttributes { at, .. } => at
+                    .WrongState { at } => at
+                }
+                out.incomplete = true
+                out.error_offset = .Some(off)
+                out.diagnostics.push(junit_parse_error_diag(off, bytes))
+                scan_failed = true
+                break
+            }
+            .Ok(.NeedMore) | .Ok(.Eof) => break
+            .Ok(.Token { token }) => {
+                let buf = scanner.buffer()
+                match token.kind {
+                    .StartTag => {
+                        if token.named(buf, "testsuites") || token.named(buf, "testsuite") {
+                            if suite_depth == 0u32 && !saw_suite {
+                                root_decl = .Some(read_suite_decl(token, buf))
+                            }
+                            suite_depth = suite_depth + 1u32
+                            saw_suite = true
+                        } else if token.named(buf, "testcase") {
+                            if out.records.len() >= MAX_JUNIT_TESTCASES {
+                                out.incomplete = true
+                                break
+                            }
+                            cur_case = CaseBuilder {}
+                            apply_case_attrs(mut cur_case, token, buf)
+                            has_open_case = true
+                        } else if has_open_case {
+                            if token.named(buf, "flakyFailure") || token.named(buf, "flakyError") || token.named(buf, "rerunFailure") || token.named(buf, "rerunError") {
+                                if token.named(buf, "flakyFailure") || token.named(buf, "flakyError") {
+                                    cur_case.has_flaky = true
+                                }
+                                cur_case.flaky_depth = cur_case.flaky_depth + 1u32
+                            } else if cur_case.flaky_depth == 0u32 {
+                                if token.named(buf, "failure") {
+                                    cur_case.has_failure = true
+                                    if token.attr(buf, "message") is .Some(a) { cur_case.failure_message = a.value(buf) }
+                                    if token.attr(buf, "type") is .Some(a) { cur_case.failure_type = a.value(buf) }
+                                    active_tag = "failure"
+                                } else if token.named(buf, "error") {
+                                    cur_case.has_error = true
+                                    if token.attr(buf, "message") is .Some(a) { cur_case.error_message = a.value(buf) }
+                                    if token.attr(buf, "type") is .Some(a) { cur_case.error_type = a.value(buf) }
+                                    active_tag = "error"
+                                } else if token.named(buf, "skipped") {
+                                    cur_case.has_skipped = true
+                                    if token.attr(buf, "message") is .Some(a) { cur_case.skipped_message = a.value(buf) }
+                                    active_tag = "skipped"
+                                } else if token.named(buf, "system-out") {
+                                    active_tag = "system-out"
+                                } else if token.named(buf, "system-err") {
+                                    active_tag = "system-err"
+                                }
+                            }
+                        }
+                    }
+                    .EmptyTag => {
+                        if token.named(buf, "testcase") {
+                            if out.records.len() < MAX_JUNIT_TESTCASES {
+                                let c = CaseBuilder {}
+                                apply_case_attrs(mut c, token, buf)
+                                finalize_case(move c, ctx, mut out)
+                            } else {
+                                out.incomplete = true
+                                break
+                            }
+                        } else if has_open_case {
+                            if token.named(buf, "flakyFailure") || token.named(buf, "flakyError") {
+                                cur_case.has_flaky = true
+                            } else if cur_case.flaky_depth == 0u32 {
+                                if token.named(buf, "failure") {
+                                    cur_case.has_failure = true
+                                    if token.attr(buf, "message") is .Some(a) { cur_case.failure_message = a.value(buf) }
+                                    if token.attr(buf, "type") is .Some(a) { cur_case.failure_type = a.value(buf) }
+                                } else if token.named(buf, "error") {
+                                    cur_case.has_error = true
+                                    if token.attr(buf, "message") is .Some(a) { cur_case.error_message = a.value(buf) }
+                                    if token.attr(buf, "type") is .Some(a) { cur_case.error_type = a.value(buf) }
+                                } else if token.named(buf, "skipped") {
+                                    cur_case.has_skipped = true
+                                    if token.attr(buf, "message") is .Some(a) { cur_case.skipped_message = a.value(buf) }
+                                }
+                            }
+                        }
+                    }
+                    .EndTag => {
+                        if token.named(buf, "testcase") {
+                            if has_open_case {
+                                has_open_case = false
+                                active_tag = ""
+                                let done = cur_case.clone()
+                                cur_case = CaseBuilder {}
+                                finalize_case(move done, ctx, mut out)
+                            }
+                        } else if token.named(buf, "testsuites") || token.named(buf, "testsuite") {
+                            if suite_depth > 0u32 {
+                                suite_depth = suite_depth - 1u32
+                            }
+                        } else if has_open_case {
+                            if token.named(buf, "flakyFailure") || token.named(buf, "flakyError") || token.named(buf, "rerunFailure") || token.named(buf, "rerunError") {
+                                if cur_case.flaky_depth > 0u32 {
+                                    cur_case.flaky_depth = cur_case.flaky_depth - 1u32
+                                }
+                            } else if active_tag == "failure" || active_tag == "error" || active_tag == "skipped" || active_tag == "system-out" || active_tag == "system-err" {
+                                active_tag = ""
+                            }
+                        }
+                    }
+                    .Text | .Cdata => {
+                        if has_open_case {
+                            if cur_case.flaky_depth == 0u32 && active_tag.len() > 0u64 {
+                                let raw_bytes = token.content(buf)
+                                let text = if token.kind is .Cdata {
+                                    std.text.from_utf8_lossy(raw_bytes)
+                                } else {
+                                    xml.decode(raw_bytes)
+                                }
+                                if active_tag == "failure" {
+                                    cur_case.failure_body = junit_append_capped(cur_case.failure_body, text, MAX_MESSAGE_BYTES * 2u64)
+                                } else if active_tag == "error" {
+                                    cur_case.error_body = junit_append_capped(cur_case.error_body, text, MAX_MESSAGE_BYTES * 2u64)
+                                } else if active_tag == "system-out" {
+                                    cur_case.system_out = junit_append_capped(cur_case.system_out, text, MAX_MESSAGE_BYTES * 2u64)
+                                } else if active_tag == "system-err" {
+                                    cur_case.system_err = junit_append_capped(cur_case.system_err, text, MAX_MESSAGE_BYTES * 2u64)
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    if !scan_failed {
+        if has_open_case || suite_depth > 0u32 {
+            out.incomplete = true
+            out.diagnostics.push(junit_parse_error_diag(bytes.len(), bytes))
+        } else if root_decl is .Some(decl) {
+            if check_suite_decl(decl, out) {
+                out.incomplete = true
+                out.count_mismatch_only = true
+            }
+        }
+    }
+    out
+}
+
+pub fn parse_junit_standalone(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
+    let _ = stdout
+    let _ = stderr
+    let xml_bytes: Vec<u8> = []
+    for a in ctx.artifacts {
+        if junit_ends_with(a.name, ".xml") {
+            xml_bytes = a.bytes.clone()
+            break
+        }
+    }
+    let res = parse_junit(xml_bytes.view_of(), JunitCtx.new(.Other))
+    let warnings: Vec<str> = []
+    if res.incomplete {
+        push_warning(mut warnings, "parse_error")
+    }
+    let totals = totals_from_outcomes(res.records)
+    totals.flaky = res.flaky
+    let err_diags: u32 = 0u32
+    for d in res.diagnostics {
+        if d.origin == .Collection {
+            err_diags = err_diags + 1u32
+        }
+    }
+    let facts = ParsedFacts {
+        failures: totals.failures()
+        error_diagnostics: err_diags
+        tests_run: totals.executed()
+        incomplete: res.incomplete
+        flaky: totals.flaky
+    }
+    let assessed = ExitPolicy.Junit.assess(ctx.exit, ctx.invocation, facts)
+    let min_ev = min_evidence_of(res.diagnostics, .Structured)
+    ParseResult {
+        diagnostics: res.diagnostics
+        outcomes: res.records
+        totals
+        candidate_verdict: assessed.0
+        exit_agreement: assessed.1
+        min_evidence: min_ev
+        doctests_complete: true
+        incomplete: res.incomplete
+        warnings
+        lint_warnings: 0u32
+    }
+}

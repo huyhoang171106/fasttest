@@ -1,0 +1,143 @@
+namespace fasttest_core.distill
+
+/// Diagnostics per group cap (VAL-DISTILL-013).
+pub const MAX_MESSAGE_BYTES: u64 = 8192u64
+pub const MAX_FRAMES: u64 = 64u64
+
+/// One `fp_strict` group with all its occurrences.
+@derive(Eq)
+pub struct AmbGroup {
+    pub group: fasttest_core.model.Group
+    pub occurrences: Vec<fasttest_core.model.Diagnostic>
+    pub is_new: bool = false
+    pub is_flaky: bool = false
+    pub is_regression: bool = false
+    pub first_seen: u64
+}
+
+priv fn cap_diagnostic(move d: fasttest_core.model.Diagnostic) -> fasttest_core.model.Diagnostic {
+    let msg = truncate_bytes(d.message, MAX_MESSAGE_BYTES)
+    let frames = if d.frames.len() > MAX_FRAMES {
+        d.frames.slice(0u64, MAX_FRAMES)
+    } else {
+        d.frames
+    }
+    fasttest_core.model.Diagnostic { message: msg, frames, ..d }
+}
+
+/// Group diagnostics by `fp_strict` in first-seen order.
+pub fn group_diagnostics(
+    move diags: Vec<fasttest_core.model.Diagnostic>,
+    root_prefix: Option<str>,
+    fallback_scope: str,
+) -> Vec<AmbGroup> {
+    let groups: Vec<AmbGroup> = []
+    let idx: u64 = 0u64
+    for raw_diag in move diags {
+        let diag = cap_diagnostic(move raw_diag)
+        let site = resolve_site(diag, fallback_scope)
+        let out = fingerprint(diag, site, root_prefix)
+        let stored = fasttest_core.model.Diagnostic { site: .Some(site), ..diag }
+        let found: Option<u64> = .None
+        let g: u64 = 0u64
+        while g < groups.len() {
+            if groups[g].group.fp_strict == out.fp_strict {
+                found = .Some(g)
+                break
+            }
+            g = g + 1u64
+        }
+        match found {
+            .Some(gi) => {
+                let existing = groups[gi]
+                let occs = existing.occurrences
+                occs.push(stored)
+                let new_group = fasttest_core.model.Group {
+                    count: existing.group.count + 1u32
+                    ..existing.group
+                }
+                try { let _ = std.Vec.replace(mut groups, gi, AmbGroup {
+                    group: new_group
+                    occurrences: occs
+                    ..existing
+                })? } catch { std.NotFound => {} }
+            }
+            .None => {
+                let grp = fasttest_core.model.Group {
+                    fp_strict: out.fp_strict
+                    fp_stable: out.fp_stable
+                    cluster: out.cluster
+                    cluster_size: 1u32
+                    representative: stored.clone()
+                    count: 1u32
+                }
+                groups.push(AmbGroup {
+                    group: grp
+                    occurrences: [stored]
+                    is_new: false
+                    is_flaky: false
+                    is_regression: false
+                    first_seen: idx
+                })
+            }
+        }
+        idx = idx + 1u64
+    }
+    // cluster_size = number of fp_strict groups sharing the cluster.
+    let i: u64 = 0u64
+    while i < groups.len() {
+        let ckey = groups[i].group.cluster
+        let cnt: u32 = 0u32
+        let j: u64 = 0u64
+        while j < groups.len() {
+            if groups[j].group.cluster == ckey {
+                cnt = cnt + 1u32
+            }
+            j = j + 1u64
+        }
+        let existing = groups[i]
+        let new_group = fasttest_core.model.Group { cluster_size: cnt, ..existing.group }
+        try { let _ = std.Vec.replace(mut groups, i, AmbGroup { group: new_group, ..existing })? } catch { std.NotFound => {} }
+        i = i + 1u64
+    }
+    groups
+}
+
+priv fn origin_rank(o: fasttest_core.model.Origin) -> u8 {
+    match o {
+        .Build => 0u8
+        .Collection => 1u8
+        .Harness => 2u8
+        .Crash => 3u8
+        .Test => 4u8
+        .Lint => 5u8
+    }
+}
+
+priv fn comes_before(a: AmbGroup, b: AmbGroup) -> bool {
+    let oa = origin_rank(a.group.representative.origin)
+    let ob = origin_rank(b.group.representative.origin)
+    if oa != ob { return oa < ob }
+    if a.is_new != b.is_new { return a.is_new }
+    if a.is_flaky != b.is_flaky { return !a.is_flaky }
+    if a.group.count != b.group.count { return a.group.count > b.group.count }
+    a.first_seen < b.first_seen
+}
+
+/// Sort groups into rank order (ADR-006/ARCH §5). Stable and total.
+pub fn rank_groups(mut groups: Vec<AmbGroup>) {
+    let n = groups.len()
+    if n <= 1u64 { return }
+    let i: u64 = 1u64
+    while i < n {
+        let j = i
+        while j > 0u64 && comes_before(groups[j], groups[j - 1u64]) {
+            let tmp = groups[j - 1u64].clone()
+            let cur = groups[j].clone()
+            try { let _ = std.Vec.replace(mut groups, j - 1u64, move cur)? } catch { std.NotFound => {} }
+            try { let _ = std.Vec.replace(mut groups, j, move tmp)? } catch { std.NotFound => {} }
+            j = j - 1u64
+        }
+        i = i + 1u64
+    }
+}

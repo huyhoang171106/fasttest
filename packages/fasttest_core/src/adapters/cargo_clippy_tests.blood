@@ -1,0 +1,68 @@
+namespace fasttest_core.adapters
+
+test "cargo_pass_and_empty" {
+    let empty_r = parse_cargo(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.Code(0i32), .Test))
+    assert empty_r.candidate_verdict == .NoTests
+    assert empty_r.totals.executed() == 0u32
+
+    let stdout = "{\"reason\":\"compiler-artifact\",\"package_id\":\"path+file:///w#probe@0.1.0\",\"target\":{\"doctest\":false,\"test\":true},\"executable\":\"/w/target/debug/deps/probe-abc\"}\n\nrunning 2 tests\ntest tests::a ... ok\ntest tests::b ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n"
+    let stderr = "     Running unittests src/lib.rs (target/debug/deps/probe-abc)\n"
+    let r = parse_cargo(std.bytes.of_str(stdout).view_of(), std.bytes.of_str(stderr).view_of(), ParseCtx.new(.Code(0i32), .Test))
+    assert r.candidate_verdict == .Passed
+    assert r.totals.passed == 2u32
+    assert r.totals.failed == 0u32
+    assert !r.incomplete
+}
+
+test "cargo_fail_and_multi_fail_same_root" {
+    let stdout = "     Running unittests src/lib.rs (target/debug/deps/probe-abc)\n\nrunning 2 tests\ntest tests::a ... FAILED\ntest tests::b ... FAILED\n\nfailures:\n\n---- tests::a stdout ----\nthread 'tests::a' panicked at src/lib.rs:10:5:\nboom\n\n---- tests::b stdout ----\nthread 'tests::b' panicked at src/lib.rs:10:5:\nboom\n\nfailures:\n    tests::a\n    tests::b\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n"
+    let r = parse_cargo(std.bytes.of_str(stdout).view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.Code(101i32), .Test))
+    assert r.candidate_verdict == .Failed
+    assert r.totals.failed == 2u32
+    assert r.diagnostics.len() == 2u64
+    assert r.diagnostics[0u64].site is .Some(s1) && s1.file == "src/lib.rs" && s1.line == 10u32
+    assert r.diagnostics[1u64].site is .Some(s2) && s2.file == "src/lib.rs" && s2.line == 10u32
+}
+
+test "cargo_doctest_fail_maps_bundle_path" {
+    let stdout = "{\"reason\":\"compiler-artifact\",\"package_id\":\"path+file:///tmp/fasttest-capture/work#probe@0.1.0\",\"target\":{\"kind\":[\"lib\"],\"name\":\"probe\",\"doctest\":true,\"test\":false},\"executable\":null}\n{\"reason\":\"build-finished\",\"success\":true}\n   Doc-tests probe\n\nrunning 1 test\ntest src/lib.rs - documented (line 7) ... FAILED\n\nfailures:\n\n---- src/lib.rs - documented (line 7) stdout ----\nTest executable failed (exit status: 101).\n\nstderr:\n\nthread 'main' (295408) panicked at /dev/shm/hoang-agent-tmp/rustdoctestMb8nyf/doctest_bundle_2024.rs:6:1:\nassertion `left == right` failed\n  left: 4\n right: 7\n\nfailures:\n    src/lib.rs - documented (line 7)\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n"
+    let r = parse_cargo(std.bytes.of_str(stdout).view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.Code(101i32), .Test))
+    assert r.candidate_verdict == .Failed
+    assert r.totals.failed == 1u32
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].site is .Some(s) && s.file == "src/lib.rs" && s.line == 7u32
+}
+
+test "cargo_timeout_partial_marks_incomplete" {
+    let stdout = "{\"reason\":\"compiler-artifact\",\"package_id\":\"path+file:///tmp/fasttest-capture/work#probe@0.1.0\",\"target\":{\"doctest\":true,\"test\":true},\"executable\":\"/tmp/fasttest-capture/work/target/debug/deps/probe-c72ddeb5d2f14778\"}\n{\"reason\":\"build-finished\",\"success\":true}\n     Running unittests src/lib.rs (target/debug/deps/probe-c72ddeb5d2f14778)\n\nrunning 4 tests\ntest tests::ignored_one ... ignored\ntest tests::passes_one ... ok\ntest tests::passes_two ... ok\n"
+    let r = parse_cargo(std.bytes.of_str(stdout).view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.TimedOut, .Test))
+    assert r.candidate_verdict == .Timeout
+    assert r.incomplete
+    assert r.totals.passed == 2u32
+    assert r.totals.skipped == 1u32
+}
+
+test "cargo_build_fail_and_malformed_json" {
+    let build_out = "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"error\",\"code\":{\"code\":\"E0308\"},\"message\":\"mismatched types\",\"rendered\":\"error[E0308]: mismatched types\",\"spans\":[{\"file_name\":\"src/lib.rs\",\"line_start\":7,\"column_start\":5,\"is_primary\":true}]}}\n{\"reason\":\"compiler-message\",\"message\":{\"level\":\"error\",\"code\":null,\"message\":\"aborting due to 1 previous error\",\"rendered\":\"error: aborting due to 1 previous error\",\"spans\":[]}}\n"
+    let br = parse_cargo(std.bytes.of_str(build_out).view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.Code(101i32), .Build))
+    assert br.candidate_verdict == .Failed
+    assert br.diagnostics.len() == 1u64
+    assert br.diagnostics[0u64].origin == .Build
+    assert br.diagnostics[0u64].error_type == .Some("E0308")
+    assert br.diagnostics[0u64].site is .Some(st) && st.file == "src/lib.rs" && st.line == 7u32
+
+    let bad = "{\"reason\":\"compiler-message\", truncated\n"
+    let mr = parse_cargo(std.bytes.of_str(bad).view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.Code(101i32), .Build))
+    assert mr.incomplete
+    assert mr.warnings.len() >= 1u64
+}
+
+test "clippy_counts_warnings_and_promotes_errors" {
+    let stdout = "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\",\"code\":{\"code\":\"clippy::needless_return\"},\"message\":\"unneeded return\",\"rendered\":\"warning: unneeded return\",\"spans\":[]}}\n{\"reason\":\"compiler-message\",\"message\":{\"level\":\"error\",\"code\":{\"code\":\"clippy::unwrap_used\"},\"message\":\"used unwrap\",\"rendered\":\"error: used unwrap\",\"spans\":[{\"file_name\":\"src/main.rs\",\"line_start\":12,\"column_start\":9,\"is_primary\":true}]}}\n"
+    let r = parse_clippy(std.bytes.of_str(stdout).view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.Code(101i32), .Lint))
+    assert r.candidate_verdict == .Failed
+    assert r.lint_warnings == 1u32
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].origin == .Lint
+    assert r.diagnostics[0u64].kind == .LintError
+}

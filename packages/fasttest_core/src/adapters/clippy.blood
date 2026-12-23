@@ -1,0 +1,6 @@
+namespace fasttest_core.adapters
+
+/// Clippy parser (VAL-ADAPT2-001): delegates verbatim to `parse_cargo`.
+pub fn parse_clippy(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
+    parse_cargo(stdout, stderr, ctx)
+}

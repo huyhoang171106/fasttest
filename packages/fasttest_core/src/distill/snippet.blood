@@ -1,0 +1,182 @@
+namespace fasttest_core.distill
+
+/// Source files larger than this are never read for snippets.
+pub const MAX_SNIPPET_SOURCE_BYTES: u64 = 2097152u64
+/// Stored snippet region cap.
+pub const MAX_STORED_SNIPPET_BYTES: u64 = 2048u64
+/// Lines kept on each side of the highlighted line.
+priv const SNIPPET_RADIUS: u64 = 5u64
+
+/// Snippet confinement/extraction failures.
+@derive(Copy, Eq)
+pub enum SnippetError {
+    OutsideRoot
+    EmptyPath
+    TooLarge { size: u64, max: u64 }
+    HighlightOutOfRange { line: u32, lines: u64 }
+}
+
+/// A stored snippet: region text plus its sha256.
+@derive(Eq)
+pub struct Snippet {
+    pub start_line: u32
+    pub lines: Vec<str>
+    pub highlight_line: u32
+    pub sha256: str
+    pub changed_since_run: bool = false
+}
+
+priv fn normalize_path(path: str) -> str {
+    let is_abs = path.starts_with("/")
+    let raw_parts = path.replace("\\", "/").split("/")
+    let stack: Vec<str> = []
+    let i: u64 = 0u64
+    while i < raw_parts.len() {
+        let part = raw_parts[i]
+        if part.is_empty() || part == "." {
+            // skip
+        } else if part == ".." {
+            if stack.len() > 0u64 && stack[stack.len() - 1u64] != ".." {
+                try { let _ = stack.pop()? } catch { std.NotFound => {} }
+            } else if !is_abs {
+                stack.push("..")
+            }
+        } else {
+            stack.push(part.clone())
+        }
+        i = i + 1u64
+    }
+    let joined = std.text.join(stack, "/")
+    if is_abs {
+        "/${joined}"
+    } else {
+        joined
+    }
+}
+
+/// Confine `path` under `root` (ADR-014). Callers pass canonicalized paths.
+pub fn confine_path(root: str, path: str) -> str fails { SnippetError } {
+    if path.is_empty() {
+        fail .EmptyPath
+    }
+    let root_n = normalize_path(root)
+    let candidate = if path.starts_with("/") {
+        normalize_path(path)
+    } else {
+        normalize_path("${root_n}/${path}")
+    }
+    let root_slash = if root_n.ends_with("/") { root_n.clone() } else { "${root_n}/" }
+    if candidate == root_n || !candidate.starts_with(root_slash) {
+        fail .OutsideRoot
+    }
+    candidate
+}
+
+priv fn region_bytes(lines: Vec<str>) -> u64 {
+    let total: u64 = 0u64
+    let i: u64 = 0u64
+    while i < lines.len() {
+        total = total + lines[i].len() + 1u64
+        i = i + 1u64
+    }
+    total
+}
+
+/// Extract the stored snippet (±5 lines, <= 2 KiB) around a 1-based `highlight_line`.
+pub fn extract_snippet(bytes: [u8], highlight_line: u32) -> Snippet fails { SnippetError } {
+    if bytes.len() > MAX_SNIPPET_SOURCE_BYTES {
+        fail .TooLarge { size: bytes.len(), max: MAX_SNIPPET_SOURCE_BYTES }
+    }
+    let text = std.text.from_utf8_lossy(bytes)
+    let all = text.lines()
+    if highlight_line == 0u32 || highlight_line.to_u64() > all.len() {
+        fail .HighlightOutOfRange { line: highlight_line, lines: all.len() }
+    }
+    let idx = highlight_line.to_u64() - 1u64
+    let from = if idx > SNIPPET_RADIUS { idx - SNIPPET_RADIUS } else { 0u64 }
+    let to_raw = idx + SNIPPET_RADIUS + 1u64
+    let to = if to_raw < all.len() { to_raw } else { all.len() }
+    let lines = all.slice(from, to)
+    let start = from
+    while region_bytes(lines) > MAX_STORED_SNIPPET_BYTES && lines.len() > 1u64 {
+        let hl_pos = idx - start
+        if hl_pos > 0u64 && hl_pos >= lines.len() - 1u64 - hl_pos {
+            lines = lines.slice(1u64, lines.len())
+            start = start + 1u64
+        } else {
+            try { let _ = lines.pop()? } catch { std.NotFound => break }
+        }
+    }
+    // Single remaining oversized line: truncate on a UTF-8 char boundary.
+    while region_bytes(lines) > MAX_STORED_SNIPPET_BYTES && lines.len() > 0u64 {
+        let last_idx = lines.len() - 1u64
+        let line = lines[last_idx]
+        let allowance = if MAX_STORED_SNIPPET_BYTES > 0u64 {
+            MAX_STORED_SNIPPET_BYTES - 1u64
+        } else {
+            0u64
+        }
+        let truncated = truncate_bytes(line, allowance)
+        if truncated.len() > 0u64 {
+            try { let _ = std.Vec.replace(mut lines, last_idx, truncated)? } catch { std.NotFound => {} }
+            break
+        }
+        try { let _ = lines.pop()? } catch { std.NotFound => break }
+    }
+    let joined = std.text.join(lines, "\n")
+    let joined_bytes = std.bytes.of_str(joined)
+    let hash = sha256_hex_bytes(joined_bytes.view_of())
+    Snippet {
+        start_line: (start + 1u64).to_u32()
+        lines
+        highlight_line
+        sha256: hash
+        changed_since_run: false
+    }
+}
+
+/// Extract with a 0-based line (pytest xunit1 lines are 0-based).
+pub fn extract_snippet_zero_based(bytes: [u8], line_zero_based: u32) -> Snippet fails { SnippetError } {
+    let one_based = if line_zero_based == 0xffffffffu32 {
+        line_zero_based
+    } else {
+        line_zero_based + 1u32
+    }
+    extract_snippet(bytes, one_based)?
+}
+
+/// Render a snippet for display, flagging `changed_since_run` if source changed or vanished.
+pub fn render_snippet(stored: Option<Snippet>, current: Option<[u8]>) -> Option<Snippet> {
+    match stored {
+        .Some(snip) => {
+            let changed = match current {
+                .None => true
+                .Some(bytes) => {
+                    if bytes.len() > MAX_SNIPPET_SOURCE_BYTES {
+                        true
+                    } else {
+                        try {
+                            let fresh = extract_snippet(bytes, snip.highlight_line)?
+                            fresh.start_line != snip.start_line || fresh.sha256 != snip.sha256
+                        } catch {
+                            _ => true
+                        }
+                    }
+                }
+            }
+            .Some(Snippet { changed_since_run: changed, ..snip.clone() })
+        }
+        .None => {
+            match current {
+                .None => .None
+                .Some(bytes) => {
+                    try {
+                        .Some(extract_snippet(bytes, 1u32)?)
+                    } catch {
+                        _ => .None
+                    }
+                }
+            }
+        }
+    }
+}
