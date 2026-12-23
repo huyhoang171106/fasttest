@@ -1,0 +1,270 @@
+namespace fasttest.service
+
+/// Errors surfaced to CLI and MCP front ends (CONTRACTS §2 error codes + ADR-008 exit codes).
+@derive(Eq)
+pub enum ServiceError {
+    Plan(str)
+    Io(str)
+    Coded { code: str, exit: u8, message: str, hint: str }
+}
+
+pub fn ServiceError.coded(code: str, exit: u8, message: str, hint: str) -> ServiceError {
+    ServiceError.Coded { code: code.clone(), exit, message: message.clone(), hint: hint.clone() }
+}
+
+pub fn ServiceError.usage(code: str, message: str, hint: str) -> ServiceError {
+    ServiceError.coded(code, 2u8, message, hint)
+}
+
+pub fn ServiceError.code_of(e: ServiceError) -> str {
+    match e {
+        .Coded { code, .. } => code.clone()
+        .Plan(_) => "usage"
+        .Io(_) => "io"
+    }
+}
+
+pub fn ServiceError.exit_of(e: ServiceError) -> u8 {
+    match e {
+        .Coded { exit, .. } => exit
+        .Plan(_) => 2u8
+        .Io(_) => 3u8
+    }
+}
+
+pub fn ServiceError.message_of(e: ServiceError) -> str {
+    match e {
+        .Coded { message, .. } => message.clone()
+        .Plan(m) => "plan error: $m"
+        .Io(m) => "io error: $m"
+    }
+}
+
+pub fn ServiceError.hint_of(e: ServiceError) -> str {
+    match e {
+        .Coded { hint, .. } => hint.clone()
+        .Plan(_) => "fasttest run --explain to see the planned command"
+        .Io(_) => ""
+    }
+}
+
+/// Map a `StoreError` to the exact CONTRACTS §2 `ServiceError`.
+pub fn service_error_from_store(e: fasttest_store.StoreError) -> ServiceError {
+    match e {
+        .RunNotFound { reference } => ServiceError.usage(
+            "run_not_found",
+            "run not found: $reference",
+            "fasttest status --json lists verified runs; `last` selects the most recent run",
+        )
+        .GroupNotFound { reference } => ServiceError.usage(
+            "group_not_found",
+            "group not found: $reference",
+            "fasttest failures last --json lists group refs",
+        )
+        .AmbiguousRunRef { reference, matches } => ServiceError.usage(
+            "usage",
+            "ambiguous run prefix $reference: $matches runs match",
+            "use a longer run prefix",
+        )
+        .AmbiguousGroupRef { reference, matches } => ServiceError.usage(
+            "usage",
+            "ambiguous group reference $reference: $matches groups match",
+            "use the full group ref from fasttest failures --json",
+        )
+        .InvalidRunRef { reference, reason } => ServiceError.usage(
+            "usage",
+            "invalid reference $reference: $reason",
+            "run refs are `last` or a unique prefix of at least 6 chars; group refs are <run>:<12hex>",
+        )
+        .InvalidGroupRef { reference, reason } => ServiceError.usage(
+            "usage",
+            "invalid reference $reference: $reason",
+            "run refs are `last` or a unique prefix of at least 6 chars; group refs are <run>:<12hex>",
+        )
+        .InvalidRunId { id } => ServiceError.usage(
+            "usage",
+            "invalid run id $id",
+            "run ids are 26-char ULIDs; prefixes of at least 6 chars also work",
+        )
+        .SymlinkRefused { path } => ServiceError.coded(
+            "store_unavailable",
+            3u8,
+            "refusing symlinked state path: $path",
+            "point --state-dir at a non-symlinked directory",
+        )
+        .NotOwned { path, .. } => ServiceError.coded(
+            "store_unavailable",
+            3u8,
+            "state path $path is not usable",
+            "check --state-dir ownership and permissions (dirs 0700, files 0600)",
+        )
+        .InvalidStateDir { path, .. } => ServiceError.coded(
+            "store_unavailable",
+            3u8,
+            "state path $path is not usable",
+            "check --state-dir ownership and permissions (dirs 0700, files 0600)",
+        )
+        .HomeNotFound => ServiceError.coded(
+            "store_unavailable",
+            3u8,
+            "cannot resolve default state dir: neither XDG_STATE_HOME nor HOME is set",
+            "set --state-dir or XDG_STATE_HOME",
+        )
+        .ReadOnly => ServiceError.coded(
+            "store_unavailable",
+            3u8,
+            "store is read-only (newer schema version)",
+            "upgrade fasttest to open this state dir for writing",
+        )
+        .Io { message, .. } => ServiceError.coded("io", 3u8, message, "")
+        .Sqlite { code, message } => {
+            if code == fasttest_store.SQLITE_CORRUPT || code == fasttest_store.SQLITE_NOTADB {
+                ServiceError.coded(
+                    "store_unavailable",
+                    3u8,
+                    "database is corrupt: $message",
+                    "run `fasttest reindex` to rename it aside and rebuild from runs/*/meta.json",
+                )
+            } else {
+                ServiceError.coded("internal", 6u8, message, "raw output is preserved")
+            }
+        }
+        .Invariant { message } => ServiceError.coded(
+            "internal",
+            6u8,
+            message,
+            "fasttest doctor --json reports store health",
+        )
+        .Json { message } => ServiceError.coded(
+            "internal",
+            6u8,
+            "json error: $message",
+            "fasttest doctor --json reports store health",
+        )
+        .RunIdCollision { attempts } => ServiceError.coded(
+            "internal",
+            6u8,
+            "could not mint a unique run id after $attempts attempts",
+            "raw output is preserved",
+        )
+    }
+}
+
+/// One run request from a CLI or MCP front end.
+pub struct RunRequest {
+    pub root: str
+    pub state_dir: Option<str> = .None
+    pub framework: fasttest_core.model.Framework
+    pub detection: fasttest.adapters.Detection
+    pub user_args: Vec<str> = []
+    pub timeout_ms: u64 = 1800000u64
+    pub max_raw_bytes: u64 = 67108864u64
+    pub verify: bool = false
+    pub allow_unverified: bool = false
+    pub kind: str = "run"
+    pub scope: fasttest_core.model.Scope = fasttest_core.model.Scope.full_plain()
+    pub scope_key: Option<str> = .None
+    pub parent_run_id: Option<str> = .None
+    pub flaky_pass: bool = false
+    pub allow_empty: bool = false
+    pub no_cache: bool = false
+    pub no_doctests: bool = false
+    pub idle_timeout_ms: Option<u64> = .None
+    pub sweep_orphans: bool = false
+    pub isolate_cgroup: bool = false
+    pub plugin_requested: bool = false
+    pub plugin_path: Option<str> = .None
+    pub grace_ms: u64 = 2000u64
+    pub base_ref: Option<str> = .None
+    pub affected: bool = false
+    pub select_coverage: bool = false
+    pub strategy_failed_first: bool = false
+    pub selector_args: Vec<str> = []
+    pub selection_key: str = ""
+    pub manifest_snapshot: Option<fasttest.select.TreeSnapshot> = .None
+    pub tool_identity: Option<str> = .None
+    pub select_cfg: fasttest.select.SelectCfg = fasttest.select.SelectCfg.default()
+    pub extra_env: Vec<str> = []
+    pub sidecar: Option<str> = .None
+    pub redact_patterns: Vec<str> = []
+    pub inherited_secrets: Vec<str> = []
+    pub extra_warnings: Vec<str> = []
+    pub predetermined_run_id: Option<str> = .None
+}
+
+pub fn RunRequest.new(
+    framework: fasttest_core.model.Framework,
+    move detection: fasttest.adapters.Detection,
+    root: str,
+) -> RunRequest {
+    RunRequest {
+        root: root.clone(),
+        framework,
+        detection,
+    }
+}
+
+pub fn RunRequest.scope_kind(req: RunRequest) -> fasttest_core.model.ScopeKind {
+    req.scope.kind()
+}
+
+pub fn RunRequest.scoped_pass(req: RunRequest) -> bool {
+    req.kind == "run" && !req.verify && req.scope.kind() == .Filtered
+}
+
+/// A completed run, ready to render.
+pub struct RunOutcome {
+    pub run_id: str
+    pub status: fasttest_core.derive.RunStatus
+    pub result: fasttest_core.adapters.ParseResult
+    pub groups: Vec<fasttest_core.distill.AmbGroup>
+    pub framework: fasttest_core.model.Framework
+    pub invocation: fasttest_core.model.InvocationKind
+    pub argv: Vec<str>
+    pub duration_ms: u64
+    pub stdout_bytes: u64
+    pub stderr_bytes: u64
+    pub warnings: Vec<str> = []
+    pub recovered_runs: Vec<str> = []
+    pub scope: fasttest_core.model.Scope = fasttest_core.model.Scope.full_plain()
+    pub tree_hash: Option<str> = .None
+    pub strategy_phases_json: Vec<str> = []
+    pub raw_limit: Option<fasttest_store.meta.RawLimit> = .None
+    pub run_dir: Option<str> = .None
+}
+
+/// Result of a read/lifecycle query, ready for envelope rendering.
+pub struct ReadResult {
+    pub data_json: str
+    pub run_id: Option<str> = .None
+    pub status: Option<fasttest_core.derive.RunStatus> = .None
+    pub phase: str = "done"
+    pub warnings: Vec<str> = []
+    pub recovered_runs: Vec<str> = []
+    pub exit_code: u8 = 0u8
+    pub payload_bytes: Option<Vec<u8>> = .None
+    pub status_json_override: Option<str> = .None
+    pub next_json: Vec<str> = []
+    pub scope: Option<fasttest_core.model.Scope> = .None
+}
+
+pub fn ReadResult.new(data_json: str) -> ReadResult {
+    ReadResult { data_json: data_json.clone() }
+}
+
+/// Arguments for `rerun`.
+pub struct RerunRequest {
+    pub root: str
+    pub state_dir: Option<str> = .None
+    pub reference: str
+    pub timeout_ms: u64 = 1800000u64
+    pub max_raw_bytes: u64 = 67108864u64
+    pub grace_ms: u64 = 2000u64
+    pub allow_unverified: bool = false
+    pub flaky_pass: bool = false
+    pub idle_timeout_ms: Option<u64> = .None
+    pub sweep_orphans: bool = false
+    pub redact_patterns: Vec<str> = []
+    pub extra_env: Vec<str> = []
+    pub predetermined_run_id: Option<str> = .None
+}
