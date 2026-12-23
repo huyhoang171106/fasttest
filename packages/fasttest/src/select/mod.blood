@@ -612,9 +612,15 @@ pub fn tree_hash_fast(root: str) -> Option<str> needs { fasttest_exec.ExecFfi } 
     }
 }
 
-/// Tree hash for `status`/run records.
+/// Tree hash for `status`/run records (ADR-009): matches `compute_manifest`.
+/// Returns `None` when hashing timed out or was incomplete.
 pub fn tree_hash(root: str) -> Option<str> needs { fasttest_exec.ExecFfi } {
-    tree_hash_fast(root)
+    let snap = compute_manifest(root, TREE_HASH_BUDGET_MS)
+    if snap.timed_out || snap.incomplete {
+        .None
+    } else {
+        .Some(snap.tree_hash)
+    }
 }
 
 /// Compute full tree manifest within `budget_ms` (ADR-009).

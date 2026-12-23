@@ -309,8 +309,10 @@ test "tree_hash_clean_dirty_untracked_and_non_git" {
 
         let h_clean1 = fasttest.select.tree_hash(repo)
         let h_clean2 = fasttest.select.tree_hash(repo)
+        let snap_clean = fasttest.select.compute_manifest(repo, fasttest.select.TREE_HASH_BUDGET_MS)
         assert h_clean1.is_some()
         assert h_clean1 == h_clean2
+        assert h_clean1 == .Some(snap_clean.tree_hash)
 
         // Dirty
         write_text("$repo/src/lib.rs", "pub fn a() -> i32 { 2 }\n")

@@ -159,7 +159,7 @@ pub fn recovery_warning(
 
 /// Content tree hash for `status` (ADR-009 shape, single-spawn fast path).
 pub fn tree_hash_of(root: str) -> Option<str> needs { fasttest_exec.ExecFfi } {
-    fasttest.select.tree_hash_fast(root)
+    fasttest.select.tree_hash(root)
 }
 
 /// Effective store `scope_key` for a `RunRequest`.
