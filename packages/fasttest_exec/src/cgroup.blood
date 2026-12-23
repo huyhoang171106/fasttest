@@ -1,0 +1,221 @@
+namespace fasttest_exec
+
+/// Check if systemd-run --user --scope cgroup v2 isolation is usable on this host.
+pub fn cgroup_available() -> Result<(), str> needs { ExecFfi } {
+    let path_env = getenv_str("PATH") ?? "/usr/local/bin:/usr/bin:/bin"
+    match cgroup_preflight_path(path_env) {
+        .Ok(_) => .Ok(())
+        .Err(e) => .Err(e)
+    }
+}
+
+/// Resolve `systemd-run` for `spec`, honoring `spec.env` PATH overrides.
+pub fn cgroup_preflight(spec: CommandSpec) -> Result<str, str> needs { ExecFfi } {
+    let spec_path: Option<str> = .None
+    for pair in spec.env.set {
+        if pair.0 == "PATH" {
+            spec_path = .Some(pair.1.clone())
+        }
+    }
+    let path_str = match spec_path {
+        .Some(p) => p
+        .None => {
+            if spec.env.clear {
+                "/usr/local/bin:/usr/bin:/bin"
+            } else {
+                getenv_str("PATH") ?? "/usr/local/bin:/usr/bin:/bin"
+            }
+        }
+    }
+    cgroup_preflight_path(path_str)
+}
+
+fn cgroup_preflight_path(path_env: str) -> Result<str, str> needs { ExecFfi } {
+    let dirs = path_env.split(":")
+    let found: Option<str> = .None
+    for d in dirs {
+        if d.is_empty() { continue }
+        let candidate = "$d/systemd-run"
+        let cb = std.bytes.of_str(candidate)
+        if ExecFfi.ft_exec_is_file(cb.view_of()) != 0i64 {
+            found = .Some(candidate)
+            break
+        }
+    }
+    let .Some(runner) = found else {
+        return .Err("systemd-run not found on PATH ($path_env)")
+    }
+    let ctrl = std.bytes.of_str("/sys/fs/cgroup/cgroup.controllers")
+    if ExecFfi.ft_exec_file_exists(ctrl.view_of()) == 0i64 {
+        return .Err("no unified cgroup v2 hierarchy (/sys/fs/cgroup/cgroup.controllers missing)")
+    }
+    let bus = cgroup_bus_env()
+    if bus.is_empty() {
+        return .Err("no systemd user session bus (DBUS_SESSION_BUS_ADDRESS and XDG_RUNTIME_DIR unset, no /run/user/<uid> runtime dir)")
+    }
+    .Ok(runner)
+}
+
+pub fn cgroup_bus_env() -> Vec<(str, str)> needs { ExecFfi } {
+    let out: Vec<(str, str)> = []
+    if getenv_str("DBUS_SESSION_BUS_ADDRESS") is .Some(d) {
+        out.push(("DBUS_SESSION_BUS_ADDRESS", d))
+    }
+    if getenv_str("XDG_RUNTIME_DIR") is .Some(x) {
+        out.push(("XDG_RUNTIME_DIR", x))
+    }
+    if out.is_empty() {
+        let uid = ExecFfi.ft_exec_getuid()
+        let runtime = "/run/user/${uid}"
+        let rb = std.bytes.of_str(runtime)
+        if ExecFfi.ft_exec_is_dir(rb.view_of()) != 0i64 {
+            out.push(("XDG_RUNTIME_DIR", runtime))
+        }
+    }
+    out
+}
+
+/// Generate a unique transient systemd scope unit name.
+pub fn cgroup_unit_name(seq: u64) -> str needs { ExecFfi } {
+    let pid = ExecFfi.ft_exec_getpid()
+    let ns = ExecFfi.ft_exec_now_ns()
+    "fasttest-${pid}-${seq}-${ns}"
+}
+
+/// Build the `systemd-run` launcher argv wrapping `spec.argv`.
+pub fn cgroup_launcher_args(runner: str, spec: CommandSpec, unit: str) -> Vec<str> {
+    let args: Vec<str> = [
+        runner.clone(),
+        "--user",
+        "--quiet",
+        "--scope",
+        "--expand-environment=no",
+        "--unit=$unit",
+    ]
+    if !spec.cgroup_memory_max.is_empty() {
+        args.push("--property=MemoryMax=${spec.cgroup_memory_max}")
+        args.push("--property=MemorySwapMax=0")
+    }
+    if !spec.cgroup_cpu_quota.is_empty() {
+        args.push("--property=CPUQuota=${spec.cgroup_cpu_quota}")
+    }
+    if !spec.cgroup_tasks_max.is_empty() {
+        args.push("--property=TasksMax=${spec.cgroup_tasks_max}")
+    }
+    args.push("--")
+    for a in spec.argv {
+        args.push(a.clone())
+    }
+    args
+}
+
+/// Build the launcher env set: bus variables are always included so
+/// `systemd-run --user` can reach the user manager.
+pub fn cgroup_launcher_env_set(spec: CommandSpec) -> Vec<(str, str)> needs { ExecFfi } {
+    let out: Vec<(str, str)> = []
+    let bus = cgroup_bus_env()
+    for pair in bus {
+        out.push((pair.0.clone(), pair.1.clone()))
+    }
+    for pair in spec.env.set {
+        out.push((pair.0.clone(), pair.1.clone()))
+    }
+    out
+}
+
+/// Build launcher env remove list, never stripping bus vars.
+pub fn cgroup_launcher_env_remove(spec: CommandSpec) -> Vec<str> {
+    let out: Vec<str> = []
+    for k in spec.env.remove {
+        if k != "DBUS_SESSION_BUS_ADDRESS" && k != "XDG_RUNTIME_DIR" {
+            out.push(k.clone())
+        }
+    }
+    out
+}
+
+/// One-shot probe: return `/sys/fs/cgroup/.../<unit>.scope` if `pid` is in it.
+pub fn try_capture_cgroup_path(pid: u32, unit: str) -> Option<str> needs { ExecFfi } {
+    let want = "${unit}.scope"
+    let .Some(text) = read_file_str("/proc/${pid}/cgroup", 16384u64) else {
+        return .None
+    }
+    let lines = text.lines()
+    for line in lines {
+        if line.starts_with("0::") {
+            let rel: str = line[3u64..line.len()].clone()
+            if rel.ends_with(want) {
+                let trimmed = if rel.starts_with("/") {
+                    rel[1u64..rel.len()].clone()
+                } else {
+                    rel
+                }
+                return .Some("/sys/fs/cgroup/$trimmed")
+            }
+        }
+    }
+    .None
+}
+
+/// Poll briefly until `pid` sits in `<unit>.scope`.
+pub fn capture_cgroup_path(pid: u32, unit: str) -> Option<str> needs { ExecFfi } {
+    let deadline = ExecFfi.ft_exec_now_ms() + 2000i64
+    loop {
+        if try_capture_cgroup_path(pid, unit) is .Some(p) {
+            break .Some(p)
+        }
+        let proc_dir = std.bytes.of_str("/proc/${pid}")
+        if ExecFfi.ft_exec_file_exists(proc_dir.view_of()) == 0i64 {
+            break .None
+        }
+        if ExecFfi.ft_exec_now_ms() >= deadline {
+            break .None
+        }
+        let _ = ExecFfi.ft_exec_sleep_ms(1i64)
+    }
+}
+
+/// Read live pids from `<cg>/cgroup.procs`.
+pub fn cgroup_procs(cg_path: str) -> Vec<u32> needs { ExecFfi } {
+    let .Some(text) = read_file_str("$cg_path/cgroup.procs", 65536u64) else {
+        return []
+    }
+    let out: Vec<u32> = []
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() { continue }
+        let p = try { std.num.parse_u64(t)? } catch { _ => continue }
+        out.push(p.to_u32())
+    }
+    out
+}
+
+/// Write `1` to `<cg>/cgroup.kill` to SIGKILL every member of the scope.
+pub fn kill_cgroup(cg_path: str) -> bool needs { ExecFfi } {
+    let one = std.bytes.of_str("1")
+    write_file_bytes("$cg_path/cgroup.kill", one.view_of()) == 0i64
+}
+
+/// Poll until the cgroup is empty/gone or `timeout_ms` elapses.
+pub fn wait_cgroup_empty(cg_path: str, timeout_ms: u64) -> bool needs { ExecFfi } {
+    let deadline = ExecFfi.ft_exec_now_ms() + timeout_ms.to_i64()
+    loop {
+        let pb = std.bytes.of_str(cg_path)
+        if ExecFfi.ft_exec_file_exists(pb.view_of()) == 0i64 {
+            break true
+        }
+        if cgroup_procs(cg_path).is_empty() {
+            break true
+        }
+        if ExecFfi.ft_exec_now_ms() >= deadline {
+            break false
+        }
+        let _ = ExecFfi.ft_exec_sleep_ms(10i64)
+    }
+}
+
+/// PID liveness check for cgroup members (zombies execute nothing).
+pub fn pid_alive(pid: u32) -> bool needs { ExecFfi } {
+    let .Some(info) = read_proc_info(pid) else { return false }
+    proc_state_alive(info.state)
+}

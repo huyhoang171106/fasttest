@@ -1,0 +1,768 @@
+namespace fasttest_exec
+
+@derive(Copy, Eq)
+enum EscalationReason {
+    Timeout
+    Cancelled
+    OutputLimit(LimitReason)
+}
+
+/// Prepare this process as a detached supervisor: child subreaper +
+/// parent-death SIGTERM, with getppid race recheck.
+pub fn prepare_detached_supervisor() -> Result<(), ExecError> needs { ExecFfi } {
+    let ppid_before = ExecFfi.ft_exec_getppid()
+    let rc1 = ExecFfi.ft_exec_set_child_subreaper(1i64)
+    if rc1 < 0i64 {
+        return .Err(.Io { errno: -rc1, message: "set_child_subreaper failed" })
+    }
+    let rc2 = ExecFfi.ft_exec_set_pdeathsig(SIGTERM_NUM)
+    if rc2 < 0i64 {
+        return .Err(.Io { errno: -rc2, message: "set_pdeathsig failed" })
+    }
+    if ExecFfi.ft_exec_getppid() != ppid_before {
+        return .Err(.ParentChanged)
+    }
+    .Ok(())
+}
+
+/// Prepare an MCP-detached supervisor session: child subreaper, no PDEATHSIG.
+pub fn prepare_supervisor_session() -> Result<(), ExecError> needs { ExecFfi } {
+    let rc = ExecFfi.ft_exec_set_child_subreaper(1i64)
+    if rc < 0i64 {
+        return .Err(.Io { errno: -rc, message: "set_child_subreaper failed" })
+    }
+    .Ok(())
+}
+
+/// Free bytes on the volume holding `path` via `statvfs`.
+pub fn free_space(path: str) -> Option<u64> needs { ExecFfi } {
+    let pb = std.bytes.of_str(path)
+    let n = ExecFfi.ft_exec_statvfs_avail(pb.view_of())
+    if n < 0i64 { .None } else { .Some(n.to_u64()) }
+}
+
+/// Post-exit cap decision. Returns `(synthesise_limit, truncate, after_exit)`.
+pub fn post_exit_cap_decision(has_reason: bool, measured_delta: u64, cap: u64) -> (bool, bool, bool) {
+    let over = measured_delta > cap
+    let synthesise = !has_reason && over
+    (synthesise, over, synthesise)
+}
+
+/// Split `cap` between stdout and stderr when combined delta exceeds `cap`,
+/// reserving a guaranteed stderr floor (at least 25% of cap, or 1 byte for cap >= 2).
+pub fn allocate_stream_budgets(stdout_delta: u64, stderr_delta: u64, cap: u64) -> (u64, u64) {
+    if stdout_delta + stderr_delta <= cap {
+        return (stdout_delta, stderr_delta)
+    }
+    let stderr_floor = if cap >= 2u64 {
+        let q = cap / 4u64
+        if q < 1u64 { 1u64 } else { q }
+    } else {
+        cap
+    }
+    let stderr_reserved = if stderr_delta < stderr_floor { stderr_delta } else { stderr_floor }
+    let out_budget = cap - stderr_reserved
+    let keep_stdout = if stdout_delta < out_budget { stdout_delta } else { out_budget }
+    let err_budget = cap - keep_stdout
+    let keep_stderr = if stderr_delta < err_budget { stderr_delta } else { err_budget }
+    (keep_stdout, keep_stderr)
+}
+
+fn stream_delta(path: str, initial: u64) -> u64 needs { ExecFfi } {
+    let now = file_len_u64(path)
+    if now > initial { now - initial } else { 0u64 }
+}
+
+fn truncate_raw_to_cap(
+    stdout_path: str,
+    stderr_path: str,
+    initial_out: u64,
+    initial_err: u64,
+    cap: u64
+) -> Result<(), ExecError> needs { ExecFfi } {
+    let out_delta = stream_delta(stdout_path, initial_out)
+    let err_delta = stream_delta(stderr_path, initial_err)
+    let budgets = allocate_stream_budgets(out_delta, err_delta, cap)
+    let out_b = std.bytes.of_str(stdout_path)
+    let rc1 = ExecFfi.ft_exec_truncate_head_tail(out_b.view_of(), initial_out.to_i64(), budgets.0.to_i64())
+    if rc1 < 0i64 {
+        return .Err(.Io { errno: -rc1, message: "truncate stdout failed" })
+    }
+    let err_b = std.bytes.of_str(stderr_path)
+    let rc2 = ExecFfi.ft_exec_truncate_head_tail(err_b.view_of(), initial_err.to_i64(), budgets.1.to_i64())
+    if rc2 < 0i64 {
+        return .Err(.Io { errno: -rc2, message: "truncate stderr failed" })
+    }
+    .Ok(())
+}
+
+/// Encode a `Vec<str>` as NUL-delimited bytes for `ft_exec_spawn`.
+fn encode_nul_vec(items: [str]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    for item in items {
+        b.push_str(item)
+        b.push_byte(0u8)
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+fn encode_env_set(items: [(str, str)]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    for pair in items {
+        b.push_str(pair.0)
+        b.push_byte(61u8) // '='
+        b.push_str(pair.1)
+        b.push_byte(0u8)
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+fn decode_wait_status(code: i64) -> ExitKind {
+    if code >= 2000000i64 {
+        .Signal((code - 2000000i64).to_i32())
+    } else if code >= 1000000i64 {
+        .Code((code - 1000000i64).to_i32())
+    } else {
+        .Signal(0i32)
+    }
+}
+
+/// Escalate against a live child: SIGINT -> grace -> SIGTERM -> grace -> SIGKILL,
+/// rechecking liveness before every signal. A second supervisor SIGINT jumps to SIGKILL.
+fn escalate_child(
+    child_pid: i64,
+    pidfd: i64,
+    signals: SignalSource,
+    grace: Grace,
+    cgroup_path: Option<str>
+) -> Result<i64, ExecError> needs { ExecFfi } {
+    let sigs = [SIGINT_NUM, SIGTERM_NUM, SIGKILL_NUM]
+    let waits = [grace.after_interrupt_ms, grace.after_term_ms, 0u64]
+    loop (stage: u64 = 0u64) {
+        if stage >= 3u64 {
+            break
+        }
+        let st = ExecFfi.ft_exec_try_wait(child_pid)
+        if st > 0i64 {
+            return .Ok(st)
+        }
+        if st < 0i64 {
+            return .Err(.Io { errno: -st, message: "try_wait during escalation failed" })
+        }
+        let sig = sigs[stage]
+        let wait_ms = waits[stage]
+        let _ = ExecFfi.ft_exec_killpg(child_pid, sig)
+        if sig == SIGKILL_NUM {
+            if cgroup_path is .Some(cg) {
+                let _ = kill_cgroup(cg)
+            }
+            break
+        }
+        let until_ms = ExecFfi.ft_exec_now_ms() + wait_ms.to_i64()
+        let skip_to_kill = loop {
+            let st2 = ExecFfi.ft_exec_try_wait(child_pid)
+            if st2 > 0i64 {
+                return .Ok(st2)
+            }
+            let now = ExecFfi.ft_exec_now_ms()
+            if now >= until_ms {
+                break false
+            }
+            let rem = until_ms - now
+            let slice = if rem < 20i64 { rem } else { 20i64 }
+            let _ = ExecFfi.ft_exec_poll3(pidfd, signals.read_fd, -1i64, slice)
+            if signals.drain() > 0u32 {
+                break true
+            }
+        }
+        if skip_to_kill {
+            continue(2u64)
+        } else {
+            continue(stage + 1u64)
+        }
+    }
+    let final_st = ExecFfi.ft_exec_wait_blocking(child_pid)
+    if final_st < 0i64 {
+        .Err(.Io { errno: -final_st, message: "wait_blocking after escalation failed" })
+    } else {
+        .Ok(final_st)
+    }
+}
+
+/// Artifact snapshot entry: (source_path, existed, size, mtime_ns).
+struct ArtifactSnap {
+    source: str
+    existed: bool
+    size: u64
+    mtime_ns: i64
+}
+
+fn snapshot_artifact(source: str) -> ArtifactSnap needs { ExecFfi } {
+    let sb = std.bytes.of_str(source)
+    if ExecFfi.ft_exec_is_file(sb.view_of()) == 0i64 {
+        return ArtifactSnap { source: source.clone(), existed: false, size: 0u64, mtime_ns: 0i64 }
+    }
+    let sz = ExecFfi.ft_exec_file_len(sb.view_of())
+    let mt = ExecFfi.ft_exec_file_mtime_ns(sb.view_of())
+    ArtifactSnap {
+        source: source.clone(),
+        existed: true,
+        size: if sz < 0i64 { 0u64 } else { sz.to_u64() },
+        mtime_ns: mt,
+    }
+}
+
+fn artifact_is_fresh(source: str, snaps: [ArtifactSnap]) -> bool needs { ExecFfi } {
+    let sb = std.bytes.of_str(source)
+    if ExecFfi.ft_exec_is_file(sb.view_of()) == 0i64 {
+        return false
+    }
+    let now_sz = ExecFfi.ft_exec_file_len(sb.view_of())
+    let now_sz_u = if now_sz < 0i64 { 0u64 } else { now_sz.to_u64() }
+    let now_mt = ExecFfi.ft_exec_file_mtime_ns(sb.view_of())
+    for s in snaps {
+        if s.source == source {
+            if !s.existed { return true }
+            return now_sz_u != s.size || now_mt != s.mtime_ns
+        }
+    }
+    true
+}
+
+/// Match one path segment against a pattern supporting `*` and `?`.
+pub fn segment_matches(pattern: str, value: str) -> bool {
+    segment_matches_at(pattern, 0u64, value, 0u64)
+}
+
+fn segment_matches_at(p: str, pi: u64, v: str, vi: u64) -> bool {
+    if pi >= p.len() {
+        return vi >= v.len()
+    }
+    let pc = p.byte(pi)
+    if pc == 42u8 { // '*'
+        for skip in vi..=v.len() {
+            if segment_matches_at(p, pi + 1u64, v, skip) {
+                return true
+            }
+        }
+        false
+    } else if pc == 63u8 { // '?'
+        vi < v.len() && segment_matches_at(p, pi + 1u64, v, vi + 1u64)
+    } else {
+        vi < v.len() && v.byte(vi) == pc && segment_matches_at(p, pi + 1u64, v, vi + 1u64)
+    }
+}
+
+/// Full relative-path glob match with `**` spanning zero or more segments.
+pub fn glob_matches(pattern: [str], path: [str]) -> bool {
+    glob_matches_at(pattern, 0u64, path, 0u64)
+}
+
+fn glob_matches_at(pattern: [str], pi: u64, path: [str], xi: u64) -> bool {
+    if pi >= pattern.len() {
+        return xi >= path.len()
+    }
+    if pattern[pi] == "**" {
+        for skip in xi..=path.len() {
+            if glob_matches_at(pattern, pi + 1u64, path, skip) {
+                return true
+            }
+        }
+        false
+    } else {
+        xi < path.len()
+            && segment_matches(pattern[pi], path[xi])
+            && glob_matches_at(pattern, pi + 1u64, path, xi + 1u64)
+    }
+}
+
+/// Expand one artifact glob under `cwd` (bounded depth 16, 20000 visited).
+pub fn expand_glob(cwd: str, pattern: str) -> Vec<str> needs { ExecFfi } {
+    if pattern.is_empty() || pattern.starts_with("/") {
+        return []
+    }
+    let segs: Vec<str> = []
+    for raw in pattern.split("/") {
+        if raw.is_empty() { continue }
+        if raw == ".." { return [] }
+        segs.push(raw.clone())
+    }
+    if segs.is_empty() {
+        return []
+    }
+    let base = cwd.clone()
+    let literal = 0u64
+    for seg in segs {
+        if seg.contains("*") || seg.contains("?") {
+            break
+        }
+        base = "$base/$seg"
+        literal = literal + 1u64
+    }
+    let bb = std.bytes.of_str(base)
+    if ExecFfi.ft_exec_is_dir(bb.view_of()) == 0i64 {
+        return []
+    }
+    let out: Vec<str> = []
+    let stack: Vec<(str, u64)> = [(base, literal)]
+    let visited = 0u64
+    loop {
+        if stack.is_empty() { break }
+        let frame = try { stack.pop()? } catch { std.NotFound { .. } => break }
+        let dir = frame.0
+        let depth = frame.1
+        if depth > 16u64 { continue }
+        let .Some(entries) = list_dir_entries(dir) else { continue }
+        for name in entries {
+            visited = visited + 1u64
+            if visited > 20000u64 { break }
+            let full = "$dir/$name"
+            let fb = std.bytes.of_str(full)
+            if ExecFfi.ft_exec_is_dir(fb.view_of()) != 0i64 {
+                if name == ".git" || name == "node_modules" { continue }
+                stack.push((full, depth + 1u64))
+            } else if ExecFfi.ft_exec_is_file(fb.view_of()) != 0i64 {
+                let prefix = "$cwd/"
+                if full.starts_with(prefix) {
+                    let rel: str = full[prefix.len()..full.len()].clone()
+                    let rel_segs = rel.split("/")
+                    if glob_matches(segs.view_of(), rel_segs.view_of()) {
+                        out.push(full)
+                    }
+                }
+            }
+        }
+    }
+    out.sort()
+    out
+}
+
+fn collect_all_artifacts(
+    spec: CommandSpec,
+    run_dir: str,
+    snaps: [ArtifactSnap]
+) -> Vec<FoundArtifact> needs { ExecFfi } {
+    let out: Vec<FoundArtifact> = []
+    let dest_dir = "$run_dir/artifacts"
+    for art in spec.artifacts {
+        let source = if art.source.starts_with("/") {
+            art.source.clone()
+        } else {
+            "${spec.cwd}/${art.source}"
+        }
+        if artifact_is_fresh(source, snaps) {
+            let sz = file_len_u64(source)
+            let db = std.bytes.of_str(dest_dir)
+            let _ = ExecFfi.ft_exec_mkdir_all(db.view_of())
+            let dest = "$dest_dir/${art.name}"
+            let sb = std.bytes.of_str(source)
+            let dstb = std.bytes.of_str(dest)
+            let rc = ExecFfi.ft_exec_copy_file(sb.view_of(), dstb.view_of())
+            if rc == 0i64 {
+                out.push(FoundArtifact { name: art.name.clone(), source, stored: .Some(dest), bytes: sz, present: true })
+            } else {
+                out.push(FoundArtifact { name: art.name.clone(), source, stored: .None, bytes: sz, present: false })
+            }
+        } else {
+            out.push(FoundArtifact { name: art.name.clone(), source, stored: .None, bytes: 0u64, present: false })
+        }
+    }
+
+    let gidx = 0u64
+    for g in spec.artifact_globs {
+        let matches = expand_glob(spec.cwd, g.pattern)
+        for source in matches {
+            if !artifact_is_fresh(source, snaps) { continue }
+            let sz = file_len_u64(source)
+            let prefix = "${spec.cwd}/"
+            let rel = if source.starts_with(prefix) {
+                source[prefix.len()..source.len()].clone()
+            } else {
+                source.clone()
+            }
+            let rel_name = rel.replace("/", "__")
+            let name = "g${gidx}__$rel_name"
+            let db = std.bytes.of_str(dest_dir)
+            let _ = ExecFfi.ft_exec_mkdir_all(db.view_of())
+            let dest = "$dest_dir/$name"
+            let sb = std.bytes.of_str(source)
+            let dstb = std.bytes.of_str(dest)
+            let rc = ExecFfi.ft_exec_copy_file(sb.view_of(), dstb.view_of())
+            if rc == 0i64 {
+                out.push(FoundArtifact { name, source: source.clone(), stored: .Some(dest), bytes: sz, present: true })
+            } else {
+                out.push(FoundArtifact { name, source: source.clone(), stored: .None, bytes: sz, present: false })
+            }
+        }
+        gidx = gidx + 1u64
+    }
+    out
+}
+
+/// Run `spec` under supervision, writing raw streams into `run_dir`
+/// (`stdout`, `stderr`, `artifacts/`).
+pub fn execute(
+    spec: CommandSpec,
+    run_dir: str,
+    cancel: CancelToken
+) -> Result<ExecOutcome, ExecError> needs { ExecFfi } {
+    if spec.argv.is_empty() {
+        return .Err(.InvalidSpec { what: "argv is empty" })
+    }
+
+    let isolated = spec.isolate == .Cgroup
+    let systemd_run: Option<str> = if isolated {
+        match cgroup_preflight(spec) {
+            .Ok(runner) => .Some(runner)
+            .Err(reason) => return .Err(.IsolationUnavailable { reason })
+        }
+    } else {
+        .None
+    }
+    let unit: Option<str> = if isolated {
+        .Some(cgroup_unit_name(1u64))
+    } else {
+        .None
+    }
+
+    let cg_zombie_baseline: Set<u32> = Set.new()
+    if isolated {
+        let me = ExecFfi.ft_exec_getpid().to_u32()
+        for z in zombie_children(me, 0u32) {
+            let _ = cg_zombie_baseline.insert(z)
+        }
+    }
+
+    let rdb = std.bytes.of_str(run_dir)
+    let mk_rc = ExecFfi.ft_exec_mkdir_all(rdb.view_of())
+    if mk_rc < 0i64 {
+        return .Err(.Io { errno: -mk_rc, message: "mkdir_all run_dir failed" })
+    }
+
+    let stdout_path = "$run_dir/stdout"
+    let stderr_path = "$run_dir/stderr"
+    let initial_stdout = file_len_u64(stdout_path)
+    let initial_stderr = file_len_u64(stderr_path)
+
+    // Install signal self-pipe handlers before spawning
+    let signals = match SignalSource.install() {
+        .Ok(s) => s
+        .Err(e) => return .Err(e)
+    }
+
+    // Best-effort subreaper so escapees reparent to us
+    let _ = ExecFfi.ft_exec_set_child_subreaper(1i64)
+
+    // Pre-spawn artifact snapshot
+    let artifact_snaps: Vec<ArtifactSnap> = []
+    for art in spec.artifacts {
+        let source = if art.source.starts_with("/") {
+            art.source.clone()
+        } else {
+            "${spec.cwd}/${art.source}"
+        }
+        artifact_snaps.push(snapshot_artifact(source))
+    }
+    for g in spec.artifact_globs {
+        for source in expand_glob(spec.cwd, g.pattern) {
+            artifact_snaps.push(snapshot_artifact(source))
+        }
+    }
+
+    // Build argv & env for spawn
+    let spawn_argv: Vec<str> = match (systemd_run, unit) {
+        (.Some(runner), .Some(u)) => cgroup_launcher_args(runner, spec, u)
+        _ => spec.argv
+    }
+    let spawn_env_set: Vec<(str, str)> = if isolated {
+        cgroup_launcher_env_set(spec)
+    } else {
+        spec.env.set
+    }
+    let spawn_env_rem: Vec<str> = if isolated {
+        cgroup_launcher_env_remove(spec)
+    } else {
+        spec.env.remove
+    }
+    let argv_buf = encode_nul_vec(spawn_argv.view_of())
+    let env_set_buf = encode_env_set(spawn_env_set.view_of())
+    let env_rem_buf = encode_nul_vec(spawn_env_rem.view_of())
+    let cwd_buf = std.bytes.of_str(spec.cwd)
+    let out_buf = std.bytes.of_str(stdout_path)
+    let err_buf = std.bytes.of_str(stderr_path)
+
+    let spawn_res = ExecFfi.ft_exec_spawn(
+        argv_buf.view_of(),
+        cwd_buf.view_of(),
+        out_buf.view_of(),
+        err_buf.view_of(),
+        env_set_buf.view_of(),
+        env_rem_buf.view_of(),
+        if spec.env.clear { 1i64 } else { 0i64 },
+        if spec.merge_streams { 1i64 } else { 0i64 },
+        0i64,
+        0i64
+    )
+    if spawn_res < 0i64 {
+        signals.uninstall()
+        return .Err(.SpawnFailed { errno: -spawn_res, message: "exec failed (errno=${-spawn_res})" })
+    }
+    let child_pid = spawn_res
+    let child_pid_u = child_pid.to_u32()
+
+    let cgroup_path: Option<str> = match unit {
+        .Some(u) => capture_cgroup_path(child_pid_u, u)
+        .None => .None
+    }
+
+    let pidfd = if spec.force_fallback_wait {
+        -1i64
+    } else {
+        ExecFfi.ft_exec_pidfd_open(child_pid)
+    }
+    let use_pidfd = pidfd >= 0i64
+
+    let start_ms = ExecFfi.ft_exec_now_ms()
+    let deadline_ms = start_ms + spec.wall_ms.to_i64()
+    let capture_deadline_ms = start_ms + 5000i64
+    let capture_gave_up = false
+    let last_check_ms = start_ms - SIZE_POLL_INTERVAL_MS.to_i64()
+    let last_growth_ms = start_ms
+    let last_combined_bytes = initial_stdout + initial_stderr
+    let reason: Option<EscalationReason> = .None
+    let cg_last_seen: Vec<u32> = []
+    let cancel_fd = cancel.read_fd()
+
+    let wait_code = loop {
+        if cgroup_path.is_none() && !capture_gave_up {
+            if unit is .Some(u) {
+                match try_capture_cgroup_path(child_pid_u, u) {
+                    .Some(p) => { cgroup_path = .Some(p) }
+                    .None => {
+                        if ExecFfi.ft_exec_now_ms() >= capture_deadline_ms {
+                            capture_gave_up = true
+                        }
+                    }
+                }
+            }
+        }
+        if cgroup_path is .Some(cg) {
+            let procs = cgroup_procs(cg)
+            cg_last_seen.clear()
+            for p in procs {
+                if p != child_pid_u {
+                    cg_last_seen.push(p)
+                }
+            }
+        }
+
+        let st = ExecFfi.ft_exec_try_wait(child_pid)
+        if st > 0i64 {
+            break st
+        }
+        if st < 0i64 {
+            if pidfd >= 0i64 { let _ = ExecFfi.ft_exec_close_fd(pidfd) }
+            signals.uninstall()
+            return .Err(.Io { errno: -st, message: "try_wait failed" })
+        }
+
+        let now = ExecFfi.ft_exec_now_ms()
+        if now >= last_check_ms + SIZE_POLL_INTERVAL_MS.to_i64() {
+            last_check_ms = now
+            let out_b = file_len_u64(stdout_path)
+            let err_b = file_len_u64(stderr_path)
+            let cur_combined = out_b + err_b
+            if cur_combined > last_combined_bytes {
+                last_combined_bytes = cur_combined
+                last_growth_ms = now
+            }
+            if reason.is_none() {
+                let d_out = if out_b > initial_stdout { out_b - initial_stdout } else { 0u64 }
+                let d_err = if err_b > initial_stderr { err_b - initial_stderr } else { 0u64 }
+                let delta = d_out + d_err
+                if delta > spec.max_raw_bytes {
+                    reason = .Some(.OutputLimit(.MaxRawBytes))
+                } else {
+                    if free_space(run_dir) is .Some(free) {
+                        if free < spec.min_free_bytes {
+                            reason = .Some(.OutputLimit(.LowDisk))
+                        }
+                    }
+                }
+                if reason.is_none() && spec.idle_timeout_ms > 0u64 {
+                    if now - last_growth_ms >= spec.idle_timeout_ms.to_i64() {
+                        reason = .Some(.Timeout)
+                    }
+                }
+            }
+        }
+
+        if reason.is_none() && now >= deadline_ms {
+            reason = .Some(.Timeout)
+        }
+        if reason.is_none() && cancel.is_cancelled() {
+            reason = .Some(.Cancelled)
+        }
+        if reason.is_some() {
+            match escalate_child(child_pid, pidfd, signals, spec.grace, cgroup_path) {
+                .Ok(code) => break code
+                .Err(e) => {
+                    if pidfd >= 0i64 { let _ = ExecFfi.ft_exec_close_fd(pidfd) }
+                    signals.uninstall()
+                    return .Err(e)
+                }
+            }
+        }
+
+        let slice_ms = if cgroup_path.is_some() || (unit.is_some() && !capture_gave_up) {
+            1i64
+        } else if use_pidfd {
+            50i64
+        } else {
+            FALLBACK_POLL_INTERVAL_MS.to_i64()
+        }
+        let mask = ExecFfi.ft_exec_poll3(pidfd, signals.read_fd, cancel_fd, slice_ms)
+        if mask < 0i64 {
+            // EINTR (-4): loop again immediately
+            continue
+        }
+        if (mask & 2i64) != 0i64 {
+            if signals.drain() > 0u32 && reason.is_none() {
+                reason = .Some(.Cancelled)
+            }
+        }
+        if (mask & 4i64) != 0i64 {
+            let _ = cancel.drain()
+            if reason.is_none() && cancel.is_cancelled() {
+                reason = .Some(.Cancelled)
+            }
+        }
+    }
+
+    let duration_ms = {
+        let d = ExecFfi.ft_exec_now_ms() - start_ms
+        if d < 0i64 { 0u64 } else { d.to_u64() }
+    }
+
+    if pidfd >= 0i64 {
+        let _ = ExecFfi.ft_exec_close_fd(pidfd)
+    }
+    signals.uninstall()
+
+    // Post-exit combined size check
+    let out_now = file_len_u64(stdout_path)
+    let err_now = file_len_u64(stderr_path)
+    let d_out_now = if out_now > initial_stdout { out_now - initial_stdout } else { 0u64 }
+    let d_err_now = if err_now > initial_stderr { err_now - initial_stderr } else { 0u64 }
+    let measured_delta = d_out_now + d_err_now
+    let cap_dec = post_exit_cap_decision(reason.is_some(), measured_delta, spec.max_raw_bytes)
+    let synthesise_limit = cap_dec.0
+    let over_cap = cap_dec.1
+    let output_limit_after_exit = cap_dec.2
+    if synthesise_limit {
+        reason = .Some(.OutputLimit(.MaxRawBytes))
+    }
+
+    let exit: ExitKind = match reason {
+        .Some(.Timeout) => .TimedOut
+        .Some(.Cancelled) => .Cancelled
+        .Some(.OutputLimit(_)) => .OutputLimit
+        .None => decode_wait_status(wait_code)
+    }
+
+    let limit_reason: Option<LimitReason> = match reason {
+        .Some(.OutputLimit(r)) => .Some(r)
+        _ => .None
+    }
+
+    let abnormal = match exit {
+        .TimedOut | .Cancelled | .OutputLimit | .Signal(_) => true
+        _ => false
+    }
+
+    let cgroup_killed = 0u32
+    if cgroup_path is .Some(cg) {
+        let candidates: Vec<u32> = []
+        for p in cg_last_seen {
+            candidates.push(p)
+        }
+        for p in cgroup_procs(cg) {
+            if p != child_pid_u && !candidates.contains(p) {
+                candidates.push(p)
+            }
+        }
+        let any_alive = false
+        for p in candidates {
+            if pid_alive(p) { any_alive = true }
+        }
+        if any_alive {
+            let _ = kill_cgroup(cg)
+            let _ = wait_cgroup_empty(cg, 2000u64)
+        }
+        let credited: Set<u32> = Set.new()
+        for p in candidates {
+            if !pid_alive(p) {
+                let _ = credited.insert(p)
+            }
+        }
+        let me = ExecFfi.ft_exec_getpid().to_u32()
+        for z in zombie_children(me, child_pid_u) {
+            if !cg_zombie_baseline.contains(z) {
+                let _ = credited.insert(z)
+            }
+        }
+        cgroup_killed = credited.len().to_u32()
+    }
+
+    let orphan_res: (OrphanStatus, u32, u32) = if cgroup_path.is_some() || spec.sweep == .Always || abnormal {
+        sweep_orphans(child_pid_u)
+    } else {
+        let c = count_orphans(child_pid_u)
+        (c.0, 0u32, c.1)
+    }
+    let orphans_killed = cgroup_killed + orphan_res.1
+    let orphans_remaining = orphan_res.2
+    let orphans_status = if cgroup_killed > 0u32 && orphans_remaining == 0u32 {
+        OrphanStatus.Swept
+    } else {
+        orphan_res.0
+    }
+
+    let artifacts = collect_all_artifacts(spec, run_dir, artifact_snaps.view_of())
+
+    let pre_trunc_delta = stream_delta(stdout_path, initial_stdout) + stream_delta(stderr_path, initial_stderr)
+    let raw_truncated = over_cap || pre_trunc_delta > spec.max_raw_bytes
+    let overshoot_bytes = if raw_truncated {
+        let mx = if pre_trunc_delta > measured_delta { pre_trunc_delta } else { measured_delta }
+        if mx > spec.max_raw_bytes { mx - spec.max_raw_bytes } else { 0u64 }
+    } else {
+        0u64
+    }
+    if raw_truncated {
+        match truncate_raw_to_cap(stdout_path, stderr_path, initial_stdout, initial_stderr, spec.max_raw_bytes) {
+            .Ok(()) => {}
+            .Err(e) => return .Err(e)
+        }
+    }
+
+    let final_stdout = file_len_u64(stdout_path)
+    let final_stderr = file_len_u64(stderr_path)
+
+    .Ok(ExecOutcome {
+        exit,
+        duration_ms,
+        stdout: RawFile { path: stdout_path, bytes: final_stdout },
+        stderr: RawFile { path: stderr_path, bytes: final_stderr },
+        artifacts,
+        orphans_killed,
+        orphans_remaining,
+        orphans: orphans_status,
+        overshoot_bytes,
+        limit_reason,
+        output_limit_after_exit,
+        raw_truncated,
+        child_pid: child_pid_u,
+        cgroup_path,
+        cgroup_capture_failed: isolated && cgroup_path.is_none(),
+    })
+}

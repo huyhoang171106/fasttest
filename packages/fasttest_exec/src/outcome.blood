@@ -1,0 +1,93 @@
+namespace fasttest_exec
+
+/// How the child ended. Escalation reasons (`TimedOut`, `Cancelled`,
+/// `OutputLimit`) take precedence over the raw wait status.
+@derive(Copy, Eq)
+pub enum ExitKind {
+    Code(i32)
+    Signal(i32)
+    TimedOut
+    Cancelled
+    OutputLimit
+    SpawnFailed
+}
+
+/// Why an `OutputLimit` escalation fired.
+@derive(Copy, Eq)
+pub enum LimitReason {
+    MaxRawBytes
+    LowDisk
+}
+
+pub fn LimitReason.as_str(r: LimitReason) -> str {
+    match r {
+        .MaxRawBytes => "max_raw_bytes"
+        .LowDisk => "low_disk"
+    }
+}
+
+/// Orphan outcome (ADR-004 item 6).
+@derive(Copy, Eq)
+pub enum OrphanStatus {
+    Swept
+    Counted
+    Unknown
+}
+
+pub struct RawFile {
+    pub path: str
+    pub bytes: u64
+}
+
+pub struct FoundArtifact {
+    pub name: str
+    pub source: str
+    pub stored: Option<str>
+    pub bytes: u64
+    pub present: bool
+}
+
+pub struct ExecOutcome {
+    pub exit: ExitKind
+    pub duration_ms: u64
+    pub stdout: RawFile
+    pub stderr: RawFile
+    pub artifacts: Vec<FoundArtifact>
+    pub orphans_killed: u32
+    pub orphans_remaining: u32
+    pub orphans: OrphanStatus
+    pub overshoot_bytes: u64
+    pub limit_reason: Option<LimitReason>
+    pub output_limit_after_exit: bool
+    pub raw_truncated: bool
+    pub child_pid: u32
+    pub cgroup_path: Option<str>
+    pub cgroup_capture_failed: bool
+}
+
+/// Approximate mid-run progress. `approximate` is always `true`.
+@derive(Copy, Eq)
+pub struct Progress {
+    pub stdout_bytes: u64
+    pub stderr_bytes: u64
+    pub elapsed_ms: u64
+    pub approximate: bool
+}
+
+pub enum ExecError {
+    SpawnFailed { errno: i64, message: str }
+    Io { errno: i64, message: str }
+    IsolationUnavailable { reason: str }
+    InvalidSpec { what: str }
+    ParentChanged
+}
+
+pub fn ExecError.message_of(e: ExecError) -> str {
+    match e {
+        .SpawnFailed { message, .. } => "spawn failed: $message"
+        .Io { message, .. } => "io error: $message"
+        .IsolationUnavailable { reason } => "cgroup isolation unavailable: $reason"
+        .InvalidSpec { what } => "invalid command spec: $what"
+        .ParentChanged => "parent changed during supervisor setup"
+    }
+}

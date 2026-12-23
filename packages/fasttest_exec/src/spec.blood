@@ -1,0 +1,105 @@
+namespace fasttest_exec
+
+/// Environment changes applied on top of the inherited environment
+/// (unless `clear` is set, in which case only `set` entries survive).
+pub struct EnvDelta {
+    pub clear: bool = false
+    pub set: Vec<(str, str)> = []
+    pub remove: Vec<str> = []
+}
+
+pub fn EnvDelta.default() -> EnvDelta {
+    EnvDelta { clear: false, set: [], remove: [] }
+}
+
+/// Escalation grace periods in milliseconds: wait `after_interrupt_ms`
+/// after SIGINT before SIGTERM, then `after_term_ms` before SIGKILL.
+@derive(Copy, Eq)
+pub struct Grace {
+    pub after_interrupt_ms: u64 = 2000u64
+    pub after_term_ms: u64 = 2000u64
+}
+
+pub fn Grace.new(stage_ms: u64) -> Grace {
+    Grace { after_interrupt_ms: stage_ms, after_term_ms: stage_ms }
+}
+
+pub fn Grace.default() -> Grace {
+    Grace.new(DEFAULT_GRACE_MS)
+}
+
+/// Strong isolation: run under a systemd user scope and kill via
+/// `cgroup.kill`. Linux + systemd-user only; `execute` errors honestly
+/// (`IsolationUnavailable`) where unavailable instead of running unisolated.
+@derive(Copy, Eq)
+pub enum Isolation {
+    None
+    Cgroup
+}
+
+/// Orphan handling: sweep (kill) leftovers after abnormal ends always;
+/// `Always` also sweeps after a clean exit. After a clean exit under
+/// `OnAbnormal` leftovers are only counted.
+@derive(Copy, Eq)
+pub enum SweepPolicy {
+    OnAbnormal
+    Always
+}
+
+/// An artifact the child may write, relative to `cwd`. Collected into
+/// `runs/<id>/artifacts/<name>` after the child exits. Artifacts are
+/// never subject to the raw-output cap.
+pub struct ArtifactSpec {
+    pub source: str
+    pub name: str
+}
+
+/// A glob of artifacts the child may write under `cwd`.
+/// `*` matches within a path segment, `**` across segments.
+pub struct ArtifactGlob {
+    pub pattern: str
+}
+
+/// Everything the supervisor needs to run one command. `CommandSpec.new`
+/// fills the CONTRACTS/ADR-004 defaults; callers override fields per run.
+pub struct CommandSpec {
+    pub argv: Vec<str>
+    pub cwd: str
+    pub env: EnvDelta = EnvDelta.default()
+    pub artifacts: Vec<ArtifactSpec> = []
+    pub artifact_globs: Vec<ArtifactGlob> = []
+    pub wall_ms: u64 = DEFAULT_WALL_TIMEOUT_MS
+    pub idle_timeout_ms: u64 = 0u64
+    pub grace: Grace = Grace.default()
+    pub max_raw_bytes: u64 = DEFAULT_MAX_RAW_BYTES
+    pub min_free_bytes: u64 = DEFAULT_MIN_FREE_BYTES
+    pub isolate: Isolation = .None
+    pub cgroup_memory_max: str = "8G"
+    pub cgroup_cpu_quota: str = "400%"
+    pub cgroup_tasks_max: str = ""
+    pub sweep: SweepPolicy = .OnAbnormal
+    pub merge_streams: bool = false
+    pub force_fallback_wait: bool = false
+}
+
+pub fn CommandSpec.new(move argv: Vec<str>, cwd: str) -> CommandSpec {
+    CommandSpec {
+        argv,
+        cwd: cwd.clone(),
+        env: EnvDelta.default(),
+        artifacts: [],
+        artifact_globs: [],
+        wall_ms: DEFAULT_WALL_TIMEOUT_MS,
+        idle_timeout_ms: 0u64,
+        grace: Grace.default(),
+        max_raw_bytes: DEFAULT_MAX_RAW_BYTES,
+        min_free_bytes: DEFAULT_MIN_FREE_BYTES,
+        isolate: .None,
+        cgroup_memory_max: "8G",
+        cgroup_cpu_quota: "400%",
+        cgroup_tasks_max: "",
+        sweep: .OnAbnormal,
+        merge_streams: false,
+        force_fallback_wait: false,
+    }
+}
