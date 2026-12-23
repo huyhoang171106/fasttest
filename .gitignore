@@ -1,6 +1,8 @@
 .igel/
+.blood/
 target/
 .fasttest/
+.audit/
 .env
 openkodo.txt
 AGENTS.md

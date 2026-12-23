@@ -1,0 +1,222 @@
+namespace fasttest_store.ids
+
+pub const MIN_RUN_PREFIX: u64 = 6u64
+pub const GROUP_REF_RUN_PREFIX: u64 = 12u64
+pub const FP12_LEN: u64 = 12u64
+pub const ULID_LEN: u64 = 26u64
+
+const CROCKFORD: str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+fn crockford_char(v: u8) -> u8 {
+    CROCKFORD.byte((v & 31u8).to_u64())
+}
+
+fn crockford_decode(b: u8) -> Option<u8> {
+    if b >= 48u8 && b <= 57u8 { return .Some(b - 48u8) } // '0'-'9'
+    let u = if b >= 97u8 && b <= 122u8 { b - 32u8 } else { b } // ascii upper
+    match u {
+        65u8 => .Some(10u8) // A
+        66u8 => .Some(11u8) // B
+        67u8 => .Some(12u8) // C
+        68u8 => .Some(13u8) // D
+        69u8 => .Some(14u8) // E
+        70u8 => .Some(15u8) // F
+        71u8 => .Some(16u8) // G
+        72u8 => .Some(17u8) // H
+        74u8 => .Some(18u8) // J
+        75u8 => .Some(19u8) // K
+        77u8 => .Some(20u8) // M
+        78u8 => .Some(21u8) // N
+        80u8 => .Some(22u8) // P
+        81u8 => .Some(23u8) // Q
+        82u8 => .Some(24u8) // R
+        83u8 => .Some(25u8) // S
+        84u8 => .Some(26u8) // T
+        86u8 => .Some(27u8) // V
+        87u8 => .Some(28u8) // W
+        88u8 => .Some(29u8) // X
+        89u8 => .Some(30u8) // Y
+        90u8 => .Some(31u8) // Z
+        _ => .None
+    }
+}
+
+fn is_ascii_hex(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 70u8) || (b >= 97u8 && b <= 102u8)
+}
+
+pub fn to_ascii_lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    loop (i: u64 = 0u64) {
+        if i >= s.len() { break }
+        let b = s.byte(i)
+        if b >= 65u8 && b <= 90u8 {
+            out.push_byte(b + 32u8)
+        } else {
+            out.push_byte(b)
+        }
+        continue(i + 1u64)
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+/// Mint a fresh 26-char Crockford Base32 ULID (48-bit ms timestamp + 80-bit random).
+pub fn new_run_id() -> str needs { fasttest_store.StoreFfi } {
+    let ms_i64 = fasttest_store.StoreFfi.ft_fs_now_ms()
+    let ms: u64 = if ms_i64 > 0i64 { ms_i64.to_u64() } else { 0u64 }
+    let rnd = fasttest_store.alloc_zero_vec(10u64)
+    let _ = fasttest_store.StoreFfi.ft_fs_random_bytes(mut rnd.items.slice_mut(0u64, 10u64))
+
+    let out = std.bytes.Bytes.with_capacity(26u64)
+    // Encode 48-bit timestamp as 10 Crockford chars (big-endian, 5 bits each).
+    out.push_byte(crockford_char(((ms >> 45u64) & 31u64).to_u8()))
+    out.push_byte(crockford_char(((ms >> 40u64) & 31u64).to_u8()))
+    out.push_byte(crockford_char(((ms >> 35u64) & 31u64).to_u8()))
+    out.push_byte(crockford_char(((ms >> 30u64) & 31u64).to_u8()))
+    out.push_byte(crockford_char(((ms >> 25u64) & 31u64).to_u8()))
+    out.push_byte(crockford_char(((ms >> 20u64) & 31u64).to_u8()))
+    out.push_byte(crockford_char(((ms >> 15u64) & 31u64).to_u8()))
+    out.push_byte(crockford_char(((ms >> 10u64) & 31u64).to_u8()))
+    out.push_byte(crockford_char(((ms >> 5u64) & 31u64).to_u8()))
+    out.push_byte(crockford_char((ms & 31u64).to_u8()))
+
+    // Encode 80 random bits (10 bytes) as 16 Crockford chars.
+    let r0 = rnd[0].to_u64()
+    let r1 = rnd[1].to_u64()
+    let r2 = rnd[2].to_u64()
+    let r3 = rnd[3].to_u64()
+    let r4 = rnd[4].to_u64()
+    let r5 = rnd[5].to_u64()
+    let r6 = rnd[6].to_u64()
+    let r7 = rnd[7].to_u64()
+    let r8 = rnd[8].to_u64()
+    let r9 = rnd[9].to_u64()
+
+    out.push_byte(crockford_char(((r0 >> 3u64) & 31u64).to_u8()))
+    out.push_byte(crockford_char((((r0 << 2u64) | (r1 >> 6u64)) & 31u64).to_u8()))
+    out.push_byte(crockford_char(((r1 >> 1u64) & 31u64).to_u8()))
+    out.push_byte(crockford_char((((r1 << 4u64) | (r2 >> 4u64)) & 31u64).to_u8()))
+    out.push_byte(crockford_char((((r2 << 1u64) | (r3 >> 7u64)) & 31u64).to_u8()))
+    out.push_byte(crockford_char(((r3 >> 2u64) & 31u64).to_u8()))
+    out.push_byte(crockford_char((((r3 << 3u64) | (r4 >> 5u64)) & 31u64).to_u8()))
+    out.push_byte(crockford_char((r4 & 31u64).to_u8()))
+    out.push_byte(crockford_char(((r5 >> 3u64) & 31u64).to_u8()))
+    out.push_byte(crockford_char((((r5 << 2u64) | (r6 >> 6u64)) & 31u64).to_u8()))
+    out.push_byte(crockford_char(((r6 >> 1u64) & 31u64).to_u8()))
+    out.push_byte(crockford_char((((r6 << 4u64) | (r7 >> 4u64)) & 31u64).to_u8()))
+    out.push_byte(crockford_char((((r7 << 1u64) | (r8 >> 7u64)) & 31u64).to_u8()))
+    out.push_byte(crockford_char(((r8 >> 2u64) & 31u64).to_u8()))
+    out.push_byte(crockford_char((((r8 << 3u64) | (r9 >> 5u64)) & 31u64).to_u8()))
+    out.push_byte(crockford_char((r9 & 31u64).to_u8()))
+
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+/// True when `id` is a well-formed 26-char Crockford Base32 ULID
+/// (first char must be <= '7' so timestamp fits in 48 bits).
+pub fn is_valid_run_id(id: str) -> bool {
+    if id.len() != ULID_LEN {
+        return false
+    }
+    match crockford_decode(id.byte(0u64)) {
+        .Some(first) => {
+            if first > 7u8 { return false }
+        }
+        .None => return false
+    }
+    loop (i: u64 = 1u64) {
+        if i >= ULID_LEN { break true }
+        if crockford_decode(id.byte(i)).is_none() {
+            break false
+        }
+        continue(i + 1u64)
+    }
+}
+
+pub fn parse_run_id(id: str) -> str fails { fasttest_store.StoreError } {
+    if is_valid_run_id(id) {
+        id.clone()
+    } else {
+        fail fasttest_store.StoreError.InvalidRunId { id: id.clone() }
+    }
+}
+
+@derive(Eq)
+pub struct GroupRef {
+    pub run_prefix: str
+    pub fp12: str
+}
+
+/// Format `<run_prefix12>:<fp_strict12>`.
+pub fn format_group_ref(run_id: str, fp_strict: str) -> str {
+    let rlen = if run_id.len() < GROUP_REF_RUN_PREFIX { run_id.len() } else { GROUP_REF_RUN_PREFIX }
+    let flen = if fp_strict.len() < FP12_LEN { fp_strict.len() } else { FP12_LEN }
+    let rpart: view str = run_id[0u64..rlen]
+    let fpart: view str = fp_strict[0u64..flen]
+    "${rpart}:${fpart}"
+}
+
+/// Parse `<run_prefix>=6>:<fp_strict 12hex>`.
+pub fn parse_group_ref(reference: str) -> GroupRef fails { fasttest_store.StoreError } {
+    let colon_pos = try { reference.find(":")? } catch {
+        NotFound { .. } => {
+            fail fasttest_store.StoreError.InvalidGroupRef {
+                reference: reference.clone()
+                reason: "expected <run_prefix>:<fp12>"
+            }
+        }
+    }
+    // Check there is no second ':'.
+    let has_second = try {
+        let _ = reference.find_from(":", colon_pos + 1u64)?
+        true
+    } catch {
+        NotFound { .. } => false
+    }
+    if has_second {
+        fail fasttest_store.StoreError.InvalidGroupRef {
+            reference: reference.clone()
+            reason: "expected exactly one ':' separator"
+        }
+    }
+    let run_prefix: view str = reference[0u64..colon_pos]
+    let fp: view str = reference[colon_pos + 1u64..reference.len()]
+    if run_prefix.len() < MIN_RUN_PREFIX {
+        fail fasttest_store.StoreError.InvalidGroupRef {
+            reference: reference.clone()
+            reason: "run prefix must be at least 6 characters"
+        }
+    }
+    if fp.len() != FP12_LEN {
+        fail fasttest_store.StoreError.InvalidGroupRef {
+            reference: reference.clone()
+            reason: "fingerprint part must be exactly 12 hex chars"
+        }
+    }
+    loop (i: u64 = 0u64) {
+        if i >= FP12_LEN { break }
+        if !is_ascii_hex(fp.byte(i)) {
+            fail fasttest_store.StoreError.InvalidGroupRef {
+                reference: reference.clone()
+                reason: "fingerprint part must be exactly 12 hex chars"
+            }
+        }
+        continue(i + 1u64)
+    }
+    GroupRef {
+        run_prefix: run_prefix.to_owned()
+        fp12: to_ascii_lower(fp.to_owned())
+    }
+}
+
+pub fn validate_run_ref(reference: str) -> () fails { fasttest_store.StoreError } {
+    if reference == "last" {
+        return
+    }
+    if reference.len() < MIN_RUN_PREFIX {
+        fail fasttest_store.StoreError.InvalidRunRef {
+            reference: reference.clone()
+            reason: "run prefix must be at least 6 characters (or `last`)"
+        }
+    }
+}

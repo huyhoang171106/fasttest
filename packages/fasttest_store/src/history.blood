@@ -1,0 +1,254 @@
+namespace fasttest_store.history
+
+pub const FLAKY_WINDOW: u64 = 50u64
+pub const FLAKY_ALPHA: f64 = 0.1f64
+
+@derive(Eq)
+pub struct Obs {
+    pub run_id: str
+    pub started_at: i64
+    pub outcome: str
+    pub duration_ms: Option<i64> = .None
+    pub tree_hash: Option<str> = .None
+    pub env_fp: str
+    pub kind: str
+    pub parent_run_id: Option<str> = .None
+    pub verified: bool = false
+    pub git_head: Option<str> = .None
+}
+
+@derive(Copy, Eq)
+pub struct FlakyStats {
+    pub is_flaky: bool
+    pub flips_window: i64
+    pub window: u64
+    pub flaky_score: f64
+    pub flips_total: i64
+    pub eligible: u64
+    pub passed: u64
+    pub failed: u64
+}
+
+@derive(Eq)
+pub struct TestStatsRow {
+    pub runs: i64
+    pub fails: i64
+    pub flips: i64
+    pub last_outcome: Option<str>
+    pub last_run_id: Option<str>
+    pub ewma_duration_ms: Option<f64>
+    pub flaky_score: Option<f64>
+}
+
+@derive(Eq)
+pub struct HistoryEntry {
+    pub run_id: str
+    pub started_at: i64
+    pub outcome: str
+    pub duration_ms: Option<i64>
+    pub tree_hash: Option<str>
+    pub env_fp: str
+    pub git_head: Option<str>
+    pub verified: bool
+    pub kind: str
+}
+
+@derive(Eq)
+pub struct GroupHistoryEntry {
+    pub run_id: str
+    pub started_at: i64
+    pub fp_strict: str
+    pub fp_stable: str
+    pub count: i64
+    pub origin: str
+    pub kind: str
+}
+
+@derive(Copy, Eq)
+pub struct RetentionConfig {
+    pub max_runs: u64
+    pub max_raw_bytes: u64
+    pub results_runs: u64
+}
+
+@derive(Eq)
+pub struct GcReport {
+    pub pruned_runs: Vec<str>
+    pub pruned_bytes: i64
+    pub leases_pruned: u64
+    pub pinned_runs: u64
+    pub pinned_exceeds_budget: bool
+    pub folded_results: u64
+    pub trash_resumed: u64
+    pub runs_retained: u64
+    pub raw_bytes_retained: i64
+}
+
+pub fn outcome_eligible(outcome: str) -> bool {
+    outcome == "passed" || outcome == "failed" || outcome == "errored" || outcome == "timeout"
+}
+
+pub fn outcome_polarity(outcome: str) -> Option<bool> {
+    if outcome == "passed" {
+        .Some(true)
+    } else if outcome == "failed" || outcome == "errored" || outcome == "timeout" {
+        .Some(false)
+    } else {
+        .None
+    }
+}
+
+pub fn counted_flip(prev: Obs, cur: Obs) -> bool {
+    let .Some(a) = outcome_polarity(prev.outcome) else { return false }
+    let .Some(b) = outcome_polarity(cur.outcome) else { return false }
+    if a == b {
+        return false
+    }
+    let same_tree = match (prev.tree_hash, cur.tree_hash) {
+        (.Some(t1), .Some(t2)) => t1 == t2
+        _ => false
+    }
+    if !same_tree {
+        return false
+    }
+    prev.env_fp == cur.env_fp || cur.parent_run_id == .Some(prev.run_id.clone())
+}
+
+/// Compute flaky statistics from chronologically ordered observations.
+pub fn flaky_stats(observations: [Obs]) -> FlakyStats {
+    let obs: Vec<Obs> = []
+    for o in observations {
+        if outcome_eligible(o.outcome) {
+            obs.push(o.clone())
+        }
+    }
+    // Sort by (started_at, run_id) ascending.
+    obs.sort_by { (a: Obs, b: Obs) -> std.Ordering =>
+        if a.started_at < b.started_at {
+            .Less
+        } else if a.started_at > b.started_at {
+            .Greater
+        } else {
+            a.run_id.cmp(b.run_id)
+        }
+    }
+
+    let passed: u64 = 0u64
+    let failed: u64 = 0u64
+    let tree_env_flags: Map<str, i64> = Map.new() // bit0 = seen pass, bit1 = seen fail
+    let by_run_idx: Map<str, u64> = Map.new()
+
+    loop (i: u64 = 0u64, p: u64 = 0u64, f: u64 = 0u64) {
+        if i >= obs.len() {
+            passed = p
+            failed = f
+            break
+        }
+        let o: view Obs = obs[i]
+        by_run_idx.insert(o.run_id.clone(), i)
+        let is_p = o.outcome == "passed"
+        let bit = if is_p { 1i64 } else { 2i64 }
+        match o.tree_hash {
+            .Some(t) => {
+                let key = "$t\u{0000}${o.env_fp}"
+                let prev = tree_env_flags.lookup(key) ?? 0i64
+                tree_env_flags.insert(key, prev | bit)
+            }
+            .None => {}
+        }
+        continue(i + 1u64, if is_p { p + 1u64 } else { p }, if is_p { f } else { f + 1u64 })
+    }
+
+    let is_flaky = false
+    tree_env_flags.for_each { _k, flags =>
+        if flags == 3i64 {
+            is_flaky = true
+        }
+    }
+    if !is_flaky {
+        loop (i: u64 = 0u64) {
+            if i >= obs.len() { break }
+            let o: view Obs = obs[i]
+            match o.parent_run_id {
+                .Some(pid) => {
+                    match by_run_idx.lookup(pid) {
+                        .Some(pidx) => {
+                            let par: view Obs = obs[pidx]
+                            let same_tree = match (par.tree_hash, o.tree_hash) {
+                                (.Some(t1), .Some(t2)) => t1 == t2
+                                _ => false
+                            }
+                            if o.kind == "rerun" && same_tree
+                                && outcome_polarity(par.outcome) != outcome_polarity(o.outcome)
+                                && outcome_polarity(o.outcome).is_some()
+                            {
+                                is_flaky = true
+                                break
+                            }
+                        }
+                        .None => {}
+                    }
+                }
+                .None => {}
+            }
+            continue(i + 1u64)
+        }
+    }
+
+    let flips_total = loop (i: u64 = 1u64, acc: i64 = 0i64) {
+        if i >= obs.len() { break acc }
+        let flip = if counted_flip(obs[i - 1u64].clone(), obs[i].clone()) { 1i64 } else { 0i64 }
+        continue(i + 1u64, acc + flip)
+    }
+
+    let start = if obs.len() > FLAKY_WINDOW { obs.len() - FLAKY_WINDOW } else { 0u64 }
+    let window_len = obs.len() - start
+    let mut_score = 0.0f64
+    let flips_window = loop (i: u64 = 0u64, sc: f64 = 0.0f64, fw: i64 = 0i64) {
+        if i >= window_len {
+            mut_score = sc
+            break fw
+        }
+        let idx = start + i
+        let ind = if i > 0u64 && counted_flip(obs[idx - 1u64].clone(), obs[idx].clone()) {
+            1.0f64
+        } else {
+            0.0f64
+        }
+        let next_sc = sc + FLAKY_ALPHA * (ind - sc)
+        let next_fw = if ind > 0.5f64 { fw + 1i64 } else { fw }
+        continue(i + 1u64, next_sc, next_fw)
+    }
+
+    FlakyStats {
+        is_flaky
+        flips_window
+        window: window_len
+        flaky_score: mut_score
+        flips_total
+        eligible: obs.len()
+        passed
+        failed
+    }
+}
+
+pub fn ewma_duration(observations: [Obs]) -> Option<f64> {
+    let durs: Vec<f64> = []
+    for o in observations {
+        if outcome_eligible(o.outcome) {
+            match o.duration_ms {
+                .Some(d) => durs.push(d.to_f64())
+                .None => {}
+            }
+        }
+    }
+    if durs.is_empty() {
+        return .None
+    }
+    let start = if durs.len() > FLAKY_WINDOW { durs.len() - FLAKY_WINDOW } else { 0u64 }
+    let res = loop (i: u64 = start + 1u64, cur: f64 = durs[start]) {
+        if i >= durs.len() { break cur }
+        continue(i + 1u64, cur + FLAKY_ALPHA * (durs[i] - cur))
+    }
+    .Some(res)
+}

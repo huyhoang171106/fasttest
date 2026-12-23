@@ -1,0 +1,217 @@
+namespace fasttest_exec
+
+/// Parsed subset of `/proc/<pid>/stat` used for PID-reuse-safe orphan sweep.
+@derive(Copy, Eq)
+pub struct ProcInfo {
+    pub pid: u32
+    pub ppid: u32
+    pub starttime: u64
+    pub state: u8
+}
+
+/// Find the last `)` byte in `text` (comm may contain spaces and parens).
+fn find_last_rparen(text: str) -> Option<u64> {
+    let len = text.len()
+    loop (i: u64 = len, found: Option<u64> = .None) {
+        if i == 0u64 { break found }
+        let idx = i - 1u64
+        if text.byte(idx) == 41u8 {
+            break .Some(idx)
+        }
+        continue(idx, found)
+    }
+}
+
+/// Parse `/proc/<pid>/stat`. Fields after the last `)` are:
+/// state (field 3), ppid (field 4), ..., starttime (field 22 = index 19).
+pub fn parse_proc_stat(text: str) -> Option<ProcInfo> {
+    let .Some(close) = find_last_rparen(text) else { return .None }
+    if close + 2u64 >= text.len() {
+        return .None
+    }
+    let head: view str = text[0u64..close]
+    let pid_end = try { head.find(" ")? } catch { std.NotFound { .. } => head.len() }
+    let pid_str: str = head[0u64..pid_end].clone()
+    let pid_u = try { std.num.parse_u64(pid_str)? } catch { _ => return .None }
+    let rest: str = text[(close + 2u64)..text.len()].clone()
+    let parts = rest.split(" ")
+    let non_empty: Vec<str> = []
+    for p in parts {
+        if !p.is_empty() {
+            non_empty.push(p.clone())
+        }
+    }
+    if non_empty.len() < 20u64 {
+        return .None
+    }
+    let state_s = non_empty[0u64].clone()
+    if state_s.is_empty() {
+        return .None
+    }
+    let state = state_s.byte(0u64)
+    let ppid_u = try { std.num.parse_u64(non_empty[1u64].clone())? } catch { _ => return .None }
+    let starttime = try { std.num.parse_u64(non_empty[19u64].clone())? } catch { _ => return .None }
+    .Some(ProcInfo {
+        pid: pid_u.to_u32(),
+        ppid: ppid_u.to_u32(),
+        starttime,
+        state,
+    })
+}
+
+pub fn proc_state_alive(state: u8) -> bool {
+    // Z (90), X (88), x (120) are dead/zombie.
+    state != 90u8 && state != 88u8 && state != 120u8
+}
+
+fn read_proc_info(pid: u32) -> Option<ProcInfo> needs { ExecFfi } {
+    let path = "/proc/${pid}/stat"
+    let .Some(text) = read_file_str(path, 4096u64) else { return .None }
+    parse_proc_stat(text)
+}
+
+fn parse_pid_name(name: str) -> Option<u32> {
+    if name.is_empty() { return .None }
+    for i in 0u64..name.len() {
+        let b = name.byte(i)
+        if b < 48u8 || b > 57u8 {
+            return .None
+        }
+    }
+    let v = try { std.num.parse_u64(name)? } catch { _ => return .None }
+    .Some(v.to_u32())
+}
+
+/// Direct live children of `ppid` (excluding `exclude_pid` and ourselves).
+pub fn collect_orphan_candidates(ppid: u32, exclude_pid: u32) -> Option<Vec<ProcInfo>> needs { ExecFfi } {
+    let .Some(names) = list_dir_entries("/proc") else { return .None }
+    let me = ExecFfi.ft_exec_getpid().to_u32()
+    let out: Vec<ProcInfo> = []
+    for name in names {
+        let .Some(pid) = parse_pid_name(name) else { continue }
+        if pid == exclude_pid || pid == me {
+            continue
+        }
+        let .Some(info) = read_proc_info(pid) else { continue }
+        if info.ppid == ppid && proc_state_alive(info.state) {
+            out.push(info)
+        }
+    }
+    .Some(out)
+}
+
+/// Zombie direct children of `ppid` (excluding `exclude_pid` and ourselves).
+pub fn zombie_children(ppid: u32, exclude_pid: u32) -> Vec<u32> needs { ExecFfi } {
+    let .Some(names) = list_dir_entries("/proc") else { return [] }
+    let me = ExecFfi.ft_exec_getpid().to_u32()
+    let out: Vec<u32> = []
+    for name in names {
+        let .Some(pid) = parse_pid_name(name) else { continue }
+        if pid == exclude_pid || pid == me {
+            continue
+        }
+        let .Some(info) = read_proc_info(pid) else { continue }
+        if info.ppid == ppid && !proc_state_alive(info.state) {
+            out.push(pid)
+        }
+    }
+    out
+}
+
+/// PID-reuse identity check: pidfd is opened BEFORE this check.
+pub fn verify_orphan_candidate(pid: u32, expected_starttime: u64, expected_ppid: u32) -> bool needs { ExecFfi } {
+    let .Some(now) = read_proc_info(pid) else { return false }
+    now.starttime == expected_starttime && now.ppid == expected_ppid && proc_state_alive(now.state)
+}
+
+fn sweep_round(cands: [ProcInfo], my_pid: u32) -> bool needs { ExecFfi } {
+    let pinned: Vec<(ProcInfo, i64)> = []
+    for c in cands {
+        let fd = ExecFfi.ft_exec_pidfd_open(c.pid.to_i64())
+        if fd >= 0i64 {
+            pinned.push((c, fd))
+        } else if fd == -3i64 {
+            // ESRCH: already gone
+            continue
+        } else {
+            // pidfd unavailable: close what we opened and degrade
+            for pair in pinned {
+                let _ = ExecFfi.ft_exec_close_fd(pair.1)
+            }
+            return false
+        }
+    }
+
+    let stages = [SIGTERM_NUM, SIGKILL_NUM]
+    for sig in stages {
+        let any = false
+        for pair in pinned {
+            let info = pair.0
+            let fd = pair.1
+            if verify_orphan_candidate(info.pid, info.starttime, my_pid) {
+                let _ = ExecFfi.ft_exec_pidfd_send_signal(fd, sig)
+                any = true
+            }
+        }
+        if !any {
+            break
+        }
+        let _ = ExecFfi.ft_exec_sleep_ms(250i64)
+        let _ = ExecFfi.ft_exec_reap_zombies()
+    }
+
+    for pair in pinned {
+        let _ = ExecFfi.ft_exec_close_fd(pair.1)
+    }
+    true
+}
+
+/// Sweep live reparentees of the supervisor until none remain (bounded rounds).
+/// Returns `(status, killed, remaining)`.
+pub fn sweep_orphans(child_pid: u32) -> (OrphanStatus, u32, u32) needs { ExecFfi } {
+    let my_pid = ExecFfi.ft_exec_getpid().to_u32()
+    let ever: Set<u32> = Set.new()
+    for _round in 0u64..16u64 {
+        let .Some(cands) = collect_orphan_candidates(my_pid, child_pid) else {
+            return (.Unknown, 0u32, 0u32)
+        }
+        if cands.is_empty() {
+            break
+        }
+        for c in cands {
+            let _ = ever.insert(c.pid)
+        }
+        if !sweep_round(cands.view_of(), my_pid) {
+            let rem = match collect_orphan_candidates(my_pid, child_pid) {
+                .Some(v) => v.len().to_u32()
+                .None => 0u32
+            }
+            return (.Unknown, 0u32, rem)
+        }
+    }
+    let _ = ExecFfi.ft_exec_reap_zombies()
+    let .Some(remaining) = collect_orphan_candidates(my_pid, child_pid) else {
+        return (.Unknown, 0u32, 0u32)
+    }
+    let alive: Set<u32> = Set.new()
+    for r in remaining {
+        let _ = alive.insert(r.pid)
+    }
+    let killed = 0u32
+    let ever_view = ever.items_view()
+    for p in ever_view {
+        if !alive.contains(p) {
+            killed = killed + 1u32
+        }
+    }
+    (.Swept, killed, remaining.len().to_u32())
+}
+
+/// Count-only after a clean exit.
+pub fn count_orphans(child_pid: u32) -> (OrphanStatus, u32) needs { ExecFfi } {
+    let my_pid = ExecFfi.ft_exec_getpid().to_u32()
+    match collect_orphan_candidates(my_pid, child_pid) {
+        .Some(v) => (.Counted, v.len().to_u32())
+        .None => (.Unknown, 0u32)
+    }
+}

@@ -1,0 +1,11 @@
+Package {
+    name: "fasttest_core"
+    version: "0.1.0"
+    src: "src"
+    caps: []
+    deps: [
+        Dep { name: "regex", source: .Blood }
+        Dep { name: "xml", source: .Blood }
+        Dep { name: "ansi", source: .Blood }
+    ]
+}

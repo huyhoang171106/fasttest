@@ -1,0 +1,661 @@
+namespace fasttest_core.adapters
+
+// `go test -json` (test2json) parser (ADR-021, VAL-ADAPT2-001).
+
+priv fn go_test_id(pkg: str, name: str) -> fasttest_core.model.TestId {
+    fasttest_core.model.TestId {
+        ecosystem: .Go
+        file: ""
+        suite: [pkg.clone()]
+        name: name.clone()
+        params: ""
+    }
+}
+
+priv fn go_starts_with(s: str, prefix: str) -> bool {
+    if s.len() < prefix.len() { return false }
+    sub_str(s, 0u64, prefix.len()) == prefix
+}
+
+priv fn go_ends_with(s: str, suffix: str) -> bool {
+    if s.len() < suffix.len() { return false }
+    sub_str(s, s.len() - suffix.len(), s.len()) == suffix
+}
+
+priv fn go_contains(haystack: str, needle: str) -> bool {
+    if needle.len() == 0u64 { return true }
+    if haystack.len() < needle.len() { return false }
+    let n = needle.len()
+    let limit = haystack.len() - n
+    let i: u64 = 0u64
+    while i <= limit {
+        if sub_str(haystack, i, i + n) == needle { return true }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn go_find_str(haystack: str, needle: str) -> Option<u64> {
+    if needle.len() == 0u64 { return .Some(0u64) }
+    if haystack.len() < needle.len() { return .None }
+    let n = needle.len()
+    let limit = haystack.len() - n
+    let i: u64 = 0u64
+    while i <= limit {
+        if sub_str(haystack, i, i + n) == needle { return .Some(i) }
+        i = i + 1u64
+    }
+    .None
+}
+
+priv fn go_rfind_str(haystack: str, needle: str) -> Option<u64> {
+    if needle.len() == 0u64 { return .Some(haystack.len()) }
+    if haystack.len() < needle.len() { return .None }
+    let n = needle.len()
+    let i = haystack.len() - n
+    while true {
+        if sub_str(haystack, i, i + n) == needle { return .Some(i) }
+        if i == 0u64 { break }
+        i = i - 1u64
+    }
+    .None
+}
+
+priv fn go_rfind_byte(s: str, b: u8) -> Option<u64> {
+    let bytes = std.bytes.of_str(s)
+    let i = bytes.len()
+    while i > 0u64 {
+        i = i - 1u64
+        if bytes[i] == b { return .Some(i) }
+    }
+    .None
+}
+
+priv fn go_is_ws(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8
+}
+
+priv fn go_is_digit(b: u8) -> bool {
+    b >= 48u8 && b <= 57u8
+}
+
+priv fn go_is_path_char(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8)
+        || (b >= 97u8 && b <= 122u8)
+        || (b >= 48u8 && b <= 57u8)
+        || b == 95u8
+        || b == 45u8
+        || b == 46u8
+        || b == 47u8
+}
+
+priv fn go_trim(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let start: u64 = 0u64
+    let end = bytes.len()
+    while start < end && go_is_ws(bytes[start]) { start = start + 1u64 }
+    while end > start && go_is_ws(bytes[end - 1u64]) { end = end - 1u64 }
+    sub_str(s, start, end)
+}
+
+priv fn go_trim_start(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let start: u64 = 0u64
+    while start < bytes.len() && go_is_ws(bytes[start]) { start = start + 1u64 }
+    sub_str(s, start, bytes.len())
+}
+
+priv fn go_parse_u32(s: str) -> Option<u32> {
+    let bytes = std.bytes.of_str(s)
+    if bytes.len() == 0u64 { return .None }
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < bytes.len() {
+        if !go_is_digit(bytes[i]) { return .None }
+        acc = acc * 10u64 + (bytes[i] - 48u8).to_u64()
+        if acc > 4294967295u64 { return .None }
+        i = i + 1u64
+    }
+    .Some(acc.to_u32())
+}
+
+priv fn go_concat(a: str, b: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(a.len() + b.len())
+    out.push_str(a)
+    out.push_str(b)
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+priv fn go_split_lines(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let bytes = std.bytes.of_str(s)
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    while i < bytes.len() {
+        if bytes[i] == 10u8 {
+            let end = i
+            if end > start && bytes[end - 1u64] == 13u8 { end = end - 1u64 }
+            out.push(sub_str(s, start, end))
+            start = i + 1u64
+        }
+        i = i + 1u64
+    }
+    if start < bytes.len() {
+        let end = bytes.len()
+        if end > start && bytes[end - 1u64] == 13u8 { end = end - 1u64 }
+        out.push(sub_str(s, start, end))
+    }
+    out
+}
+
+priv fn go_rel_file(file: str, root: str) -> str {
+    if root.len() == 0u64 { return file.clone() }
+    let r = root.clone()
+    while r.len() > 0u64 && std.bytes.of_str(r)[r.len() - 1u64] == 47u8 {
+        r = sub_str(r, 0u64, r.len() - 1u64)
+    }
+    let prefix = go_concat(r, "/")
+    if go_starts_with(file, prefix) {
+        sub_str(file, prefix.len(), file.len())
+    } else {
+        file.clone()
+    }
+}
+
+priv fn go_last_ws_token(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let end = bytes.len()
+    let start = end
+    while start > 0u64 && !go_is_ws(bytes[start - 1u64]) {
+        start = start - 1u64
+    }
+    sub_str(s, start, end)
+}
+
+priv fn is_goroot_path(path: str) -> bool {
+    go_contains(path, "/src/testing/")
+        || go_contains(path, "/src/runtime/")
+        || go_ends_with(path, "testing.go")
+        || go_ends_with(path, "panic.go")
+}
+
+priv fn find_go_site(text: str, root: str) -> Option<fasttest_core.model.Site> {
+    for line in go_split_lines(text) {
+        let t = go_trim(line)
+        let .Some(gi) = go_rfind_str(t, ".go:") else { continue }
+        let path = sub_str(t, 0u64, gi)
+        let rest = go_trim_start(sub_str(t, gi + 4u64, t.len()))
+        if is_goroot_path(path) { continue }
+        let file_token = go_last_ws_token(path)
+        let fb = std.bytes.of_str(file_token)
+        if fb.len() == 0u64 { continue }
+        let ok = true
+        let j: u64 = 0u64
+        while j < fb.len() {
+            if !go_is_path_char(fb[j]) { ok = false; break }
+            j = j + 1u64
+        }
+        if !ok { continue }
+        let rb = std.bytes.of_str(rest)
+        let d: u64 = 0u64
+        while d < rb.len() && go_is_digit(rb[d]) { d = d + 1u64 }
+        if d == 0u64 { continue }
+        if go_parse_u32(sub_str(rest, 0u64, d)) is .Some(line_no) {
+            if line_no > 0u32 {
+                return .Some(fasttest_core.model.Site {
+                    file: go_rel_file(go_concat(file_token, ".go"), root)
+                    line: line_no
+                    col: .None
+                    symbol: .None
+                })
+            }
+        }
+    }
+    .None
+}
+
+priv fn parse_go_frames(segment: str, root: str) -> Vec<fasttest_core.model.Frame> {
+    let frames: Vec<fasttest_core.model.Frame> = []
+    let pending_func: Option<str> = .None
+    let no_prefixes: Vec<str> = []
+    for line in go_split_lines(segment) {
+        let t = go_trim(line)
+        if go_rfind_str(t, ".go:") is .Some(gi) {
+            let path = sub_str(t, 0u64, gi)
+            let rest = go_trim_start(sub_str(t, gi + 4u64, t.len()))
+            let rb = std.bytes.of_str(rest)
+            let d: u64 = 0u64
+            while d < rb.len() && go_is_digit(rb[d]) { d = d + 1u64 }
+            if d > 0u64 {
+                if go_parse_u32(sub_str(rest, 0u64, d)) is .Some(line_no) {
+                    let file_token = go_last_ws_token(path)
+                    if line_no > 0u32 && file_token.len() > 0u64 && !is_goroot_path(path) && frames.len() < 64u64 {
+                        let file = go_rel_file(go_concat(file_token, ".go"), root)
+                        let origin = fasttest_core.distill.classify_frame_path(file, root, no_prefixes)
+                        let func = pending_func.clone()
+                        pending_func = .None
+                        frames.push(fasttest_core.model.Frame {
+                            file
+                            line: line_no
+                            col: .None
+                            func
+                            origin
+                        })
+                        continue
+                    }
+                }
+            }
+        }
+        if t.len() > 0u64
+            && !go_starts_with(t, "panic")
+            && !go_starts_with(t, "goroutine")
+            && !go_starts_with(t, "created by")
+        {
+            pending_func = .Some(cap_message(t))
+        }
+    }
+    frames
+}
+
+priv fn panic_segment(output: str) -> Option<str> {
+    let start: u64 = if go_starts_with(output, "panic:") {
+        0u64
+    } else if go_find_str(output, "\npanic:") is .Some(idx) {
+        idx + 1u64
+    } else {
+        return .None
+    }
+    let seg = go_trim(sub_str(output, start, output.len()))
+    if go_starts_with(seg, "panic:") { .Some(seg) } else { .None }
+}
+
+priv fn go_key(pkg: str, name: str) -> str {
+    go_concat(go_concat(pkg, "\x00"), name)
+}
+
+priv fn go_push_capped(slot: str, text: str) -> str {
+    let joined = go_concat(slot, text)
+    if joined.len() <= 131072u64 {
+        return joined
+    }
+    let start = joined.len() - 65536u64
+    while start < joined.len() && !joined.is_char_boundary(start) {
+        start = start + 1u64
+    }
+    sub_str(joined, start, joined.len())
+}
+
+priv struct GoOutcomeVal {
+    pkg: str
+    name: str
+    outcome: fasttest_core.model.Outcome
+    duration_ms: Option<u64>
+}
+
+priv struct GoTextResult {
+    name: str
+    outcome: fasttest_core.model.Outcome
+}
+
+priv fn parse_go_text_result(t: str) -> Option<GoTextResult> {
+    let outcome: fasttest_core.model.Outcome = .Passed
+    let rest = ""
+    if go_starts_with(t, "--- FAIL:") {
+        outcome = .Failed
+        rest = sub_str(t, 9u64, t.len())
+    } else if go_starts_with(t, "--- PASS:") {
+        outcome = .Passed
+        rest = sub_str(t, 9u64, t.len())
+    } else if go_starts_with(t, "--- SKIP:") {
+        outcome = .Skipped
+        rest = sub_str(t, 9u64, t.len())
+    } else {
+        return .None
+    }
+    let rt = go_trim_start(rest)
+    let rb = std.bytes.of_str(rt)
+    let end: u64 = 0u64
+    while end < rb.len() && !go_is_ws(rb[end]) { end = end + 1u64 }
+    if end == 0u64 { return .None }
+    .Some(GoTextResult { name: sub_str(rt, 0u64, end), outcome })
+}
+
+priv fn go_flush_text(
+    current: Option<str>,
+    buf: Vec<str>,
+    outcome: fasttest_core.model.Outcome,
+    root: str,
+    mut records: Vec<TestOutcomeRecord>,
+    mut diagnostics: Vec<fasttest_core.model.Diagnostic>,
+) {
+    let .Some(name) = current else { return }
+    let joined = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < buf.len() {
+        if i > 0u64 { joined.push_byte(10u8) }
+        joined.push_str(buf[i])
+        i = i + 1u64
+    }
+    let raw = try { joined.to_str()? } catch { std.Malformed { .. } => "" }
+    records.push(TestOutcomeRecord {
+        test_id: go_test_id("", name)
+        outcome
+        duration_ms: .None
+    })
+    if outcome == .Failed {
+        let is_panic = go_contains(raw, "panic:")
+        let site = find_go_site(raw, root)
+        let msg = if go_trim(raw).len() == 0u64 { go_concat(name, " failed") } else { raw }
+        diagnostics.push(fasttest_core.model.Diagnostic {
+            origin: if is_panic { .Crash } else { .Test }
+            kind: if is_panic { .Crash } else { .TestFailure }
+            test_id: .Some(go_test_id("", name))
+            error_type: .Some(name.clone())
+            message: cap_message(msg)
+            site
+            frames: []
+            raw_span: .None
+            evidence: parsed_evidence()
+        })
+    }
+}
+
+pub fn parse_go(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
+    let incomplete = stdout.len() > MAX_STREAM_BYTES || stderr.len() > MAX_STREAM_BYTES
+    let warnings: Vec<str> = []
+    let saw_event = false
+
+    let outcomes: std.Map<str, GoOutcomeVal> = std.Map.new()
+    let outputs: std.Map<str, str> = std.Map.new()
+    let pkg_outputs: std.Map<str, str> = std.Map.new()
+    let pkg_failed: std.Set<str> = std.Set.new()
+    let pkg_seen_test: std.Set<str> = std.Set.new()
+
+    for rl in split_lines_lossy(stdout) {
+        let line = go_trim(rl.text)
+        if line.len() == 0u64 || !go_starts_with(line, "{") {
+            continue
+        }
+        if !json_object_is_valid(line) {
+            incomplete = true
+            continue
+        }
+        saw_event = true
+        let pkg = if json_string_field(line, "Package") is .Some(s) { s } else { "" }
+        let name = if json_string_field(line, "Test") is .Some(s) { s } else { "" }
+        let action = if json_string_field(line, "Action") is .Some(s) { s } else { "" }
+        if action == "build-output" {
+            let ipkg = if json_string_field(line, "ImportPath") is .Some(s) { s } else { "" }
+            let text = if json_string_field(line, "Output") is .Some(s) { s } else { "" }
+            let prev = if pkg_outputs.lookup(ipkg) is .Some(s) { s } else { "" }
+            pkg_outputs.insert(move ipkg, go_push_capped(prev, text))
+            continue
+        }
+        if action == "output" {
+            let text = if json_string_field(line, "Output") is .Some(s) { s } else { "" }
+            if name.len() == 0u64 {
+                let prev = if pkg_outputs.lookup(pkg) is .Some(s) { s } else { "" }
+                pkg_outputs.insert(move pkg, go_push_capped(prev, text))
+            } else {
+                let k = go_key(pkg, name)
+                let prev = if outputs.lookup(k) is .Some(s) { s } else { "" }
+                outputs.insert(move k, go_push_capped(prev, text))
+            }
+            continue
+        }
+        if name.len() > 0u64 {
+            let _ = pkg_seen_test.insert(pkg.clone())
+            let outcome_opt: Option<fasttest_core.model.Outcome> = if action == "pass" {
+                .Some(.Passed)
+            } else if action == "fail" || action == "panic" {
+                .Some(.Failed)
+            } else if action == "skip" {
+                .Some(.Skipped)
+            } else {
+                .None
+            }
+            if outcome_opt is .Some(outcome) {
+                let duration_ms: Option<u64> = if json_f64_field(line, "Elapsed") is .Some(secs) {
+                    if secs >= 0.0 { .Some((secs * 1000.0).to_u64()) } else { .None }
+                } else {
+                    .None
+                }
+                let k = go_key(pkg, name)
+                outcomes.insert(move k, GoOutcomeVal { pkg, name, outcome, duration_ms })
+            }
+        } else if action == "fail" {
+            let _ = pkg_failed.insert(move pkg)
+        } else if action == "build-fail" {
+            if json_string_field(line, "ImportPath") is .Some(ipkg) {
+                if ipkg.len() > 0u64 {
+                    let _ = pkg_failed.insert(move ipkg)
+                }
+            }
+        }
+    }
+
+    let records: Vec<TestOutcomeRecord> = []
+    let diagnostics: Vec<fasttest_core.model.Diagnostic> = []
+    let fallback_evidence: fasttest_core.model.Evidence = .Structured
+
+    if saw_event {
+        let keys: Vec<str> = []
+        for k in outcomes.keys_view() {
+            keys.push(k.clone())
+        }
+        let shadowed: std.Set<str> = std.Set.new()
+        let direct_children: std.Map<str, Vec<str>> = std.Map.new()
+        for k in keys {
+            if outcomes.lookup(k) is .Some(v) {
+                if go_rfind_byte(v.name, 47u8) is .Some(ls) {
+                    let parent = sub_str(v.name, 0u64, ls)
+                    let pk = go_key(v.pkg, parent)
+                    let children: Vec<str> = if direct_children.lookup(pk) is .Some(cs) { cs } else { [] }
+                    children.push(k.clone())
+                    direct_children.insert(move pk, move children)
+                }
+                let nb = std.bytes.of_str(v.name)
+                let bi: u64 = 0u64
+                while bi < nb.len() {
+                    if nb[bi] == 47u8 {
+                        let _ = shadowed.insert(go_key(v.pkg, sub_str(v.name, 0u64, bi)))
+                    }
+                    bi = bi + 1u64
+                }
+            }
+        }
+
+        let attached_panic: std.Map<str, str> = std.Map.new()
+        for k in keys {
+            if !shadowed.contains(k) { continue }
+            if outputs.lookup(k) is .Some(raw) {
+                if panic_segment(raw) is .Some(seg) {
+                    if direct_children.lookup(k) is .Some(children) {
+                        for ck in children {
+                            if outcomes.lookup(ck) is .Some(cv) {
+                                if cv.outcome == .Failed {
+                                    attached_panic.insert(ck.clone(), seg)
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        for k in keys {
+            if shadowed.contains(k) { continue }
+            let .Some(v) = outcomes.lookup(k) else { continue }
+            records.push(TestOutcomeRecord {
+                test_id: go_test_id(v.pkg, v.name)
+                outcome: v.outcome
+                duration_ms: v.duration_ms
+            })
+            if v.outcome != .Failed { continue }
+            let raw = if outputs.lookup(k) is .Some(s) { s } else { "" }
+            let panic_seg: Option<str> = if panic_segment(raw) is .Some(ps) {
+                .Some(ps)
+            } else {
+                attached_panic.lookup(k)
+            }
+            let is_panic = (panic_seg is .Some(_)) || go_contains(raw, "\npanic:")
+            if panic_seg is .Some(seg) {
+                let frames = parse_go_frames(seg, ctx.root)
+                let site: Option<fasttest_core.model.Site> = find_go_site(seg, ctx.root)
+                if site is .None && frames.len() > 0u64 {
+                    let chosen = frames[0u64].clone()
+                    for f in frames {
+                        if !go_starts_with(f.file, "/") {
+                            chosen = f.clone()
+                            break
+                        }
+                    }
+                    site = .Some(fasttest_core.model.Site {
+                        file: chosen.file
+                        line: chosen.line
+                        col: chosen.col
+                        symbol: .None
+                    })
+                }
+                diagnostics.push(fasttest_core.model.Diagnostic {
+                    origin: .Crash
+                    kind: .Crash
+                    test_id: .Some(go_test_id(v.pkg, v.name))
+                    error_type: .Some(v.name.clone())
+                    message: cap_message(seg)
+                    site
+                    frames
+                    raw_span: .None
+                    evidence: structured_evidence()
+                })
+            } else {
+                let msg_buf = std.bytes.Bytes.new()
+                let first = true
+                for l in go_split_lines(raw) {
+                    if !go_starts_with(l, "=== RUN")
+                        && !go_starts_with(l, "--- FAIL")
+                        && !go_starts_with(l, "=== PAUSE")
+                        && !go_starts_with(l, "=== CONT")
+                    {
+                        if !first { msg_buf.push_byte(10u8) }
+                        msg_buf.push_str(l)
+                        first = false
+                    }
+                }
+                let built = try { msg_buf.to_str()? } catch { std.Malformed { .. } => "" }
+                let msg = if go_trim(built).len() == 0u64 { go_concat(v.name, " failed") } else { built }
+                diagnostics.push(fasttest_core.model.Diagnostic {
+                    origin: if is_panic { .Crash } else { .Test }
+                    kind: if is_panic { .Crash } else { .TestFailure }
+                    test_id: .Some(go_test_id(v.pkg, v.name))
+                    error_type: .Some(v.name.clone())
+                    message: cap_message(msg)
+                    site: find_go_site(raw, ctx.root)
+                    frames: []
+                    raw_span: .None
+                    evidence: structured_evidence()
+                })
+            }
+        }
+
+        for pkg in pkg_failed.items_view() {
+            if pkg_seen_test.contains(pkg) { continue }
+            let raw = if pkg_outputs.lookup(pkg) is .Some(s) { s } else { "" }
+            let lines = go_split_lines(raw)
+            let start = if lines.len() > 40u64 { lines.len() - 40u64 } else { 0u64 }
+            let buf = std.bytes.Bytes.new()
+            let i = start
+            while i < lines.len() {
+                if i > start { buf.push_byte(10u8) }
+                buf.push_str(lines[i])
+                i = i + 1u64
+            }
+            let tail = try { buf.to_str()? } catch { std.Malformed { .. } => "" }
+            let msg = if tail.len() == 0u64 {
+                go_concat(go_concat("package ", pkg), " failed before any test ran")
+            } else {
+                tail
+            }
+            diagnostics.push(fasttest_core.model.Diagnostic {
+                origin: .Build
+                kind: .CompileError
+                test_id: .None
+                error_type: .Some(pkg.clone())
+                message: cap_message(msg)
+                site: find_go_site(raw, ctx.root)
+                frames: []
+                raw_span: .None
+                evidence: structured_evidence()
+            })
+        }
+    } else {
+        fallback_evidence = .Parsed
+        push_warning(mut warnings, "text_fallback")
+        let current: Option<str> = .None
+        let buf: Vec<str> = []
+        let all_lines = split_lines_lossy(stdout)
+        for rl in split_lines_lossy(stderr) {
+            all_lines.push(rl.clone())
+        }
+        for rl in all_lines {
+            let t = go_trim(rl.text)
+            if go_starts_with(t, "=== RUN") {
+                let name = go_trim(sub_str(t, 7u64, t.len()))
+                go_flush_text(current, buf, .Passed, ctx.root, mut records, mut diagnostics)
+                buf = []
+                current = .Some(name)
+                continue
+            }
+            if parse_go_text_result(t) is .Some(res) {
+                if current is .Some(cur) {
+                    if cur == res.name {
+                        go_flush_text(current, buf, res.outcome, ctx.root, mut records, mut diagnostics)
+                        buf = []
+                        current = .None
+                    }
+                }
+                continue
+            }
+            if current is .Some(_) {
+                buf.push(rl.text.clone())
+            }
+        }
+        go_flush_text(current, buf, .Passed, ctx.root, mut records, mut diagnostics)
+    }
+
+    let totals = totals_from_outcomes(records)
+    let err_diags: u32 = 0u32
+    for d in diagnostics {
+        if d.origin is .Build | .Lint | .Collection {
+            err_diags = err_diags + 1u32
+        }
+    }
+    let facts = ParsedFacts {
+        failures: totals.failures()
+        error_diagnostics: err_diags
+        tests_run: totals.executed()
+        incomplete
+        flaky: totals.flaky
+    }
+    let assessed = ExitPolicy.Junit.assess(ctx.exit, ctx.invocation, facts)
+    let fallback: fasttest_core.model.Evidence = if saw_event { .Structured } else { fallback_evidence }
+    let min_ev = min_evidence_of(diagnostics, fallback)
+    let result = ParseResult {
+        diagnostics
+        outcomes: records
+        totals
+        candidate_verdict: assessed.0
+        exit_agreement: assessed.1
+        min_evidence: min_ev
+        doctests_complete: true
+        incomplete
+        warnings
+        lint_warnings: 0u32
+    }
+    if !saw_event {
+        result.min_evidence = fasttest_core.model.Evidence.min(result.min_evidence, .Parsed)
+    }
+    synthesize_contradictions(mut result, stderr_tail(stderr, 8192u64))
+    result
+}

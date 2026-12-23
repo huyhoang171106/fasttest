@@ -1,0 +1,69 @@
+namespace fasttest_core.adapters
+
+test "igl_structured_pass_fail_and_ignored_reconcile" {
+    let stdout = "{\"reason\":\"test-suite-finished\",\"suite\":\"probe (unit tests: lib)\",\"passed\":1,\"failed\":1,\"ignored\":1,\"tests\":[{\"name\":\"tests::ok\",\"status\":\"passed\",\"output\":\"\"},{\"name\":\"tests::bad\",\"status\":\"failed\",\"output\":\"thread 'tests::bad' panicked at src/lib.rs:9:5:\\nboom\"}]}\n"
+    let r = parse_igl(std.bytes.of_str(stdout).view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.Code(101i32), .Test))
+    assert r.candidate_verdict == .Failed
+    assert r.totals.passed == 1u32
+    assert r.totals.failed == 1u32
+    assert r.totals.skipped == 1u32
+    assert !r.incomplete
+    assert r.min_evidence == .Structured
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].site is .Some(st) && st.file == "src/lib.rs" && st.line == 9u32
+}
+
+test "igl_build_fail_and_empty" {
+    let empty_r = parse_igl(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.Code(0i32), .Test))
+    assert empty_r.candidate_verdict == .NoTests
+
+    let build_out = "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"error\",\"code\":{\"code\":\"E0425\"},\"message\":\"cannot find value\",\"rendered\":\"error[E0425]: cannot find value\",\"spans\":[{\"file_name\":\"src/lib.rs\",\"line_start\":3,\"column_start\":1,\"is_primary\":true}]}}\n"
+    let br = parse_igl(std.bytes.of_str(build_out).view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.Code(1i32), .Build))
+    assert br.candidate_verdict == .Failed
+    assert br.diagnostics.len() == 1u64
+    assert br.diagnostics[0u64].error_type == .Some("E0425")
+}
+
+test "igl_malformed_json_marks_incomplete" {
+    let bad = "{\"reason\":\"test-suite-finished\", broken\n"
+    let r = parse_igl(std.bytes.of_str(bad).view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.Code(101i32), .Test))
+    assert r.incomplete
+}
+
+test "nextest_progress_and_flaky_lines" {
+    let p = parse_nextest_progress_line("        PASS [   0.005s] (1/2) probe tests::passes")
+    assert p is .Some(pv) && pv.krate == "probe" && pv.name == "tests::passes" && pv.status == "PASS"
+
+    let f = parse_nextest_progress_line("   FLAKY 2/2 [   0.005s] (2/2) flakyprobe tests::flakes_then_passes")
+    assert f is .Some(fv) && fv.krate == "flakyprobe" && fv.name == "tests::flakes_then_passes" && fv.status == "FLAKY"
+
+    assert parse_nextest_progress_line("  TRY 1 FAIL [   0.005s] (---) probe tests::flaky") is .None
+    assert parse_nextest_progress_line("    Starting 2 tests") is .None
+    assert parse_nextest_summary_skipped("     Summary [   0.005s] 2 tests run: 2 passed, 1 skipped\n") == .Some(1u32)
+}
+
+test "nextest_text_fallback_flaky_is_passed_with_flaky" {
+    let stderr = "        PASS [   0.004s] (1/2) probe tests::plain\n  TRY 1 FAIL [   0.005s] (---) probe tests::flaky\n  TRY 2 PASS [   0.005s] (2/2) probe tests::flaky\n     Summary [   0.012s] 2 tests run: 2 passed (1 flaky), 0 skipped\n   FLAKY 2/2 [   0.005s] (2/2) probe tests::flaky\n"
+    let r = parse_nextest(std.bytes.of_str("").view_of(), std.bytes.of_str(stderr).view_of(), ParseCtx.new(.Code(0i32), .Test))
+    assert r.totals.flaky == 1u32
+    assert r.totals.passed == 2u32
+    assert r.candidate_verdict == .PassedWithFlaky
+    assert r.warnings.len() >= 1u64
+}
+
+test "nextest_junit_flaky_xml_fixture" {
+    let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites name=\"nextest-run\" tests=\"3\" skipped=\"0\" failures=\"0\" errors=\"0\">\n  <testsuite name=\"probe\" tests=\"3\" skipped=\"0\" errors=\"0\" failures=\"0\">\n    <testcase name=\"tests::passes_one\" classname=\"probe\" time=\"0.004\"/>\n    <testcase name=\"tests::passes_two\" classname=\"probe\" time=\"0.005\"/>\n    <testcase name=\"flaky_case::flakes_on_first_attempt\" classname=\"probe\" time=\"0.004\">\n      <flakyFailure message=\"panicked at src/lib.rs:40:9\" type=\"test failure with exit code 101\">boom\n        <system-out>nested</system-out>\n      </flakyFailure>\n    </testcase>\n  </testsuite>\n</testsuites>"
+    let ctx = ParseCtx {
+        artifacts: [ArtifactInput { name: "junit.xml", bytes: std.bytes.of_str(xml) }]
+        exit: .Code(0i32)
+        invocation: .Test
+        root: ""
+        doctest_capable: .Some(true)
+    }
+    let r = parse_nextest(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx)
+    assert r.totals.passed == 3u32
+    assert r.totals.flaky == 1u32
+    assert r.candidate_verdict == .PassedWithFlaky
+    assert !r.doctests_complete
+    assert r.min_evidence == .Structured
+}

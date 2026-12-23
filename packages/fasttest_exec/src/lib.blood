@@ -1,0 +1,191 @@
+namespace fasttest_exec
+
+pub const DEFAULT_WALL_TIMEOUT_MS: u64 = 1800000u64
+pub const DEFAULT_GRACE_MS: u64 = 2000u64
+pub const DEFAULT_MAX_RAW_BYTES: u64 = 67108864u64
+pub const DEFAULT_MIN_FREE_BYTES: u64 = 1073741824u64
+pub const SIZE_POLL_INTERVAL_MS: u64 = 250u64
+pub const FALLBACK_POLL_INTERVAL_MS: u64 = 50u64
+
+pub const SIGINT_NUM: i64 = 2i64
+pub const SIGKILL_NUM: i64 = 9i64
+pub const SIGTERM_NUM: i64 = 15i64
+
+extern service ExecFfi {
+    // Basic process / syscall helpers
+    fn ft_exec_getpid() -> i64 = "ft_exec_getpid";
+    fn ft_exec_getppid() -> i64 = "ft_exec_getppid";
+    fn ft_exec_getuid() -> i64 = "ft_exec_getuid";
+    fn ft_exec_pidfd_open(pid: i64) -> i64 = "ft_exec_pidfd_open";
+    fn ft_exec_pidfd_send_signal(pidfd: i64, sig: i64) -> i64 = "ft_exec_pidfd_send_signal";
+    fn ft_exec_killpg(pgid: i64, sig: i64) -> i64 = "ft_exec_killpg";
+    fn ft_exec_kill_self(sig: i64) -> i64 = "ft_exec_kill_self";
+    fn ft_exec_kill_pid(pid: i64, sig: i64) -> i64 = "ft_exec_kill_pid";
+    fn ft_exec_set_child_subreaper(enable: i64) -> i64 = "ft_exec_set_child_subreaper";
+    fn ft_exec_get_child_subreaper() -> i64 = "ft_exec_get_child_subreaper";
+    fn ft_exec_set_pdeathsig(sig: i64) -> i64 = "ft_exec_set_pdeathsig";
+    fn ft_exec_statvfs_avail(path: [u8]) -> i64 = "ft_exec_statvfs_avail";
+    fn ft_exec_close_fd(fd: i64) -> i64 = "ft_exec_close_fd";
+
+    // Time helpers
+    fn ft_exec_now_ms() -> i64 = "ft_exec_now_ms";
+    fn ft_exec_now_ns() -> i64 = "ft_exec_now_ns";
+    fn ft_exec_sleep_ms(ms: i64) -> i64 = "ft_exec_sleep_ms";
+
+    // Filesystem helpers
+    fn ft_exec_file_len(path: [u8]) -> i64 = "ft_exec_file_len";
+    fn ft_exec_file_mode(path: [u8]) -> i64 = "ft_exec_file_mode";
+    fn ft_exec_file_mtime_ns(path: [u8]) -> i64 = "ft_exec_file_mtime_ns";
+    fn ft_exec_file_exists(path: [u8]) -> i64 = "ft_exec_file_exists";
+    fn ft_exec_is_dir(path: [u8]) -> i64 = "ft_exec_is_dir";
+    fn ft_exec_is_file(path: [u8]) -> i64 = "ft_exec_is_file";
+    fn ft_exec_mkdir_all(path: [u8]) -> i64 = "ft_exec_mkdir_all";
+    fn ft_exec_remove_all(path: [u8]) -> i64 = "ft_exec_remove_all";
+    fn ft_exec_write_file(path: [u8], data: [u8]) -> i64 = "ft_exec_write_file";
+    fn ft_exec_read_file_at(path: [u8], offset: i64, mut out: [u8]) -> i64 = "ft_exec_read_file_at";
+    fn ft_exec_copy_file(src: [u8], dst: [u8]) -> i64 = "ft_exec_copy_file";
+    fn ft_exec_truncate_head_tail(path: [u8], initial: i64, keep_delta: i64) -> i64 = "ft_exec_truncate_head_tail";
+    fn ft_exec_getenv_into(name: [u8], mut out: [u8]) -> i64 = "ft_exec_getenv_into";
+    fn ft_exec_environ_into(mut out: [u8]) -> i64 = "ft_exec_environ_into";
+    fn ft_exec_list_dir_into(path: [u8], mut out: [u8]) -> i64 = "ft_exec_list_dir_into";
+
+    // Signal self-pipe
+    fn ft_exec_arm_early_cancel() -> i64 = "ft_exec_arm_early_cancel";
+    fn ft_exec_signal_install() -> i64 = "ft_exec_signal_install";
+    fn ft_exec_signal_drain(read_fd: i64) -> i64 = "ft_exec_signal_drain";
+    fn ft_exec_signal_uninstall() -> i64 = "ft_exec_signal_uninstall";
+
+    // CancelToken (pipe-backed)
+    fn ft_exec_cancel_new() -> i64 = "ft_exec_cancel_new";
+    fn ft_exec_cancel_clone(handle: i64) -> i64 = "ft_exec_cancel_clone";
+    fn ft_exec_cancel_cancel(handle: i64) -> i64 = "ft_exec_cancel_cancel";
+    fn ft_exec_cancel_is_cancelled(handle: i64) -> i64 = "ft_exec_cancel_is_cancelled";
+    fn ft_exec_cancel_read_fd(handle: i64) -> i64 = "ft_exec_cancel_read_fd";
+    fn ft_exec_cancel_drain(handle: i64) -> i64 = "ft_exec_cancel_drain";
+    fn ft_exec_cancel_release(handle: i64) -> i64 = "ft_exec_cancel_release";
+
+    // Spawn / wait / poll
+    fn ft_exec_spawn(
+        argv_buf: [u8],
+        cwd_buf: [u8],
+        stdout_path: [u8],
+        stderr_path: [u8],
+        env_set_buf: [u8],
+        env_rem_buf: [u8],
+        env_clear: i64,
+        merge_streams: i64,
+        use_setsid: i64,
+        pdeathsig: i64
+    ) -> i64 = "ft_exec_spawn";
+    fn ft_exec_try_wait(pid: i64) -> i64 = "ft_exec_try_wait";
+    fn ft_exec_wait_blocking(pid: i64) -> i64 = "ft_exec_wait_blocking";
+    fn ft_exec_reap_zombies() -> i64 = "ft_exec_reap_zombies";
+    fn ft_exec_poll3(pidfd: i64, sig_fd: i64, cancel_fd: i64, timeout_ms: i64) -> i64 = "ft_exec_poll3";
+}
+
+/// Helper: read a small file (up to max_bytes) into a Vec<u8> via ExecFfi.
+pub fn read_file_bytes(path: str, max_bytes: u64) -> Option<Vec<u8>> needs { ExecFfi } {
+    let pb = std.bytes.of_str(path)
+    let buf: Vec<u8> = []
+    std.Vec.resize_u8(mut buf, max_bytes, 0u8)
+    let n = ExecFfi.ft_exec_read_file_at(pb.view_of(), 0i64, mut buf.slice_mut(0u64, max_bytes))
+    if n < 0i64 {
+        .None
+    } else {
+        buf.truncate(n.to_u64())
+        .Some(buf)
+    }
+}
+
+/// Helper: read a file as UTF-8 string (up to max_bytes).
+pub fn read_file_str(path: str, max_bytes: u64) -> Option<str> needs { ExecFfi } {
+    let .Some(bytes) = read_file_bytes(path, max_bytes) else { return .None }
+    try {
+        .Some(std.text.from_utf8(bytes)?)
+    } catch {
+        std.Malformed { .. } => .None
+    }
+}
+
+/// Helper: write bytes to a file (0600).
+pub fn write_file_bytes(path: str, data: [u8]) -> i64 needs { ExecFfi } {
+    let pb = std.bytes.of_str(path)
+    ExecFfi.ft_exec_write_file(pb.view_of(), data)
+}
+
+/// Helper: read an environment variable via getenv.
+pub fn getenv_str(name: str) -> Option<str> needs { ExecFfi } {
+    let nb = std.bytes.of_str(name)
+    let buf: Vec<u8> = []
+    std.Vec.resize_u8(mut buf, 4096u64, 0u8)
+    let n = ExecFfi.ft_exec_getenv_into(nb.view_of(), mut buf.slice_mut(0u64, 4096u64))
+    if n < 0i64 {
+        .None
+    } else {
+        buf.truncate(n.to_u64())
+        try {
+            .Some(std.text.from_utf8(buf)?)
+        } catch {
+            std.Malformed { .. } => .None
+        }
+    }
+}
+
+/// Helper: list directory entries (excluding . and ..) via ExecFfi.
+pub fn list_dir_entries(path: str) -> Option<Vec<str>> needs { ExecFfi } {
+    let pb = std.bytes.of_str(path)
+    let cap = 262144u64
+    let buf: Vec<u8> = []
+    std.Vec.resize_u8(mut buf, cap, 0u8)
+    let n = ExecFfi.ft_exec_list_dir_into(pb.view_of(), mut buf.slice_mut(0u64, cap))
+    if n < 0i64 {
+        return .None
+    }
+    let total = n.to_u64()
+    let out: Vec<str> = []
+    loop (i: u64 = 0u64, start: u64 = 0u64) {
+        if i >= total { break }
+        if buf[i] == 0u8 {
+            if i > start {
+                let name_bytes: Vec<u8> = []
+                for j in start..i {
+                    name_bytes.push(buf[j])
+                }
+                let s = try {
+                    std.text.from_utf8(name_bytes)?
+                } catch {
+                    std.Malformed { .. } => ""
+                }
+                if !s.is_empty() {
+                    out.push(s)
+                }
+            }
+            continue(i + 1u64, i + 1u64)
+        }
+        continue(i + 1u64, start)
+    }
+    .Some(out)
+}
+
+/// Helper: check if path ends with or equals a string suffix for file_len.
+pub fn file_len_u64(path: str) -> u64 needs { ExecFfi } {
+    let pb = std.bytes.of_str(path)
+    let n = ExecFfi.ft_exec_file_len(pb.view_of())
+    if n < 0i64 { 0u64 } else { n.to_u64() }
+}
+
+pub fn probe_pidfd_self() -> bool needs { ExecFfi } {
+    let pid = ExecFfi.ft_exec_getpid()
+    let fd = ExecFfi.ft_exec_pidfd_open(pid)
+    if fd >= 0i64 {
+        let _ = ExecFfi.ft_exec_close_fd(fd)
+        true
+    } else {
+        false
+    }
+}
+
+test "exec_ffi_pidfd_probe" {
+    let ok = provide { ExecFfi } { probe_pidfd_self() }
+    assert ok
+}

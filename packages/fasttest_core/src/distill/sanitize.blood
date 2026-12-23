@@ -1,0 +1,83 @@
+namespace fasttest_core.distill
+
+priv fn is_removed_scalar(c: u32) -> bool {
+    (c >= 0x202au32 && c <= 0x202eu32)
+        || (c >= 0x2066u32 && c <= 0x2069u32)
+        || (c >= 0x200bu32 && c <= 0x200fu32)
+        || c == 0x2060u32
+        || c == 0xfeffu32
+}
+
+priv fn hex_digit_lower(n: u32) -> u8 {
+    let hex: [u8; 16] = [
+        '0', '1', '2', '3', '4', '5', '6', '7',
+        '8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
+    ]
+    hex[(n & 0x0fu32).to_u64()]
+}
+
+priv fn skip_ansi(text: str, i_in: u64) -> u64 {
+    let n = text.len()
+    let i = i_in + 1u64
+    if i >= n { return n }
+    let b = text.byte(i)
+    if b == '[' {
+        i = i + 1u64
+        while i < n {
+            let c = text.byte(i)
+            i = i + 1u64
+            if c >= 0x40u8 && c <= 0x7eu8 {
+                break
+            }
+        }
+        i
+    } else if b == ']' {
+        i = i + 1u64
+        while i < n {
+            let c = text.byte(i)
+            if c == 0x07u8 {
+                return i + 1u64
+            }
+            if c == 0x1bu8 && i + 1u64 < n && text.byte(i + 1u64) == '\\' {
+                return i + 2u64
+            }
+            i = i + 1u64
+        }
+        i
+    } else if b == '(' || b == ')' || b == '*' || b == '+' || b == '-' || b == '.' || b == '/' || b == '#' {
+        let j = i + 1u64
+        if j < n { j + 1u64 } else { n }
+    } else {
+        i + 1u64
+    }
+}
+
+/// Sanitize one derived string against prompt injection (ADR-022).
+pub fn sanitize(text: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let n = text.len()
+    let i: u64 = 0u64
+    while i < n {
+        let d = std.text.decode_char(text, i)
+        let c = d.c
+        if c == 0x1bu32 {
+            i = skip_ansi(text, i)
+            continue
+        }
+        let step = if d.len > 0u64 { d.len } else { 1u64 }
+        i = i + step
+        if c == 0x0du32 || c == 0x00u32 || is_removed_scalar(c) {
+            continue
+        }
+        if (c < 0x20u32 && c != 0x0au32 && c != 0x09u32) || c == 0x7fu32 {
+            out.push_byte('\\')
+            out.push_byte('x')
+            out.push_byte(hex_digit_lower(c >> 4u32))
+            out.push_byte(hex_digit_lower(c & 0x0fu32))
+            continue
+        }
+        let ch_bytes: view str = text[(i - step)..i]
+        out.push_str(ch_bytes)
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}

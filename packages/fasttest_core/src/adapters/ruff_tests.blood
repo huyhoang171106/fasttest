@@ -1,0 +1,87 @@
+namespace fasttest_core.adapters.ruff
+
+fn ctx(exit: fasttest_core.adapters.ExitInfo) -> fasttest_core.adapters.ParseCtx {
+    fasttest_core.adapters.ParseCtx {
+        artifacts: []
+        exit
+        invocation: .Build
+        root: "/tmp/fasttest-capture/t2/ruff"
+        doctest_capable: .None
+    }
+}
+
+fn run_ruff(stdout: str, stderr: str, exit: fasttest_core.adapters.ExitInfo) -> fasttest_core.adapters.ParseResult {
+    parse(std.bytes.of_str(stdout).view_of(), std.bytes.of_str(stderr).view_of(), ctx(exit))
+}
+
+fn has_warning(warnings: [str], needle: str) -> bool {
+    for w in warnings {
+        if w == needle { return true }
+    }
+    false
+}
+
+test "ruff_pass" {
+    let r = run_ruff("[]", "", .Code(0))
+    assert r.diagnostics.is_empty()
+    assert r.error_diagnostics() == 0u32
+    assert r.warnings.is_empty()
+}
+
+test "ruff_fail_f401" {
+    let out = "[{\"cell\":null,\"code\":\"F401\",\"end_location\":{\"column\":10,\"row\":1},\"filename\":\"/tmp/fasttest-capture/t2/ruff/bad.py\",\"fix\":{\"applicability\":\"safe\",\"edits\":[],\"message\":\"Remove unused import: `os`\"},\"location\":{\"column\":8,\"row\":1},\"message\":\"`os` imported but unused\",\"noqa_row\":1,\"url\":\"https://docs.astral.sh/ruff/rules/unused-import\"}]"
+    let r = run_ruff(out, "", .Code(1))
+    assert r.diagnostics.len() == 1u64
+    let d = r.diagnostics[0u64]
+    assert d.kind == .LintError
+    assert d.error_type == .Some("F401")
+    match d.site {
+        .Some(s) => {
+            assert s.line == 1u32
+            assert s.col == .Some(8u32)
+        }
+        .None => assert false
+    }
+    assert r.error_diagnostics() == 1u32
+}
+
+test "ruff_collection_syntax_error" {
+    let out = "[{\"cell\":null,\"code\":\"invalid-syntax\",\"filename\":\"/tmp/fasttest-capture/t2/ruff/broken.py\",\"location\":{\"column\":10,\"row\":1},\"message\":\"Expected ':', found newline\"},{\"cell\":null,\"code\":\"E999\",\"filename\":\"/tmp/fasttest-capture/t2/ruff/broken.py\",\"location\":{\"column\":1,\"row\":2},\"message\":\"SyntaxError\"}]"
+    let r = run_ruff(out, "", .Code(1))
+    assert r.diagnostics.len() == 2u64
+    assert r.diagnostics[0u64].error_type == .Some("invalid-syntax")
+    assert r.diagnostics[1u64].error_type == .Some("E999")
+}
+
+test "ruff_empty" {
+    let r = run_ruff("[]", "", .Code(0))
+    assert r.diagnostics.is_empty()
+    assert r.warnings.is_empty()
+}
+
+test "ruff_malformed_json" {
+    let out = "[{\"code\":\"F401\",\"filename\":\"/x.py\",\"message\":\"os imported but unused\",\"location\":{\"row\":1,\"column\":8},\"end_location\":{\"row\":1,\"colu"
+    let r = run_ruff(out, "", .Code(1))
+    assert r.incomplete
+    assert has_warning(r.warnings.view_of(), "parse_error")
+}
+
+test "ruff_parametrized_multiple" {
+    let out = "[{\"code\":\"F401\",\"filename\":\"a.py\",\"location\":{\"row\":1,\"column\":1},\"message\":\"unused a\"},{\"code\":\"F841\",\"filename\":\"b.py\",\"location\":{\"row\":2,\"column\":5},\"message\":\"unused b\"},{\"code\":\"E501\",\"filename\":\"c.py\",\"location\":{\"row\":3,\"column\":89},\"message\":\"line too long\"}]"
+    let r = run_ruff(out, "", .Code(1))
+    assert r.diagnostics.len() == 3u64
+    assert r.error_diagnostics() == 3u32
+}
+
+test "ruff_unicode" {
+    let out = "[{\"code\":\"F841\",\"filename\":\"café.py\",\"location\":{\"row\":2,\"column\":5},\"message\":\"Local variable `ünïcodé` is assigned to but never used\"}]"
+    let r = run_ruff(out, "", .Code(1))
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].message.contains("ünïcodé")
+}
+
+test "ruff_timeout_partial" {
+    let r = run_ruff("", "", .TimedOut)
+    assert r.diagnostics.is_empty()
+    assert r.candidate_verdict == .Timeout
+}

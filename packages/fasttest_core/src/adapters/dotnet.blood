@@ -1,0 +1,582 @@
+namespace fasttest_core.adapters.dotnet
+
+struct ResultBuilder {
+    has_item: bool = false
+    test_name: str = ""
+    test_id: str = ""
+    outcome: str = ""
+    duration: str = ""
+    message: str = ""
+    stack: str = ""
+    stdout: str = ""
+}
+
+struct DefEntry {
+    name: str
+    class_name: str
+}
+
+struct TrxOutcome {
+    records: Vec<fasttest_core.adapters.TestOutcomeRecord> = []
+    diagnostics: Vec<fasttest_core.model.Diagnostic> = []
+    incomplete: bool = false
+    declared_total: Option<u64> = .None
+}
+
+fn attr_str(tok: xml.Token, buf: [u8], name: str) -> Option<str> {
+    match tok.attr(buf, name) {
+        .Some(a) => .Some(a.value(buf))
+        .None => .None
+    }
+}
+
+fn attr_or_empty(tok: xml.Token, buf: [u8], name: str) -> str {
+    match attr_str(tok, buf, name) {
+        .Some(s) => s
+        .None => ""
+    }
+}
+
+/// `00:00:01.2345678` TRX duration -> milliseconds.
+pub fn parse_duration_ms(s: str) -> Option<u64> {
+    let .Some((hh_mm, secs_frac)) = fasttest_core.adapters.parse_helpers.rsplit_once_str(s, ":") else {
+        return .None
+    }
+    let (hours, mins): (u64, u64) = match fasttest_core.adapters.parse_helpers.rsplit_once_str(hh_mm, ":") {
+        .Some((hh, mm)) => {
+            let .Some(h) = fasttest_core.adapters.parse_helpers.parse_u64_str(hh) else { return .None }
+            let .Some(m) = fasttest_core.adapters.parse_helpers.parse_u64_str(mm) else { return .None }
+            (h, m)
+        }
+        .None => {
+            let .Some(m) = fasttest_core.adapters.parse_helpers.parse_u64_str(hh_mm) else { return .None }
+            (0u64, m)
+        }
+    }
+    let .Some(secs) = fasttest_core.adapters.parse_helpers.parse_f64_str(secs_frac) else { return .None }
+    if !fasttest_core.adapters.parse_helpers.is_finite_nonneg(secs) { return .None }
+    let total_secs = ((hours * 3600u64 + mins * 60u64).to_f64()) + secs
+    .Some((total_secs * 1000.0).to_u64())
+}
+
+/// Split `Probe.CalcTests.Adds(a: 1, b: 2)` into (classname, method, params).
+pub fn split_test_name(test_name: str) -> (str, str, str) {
+    let (head, params): (str, str) = if test_name.ends_with(")") {
+        match fasttest_core.adapters.parse_helpers.find_str_opt(test_name, "(") {
+            .Some(open) if open + 1u64 <= test_name.len() - 1u64 => {
+                (
+                    fasttest_core.adapters.parse_helpers.str_slice(test_name, 0u64, open),
+                    fasttest_core.adapters.parse_helpers.str_slice(test_name, open + 1u64, test_name.len() - 1u64),
+                )
+            }
+            _ => (test_name.clone(), "")
+        }
+    } else {
+        (test_name.clone(), "")
+    }
+    match fasttest_core.adapters.parse_helpers.rsplit_once_str(head, ".") {
+        .Some((cls, method)) if !cls.is_empty() && !method.is_empty() => (cls, method, params)
+        _ => ("", head, params)
+    }
+}
+
+fn parse_trx_stack_line(line: str, root: str) -> Option<(str, str, u32)> {
+    let t = line.trim()
+    let marker = " in "
+    let .Some(idx) = fasttest_core.adapters.parse_helpers.rfind_str_opt(t, marker) else {
+        return .None
+    }
+    let func_head = fasttest_core.adapters.parse_helpers.str_slice(t, 0u64, idx)
+    let loc = fasttest_core.adapters.parse_helpers.str_slice(t, idx + marker.len(), t.len()).trim()
+    let .Some((path, rest)) = fasttest_core.adapters.parse_helpers.rsplit_once_str(loc, ":") else {
+        return .None
+    }
+    let line_s = match fasttest_core.adapters.parse_helpers.strip_prefix_str(rest, "line ") {
+        .Some(num) => num.trim()
+        .None => rest.trim()
+    }
+    let .Some(line_no) = fasttest_core.adapters.parse_helpers.parse_u32_str(line_s) else {
+        return .None
+    }
+    if !path.ends_with(".cs") { return .None }
+    let func = match fasttest_core.adapters.parse_helpers.strip_prefix_str(func_head, "at ") {
+        .Some(f) => f.trim()
+        .None => func_head.trim()
+    }
+    .Some((func, fasttest_core.adapters.parse_helpers.rel_file(path, root), line_no))
+}
+
+fn parse_trx(raw_bytes: [u8], root: str) -> TrxOutcome {
+    let bytes = fasttest_core.adapters.parse_helpers.strip_bom(raw_bytes)
+    let out = TrxOutcome {}
+    let scanner = xml.Scanner.new()
+    scanner.push(bytes)
+    scanner.finish()
+
+    let defs = Map.new<str, DefEntry>()
+    let pending_def_id: Option<str> = .None
+    let pending_def_name = ""
+    let results: Vec<ResultBuilder> = []
+    let cur = ResultBuilder {}
+    let text_target = ""
+    let text_buf = std.bytes.Bytes.new()
+    let open_results: u64 = 0u64
+
+    loop {
+        let step: xml.Step = try {
+            scanner.next()?
+        } catch {
+            _ => {
+                out.incomplete = true
+                break
+            }
+        }
+        match step {
+            .NeedMore => break
+            .Eof => {
+                if open_results > 0u64 || cur.has_item {
+                    out.incomplete = true
+                }
+                break
+            }
+            .Token { token } => {
+                let buf = scanner.buffer()
+                match token.kind {
+                    .StartTag => {
+                        let tag = std.text.from_utf8_lossy(token.local(buf))
+                        if tag == "Results" {
+                            open_results = open_results + 1u64
+                        } else if tag == "UnitTestResult" {
+                            cur = ResultBuilder {
+                                has_item: true
+                                test_name: attr_or_empty(token, buf, "testName")
+                                test_id: attr_or_empty(token, buf, "testId")
+                                outcome: attr_or_empty(token, buf, "outcome")
+                                duration: attr_or_empty(token, buf, "duration")
+                            }
+                        } else if tag == "UnitTest" {
+                            pending_def_id = attr_str(token, buf, "id")
+                            pending_def_name = attr_or_empty(token, buf, "name")
+                        } else if tag == "TestMethod" {
+                            let cls = attr_or_empty(token, buf, "className")
+                            match pending_def_id {
+                                .Some(id) => defs.insert(id.clone(), DefEntry { name: pending_def_name.clone(), class_name: cls })
+                                .None => {}
+                            }
+                        } else if tag == "Message" {
+                            text_target = "message"
+                            text_buf.clear()
+                        } else if tag == "StackTrace" {
+                            text_target = "stack"
+                            text_buf.clear()
+                        } else if tag == "StdOut" {
+                            text_target = "stdout"
+                            text_buf.clear()
+                        } else if tag == "Counters" {
+                            match attr_str(token, buf, "total") {
+                                .Some(v) => out.declared_total = fasttest_core.adapters.parse_helpers.parse_u64_str(v)
+                                .None => {}
+                            }
+                        }
+                    }
+                    .EmptyTag => {
+                        let tag = std.text.from_utf8_lossy(token.local(buf))
+                        if tag == "UnitTestResult" {
+                            results.push(ResultBuilder {
+                                has_item: true
+                                test_name: attr_or_empty(token, buf, "testName")
+                                test_id: attr_or_empty(token, buf, "testId")
+                                outcome: attr_or_empty(token, buf, "outcome")
+                                duration: attr_or_empty(token, buf, "duration")
+                            })
+                        } else if tag == "Counters" {
+                            match attr_str(token, buf, "total") {
+                                .Some(v) => out.declared_total = fasttest_core.adapters.parse_helpers.parse_u64_str(v)
+                                .None => {}
+                            }
+                        }
+                    }
+                    .Text => {
+                        if !text_target.is_empty() {
+                            xml.decode_into(token.content(buf), mut text_buf)
+                        }
+                    }
+                    .Cdata => {
+                        if !text_target.is_empty() {
+                            text_buf.push_bytes(token.content(buf))
+                        }
+                    }
+                    .EndTag => {
+                        let tag = std.text.from_utf8_lossy(token.local(buf))
+                        if tag == "Results" {
+                            if open_results > 0u64 { open_results = open_results - 1u64 }
+                        } else if tag == "UnitTestResult" {
+                            if cur.has_item {
+                                results.push(cur)
+                                cur = ResultBuilder {}
+                            }
+                        } else if tag == "UnitTest" {
+                            pending_def_id = .None
+                            pending_def_name = ""
+                        } else if tag == "Message" {
+                            if cur.has_item {
+                                cur.message = std.text.from_utf8_lossy(text_buf.view_of())
+                            }
+                            text_buf.clear()
+                            text_target = ""
+                        } else if tag == "StackTrace" {
+                            if cur.has_item {
+                                cur.stack = std.text.from_utf8_lossy(text_buf.view_of())
+                            }
+                            text_buf.clear()
+                            text_target = ""
+                        } else if tag == "StdOut" {
+                            if cur.has_item {
+                                cur.stdout = std.text.from_utf8_lossy(text_buf.view_of())
+                            }
+                            text_buf.clear()
+                            text_target = ""
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    for r in results {
+        let (def_class, def_name): (str, str) = if r.test_id.is_empty() {
+            ("", "")
+        } else {
+            match defs.get_view(r.test_id) {
+                .Some(e) => (e.class_name.clone(), e.name.clone())
+                .None => ("", "")
+            }
+        }
+        let (class_from_name, method0, params) = split_test_name(r.test_name)
+        let cls = if !def_class.is_empty() { def_class } else { class_from_name }
+        let method = if !def_name.is_empty() && params.is_empty() {
+            let (_, m, _) = split_test_name(def_name)
+            if m.is_empty() { method0 } else { m }
+        } else {
+            method0
+        }
+        let suite: Vec<str> = if cls.is_empty() { [] } else { [cls] }
+        let tid = fasttest_core.model.TestId {
+            ecosystem: .Dotnet
+            file: ""
+            suite
+            name: method.clone()
+            params
+        }
+        let outcome: fasttest_core.model.Outcome = match r.outcome {
+            "Passed" => .Passed
+            "Failed" => .Failed
+            "Error" => .Errored
+            "Timeout" => .Timeout
+            "NotExecuted" | "NotRunnable" | "Inconclusive" => .Skipped
+            _ => .NotRun
+        }
+        out.records.push(fasttest_core.adapters.TestOutcomeRecord {
+            test_id: tid.clone()
+            outcome
+            duration_ms: parse_duration_ms(r.duration)
+        })
+        if outcome == .Failed || outcome == .Errored {
+            let frames: Vec<fasttest_core.model.Frame> = []
+            let site: Option<fasttest_core.model.Site> = .None
+            for line in r.stack.lines() {
+                match parse_trx_stack_line(line, root) {
+                    .Some((func, file, line_no)) => {
+                        if site.is_none() {
+                            site = .Some(fasttest_core.model.Site {
+                                file: file.clone()
+                                line: line_no
+                                col: .None
+                                symbol: .None
+                            })
+                        }
+                        if frames.len() < fasttest_core.adapters.MAX_FRAMES {
+                            let origin = fasttest_core.adapters.parse_helpers.classify_frame_path(file, root)
+                            frames.push(fasttest_core.model.Frame {
+                                file
+                                line: line_no
+                                col: .None
+                                func: .Some(fasttest_core.adapters.cap_message(func))
+                                origin
+                            })
+                        }
+                    }
+                    .None => {}
+                }
+            }
+            let msg = r.message.trim()
+            if !r.stack.trim().is_empty() {
+                msg = if msg.is_empty() { r.stack.trim() } else { "${msg}\n${r.stack.trim()}" }
+            }
+            if msg.trim().is_empty() && !r.stdout.trim().is_empty() {
+                msg = r.stdout.trim()
+            }
+            out.diagnostics.push(fasttest_core.model.Diagnostic {
+                origin: .Test
+                kind: if outcome == .Errored { .TestError } else { .TestFailure }
+                test_id: .Some(tid)
+                error_type: .Some(r.outcome.clone())
+                message: fasttest_core.adapters.cap_message(if msg.trim().is_empty() { "${method} failed" } else { msg })
+                site
+                frames
+                raw_span: .None
+                evidence: fasttest_core.adapters.parse_helpers.structured_evidence()
+            })
+        }
+    }
+
+    if !out.incomplete {
+        match out.declared_total {
+            .Some(total) if total != out.records.len() => {
+                out.incomplete = true
+                out.diagnostics.push(fasttest_core.model.Diagnostic {
+                    origin: .Harness
+                    kind: .ParseError
+                    test_id: .None
+                    error_type: .Some("trx_parse_error")
+                    message: fasttest_core.adapters.cap_message("trx declared total=${total} parsed=${out.records.len()}")
+                    site: .None
+                    frames: []
+                    raw_span: .None
+                    evidence: fasttest_core.adapters.parse_helpers.parsed_evidence()
+                })
+            }
+            _ => {}
+        }
+    }
+    if out.incomplete {
+        let has_err = false
+        for d in out.diagnostics {
+            if d.error_type == .Some("trx_parse_error") { has_err = true; break }
+        }
+        if !has_err {
+            out.diagnostics.push(fasttest_core.model.Diagnostic {
+                origin: .Harness
+                kind: .ParseError
+                test_id: .None
+                error_type: .Some("trx_parse_error")
+                message: fasttest_core.adapters.cap_message("trx parse_error: truncated document")
+                site: .None
+                frames: []
+                raw_span: .None
+                evidence: fasttest_core.adapters.parse_helpers.parsed_evidence()
+            })
+        }
+    }
+    out
+}
+
+fn parse_cs_error(t: str, root: str) -> Option<fasttest_core.model.Diagnostic> {
+    let .Some(open) = fasttest_core.adapters.parse_helpers.find_str_opt(t, ".cs(") else { return .None }
+    let head = fasttest_core.adapters.parse_helpers.str_slice(t, 0u64, open)
+    let file = fasttest_core.adapters.parse_helpers.last_ws_token(head)
+    let rest = fasttest_core.adapters.parse_helpers.str_slice(t, open + 4u64, t.len())
+    let .Some(close) = fasttest_core.adapters.parse_helpers.find_str_opt(rest, ")") else { return .None }
+    let nums = fasttest_core.adapters.parse_helpers.str_slice(rest, 0u64, close)
+    let (l_s, c_opt): (str, Option<str>) = match fasttest_core.adapters.parse_helpers.split_once_str(nums, ",") {
+        .Some((a, b)) => (a, .Some(b))
+        .None => (nums, .None)
+    }
+    let .Some(line_no) = fasttest_core.adapters.parse_helpers.parse_u32_str(l_s) else { return .None }
+    let col: Option<u32> = match c_opt { .Some(cs) => fasttest_core.adapters.parse_helpers.parse_u32_str(cs), .None => .None }
+    let after = fasttest_core.adapters.parse_helpers.str_slice(rest, close + 1u64, rest.len()).trim()
+    let .Some(after_colon) = fasttest_core.adapters.parse_helpers.strip_prefix_str(after, ":") else { return .None }
+    let .Some(after_err) = fasttest_core.adapters.parse_helpers.strip_prefix_str(after_colon.trim(), "error") else { return .None }
+    let err_body = after_err.trim()
+    let (code, message): (str, str) = match fasttest_core.adapters.parse_helpers.split_once_str(err_body, ":") {
+        .Some((c, m)) => (c.trim(), m.trim())
+        .None => ("CS", err_body)
+    }
+    .Some(fasttest_core.model.Diagnostic {
+        origin: .Build
+        kind: .CompileError
+        test_id: .None
+        error_type: .Some(code)
+        message: fasttest_core.adapters.cap_message(message)
+        site: .Some(fasttest_core.model.Site {
+            file: fasttest_core.adapters.parse_helpers.rel_file(file, root)
+            line: line_no
+            col
+            symbol: .None
+        })
+        frames: []
+        raw_span: .None
+        evidence: fasttest_core.adapters.parse_helpers.parsed_evidence()
+    })
+}
+
+fn strip_outcome_prefix(t: str) -> Option<(fasttest_core.model.Outcome, str)> {
+    match fasttest_core.adapters.parse_helpers.strip_prefix_str(t, "Failed ") {
+        .Some(r) => return .Some((.Failed, r))
+        .None => {}
+    }
+    match fasttest_core.adapters.parse_helpers.strip_prefix_str(t, "Passed ") {
+        .Some(r) => return .Some((.Passed, r))
+        .None => {}
+    }
+    match fasttest_core.adapters.parse_helpers.strip_prefix_str(t, "Skipped ") {
+        .Some(r) => return .Some((.Skipped, r))
+        .None => {}
+    }
+    .None
+}
+
+fn dotnet_text(
+    out_bytes: [u8],
+    err_bytes: [u8],
+    root: str,
+    mut outcomes: Vec<fasttest_core.adapters.TestOutcomeRecord>,
+    mut diagnostics: Vec<fasttest_core.model.Diagnostic>,
+) {
+    let lines = fasttest_core.adapters.split_lines_lossy(out_bytes)
+    let err_lines = fasttest_core.adapters.split_lines_lossy(err_bytes)
+    for l in move err_lines {
+        lines.push(l)
+    }
+    let i: u64 = 0u64
+    let n = lines.len()
+    while i < n {
+        let t = lines[i].text.trim()
+        match parse_cs_error(t, root) {
+            .Some(d) => {
+                diagnostics.push(d)
+                i = i + 1u64
+                continue
+            }
+            .None => {}
+        }
+        match strip_outcome_prefix(t) {
+            .Some((outcome, rest)) => {
+                let raw = rest.trim()
+                let name = match fasttest_core.adapters.parse_helpers.split_once_str(raw, " [") {
+                    .Some((h, _)) => h.trim()
+                    .None => raw
+                }
+                if !name.is_empty() && !name.contains(" ") {
+                    let (cls, method, params) = split_test_name(name)
+                    let suite: Vec<str> = if cls.is_empty() { [] } else { [cls] }
+                    let tid = fasttest_core.model.TestId {
+                        ecosystem: .Dotnet
+                        file: ""
+                        suite
+                        name: method.clone()
+                        params
+                    }
+                    outcomes.push(fasttest_core.adapters.TestOutcomeRecord {
+                        test_id: tid.clone()
+                        outcome
+                        duration_ms: .None
+                    })
+                    if outcome == .Failed {
+                        let detail: Vec<str> = []
+                        let j = i + 1u64
+                        let limit = if i + 9u64 < n { i + 9u64 } else { n }
+                        while j < limit {
+                            let nt = lines[j].text.trim()
+                            if nt.is_empty()
+                                || nt.starts_with("Failed ")
+                                || nt.starts_with("Passed ")
+                                || nt.starts_with("Skipped ")
+                                || nt.starts_with("error ")
+                            {
+                                break
+                            }
+                            detail.push(nt)
+                            j = j + 1u64
+                        }
+                        let msg = if detail.is_empty() { "${method} failed" } else { std.text.join(detail, "\n") }
+                        diagnostics.push(fasttest_core.model.Diagnostic {
+                            origin: .Test
+                            kind: .TestFailure
+                            test_id: .Some(tid)
+                            error_type: .None
+                            message: fasttest_core.adapters.cap_message(msg)
+                            site: .None
+                            frames: []
+                            raw_span: .None
+                            evidence: fasttest_core.adapters.parse_helpers.parsed_evidence()
+                        })
+                    }
+                }
+            }
+            .None => {}
+        }
+        i = i + 1u64
+    }
+}
+
+/// dotnet TRX parser (`.trx` XML artifact; console text fallback when absent).
+pub fn parse(
+    stdout_bytes: [u8],
+    stderr_bytes: [u8],
+    ctx: fasttest_core.adapters.ParseCtx,
+) -> fasttest_core.adapters.ParseResult {
+    let (out_bytes, out_over) = fasttest_core.adapters.parse_helpers.read_stream_bounded(stdout_bytes)
+    let (err_bytes, err_over) = fasttest_core.adapters.parse_helpers.read_stream_bounded(stderr_bytes)
+    let warnings: Vec<str> = []
+    let incomplete = out_over || err_over
+    let outcomes: Vec<fasttest_core.adapters.TestOutcomeRecord> = []
+    let diagnostics: Vec<fasttest_core.model.Diagnostic> = []
+    let structured = false
+
+    let trxs: Vec<Vec<u8>> = []
+    for art in ctx.artifacts {
+        if art.name.ends_with(".trx") && !art.bytes.is_empty() {
+            let dup = false
+            for existing in trxs {
+                if existing.view_of() == art.bytes.view_of() { dup = true; break }
+            }
+            if !dup { trxs.push(art.bytes.clone()) }
+        }
+    }
+    for bs in trxs {
+        let res = parse_trx(bs.view_of(), ctx.root)
+        structured = true
+        incomplete = incomplete || res.incomplete
+        if res.incomplete {
+            fasttest_core.adapters.parse_helpers.push_warning(mut warnings, "parse_error")
+        }
+        for o in move res.records { outcomes.push(o) }
+        for d in move res.diagnostics { diagnostics.push(d) }
+    }
+    if !structured {
+        fasttest_core.adapters.parse_helpers.push_warning(mut warnings, "artifact_missing_text_fallback")
+        dotnet_text(out_bytes, err_bytes, ctx.root, mut outcomes, mut diagnostics)
+    }
+
+    let totals = fasttest_core.adapters.parse_helpers.totals_from_outcomes(outcomes.view_of())
+    let error_diagnostics = fasttest_core.adapters.parse_helpers.count_error_diags(diagnostics.view_of())
+    let facts = fasttest_core.adapters.ParsedFacts {
+        failures: totals.failures()
+        error_diagnostics
+        tests_run: totals.executed()
+        incomplete
+        flaky: totals.flaky
+    }
+    let (candidate, agreement) = fasttest_core.adapters.ExitPolicy.Junit.assess(ctx.exit, ctx.invocation, facts)
+    let fallback: fasttest_core.model.Evidence = if structured { .Structured } else { .Parsed }
+    let min_ev = fasttest_core.adapters.parse_helpers.min_evidence_of(diagnostics.view_of(), fallback)
+    let result = fasttest_core.adapters.ParseResult {
+        diagnostics
+        outcomes
+        totals
+        candidate_verdict: candidate
+        exit_agreement: agreement
+        min_evidence: min_ev
+        doctests_complete: true
+        incomplete
+        warnings
+        lint_warnings: 0u32
+    }
+    fasttest_core.adapters.parse_helpers.synthesize_contradictions(
+        mut result,
+        fasttest_core.adapters.parse_helpers.stderr_tail(err_bytes, 8192u64),
+    )
+    result
+}

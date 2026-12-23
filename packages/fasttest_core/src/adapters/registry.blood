@@ -1,0 +1,173 @@
+namespace fasttest_core.adapters
+
+/// Dispatch raw streams and artifacts to the pure parser for `fw`.
+pub fn parse_for_framework(
+    fw: fasttest_core.model.Framework,
+    stdout: [u8],
+    stderr: [u8],
+    ctx: ParseCtx,
+) -> ParseResult {
+    match fw {
+        .Cargo => parse_cargo(stdout, stderr, ctx)
+        .Nextest => parse_nextest(stdout, stderr, ctx)
+        .Igl => parse_igl(stdout, stderr, ctx)
+        .Pytest => fasttest_core.adapters.pytest.parse(stdout, stderr, ctx)
+        .Vitest => fasttest_core.adapters.vitest.parse(stdout, stderr, ctx)
+        .Jest => fasttest_core.adapters.jest.parse(stdout, stderr, ctx)
+        .GoTest => parse_go(stdout, stderr, ctx)
+        .Tsc => fasttest_core.adapters.tsc.parse(stdout, stderr, ctx)
+        .Eslint => fasttest_core.adapters.eslint.parse(stdout, stderr, ctx)
+        .Ruff => fasttest_core.adapters.ruff.parse(stdout, stderr, ctx)
+        .Clippy => parse_clippy(stdout, stderr, ctx)
+        .Maven => fasttest_core.adapters.maven.parse(stdout, stderr, ctx)
+        .Gradle => fasttest_core.adapters.gradle.parse(stdout, stderr, ctx)
+        .Dotnet => fasttest_core.adapters.dotnet.parse(stdout, stderr, ctx)
+        .Playwright => fasttest_core.adapters.playwright.parse(stdout, stderr, ctx)
+        .Junit => parse_junit_standalone(stdout, stderr, ctx)
+        .Generic => parse_generic(stdout, stderr, ctx)
+    }
+}
+
+/// Per-framework exit-code policy (ADR-021).
+pub fn exit_policy_for_framework(fw: fasttest_core.model.Framework) -> ExitPolicy {
+    match fw {
+        .Cargo => .Cargo
+        .Nextest => .Nextest
+        .Igl => .Igl
+        .Pytest => .Pytest
+        .Vitest => .Vitest
+        .Jest => .Vitest
+        .GoTest => .Junit
+        .Tsc => .Tsc
+        .Eslint => .Lint
+        .Ruff => .Lint
+        .Clippy => .Cargo
+        .Maven => .Junit
+        .Gradle => .Junit
+        .Dotnet => .Junit
+        .Playwright => .Junit
+        .Junit => .Junit
+        .Generic => .Generic
+    }
+}
+
+/// Whether any artifact carries a plugin `hello` record (V1).
+pub fn plugin_loaded_from_artifacts(artifacts: [ArtifactInput]) -> bool {
+    fasttest_core.adapters.parse_helpers.plugin_loaded_from_artifacts(artifacts)
+}
+
+fn vec_contains_str(xs: [str], target: str) -> bool {
+    for x in xs {
+        if x == target {
+            return true
+        }
+    }
+    false
+}
+
+/// Merge a doctest phase result into a primary result (nextest `verify`).
+pub fn merge_doctest_results(move primary: ParseResult, move doctest: ParseResult) -> ParseResult {
+    let out = primary
+    out.totals.add_totals(doctest.totals)
+    for o in doctest.outcomes {
+        out.outcomes.push(o.clone())
+    }
+    for d in doctest.diagnostics {
+        out.diagnostics.push(d.clone())
+    }
+    out.lint_warnings = out.lint_warnings + doctest.lint_warnings
+    out.min_evidence = out.min_evidence.min(doctest.min_evidence)
+    out.incomplete = out.incomplete || doctest.incomplete
+
+    let kept_warnings: Vec<str> = []
+    for w in out.warnings {
+        if w != "doctests_not_run" {
+            kept_warnings.push(w.clone())
+        }
+    }
+    for w in doctest.warnings {
+        if !vec_contains_str(kept_warnings, w) {
+            kept_warnings.push(w.clone())
+        }
+    }
+    out.warnings = kept_warnings
+
+    let doctest_executed = doctest.totals.executed() > 0u32
+    out.doctests_complete = out.doctests_complete || doctest_executed || doctest.doctests_complete
+
+    out.exit_agreement = match (out.exit_agreement, doctest.exit_agreement) {
+        (.Contradicts(c), _) => .Contradicts(c)
+        (_, .Contradicts(c)) => .Contradicts(c)
+        (.Unknown, _) | (_, .Unknown) => {
+            if out.candidate_verdict == .Passed && doctest.candidate_verdict == .Passed {
+                .Unknown
+            } else {
+                .Agrees
+            }
+        }
+        _ => .Agrees
+    }
+
+    let either_failed = out.candidate_verdict == .Failed
+        || doctest.candidate_verdict == .Failed
+        || out.totals.failures() > 0u32
+        || out.error_diagnostics() > 0u32
+    let either_flaky = out.candidate_verdict == .PassedWithFlaky
+        || doctest.candidate_verdict == .PassedWithFlaky
+        || out.totals.flaky > 0u32
+        || doctest.totals.flaky > 0u32
+
+    out.candidate_verdict = if either_failed {
+        .Failed
+    } else if out.totals.executed() == 0u32
+        && (out.candidate_verdict == .NoTests || out.candidate_verdict == .Unparsed)
+    {
+        out.candidate_verdict
+    } else if doctest.candidate_verdict is .Timeout | .Interrupted | .OutputLimit {
+        doctest.candidate_verdict
+    } else if out.candidate_verdict is .Timeout | .Interrupted | .OutputLimit {
+        out.candidate_verdict
+    } else if either_flaky {
+        .PassedWithFlaky
+    } else {
+        .Passed
+    }
+
+    out
+}
+
+test "registry dispatches all 17 frameworks and merges doctests preserving flaky" {
+    let fws: [fasttest_core.model.Framework] = [
+        .Cargo, .Nextest, .Igl, .Pytest, .Vitest, .Jest, .GoTest,
+        .Tsc, .Eslint, .Ruff, .Clippy, .Maven, .Gradle, .Dotnet,
+        .Playwright, .Junit, .Generic,
+    ]
+    for fw in fws {
+        let ctx = ParseCtx.new(.Code(0), .Test)
+        let _res = parse_for_framework(fw, [], [], ctx)
+        let _pol = exit_policy_for_framework(fw)
+    }
+
+    let primary = ParseResult {
+        totals: TestTotals { passed: 2u32, flaky: 1u32 },
+        candidate_verdict: .PassedWithFlaky,
+        exit_agreement: .Agrees,
+        min_evidence: .Structured,
+        doctests_complete: false,
+        warnings: ["doctests_not_run"],
+    }
+    let doctest = ParseResult {
+        totals: TestTotals { passed: 1u32 },
+        candidate_verdict: .Passed,
+        exit_agreement: .Agrees,
+        min_evidence: .Parsed,
+        doctests_complete: true,
+        warnings: [],
+    }
+    let merged = merge_doctest_results(move primary, move doctest)
+    assert merged.totals.passed == 3u32
+    assert merged.totals.flaky == 1u32
+    assert merged.candidate_verdict == .PassedWithFlaky
+    assert merged.doctests_complete
+    assert merged.warnings.len() == 0u64
+}

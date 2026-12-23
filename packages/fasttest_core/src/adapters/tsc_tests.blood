@@ -1,0 +1,88 @@
+namespace fasttest_core.adapters.tsc
+
+fn ctx(exit: fasttest_core.adapters.ExitInfo) -> fasttest_core.adapters.ParseCtx {
+    fasttest_core.adapters.ParseCtx {
+        artifacts: []
+        exit
+        invocation: .Build
+        root: "/tmp/fasttest-capture/tswork"
+        doctest_capable: .None
+    }
+}
+
+fn run_tsc(stdout: str, stderr: str, exit: fasttest_core.adapters.ExitInfo) -> fasttest_core.adapters.ParseResult {
+    parse(std.bytes.of_str(stdout).view_of(), std.bytes.of_str(stderr).view_of(), ctx(exit))
+}
+
+test "tsc_pass" {
+    let r = run_tsc("", "", .Code(0))
+    assert r.diagnostics.is_empty()
+    assert r.error_diagnostics() == 0u32
+    assert !r.incomplete
+    assert r.warnings.is_empty()
+    assert r.candidate_verdict == .Passed
+}
+
+test "tsc_fail_single_diag" {
+    let out = "src/good.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.\n"
+    let r = run_tsc(out, "", .Code(2))
+    assert r.diagnostics.len() == 1u64
+    let d = r.diagnostics[0u64]
+    assert d.origin == .Build
+    assert d.kind == .TypeError
+    assert d.error_type == .Some("TS2322")
+    match d.site {
+        .Some(s) => {
+            assert s.file == "src/good.ts"
+            assert s.line == 1u32
+            assert s.col == .Some(14u32)
+        }
+        .None => assert false
+    }
+    assert r.error_diagnostics() == 1u32
+}
+
+test "tsc_collection_multiline_continuation" {
+    let out = "error TS6053: File '/tmp/fasttest-capture/tswork/src/missing.ts' not found.\n  The file is in the program because:\n    Part of 'files' list in tsconfig.json\n"
+    let r = run_tsc(out, "", .Code(2))
+    assert r.diagnostics.len() == 1u64
+    let d = r.diagnostics[0u64]
+    assert d.error_type == .Some("TS6053")
+    assert d.site.is_none()
+    assert d.message.contains("Part of 'files' list in tsconfig.json")
+}
+
+test "tsc_empty_tsconfig" {
+    let out = "tsconfig.json(10,12): error TS18002: The 'files' list in config file '/tmp/fasttest-capture/tswork/tsconfig.json' is empty.\n"
+    let r = run_tsc(out, "", .Code(1))
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].error_type == .Some("TS18002")
+}
+
+test "tsc_malformed_truncated_line" {
+    let out = "src/good.ts(1,7): error TS2322: Type 'string' is not assignable to type 'number'.\nsrc/good.ts(2,7): error TS2322: Type 'number' is not assignable to type 'str"
+    let r = run_tsc(out, "", .Code(2))
+    assert r.diagnostics.len() == 2u64
+    assert r.diagnostics[0u64].error_type == .Some("TS2322")
+    assert r.diagnostics[1u64].error_type == .Some("TS2322")
+}
+
+test "tsc_parametrized_multiple_errors" {
+    let out = "src/params.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.\nsrc/params.ts(3,14): error TS2322: Type 'boolean' is not assignable to type 'number'.\nsrc/params.ts(4,14): error TS2322: Type 'null' is not assignable to type 'number'.\nsrc/params.ts(5,14): error TS2322: Type 'string' is not assignable to type 'number'.\nsrc/params.ts(7,14): error TS2322: Type 'never[]' is not assignable to type 'number'.\nsrc/params.ts(8,14): error TS2322: Type '{}' is not assignable to type 'number'.\n"
+    let r = run_tsc(out, "", .Code(2))
+    assert r.diagnostics.len() == 6u64
+    assert r.error_diagnostics() == 6u32
+}
+
+test "tsc_unicode_errors" {
+    let out = "src/unicode.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.\nsrc/unicode.ts(3,26): error TS2322: Type 'number' is not assignable to type 'string'.\n"
+    let r = run_tsc(out, "", .Code(2))
+    assert r.diagnostics.len() == 2u64
+    assert r.diagnostics[1u64].site == .Some(fasttest_core.model.Site { file: "src/unicode.ts", line: 3u32, col: .Some(26u32), symbol: .None })
+}
+
+test "tsc_timeout_partial" {
+    let r = run_tsc("", "", .TimedOut)
+    assert r.diagnostics.is_empty()
+    assert r.candidate_verdict == .Timeout
+}

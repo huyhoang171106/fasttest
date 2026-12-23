@@ -1,0 +1,555 @@
+namespace fasttest_store.tests
+
+fn make_temp_dir(tag: str) -> str needs { fasttest_store.StoreFfi } {
+    let pid = fasttest_store.layout.current_pid()
+    let ms = fasttest_store.layout.now_ms()
+    let rnd = fasttest_store.ids.new_run_id()
+    let base = "/tmp/ft-blood-$tag-$pid-$ms-$rnd"
+    try { fasttest_store.layout.create_dir_all_0700(base)? } catch { _ => {} }
+    base
+}
+
+fn cleanup_dir(dir: str) -> () needs { fasttest_store.StoreFfi } {
+    try { fasttest_store.layout.rm_rf(dir)? } catch { _ => {} }
+}
+
+fn base_new_run(scope_key: str, pid: Option<i64>, started_at: i64) -> fasttest_store.store.NewRun {
+    fasttest_store.store.NewRun {
+        scope_key: scope_key.clone()
+        kind: "run"
+        scope_kind: .Full
+        scope_json: "{\"kind\":\"full\"}"
+        framework: "cargo"
+        invocation: "test"
+        argv: ["cargo", "test"]
+        cwd: "/tmp/proj"
+        env_fp: "env-abc"
+        tree_hash: .Some("tree-111")
+        git_head: .Some("head-aaa")
+        supervisor_pid: pid
+        started_at: .Some(started_at)
+    }
+}
+
+fn v1_pass_input() -> fasttest_core.derive.DeriveInput {
+    fasttest_core.derive.DeriveInput {
+        scope_kind: .Full
+        candidate_verdict: .Passed
+        min_evidence: .Parsed
+        exit_agreement: .Agrees
+        invocation: .Test
+        tests_run: 10u32
+        error_diagnostics: 0u32
+        doctests_complete: true
+        plugin_loaded: false
+        allow_unverified: false
+        flaky_pass: false
+        allow_empty: false
+        scoped_pass: false
+    }
+}
+
+fn failed_input() -> fasttest_core.derive.DeriveInput {
+    fasttest_core.derive.DeriveInput {
+        candidate_verdict: .Failed
+        ..v1_pass_input()
+    }
+}
+
+fn make_hex_fp(idx: u64, prefix: str) -> str {
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.with_capacity(64u64)
+    out.push_str(prefix)
+    let hi = digits.byte(((idx >> 4u64) & 15u64))
+    let lo = digits.byte((idx & 15u64))
+    out.push_byte(hi)
+    out.push_byte(lo)
+    loop (i: u64 = out.len()) {
+        if i >= 64u64 { break }
+        out.push_byte(digits.byte((i + idx) & 15u64))
+        continue(i + 1u64)
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+test "migrations_strict_schema_and_pragmas" {
+    provide { fasttest_store.StoreFfi } {
+        let dir = make_temp_dir("mig")
+        let s = fasttest_store.store.Store.open_writer(dir)?
+        assert !s.read_only()
+        assert s.newer_schema_version().is_none()
+        assert s.pragma_str("journal_mode")? == .Some("wal")
+        assert s.pragma_i64("foreign_keys")? == .Some(1i64)
+        assert s.pragma_i64("synchronous")? == .Some(1i64)
+        assert s.pragma_i64("busy_timeout")? == .Some(5000i64)
+        assert s.pragma_i64("user_version")? == .Some(2i64)
+        assert s.check_integrity()?
+
+        // Verify every table is STRICT.
+        let tables = ["runs", "tests", "results", "manifests", "groups", "occurrences", "test_stats", "leases", "cache_entries"]
+        for t in tables {
+            let sql_opt = fasttest_store.sql_query_str(s.handle_for_test(), "SELECT sql FROM sqlite_master WHERE type='table' AND name='$t'")?
+            match sql_opt {
+                .Some(sql) => assert sql.contains("STRICT")
+                .None => assert false
+            }
+        }
+        fasttest_store.store.Store.close(move s)
+        cleanup_dir(dir)
+    }
+}
+
+test "newer_schema_opens_read_only" {
+    provide { fasttest_store.StoreFfi } {
+        let dir = make_temp_dir("newer")
+        let s1 = fasttest_store.store.Store.open_writer(dir)?
+        fasttest_store.sql_exec(s1.handle_for_test(), "PRAGMA user_version = 99;")?
+        fasttest_store.store.Store.close(move s1)
+
+        let s2 = fasttest_store.store.Store.open_writer(dir)?
+        assert s2.read_only()
+        assert s2.newer_schema_version() == .Some(99i64)
+        let write_err = try {
+            let _ = s2.begin_run(base_new_run("sk", .None, 1000i64))?
+            false
+        } catch {
+            fasttest_store.StoreError.ReadOnly => true
+            _ => false
+        }
+        assert write_err
+        fasttest_store.store.Store.close(move s2)
+        cleanup_dir(dir)
+    }
+}
+
+test "layout_modes_0700_0600_and_symlink_refusal" {
+    provide { fasttest_store.StoreFfi } {
+        let dir = make_temp_dir("layout")
+        let state = fasttest_store.layout.path_join(dir, "state")
+        let s = fasttest_store.store.Store.open_writer(state)?
+
+        assert fasttest_store.layout.stat_mode(state) == 448i64 // 0700
+        assert fasttest_store.layout.stat_mode(fasttest_store.layout.path_join(state, "runs")) == 448i64
+        assert fasttest_store.layout.stat_mode(fasttest_store.layout.path_join(state, ".trash")) == 448i64
+        assert fasttest_store.layout.stat_mode(fasttest_store.layout.path_join(state, "gc.lock")) == 384i64 // 0600
+        assert fasttest_store.layout.stat_mode(fasttest_store.layout.path_join(state, "state.db")) == 384i64
+
+        let wname = fasttest_store.layout.workspace_dir_name(dir)?
+        assert wname.len() == 16u64
+
+        fasttest_store.store.Store.close(move s)
+
+        // Symlink refusal (T12)
+        let target = fasttest_store.layout.path_join(dir, "real_target")
+        fasttest_store.layout.secure_dir(target)?
+        let sym = fasttest_store.layout.path_join(dir, "sym_state")
+        fasttest_store.layout.create_symlink(target, sym)?
+        let refused = try {
+            let _ = fasttest_store.store.Store.open_writer(sym)?
+            false
+        } catch {
+            fasttest_store.StoreError.SymlinkRefused { .. } => true
+            _ => false
+        }
+        assert refused
+        cleanup_dir(dir)
+    }
+}
+
+test "ulid_and_group_ref_parsing" {
+    provide { fasttest_store.StoreFfi } {
+        let id = fasttest_store.ids.new_run_id()
+        assert id.len() == 26u64
+        assert fasttest_store.ids.is_valid_run_id(id)
+        assert !fasttest_store.ids.is_valid_run_id("not-a-ulid")
+        assert !fasttest_store.ids.is_valid_run_id("01ARZ3NDEKTSV4RRFFQ69G5FA") // 25 chars
+        assert !fasttest_store.ids.is_valid_run_id("81ARZ3NDEKTSV4RRFFQ69G5FAV") // > '7'
+
+        let fp = make_hex_fp(1u64, "abcdef")
+        let gref = fasttest_store.ids.format_group_ref(id, fp)
+        assert gref.len() == 25u64 // 12 + 1 + 12
+        let parsed = fasttest_store.ids.parse_group_ref(gref)?
+        assert parsed.run_prefix.len() == 12u64
+        assert parsed.fp12.len() == 12u64
+
+        let up = fasttest_store.ids.parse_group_ref("01ARZ3:ABCDEF012345")?
+        assert up.fp12 == "abcdef012345"
+
+        let bad_short = try {
+            let _ = fasttest_store.ids.parse_group_ref("01ARZ:abcdef012345")?
+            false
+        } catch {
+            fasttest_store.StoreError.InvalidGroupRef { .. } => true
+            _ => false
+        }
+        assert bad_short
+
+        let bad_hex = try {
+            let _ = fasttest_store.ids.parse_group_ref("01ARZ3:zzzzzz012345")?
+            false
+        } catch {
+            fasttest_store.StoreError.InvalidGroupRef { .. } => true
+            _ => false
+        }
+        assert bad_hex
+    }
+}
+
+test "rebuild_status_rejects_fabricated_triples" {
+    let ok = fasttest_store.status.rebuild_status(.Passed, true, 0u8, .Full)?
+    assert ok.verified()
+    assert ok.exit_code() == 0u8
+
+    let cases: [(fasttest_core.model.Verdict, bool, u8, fasttest_core.model.ScopeKind); 5] = [
+        (.Failed, true, 0u8, .Full),
+        (.Passed, true, 7u8, .Full),
+        (.Passed, false, 1u8, .Full),
+        (.Passed, false, 0u8, .Wrap),
+        (.Passed, true, 0u8, .Affected),
+    ]
+    for c in cases {
+        let rejected = try {
+            let _ = fasttest_store.status.rebuild_status(c.0, c.1, c.2, c.3)?
+            false
+        } catch {
+            fasttest_store.StoreError.Invariant { .. } => true
+            _ => false
+        }
+        assert rejected
+    }
+}
+
+test "run_lifecycle_and_abandoned_recovery" {
+    provide { fasttest_store.StoreFfi } {
+        let dir = make_temp_dir("life")
+        let self_pid = fasttest_store.layout.current_pid()
+        let s = fasttest_store.store.Store.open_writer(dir)?
+
+        let r_live = s.begin_run(base_new_run("sk1", .Some(self_pid), 1000i64))?
+        let r_dead = s.begin_run(base_new_run("sk1", .Some(999999999i64), 1001i64))?
+        let r_nopid = s.begin_run(base_new_run("sk1", .None, 1002i64))?
+
+        // Running phase before completion.
+        assert s.phase(r_live)? == .Running
+        let mpath = fasttest_store.layout.path_join(
+            fasttest_store.layout.path_join(fasttest_store.layout.path_join(dir, "runs"), r_live)
+            "meta.json"
+        )
+        assert fasttest_store.layout.stat_mode(mpath) == 384i64 // 0600
+
+        // Complete r_live.
+        let st = s.complete_run(r_live, fasttest_store.store.Completion {
+            derive_input: v1_pass_input()
+            ended_at: .Some(1500i64)
+            raw_bytes: .Some(128i64)
+        })?
+        assert st.verified()
+        assert st.exit_code() == 0u8
+        assert s.phase(r_live)? == .Done(st)
+
+        // Double complete is rejected.
+        let double_err = try {
+            let _ = s.complete_run(r_live, fasttest_store.store.Completion { derive_input: v1_pass_input() })?
+            false
+        } catch {
+            fasttest_store.StoreError.Invariant { .. } => true
+            _ => false
+        }
+        assert double_err
+
+        // Live PID run stays running; dead/missing PID runs become abandoned on reopen.
+        let r_still_live = s.begin_run(base_new_run("sk1", .Some(self_pid), 2000i64))?
+        fasttest_store.store.Store.close(move s)
+
+        let s2 = fasttest_store.store.Store.open_writer(dir)?
+        let rec = s2.last_recovery()
+        assert rec.len() == 2u64
+        assert s2.phase(r_dead)? == .Abandoned
+        assert s2.phase(r_nopid)? == .Abandoned
+        assert s2.phase(r_still_live)? == .Running
+        assert s2.resolve_run_ref("last")? == r_still_live
+        fasttest_store.store.Store.close(move s2)
+        cleanup_dir(dir)
+    }
+}
+
+test "batch_finalize_100_failures_fast" {
+    provide { fasttest_store.StoreFfi } {
+        let dir = make_temp_dir("batch100")
+        let s = fasttest_store.store.Store.open_writer(dir)?
+        let run_id = s.begin_run(base_new_run("sk-batch", .None, 5000i64))?
+
+        let tests: Vec<fasttest_store.meta.ResultRecord> = []
+        let groups: Vec<fasttest_store.meta.MetaGroup> = []
+        let occs: Vec<fasttest_store.meta.MetaOccurrence> = []
+        let manifests: Vec<fasttest_store.meta.ManifestEntry> = []
+
+        loop (i: u64 = 0u64) {
+            if i >= 100u64 { break }
+            let tid = fasttest_store.meta.TestIdMeta {
+                ecosystem: "rust"
+                file: "src/mod_$i.rs"
+                suite: ["suite_$i"]
+                name: "test_case_$i"
+                params: ""
+            }
+            tests.push(fasttest_store.meta.ResultRecord {
+                r#test: tid.clone()
+                attempt: 0i64
+                outcome: "failed"
+                duration_ms: .Some((10u64 + i).to_i64())
+            })
+            let fp = make_hex_fp(i, "aa")
+            let fps = make_hex_fp(i, "bb")
+            groups.push(fasttest_store.meta.MetaGroup {
+                fp_strict: fp.clone()
+                fp_stable: fps
+                cluster: "c$i"
+                origin: "test"
+                kind: "test_failure"
+                error_type: .Some("AssertionError")
+                message: "assertion failed at item $i"
+                file: .Some("src/mod_$i.rs")
+                line: .Some((42u64 + i).to_i64())
+                symbol: .Some("fn_$i")
+                count: 1i64
+                evidence_json: "{\"outcome\":\"structured\"}"
+                rank: (i + 1u64).to_i64()
+                fp_inputs_json: "{\"msg\":\"assertion failed\"}"
+                cluster_size: 1i64
+            })
+            occs.push(fasttest_store.meta.MetaOccurrence {
+                fp_strict: fp
+                seq: 0i64
+                r#test: .Some(tid)
+                raw_stream: .Some("stdout")
+                raw_start: .Some(0i64)
+                raw_end: .Some(64i64)
+                frames_json: .Some("[]")
+            })
+            if i < 20u64 {
+                manifests.push(fasttest_store.meta.ManifestEntry {
+                    path: "src/mod_$i.rs"
+                    mode: 420i64
+                    digest: make_hex_fp(i, "cc")
+                })
+            }
+            continue(i + 1u64)
+        }
+
+        let t0 = fasttest_store.layout.now_ms()
+        let st = s.complete_run(run_id, fasttest_store.store.Completion {
+            derive_input: failed_input()
+            ended_at: .Some(5100i64)
+            raw_bytes: .Some(4096i64)
+            tests
+            groups
+            occurrences: occs
+            manifests
+        })?
+        let elapsed = fasttest_store.layout.now_ms() - t0
+        assert st.exit_code() == 1u8
+        assert !st.verified()
+        assert elapsed < 250i64
+
+        let g_rows = s.groups(run_id)?
+        assert g_rows.len() == 100u64
+        let gref = fasttest_store.ids.format_group_ref(run_id, g_rows[0].fp_strict)
+        let resolved = s.resolve_group_ref(gref)?
+        assert resolved.0 == run_id
+        assert resolved.1 == g_rows[0].fp_strict
+        let occ_rows = s.occurrences(run_id, g_rows[0].fp_strict)?
+        assert occ_rows.len() == 1u64
+        fasttest_store.store.Store.close(move s)
+        cleanup_dir(dir)
+    }
+}
+
+test "lossless_reindex_and_corruption_recovery" {
+    provide { fasttest_store.StoreFfi } {
+        let dir = make_temp_dir("reindex")
+        let s = fasttest_store.store.Store.open_writer(dir)?
+        let run_id = s.begin_run(base_new_run("sk-rx", .None, 9000i64))?
+        let fp = make_hex_fp(7u64, "de")
+        let tid = fasttest_store.meta.TestIdMeta {
+            ecosystem: "rust"
+            file: "src/lib.rs"
+            suite: ["core"]
+            name: "alpha"
+            params: ""
+        }
+        let _ = s.complete_run(run_id, fasttest_store.store.Completion {
+            derive_input: failed_input()
+            ended_at: .Some(9100i64)
+            raw_bytes: .Some(512i64)
+            tests: [fasttest_store.meta.ResultRecord { r#test: tid.clone(), attempt: 0i64, outcome: "failed", duration_ms: .Some(33i64) }]
+            groups: [fasttest_store.meta.MetaGroup {
+                fp_strict: fp.clone()
+                fp_stable: make_hex_fp(7u64, "ad")
+                cluster: "c7"
+                origin: "test"
+                kind: "test_failure"
+                message: "boom"
+                count: 1i64
+                evidence_json: "{}"
+                rank: 1i64
+                fp_inputs_json: "{}"
+            }]
+            occurrences: [fasttest_store.meta.MetaOccurrence { fp_strict: fp.clone(), seq: 0i64, r#test: .Some(tid) }]
+            manifests: [fasttest_store.meta.ManifestEntry { path: "src/lib.rs", mode: 420i64, digest: "abcd" }]
+        })?
+        fasttest_store.store.Store.close(move s)
+
+        // Corrupt state.db with non-SQLite garbage.
+        let db = fasttest_store.layout.path_join(dir, "state.db")
+        fasttest_store.layout.write_file_0600_atomic(db, "NOT A SQLITE DATABASE AT ALL!!!")?
+
+        let s2 = fasttest_store.store.Store.open_writer(dir)?
+        assert s2.recovered_from_corruption().is_some()
+        assert s2.check_integrity()?
+        assert s2.history_depth()? == 1i64
+        let g = s2.groups(run_id)?
+        assert g.len() == 1u64
+        assert g[0].fp_strict == fp
+        assert s2.occurrences(run_id, fp)?.len() == 1u64
+        fasttest_store.store.Store.close(move s2)
+        cleanup_dir(dir)
+    }
+}
+
+test "secrets_json_write_read_0600" {
+    provide { fasttest_store.StoreFfi } {
+        let dir = make_temp_dir("sec")
+        let s = fasttest_store.store.Store.open_writer(dir)?
+        let run_id = s.begin_run(base_new_run("sk-sec", .None, 1000i64))?
+
+        // Empty writes nothing.
+        fasttest_store.redact_secrets.write_run_secrets(dir, run_id, fasttest_store.redact_secrets.RunSecrets {})?
+        assert fasttest_store.redact_secrets.read_run_secrets(dir, run_id).is_none()
+
+        let sec = fasttest_store.redact_secrets.RunSecrets {
+            secrets: ["super_secret_token_123"]
+            patterns: ["TOK_[A-Z0-9]+"]
+        }
+        fasttest_store.redact_secrets.write_run_secrets(dir, run_id, sec.clone())?
+        let spath = fasttest_store.layout.path_join(
+            fasttest_store.layout.path_join(fasttest_store.layout.path_join(dir, "runs"), run_id)
+            fasttest_store.redact_secrets.RUN_SECRETS_FILE
+        )
+        assert fasttest_store.layout.stat_mode(spath) == 384i64 // 0600
+        let loaded = fasttest_store.redact_secrets.read_run_secrets(dir, run_id)
+        assert loaded == .Some(sec)
+        fasttest_store.store.Store.close(move s)
+        cleanup_dir(dir)
+    }
+}
+
+test "history_flaky_stats_ewma_and_gc" {
+    provide { fasttest_store.StoreFfi } {
+        let dir = make_temp_dir("histgc")
+        let s = fasttest_store.store.Store.open_writer(dir)?
+        let t = fasttest_store.meta.TestIdMeta {
+            ecosystem: "rust"
+            file: "tests/flaky.rs"
+            suite: ["it"]
+            name: "sometimes"
+            params: ""
+        }
+
+        // Run 1: fail (same tree+env)
+        let r1 = s.begin_run(base_new_run("sk-h", .None, 1000i64))?
+        let _ = s.complete_run(r1, fasttest_store.store.Completion {
+            derive_input: failed_input()
+            ended_at: .Some(1100i64)
+            raw_bytes: .Some(100i64)
+            tests: [fasttest_store.meta.ResultRecord { r#test: t.clone(), attempt: 0i64, outcome: "failed", duration_ms: .Some(100i64) }]
+        })?
+
+        // Run 2: pass (same tree+env -> flip!)
+        let r2 = s.begin_run(base_new_run("sk-h", .None, 2000i64))?
+        let _ = s.complete_run(r2, fasttest_store.store.Completion {
+            derive_input: v1_pass_input()
+            ended_at: .Some(2100i64)
+            raw_bytes: .Some(100i64)
+            tests: [fasttest_store.meta.ResultRecord { r#test: t.clone(), attempt: 0i64, outcome: "passed", duration_ms: .Some(200i64) }]
+        })?
+
+        // Run 3: unpinned older-style pass before baseline; actually r2 is latest verified baseline.
+        // Add an older run with an active lease and a middle unpinned run.
+        let r_old_fail = s.begin_run(base_new_run("sk-h", .None, 500i64))?
+        let _ = s.complete_run(r_old_fail, fasttest_store.store.Completion {
+            derive_input: failed_input()
+            ended_at: .Some(600i64)
+            raw_bytes: .Some(500i64)
+            tests: [fasttest_store.meta.ResultRecord { r#test: t.clone(), attempt: 0i64, outcome: "failed", duration_ms: .Some(150i64) }]
+        })?
+
+        let tid_opt = s.test_id_of(t)?
+        let tid = tid_opt ?? 0i64
+        assert tid > 0i64
+        let fs = s.flaky_stats_for(tid)?
+        assert fs.is_flaky
+        assert fs.flips_total >= 1i64
+        assert fs.flaky_score > 0.0f64
+
+        let tsr = s.test_stats_row(tid)?
+        match tsr {
+            .Some(row) => {
+                assert row.runs == 3i64
+                assert row.fails == 2i64
+                assert row.flips >= 1i64
+                assert row.ewma_duration_ms.is_some()
+            }
+            .None => assert false
+        }
+
+        // GC with max_runs = 2 should prune r_old_fail (r1 is latest failing, r2 is latest verified).
+        let report = s.run_gc(fasttest_store.history.RetentionConfig {
+            max_runs: 2u64
+            max_raw_bytes: 100000u64
+            results_runs: 2u64
+        }, 5000i64)?
+        assert report.pruned_runs.len() == 1u64
+        assert report.pruned_runs[0] == r_old_fail
+        assert report.folded_results == 1u64
+        let pruned_row = s.run_row(r_old_fail)?
+        match pruned_row {
+            .Some(pr) => assert pr.raw_pruned
+            .None => assert false
+        }
+        fasttest_store.store.Store.close(move s)
+        cleanup_dir(dir)
+    }
+}
+
+test "multi_connection_wal_concurrent_reads" {
+    provide { fasttest_store.StoreFfi } {
+        let dir = make_temp_dir("wal")
+        let writer = fasttest_store.store.Store.open_writer(dir)?
+        let reader = fasttest_store.store.Store.open_reader(dir)?
+        assert reader.read_only()
+
+        let r1 = writer.begin_run(base_new_run("sk-wal", .None, 3000i64))?
+        let _ = writer.complete_run(r1, fasttest_store.store.Completion {
+            derive_input: v1_pass_input()
+            ended_at: .Some(3100i64)
+            raw_bytes: .Some(64i64)
+        })?
+
+        // Reader sees writer's committed WAL row immediately while writer is still open.
+        assert reader.history_depth()? == 1i64
+        assert reader.resolve_run_ref("last")? == r1
+        let r_err = try {
+            let _ = reader.begin_run(base_new_run("sk-wal", .None, 4000i64))?
+            false
+        } catch {
+            fasttest_store.StoreError.ReadOnly => true
+            _ => false
+        }
+        assert r_err
+
+        fasttest_store.store.Store.close(move reader)
+        fasttest_store.store.Store.close(move writer)
+        cleanup_dir(dir)
+    }
+}

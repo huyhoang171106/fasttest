@@ -1,0 +1,211 @@
+namespace fasttest_core.adapters.tsc
+
+/// One parsed tsc diagnostic line (before continuation joining).
+@derive(Eq)
+pub struct TscDiag {
+    pub file: Option<str>
+    pub line: Option<u32>
+    pub col: Option<u32>
+    pub code: str
+    pub message: str
+}
+
+fn is_ts_code(s: str) -> bool {
+    let n = s.len()
+    if n < 6u64 || n > 7u64 { return false }
+    if !s.starts_with("TS") { return false }
+    let i: u64 = 2u64
+    while i < n {
+        if !fasttest_core.adapters.parse_helpers.is_ascii_digit(s.byte(i)) {
+            return false
+        }
+        i = i + 1u64
+    }
+    true
+}
+
+/// Parse one `--pretty false` diagnostic line:
+/// `path(line,col): error TS2322: message` or `error TS6053: message`.
+pub fn parse_tsc_line(line: str) -> Option<TscDiag> {
+    let t = fasttest_core.adapters.parse_helpers.trim_end_ascii(line)
+    match fasttest_core.adapters.parse_helpers.strip_prefix_str(t, "error ") {
+        .Some(rest) => {
+            let .Some((code, msg)) = fasttest_core.adapters.parse_helpers.split_once_str(rest, ": ") else {
+                return .None
+            }
+            if is_ts_code(code) {
+                return .Some(TscDiag { file: .None, line: .None, col: .None, code, message: msg })
+            }
+            return .None
+        }
+        .None => {}
+    }
+    let marker = "): error "
+    let .Some(idx) = fasttest_core.adapters.parse_helpers.find_str_opt(t, marker) else {
+        return .None
+    }
+    let head = fasttest_core.adapters.parse_helpers.str_slice(t, 0u64, idx)
+    let .Some(open) = fasttest_core.adapters.parse_helpers.rfind_str_opt(head, "(") else {
+        return .None
+    }
+    let file = fasttest_core.adapters.parse_helpers.str_slice(head, 0u64, open)
+    let nums = fasttest_core.adapters.parse_helpers.str_slice(head, open + 1u64, head.len())
+    let .Some((line_s, col_s)) = fasttest_core.adapters.parse_helpers.split_once_str(nums, ",") else {
+        return .None
+    }
+    let .Some(line_no) = fasttest_core.adapters.parse_helpers.parse_u32_str(line_s) else {
+        return .None
+    }
+    let .Some(col_no) = fasttest_core.adapters.parse_helpers.parse_u32_str(col_s) else {
+        return .None
+    }
+    let rest = fasttest_core.adapters.parse_helpers.str_slice(t, idx + marker.len(), t.len())
+    let .Some((code, msg)) = fasttest_core.adapters.parse_helpers.split_once_str(rest, ": ") else {
+        return .None
+    }
+    if !is_ts_code(code) { return .None }
+    .Some(TscDiag {
+        file: .Some(file)
+        line: .Some(line_no)
+        col: .Some(col_no)
+        code
+        message: msg
+    })
+}
+
+/// Pretty-format fallback grammar: `path:line:col - error TSxxxx: msg`.
+pub fn parse_pretty_line(line: str) -> Option<TscDiag> {
+    let t = line.trim()
+    let .Some((head, rest)) = fasttest_core.adapters.parse_helpers.split_once_str(t, " - error ") else {
+        return .None
+    }
+    let .Some((code, msg)) = fasttest_core.adapters.parse_helpers.split_once_str(rest, ": ") else {
+        return .None
+    }
+    if !is_ts_code(code) { return .None }
+    let .Some((file_and_line, col_s)) = fasttest_core.adapters.parse_helpers.rsplit_once_str(head, ":") else {
+        return .None
+    }
+    let .Some(col_no) = fasttest_core.adapters.parse_helpers.parse_u32_str(col_s.trim()) else {
+        return .None
+    }
+    let .Some((file, line_s)) = fasttest_core.adapters.parse_helpers.rsplit_once_str(file_and_line, ":") else {
+        return .None
+    }
+    let .Some(line_no) = fasttest_core.adapters.parse_helpers.parse_u32_str(line_s.trim()) else {
+        return .None
+    }
+    if file.is_empty() { return .None }
+    .Some(TscDiag {
+        file: .Some(file)
+        line: .Some(line_no)
+        col: .Some(col_no)
+        code
+        message: msg
+    })
+}
+
+fn parse_diag_any(line: str) -> Option<TscDiag> {
+    match parse_tsc_line(line) {
+        .Some(d) => .Some(d)
+        .None => parse_pretty_line(line)
+    }
+}
+
+/// Parse TypeScript compiler output (`--pretty false` or `--pretty`).
+pub fn parse(
+    stdout_bytes: [u8],
+    stderr_bytes: [u8],
+    ctx: fasttest_core.adapters.ParseCtx,
+) -> fasttest_core.adapters.ParseResult {
+    let (out_bytes, out_over) = fasttest_core.adapters.parse_helpers.read_stream_bounded(stdout_bytes)
+    let (err_bytes, err_over) = fasttest_core.adapters.parse_helpers.read_stream_bounded(stderr_bytes)
+    let out_lines = fasttest_core.adapters.split_lines_lossy(out_bytes)
+    let err_lines = fasttest_core.adapters.split_lines_lossy(err_bytes)
+
+    let out_has_diag = false
+    for l in out_lines {
+        if parse_diag_any(l.text).is_some() {
+            out_has_diag = true
+            break
+        }
+    }
+    let (lines, stream): (Vec<fasttest_core.adapters.RawLine>, fasttest_core.model.RawStream) = if out_has_diag {
+        (out_lines, .Stdout)
+    } else {
+        (err_lines, .Stderr)
+    }
+
+    let warnings: Vec<str> = []
+    let incomplete = out_over || err_over
+    if incomplete {
+        fasttest_core.adapters.parse_helpers.push_warning(mut warnings, "output_truncated")
+    }
+    let diagnostics: Vec<fasttest_core.model.Diagnostic> = []
+
+    for l in lines {
+        let is_cont = (l.text.starts_with(" ") || l.text.starts_with("\t")) && !l.text.trim().is_empty()
+        if is_cont && !diagnostics.is_empty() {
+            let last_idx = diagnostics.len() - 1u64
+            let prev = diagnostics[last_idx].clone()
+            let joined = "${prev.message} ${l.text.trim()}"
+            let prev_start = match prev.raw_span { .Some(rs) => rs.start, .None => l.start }
+            let updated = fasttest_core.model.Diagnostic {
+                message: fasttest_core.adapters.cap_message(joined)
+                raw_span: .Some(fasttest_core.model.RawSpan { stream, start: prev_start, end: l.end })
+                ..prev
+            }
+            try { let _ = std.Vec.replace(mut diagnostics, last_idx, move updated)? } catch { NotFound { .. } => {} }
+            continue
+        }
+        match parse_diag_any(l.text) {
+            .Some(diag) => {
+                let site: Option<fasttest_core.model.Site> = match diag.file {
+                    .Some(f) => .Some(fasttest_core.model.Site {
+                        file: f
+                        line: match diag.line { .Some(n) => n, .None => 0u32 }
+                        col: diag.col
+                        symbol: .None
+                    })
+                    .None => .None
+                }
+                diagnostics.push(fasttest_core.model.Diagnostic {
+                    origin: .Build
+                    kind: .TypeError
+                    test_id: .None
+                    error_type: .Some(diag.code)
+                    message: fasttest_core.adapters.cap_message(diag.message)
+                    site
+                    frames: []
+                    raw_span: .Some(fasttest_core.model.RawSpan { stream, start: l.start, end: l.end })
+                    evidence: fasttest_core.adapters.parse_helpers.parsed_evidence()
+                })
+            }
+            .None => {}
+        }
+    }
+
+    let error_diagnostics = fasttest_core.adapters.parse_helpers.count_build_diags(diagnostics.view_of())
+    let facts = fasttest_core.adapters.ParsedFacts {
+        failures: 0u32
+        error_diagnostics
+        tests_run: 0u32
+        incomplete
+        flaky: 0u32
+    }
+    let (candidate, agreement) = fasttest_core.adapters.ExitPolicy.Tsc.assess(ctx.exit, ctx.invocation, facts)
+    let min_ev = fasttest_core.adapters.parse_helpers.min_evidence_of(diagnostics.view_of(), .Parsed)
+
+    fasttest_core.adapters.ParseResult {
+        diagnostics
+        outcomes: []
+        totals: fasttest_core.adapters.TestTotals.zero()
+        candidate_verdict: candidate
+        exit_agreement: agreement
+        min_evidence: min_ev
+        doctests_complete: true
+        incomplete
+        warnings
+        lint_warnings: 0u32
+    }
+}

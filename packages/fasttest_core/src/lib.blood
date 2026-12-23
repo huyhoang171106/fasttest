@@ -1,0 +1,8 @@
+namespace fasttest_core
+
+/// Public-contract schema version (CONTRACTS.md).
+pub const SCHEMA_VERSION: u32 = 2u32
+
+test "schema_version_is_contract_v2" {
+    assert SCHEMA_VERSION == 2u32
+}

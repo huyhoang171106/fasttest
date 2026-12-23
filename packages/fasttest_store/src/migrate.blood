@@ -1,0 +1,65 @@
+namespace fasttest_store.migrate
+
+pub const CURRENT_USER_VERSION: i64 = 2i64
+
+/// Migration 0001: exact CONTRACTS §6 DDL (every table STRICT).
+pub const MIGRATION_0001_SQL: str = "CREATE TABLE runs(id TEXT PRIMARY KEY, scope_key TEXT NOT NULL, parent_run_id TEXT, kind TEXT NOT NULL, scope_json TEXT NOT NULL, framework TEXT NOT NULL, invocation TEXT NOT NULL, argv_json TEXT NOT NULL, cwd TEXT NOT NULL, env_fp TEXT NOT NULL, tool_versions_json TEXT, tree_hash TEXT, git_head TEXT, status TEXT NOT NULL, verdict TEXT, verified INTEGER NOT NULL DEFAULT 0, exit_code INTEGER, supervisor_pid INTEGER, started_at INTEGER NOT NULL, ended_at INTEGER, raw_bytes INTEGER, raw_pruned INTEGER NOT NULL DEFAULT 0, schema_version INTEGER NOT NULL) STRICT; CREATE TABLE tests(id INTEGER PRIMARY KEY, ecosystem TEXT NOT NULL, file TEXT NOT NULL DEFAULT '', suite TEXT NOT NULL, name TEXT NOT NULL, params TEXT NOT NULL DEFAULT '', UNIQUE(ecosystem, file, suite, name, params)) STRICT; CREATE TABLE results(run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, test_id INTEGER NOT NULL REFERENCES tests(id), attempt INTEGER NOT NULL DEFAULT 0, outcome TEXT NOT NULL, duration_ms INTEGER, PRIMARY KEY(run_id, test_id, attempt)) STRICT; CREATE TABLE manifests(run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, path TEXT NOT NULL, mode INTEGER NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(run_id, path)) STRICT; CREATE TABLE groups(run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, fp_strict TEXT NOT NULL, fp_stable TEXT NOT NULL, cluster TEXT NOT NULL, origin TEXT NOT NULL, kind TEXT NOT NULL, error_type TEXT, message TEXT NOT NULL, file TEXT, line INTEGER, symbol TEXT, count INTEGER NOT NULL, evidence_json TEXT NOT NULL, rank INTEGER NOT NULL, fp_inputs_json TEXT NOT NULL, snippet_json TEXT, cluster_size INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(run_id, fp_strict)) STRICT; CREATE TABLE occurrences(run_id TEXT NOT NULL, fp_strict TEXT NOT NULL, seq INTEGER NOT NULL, test_id INTEGER, raw_stream TEXT, raw_start INTEGER, raw_end INTEGER, frames_json TEXT, PRIMARY KEY(run_id, fp_strict, seq), FOREIGN KEY(run_id, fp_strict) REFERENCES groups ON DELETE CASCADE) STRICT; CREATE TABLE test_stats(test_id INTEGER PRIMARY KEY REFERENCES tests(id), runs INTEGER, fails INTEGER, flips INTEGER, last_outcome TEXT, last_run_id TEXT, ewma_duration_ms REAL, flaky_score REAL) STRICT; CREATE TABLE leases(run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, holder_pid INTEGER NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY(run_id, holder_pid)) STRICT; CREATE INDEX leases_exp ON leases(expires_at); CREATE INDEX runs_scope ON runs(scope_key, started_at DESC); CREATE INDEX groups_stable ON groups(fp_stable); CREATE INDEX results_test ON results(test_id, run_id);"
+
+pub const MIGRATION_0002_SQL: str = "CREATE TABLE cache_entries(key TEXT PRIMARY KEY, unit TEXT NOT NULL, run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, outcome TEXT NOT NULL, evidence TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT; CREATE INDEX cache_entries_run ON cache_entries(run_id);"
+
+pub fn user_version(handle: i64) -> i64 needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let v = fasttest_store.sql_query_i64(handle, "PRAGMA user_version")?
+    v ?? 0i64
+}
+
+fn apply_one(handle: i64, version: i64, sql: str) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    fasttest_store.sql_exec(handle, "BEGIN IMMEDIATE")?
+    let res = try {
+        let cur = user_version(handle)?
+        if cur >= version {
+            fasttest_store.sql_exec(handle, "COMMIT")?
+            return
+        }
+        fasttest_store.sql_exec(handle, sql)?
+        fasttest_store.sql_exec(handle, "PRAGMA user_version = $version")?
+        fasttest_store.sql_exec(handle, "COMMIT")?
+    } catch {
+        e => {
+            fasttest_store.sql_exec_ignore(handle, "ROLLBACK")
+            fail e
+        }
+    }
+    res
+}
+
+/// Apply every forward-only migration above the DB's current user_version,
+/// one BEGIN IMMEDIATE transaction per version.
+pub fn migrate(handle: i64) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let cur = user_version(handle)?
+    if cur < 1i64 {
+        apply_one(handle, 1i64, MIGRATION_0001_SQL)?
+    }
+    if cur < 2i64 {
+        apply_one(handle, 2i64, MIGRATION_0002_SQL)?
+    }
+}
+
+pub fn is_corruption_error(err: fasttest_store.StoreError) -> bool needs { fasttest_store.StoreFfi } {
+    match err {
+        .Sqlite { code, message } => {
+            if fasttest_store.StoreFfi.ft_sql_is_corrupt_code(code) != 0i64 {
+                return true
+            }
+            let lower = fasttest_store.ids.to_ascii_lower(message)
+            lower.contains("not a database")
+                || lower.contains("database disk image is malformed")
+                || lower.contains("database corrupt")
+        }
+        _ => false
+    }
+}
+
+pub fn looks_corrupt_file(path: str) -> bool needs { fasttest_store.StoreFfi } {
+    let b = std.bytes.of_str(path)
+    fasttest_store.StoreFfi.ft_fs_is_sqlite_header(b.view_of()) == 0i64
+}

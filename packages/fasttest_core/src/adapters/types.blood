@@ -1,0 +1,295 @@
+namespace fasttest_core.adapters
+
+pub const MAX_STREAM_BYTES: u64 = 268435456u64
+pub const MAX_MESSAGE_BYTES: u64 = 8192u64
+pub const MAX_FRAMES: u64 = 64u64
+pub const MAX_JUNIT_TESTCASES: u64 = 250000u64
+pub const PLUGIN_JSONL_NAME: str = "fasttest-plugin.jsonl"
+
+@derive(Copy, Eq)
+pub enum ExitInfo {
+    Code(i32)
+    Signal(i32)
+    TimedOut
+    Cancelled
+    OutputLimit
+}
+
+pub struct ArtifactInput {
+    pub name: str
+    pub bytes: Vec<u8>
+}
+
+pub struct ParseCtx {
+    pub artifacts: Vec<ArtifactInput> = []
+    pub exit: ExitInfo
+    pub invocation: fasttest_core.model.InvocationKind
+    pub root: str = ""
+    pub doctest_capable: Option<bool> = .None
+}
+
+pub fn ParseCtx.new(exit: ExitInfo, invocation: fasttest_core.model.InvocationKind) -> ParseCtx {
+    ParseCtx { artifacts: [], exit, invocation, root: "", doctest_capable: .None }
+}
+
+@derive(Copy, Eq)
+pub struct TestTotals {
+    pub passed: u32 = 0u32
+    pub failed: u32 = 0u32
+    pub errored: u32 = 0u32
+    pub skipped: u32 = 0u32
+    pub flaky: u32 = 0u32
+    pub xfailed: u32 = 0u32
+    pub xpassed: u32 = 0u32
+    pub timeout: u32 = 0u32
+    pub not_run: u32 = 0u32
+}
+
+pub fn TestTotals.zero() -> TestTotals {
+    TestTotals {}
+}
+
+pub fn TestTotals.recorded(t: TestTotals) -> u32 {
+    t.passed + t.failed + t.errored + t.skipped + t.xfailed + t.xpassed + t.timeout + t.not_run
+}
+
+pub fn TestTotals.executed(t: TestTotals) -> u32 {
+    t.passed + t.failed + t.errored + t.xfailed + t.xpassed + t.timeout
+}
+
+pub fn TestTotals.failures(t: TestTotals) -> u32 {
+    t.failed + t.errored
+}
+
+pub fn TestTotals.add(mut t: TestTotals, outcome: fasttest_core.model.Outcome) {
+    match outcome {
+        .Passed => t.passed = t.passed + 1u32
+        .Failed => t.failed = t.failed + 1u32
+        .Errored => t.errored = t.errored + 1u32
+        .Skipped => t.skipped = t.skipped + 1u32
+        .XFailed => t.xfailed = t.xfailed + 1u32
+        .XPassed => t.xpassed = t.xpassed + 1u32
+        .Timeout => t.timeout = t.timeout + 1u32
+        .NotRun => t.not_run = t.not_run + 1u32
+    }
+}
+
+pub fn TestTotals.add_totals(mut t: TestTotals, other: TestTotals) {
+    t.passed = t.passed + other.passed
+    t.failed = t.failed + other.failed
+    t.errored = t.errored + other.errored
+    t.skipped = t.skipped + other.skipped
+    t.flaky = t.flaky + other.flaky
+    t.xfailed = t.xfailed + other.xfailed
+    t.xpassed = t.xpassed + other.xpassed
+    t.timeout = t.timeout + other.timeout
+    t.not_run = t.not_run + other.not_run
+}
+
+@derive(Eq)
+pub struct TestOutcomeRecord {
+    pub test_id: fasttest_core.model.TestId
+    pub outcome: fasttest_core.model.Outcome
+    pub duration_ms: Option<u64> = .None
+}
+
+@derive(Eq)
+pub struct ParseResult {
+    pub diagnostics: Vec<fasttest_core.model.Diagnostic> = []
+    pub outcomes: Vec<TestOutcomeRecord> = []
+    pub totals: TestTotals = TestTotals {}
+    pub candidate_verdict: fasttest_core.model.Verdict
+    pub exit_agreement: fasttest_core.model.ExitAgreement
+    pub min_evidence: fasttest_core.model.Evidence
+    pub doctests_complete: bool = true
+    pub incomplete: bool = false
+    pub warnings: Vec<str> = []
+    pub lint_warnings: u32 = 0u32
+}
+
+pub fn ParseResult.tests_run(r: ParseResult) -> u32 {
+    r.totals.executed()
+}
+
+pub fn ParseResult.error_diagnostics(r: ParseResult) -> u32 {
+    let n: u32 = 0u32
+    for d in r.diagnostics {
+        if d.origin is .Build | .Lint {
+            n = n + 1u32
+        }
+    }
+    n
+}
+
+@derive(Copy, Eq)
+pub enum ExitPolicy {
+    Cargo
+    Nextest
+    Igl
+    Junit
+    Pytest
+    Vitest
+    Tsc
+    Generic
+    Lint
+}
+
+@derive(Copy, Eq)
+pub struct ParsedFacts {
+    pub failures: u32 = 0u32
+    pub error_diagnostics: u32 = 0u32
+    pub tests_run: u32 = 0u32
+    pub incomplete: bool = false
+    pub flaky: u32 = 0u32
+}
+
+pub fn facts_of(r: ParseResult) -> ParsedFacts {
+    ParsedFacts {
+        failures: r.totals.failures()
+        error_diagnostics: r.error_diagnostics()
+        tests_run: r.tests_run()
+        incomplete: r.incomplete
+        flaky: r.totals.flaky
+    }
+}
+
+pub fn candidate_with_flaky(
+    verdict: fasttest_core.model.Verdict,
+    totals: TestTotals,
+    invocation: fasttest_core.model.InvocationKind,
+) -> fasttest_core.model.Verdict {
+    if invocation == .Test && totals.flaky > 0u32 && (verdict is .Passed | .PassedWithFlaky) {
+        .PassedWithFlaky
+    } else {
+        verdict
+    }
+}
+
+pub fn ExitPolicy.assess(
+    policy: ExitPolicy,
+    exit: ExitInfo,
+    invocation: fasttest_core.model.InvocationKind,
+    facts: ParsedFacts,
+) -> (fasttest_core.model.Verdict, fasttest_core.model.ExitAgreement) {
+    match exit {
+        .TimedOut => (.Timeout, .Agrees)
+        .OutputLimit => (.OutputLimit, .Agrees)
+        .Cancelled => (.Interrupted, .Agrees)
+        .Signal(s) => (.Failed, .Contradicts(.KilledByUnsentSignal { signal: s }))
+        .Code(code) => assess_code(policy, code, invocation, facts)
+    }
+}
+
+@derive(Copy, Eq)
+enum ExitCodeKind {
+    Pass
+    Fail
+    NoTests
+    BuildFail
+    SetupError
+    Interrupted
+    Infra
+}
+
+fn classify_code(policy: ExitPolicy, code: i32) -> ExitCodeKind {
+    if code == 0i32 { return .Pass }
+    match policy {
+        .Cargo => if code == 101i32 { .Fail } else { .Infra }
+        .Nextest => match code {
+            4i32 => .NoTests
+            100i32 => .Fail
+            101i32 => .BuildFail
+            102i32 => .SetupError
+            105i32 => .Interrupted
+            _ => .Infra
+        }
+        .Igl => if code == 101i32 || code == 1i32 { .Fail } else { .Infra }
+        .Junit => match code {
+            1i32 => .Fail
+            5i32 => .NoTests
+            _ => .Infra
+        }
+        .Pytest => match code {
+            1i32 => .Fail
+            2i32 => .Interrupted
+            5i32 => .NoTests
+            _ => .Infra
+        }
+        .Vitest => if code == 1i32 { .Fail } else { .Infra }
+        .Tsc => if code == 1i32 || code == 2i32 { .Fail } else { .Infra }
+        .Lint => if code == 1i32 { .Fail } else { .Infra }
+        .Generic => .Fail
+    }
+}
+
+fn assess_code(
+    policy: ExitPolicy,
+    code: i32,
+    invocation: fasttest_core.model.InvocationKind,
+    facts: ParsedFacts,
+) -> (fasttest_core.model.Verdict, fasttest_core.model.ExitAgreement) {
+    let kind = classify_code(policy, code)
+    let has_failures = facts.failures > 0u32 || facts.error_diagnostics > 0u32
+    match kind {
+        .Pass => {
+            if has_failures {
+                (.Failed, .Contradicts(.ZeroExitWithParsedFailures))
+            } else if invocation == .Test && facts.flaky > 0u32 {
+                (.PassedWithFlaky, .Agrees)
+            } else if invocation == .Test && facts.tests_run == 0u32 {
+                (.NoTests, .Agrees)
+            } else if facts.incomplete {
+                (.Unparsed, .Unknown)
+            } else {
+                (.Passed, .Agrees)
+            }
+        }
+        .Fail | .BuildFail => {
+            if has_failures {
+                (.Failed, .Agrees)
+            } else {
+                (.Failed, .Contradicts(.NonZeroExitWithoutParsedFailures))
+            }
+        }
+        .NoTests => (.NoTests, .Agrees)
+        .SetupError | .Infra => (.InfraError, .Unknown)
+        .Interrupted => (.Interrupted, .Agrees)
+    }
+}
+
+pub struct RawLine {
+    pub text: str
+    pub start: u64
+    pub end: u64
+}
+
+pub fn split_lines_lossy(bytes: [u8]) -> Vec<RawLine> {
+    let out: Vec<RawLine> = []
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    let n = bytes.len()
+    while i < n {
+        if bytes[i] == 10u8 {
+            let line = std.text.from_utf8_lossy(bytes[start..i])
+            out.push(RawLine { text: line, start, end: i })
+            start = i + 1u64
+        }
+        i = i + 1u64
+    }
+    if start < n {
+        let line = std.text.from_utf8_lossy(bytes[start..n])
+        out.push(RawLine { text: line, start, end: n })
+    }
+    out
+}
+
+pub fn cap_message(s: str) -> str {
+    if s.len() <= MAX_MESSAGE_BYTES {
+        return s.clone()
+    }
+    let cut = s.floor_char_boundary(MAX_MESSAGE_BYTES)
+    let slice: view str = s[0..cut]
+    let out = std.bytes.Bytes.with_capacity(cut)
+    out.push_str(slice)
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}

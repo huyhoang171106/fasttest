@@ -1,0 +1,101 @@
+namespace fasttest_core.derive
+
+fn base_v1_input() -> DeriveInput {
+    DeriveInput {
+        scope_kind: .Full
+        candidate_verdict: .Passed
+        min_evidence: .Parsed
+        exit_agreement: .Agrees
+        invocation: .Test
+        tests_run: 5u32
+        error_diagnostics: 0u32
+        doctests_complete: true
+        plugin_loaded: false
+        allow_unverified: false
+        flaky_pass: false
+        allow_empty: false
+        scoped_pass: false
+    }
+}
+
+test "v1_verified_pass_exits_0" {
+    let st = RunStatus.derive(base_v1_input())
+    assert st.verdict() == .Passed
+    assert st.verified()
+    assert st.exit_code() == 0u8
+}
+
+test "v1_subset_scope_unverified_exits_7" {
+    let inp = DeriveInput { scope_kind: .Affected, ..base_v1_input() }
+    let st = RunStatus.derive(inp)
+    assert st.verdict() == .Passed
+    assert !st.verified()
+    assert st.exit_code() == 7u8
+}
+
+test "v1_contradiction_always_fails_exit_1" {
+    let inp = DeriveInput {
+        exit_agreement: .Contradicts(.ZeroExitWithParsedFailures)
+        allow_unverified: true
+        flaky_pass: true
+        ..base_v1_input()
+    }
+    let st = RunStatus.derive(inp)
+    assert st.verdict() == .Failed
+    assert !st.verified()
+    assert st.exit_code() == 1u8
+}
+
+test "v1_allow_empty_exits_7_never_0" {
+    let inp = DeriveInput {
+        candidate_verdict: .NoTests
+        tests_run: 0u32
+        allow_empty: true
+        allow_unverified: true
+        ..base_v1_input()
+    }
+    let st = RunStatus.derive(inp)
+    assert st.verdict() == .Passed
+    assert !st.verified()
+    assert st.exit_code() == 7u8
+}
+
+test "v1_scoped_pass_filtered_exits_0_unverified" {
+    let inp = DeriveInput {
+        scope_kind: .Filtered
+        scoped_pass: true
+        ..base_v1_input()
+    }
+    let st = RunStatus.derive(inp)
+    assert st.verdict() == .Passed
+    assert !st.verified()
+    assert st.exit_code() == 0u8
+}
+
+test "v1_flaky_precedence_and_unknown_agreement" {
+    let def_flaky = RunStatus.derive(DeriveInput { candidate_verdict: .PassedWithFlaky, ..base_v1_input() })
+    assert def_flaky.exit_code() == 1u8
+    assert !def_flaky.verified()
+
+    let opt_flaky = RunStatus.derive(DeriveInput { candidate_verdict: .PassedWithFlaky, flaky_pass: true, ..base_v1_input() })
+    assert opt_flaky.exit_code() == 0u8
+    assert !opt_flaky.verified()
+
+    let unk_flaky = RunStatus.derive(DeriveInput { candidate_verdict: .PassedWithFlaky, flaky_pass: true, exit_agreement: .Unknown, ..base_v1_input() })
+    assert unk_flaky.exit_code() == 5u8
+    assert !unk_flaky.verified()
+}
+
+test "v1_precedence_table_exhausted" {
+    assert RunStatus.derive(DeriveInput { candidate_verdict: .Internal, exit_agreement: .Contradicts(.ZeroExitWithParsedFailures), ..base_v1_input() }).exit_code() == 6u8
+    assert RunStatus.derive(DeriveInput { candidate_verdict: .InfraError, exit_agreement: .Contradicts(.ZeroExitWithParsedFailures), ..base_v1_input() }).exit_code() == 3u8
+    assert RunStatus.derive(DeriveInput { candidate_verdict: .Timeout, ..base_v1_input() }).exit_code() == 4u8
+    assert RunStatus.derive(DeriveInput { candidate_verdict: .Interrupted, ..base_v1_input() }).exit_code() == 4u8
+    assert RunStatus.derive(DeriveInput { candidate_verdict: .OutputLimit, ..base_v1_input() }).exit_code() == 4u8
+    assert RunStatus.derive(DeriveInput { invocation: .Build, error_diagnostics: 1u32, ..base_v1_input() }).exit_code() == 1u8
+    assert RunStatus.derive(DeriveInput { invocation: .Build, tests_run: 0u32, error_diagnostics: 0u32, ..base_v1_input() }).verified()
+    assert RunStatus.derive(DeriveInput { plugin_loaded: true, ..base_v1_input() }).exit_code() == 7u8
+    assert RunStatus.derive(DeriveInput { doctests_complete: false, ..base_v1_input() }).exit_code() == 7u8
+    assert RunStatus.derive(DeriveInput { min_evidence: .Heuristic, ..base_v1_input() }).exit_code() == 7u8
+    assert RunStatus.derive(DeriveInput { tests_run: 0u32, ..base_v1_input() }).exit_code() == 5u8
+}

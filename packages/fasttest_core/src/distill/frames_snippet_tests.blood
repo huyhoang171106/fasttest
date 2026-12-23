@@ -1,0 +1,157 @@
+namespace fasttest_core.distill
+
+fn fs_ev() -> fasttest_core.model.FieldEvidence {
+    fasttest_core.model.FieldEvidence.all(.Parsed)
+}
+
+fn fs_frame(file: str, line: u32) -> fasttest_core.model.Frame {
+    fasttest_core.model.Frame { file: file.clone(), line, col: .None, func: .None, origin: .Unknown }
+}
+
+test "frame_classification_table" {
+    let root = "/repo"
+    assert classify_frame_path("src/main.rs", root, []) == .User
+    assert classify_frame_path("/repo/src/main.rs", root, []) == .User
+    assert classify_frame_path("/repo/node_modules/lib/index.js", root, []) == .Dependency
+    assert classify_frame_path("node_modules/lib/index.js", root, []) == .Dependency
+    assert classify_frame_path("/usr/lib/python3.12/os.py", root, []) == .Dependency
+    assert classify_frame_path("/home/u/.cargo/registry/src/x.rs", root, []) == .Dependency
+    assert classify_frame_path("/home/u/go/pkg/mod/example.com/lib.go", root, []) == .Dependency
+    assert classify_frame_path("/rustc/abc123/library/std/src/panicking.rs", root, []) == .Dependency
+    assert classify_frame_path("<frozen importlib>", root, []) == .Dependency
+    assert classify_frame_path("node:internal/modules/run_main", root, []) == .Runtime
+    assert classify_frame_path("/opt/elsewhere/lib.rs", root, []) == .Unknown
+    assert classify_frame_path("../outside.rs", root, []) == .Unknown
+    assert classify_frame_path("/repo/third_party/lib.rs", root, ["third_party/**"]) == .Unknown
+}
+
+test "site_is_innermost_user_frame" {
+    let frames: Vec<fasttest_core.model.Frame> = [
+        fs_frame("/repo/src/main.rs", 10u32),
+        fs_frame("/repo/node_modules/x.js", 1u32),
+        fs_frame("/repo/src/deep/handler.rs", 99u32),
+    ]
+    classify_frames(mut frames, "/repo", [])
+    let d = fasttest_core.model.Diagnostic {
+        origin: .Test
+        kind: .TestFailure
+        message: "boom"
+        frames
+        evidence: fs_ev()
+    }
+    let site = resolve_site(d, "crate-a")
+    assert site.file == "/repo/src/deep/handler.rs"
+    assert site.line == 99u32
+}
+
+test "frameless_crash_test_site_falls_back_to_package_scope" {
+    let a = fasttest_core.model.Diagnostic {
+        origin: .Test
+        kind: .TestFailure
+        test_id: .Some(fasttest_core.model.TestId {
+            ecosystem: .Rust
+            file: ""
+            suite: ["crate-a"]
+            name: "tests::boom"
+            params: ""
+        })
+        error_type: .Some("test abort")
+        message: "process aborted with signal 6 (SIGABRT)"
+        evidence: fs_ev()
+    }
+    let b = fasttest_core.model.Diagnostic {
+        test_id: .Some(fasttest_core.model.TestId {
+            ecosystem: .Rust
+            file: ""
+            suite: ["crate-b"]
+            name: "tests::boom"
+            params: ""
+        })
+        ..a.clone()
+    }
+    assert resolve_site(a, "nextest").file == "crate-a"
+    assert resolve_site(b, "nextest").file == "crate-b"
+    let groups = group_diagnostics([a, b], .None, "nextest")
+    assert groups.len() == 2u64
+    assert groups[0u64].group.fp_strict != groups[1u64].group.fp_strict
+}
+
+fn amb_group(origin: fasttest_core.model.Origin, count: u32, is_new: bool, is_flaky: bool, first: u64) -> AmbGroup {
+    let kind: fasttest_core.model.DiagKind = if origin == .Build { .CompileError } else { .TestFailure }
+    let d = fasttest_core.model.Diagnostic {
+        origin
+        kind
+        message: "m-${first}"
+        site: .Some(fasttest_core.model.Site { file: "src/f${first}.rs", line: 1u32, col: .None, symbol: .None })
+        evidence: fs_ev()
+    }
+    let gs = group_diagnostics([d], .None, "crate-a")
+    let g = gs[0u64].clone()
+    let grp = fasttest_core.model.Group { count, ..g.group }
+    AmbGroup { group: grp, is_new, is_flaky, first_seen: first, ..g }
+}
+
+test "rank_order_origin_new_flaky_count_first_seen" {
+    let v: Vec<AmbGroup> = [
+        amb_group(.Lint, 100u32, true, false, 0u64),
+        amb_group(.Test, 5u32, true, false, 1u64),
+        amb_group(.Test, 50u32, false, false, 2u64),
+        amb_group(.Build, 1u32, false, false, 3u64),
+        amb_group(.Test, 9u32, true, true, 4u64),
+        amb_group(.Test, 9u32, true, false, 5u64),
+        amb_group(.Crash, 1u32, false, false, 6u64),
+        amb_group(.Collection, 1u32, false, false, 7u64),
+        amb_group(.Harness, 1u32, false, false, 8u64),
+    ]
+    rank_groups(mut v)
+    assert v[0u64].first_seen == 3u64
+    assert v[1u64].first_seen == 7u64
+    assert v[2u64].first_seen == 8u64
+    assert v[3u64].first_seen == 6u64
+    assert v[4u64].first_seen == 5u64
+    assert v[5u64].first_seen == 1u64
+    assert v[6u64].first_seen == 4u64
+    assert v[7u64].first_seen == 2u64
+    assert v[8u64].first_seen == 0u64
+}
+
+test "snippet_confinement_rejects_traversal_and_outside" {
+    assert confine_path("/repo", "a.rs")? == "/repo/a.rs"
+    assert confine_path("/repo", "/repo/sub/a.rs")? == "/repo/sub/a.rs"
+    let esc1 = try { let _ = confine_path("/repo", "../../etc/passwd")?; false } catch { SnippetError.OutsideRoot => true, _ => false }
+    let esc2 = try { let _ = confine_path("/repo", "/etc/passwd")?; false } catch { SnippetError.OutsideRoot => true, _ => false }
+    let empty = try { let _ = confine_path("/repo", "")?; false } catch { SnippetError.EmptyPath => true, _ => false }
+    assert esc1
+    assert esc2
+    assert empty
+}
+
+test "snippet_extract_and_stale_flag" {
+    let b = std.bytes.Bytes.new()
+    let i: u64 = 1u64
+    while i < 20u64 {
+        b.push_str("line ${i}\n")
+        i = i + 1u64
+    }
+    let v1 = b.view_of()
+    let stored = extract_snippet(v1, 10u32)?
+    assert stored.highlight_line == 10u32
+    assert stored.sha256.len() == 64u64
+    assert stored.lines.len() <= 11u64
+    assert stored.lines.contains("line 10")
+
+    let .Some(same) = render_snippet(.Some(stored.clone()), .Some(v1)) else { assert false; return }
+    assert !same.changed_since_run
+
+    let v1_s = std.text.from_utf8_lossy(v1)
+    let v2 = std.bytes.of_str(v1_s.replace("line 10", "CHANGED"))
+    let .Some(edited) = render_snippet(.Some(stored.clone()), .Some(v2.view_of())) else { assert false; return }
+    assert edited.changed_since_run
+    assert edited.lines.contains("line 10")
+
+    let .Some(deleted) = render_snippet(.Some(stored), .None) else { assert false; return }
+    assert deleted.changed_since_run
+
+    let z = extract_snippet_zero_based(v1, 9u32)?
+    assert z.highlight_line == 10u32
+}

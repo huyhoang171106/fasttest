@@ -1,0 +1,14 @@
+Package {
+    name: "fasttest_exec"
+    version: "0.1.0"
+    src: "src"
+    deps: [
+        Dep { name: "fasttest_core" }
+    ]
+    ffi: Ffi {
+        symbols: ["ft_exec_*"]
+        linux: Link {
+            c_sources: ["csrc/exec_shim.c"]
+        }
+    }
+}

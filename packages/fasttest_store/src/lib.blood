@@ -1,0 +1,318 @@
+namespace fasttest_store
+
+pub const CURRENT_USER_VERSION: u32 = 2u32
+
+// SQLite open flags (from sqlite3.h)
+pub const SQLITE_OPEN_READONLY: i64 = 1i64
+pub const SQLITE_OPEN_READWRITE: i64 = 2i64
+pub const SQLITE_OPEN_CREATE: i64 = 4i64
+
+// SQLite result & column type codes
+pub const SQLITE_OK: i64 = 0i64
+pub const SQLITE_ROW: i64 = 100i64
+pub const SQLITE_DONE: i64 = 101i64
+pub const SQLITE_CONSTRAINT: i64 = 19i64
+pub const SQLITE_CORRUPT: i64 = 11i64
+pub const SQLITE_NOTADB: i64 = 26i64
+
+pub const SQLITE_INTEGER: i64 = 1i64
+pub const SQLITE_FLOAT: i64 = 2i64
+pub const SQLITE_TEXT: i64 = 3i64
+pub const SQLITE_BLOB: i64 = 4i64
+pub const SQLITE_NULL: i64 = 5i64
+
+// lstat kinds returned by ft_fs_lstat_kind
+pub const KIND_MISSING: i64 = 0i64
+pub const KIND_FILE: i64 = 1i64
+pub const KIND_DIR: i64 = 2i64
+pub const KIND_SYMLINK: i64 = 3i64
+pub const KIND_OTHER: i64 = 4i64
+
+pub enum StoreError {
+    Io { code: i64, message: str }
+    Sqlite { code: i64, message: str }
+    Json { message: str }
+    SymlinkRefused { path: str }
+    NotOwned { path: str, uid: i64, euid: i64 }
+    InvalidStateDir { path: str, reason: str }
+    HomeNotFound
+    ReadOnly
+    RunNotFound { reference: str }
+    AmbiguousRunRef { reference: str, matches: u64 }
+    InvalidRunRef { reference: str, reason: str }
+    GroupNotFound { reference: str }
+    AmbiguousGroupRef { reference: str, matches: u64 }
+    InvalidGroupRef { reference: str, reason: str }
+    RunIdCollision { attempts: u32 }
+    InvalidRunId { id: str }
+    Invariant { message: str }
+}
+
+pub fn StoreError.message(e: StoreError) -> str {
+    match e {
+        .Io { code, message } => "io error ($code): $message"
+        .Sqlite { code, message } => "sqlite error ($code): $message"
+        .Json { message } => "json error: $message"
+        .SymlinkRefused { path } => "refusing symlinked state path: $path"
+        .NotOwned { path, uid, euid } => "state path $path owned by uid $uid, expected $euid"
+        .InvalidStateDir { path, reason } => "invalid state dir $path: $reason"
+        .HomeNotFound => "cannot resolve default state dir: neither XDG_STATE_HOME nor HOME is set"
+        .ReadOnly => "store is read-only (newer schema version)"
+        .RunNotFound { reference } => "run not found: $reference"
+        .AmbiguousRunRef { reference, matches } => "ambiguous run prefix $reference: $matches runs match"
+        .InvalidRunRef { reference, reason } => "invalid run reference $reference: $reason"
+        .GroupNotFound { reference } => "group not found: $reference"
+        .AmbiguousGroupRef { reference, matches } => "ambiguous group reference $reference: $matches groups match"
+        .InvalidGroupRef { reference, reason } => "invalid group reference $reference: $reason"
+        .RunIdCollision { attempts } => "could not mint a unique run id after $attempts attempts"
+        .InvalidRunId { id } => "invalid run id $id: not a ULID"
+        .Invariant { message } => "store invariant violated: $message"
+    }
+}
+
+extern service StoreFfi {
+    fn ft_sql_libversion_number() -> i64 = "ft_sql_libversion_number";
+    fn ft_sql_open(path: [u8], flags: i64) -> i64 = "ft_sql_open";
+    fn ft_sql_close(handle: i64) -> i64 = "ft_sql_close";
+    fn ft_sql_exec(handle: i64, sql: [u8]) -> i64 = "ft_sql_exec";
+    fn ft_sql_last_errcode(handle: i64) -> i64 = "ft_sql_last_errcode";
+    fn ft_sql_errmsg(handle: i64, mut out: [u8]) -> i64 = "ft_sql_errmsg";
+    fn ft_sql_last_insert_rowid(handle: i64) -> i64 = "ft_sql_last_insert_rowid";
+    fn ft_sql_changes(handle: i64) -> i64 = "ft_sql_changes";
+    fn ft_sql_is_corrupt_code(code: i64) -> i64 = "ft_sql_is_corrupt_code";
+    fn ft_sql_prepare(handle: i64, sql: [u8]) -> i64 = "ft_sql_prepare";
+    fn ft_sql_finalize(stmt: i64) -> i64 = "ft_sql_finalize";
+    fn ft_sql_reset(stmt: i64) -> i64 = "ft_sql_reset";
+    fn ft_sql_clear_bindings(stmt: i64) -> i64 = "ft_sql_clear_bindings";
+    fn ft_sql_bind_null(stmt: i64, idx: i64) -> i64 = "ft_sql_bind_null";
+    fn ft_sql_bind_int64(stmt: i64, idx: i64, val: i64) -> i64 = "ft_sql_bind_int64";
+    fn ft_sql_bind_double(stmt: i64, idx: i64, val: f64) -> i64 = "ft_sql_bind_double";
+    fn ft_sql_bind_text(stmt: i64, idx: i64, val: [u8]) -> i64 = "ft_sql_bind_text";
+    fn ft_sql_step(stmt: i64) -> i64 = "ft_sql_step";
+    fn ft_sql_column_type(stmt: i64, col: i64) -> i64 = "ft_sql_column_type";
+    fn ft_sql_column_int64(stmt: i64, col: i64) -> i64 = "ft_sql_column_int64";
+    fn ft_sql_column_double(stmt: i64, col: i64) -> f64 = "ft_sql_column_double";
+    fn ft_sql_column_text_len(stmt: i64, col: i64) -> i64 = "ft_sql_column_text_len";
+    fn ft_sql_column_text(stmt: i64, col: i64, mut out: [u8]) -> i64 = "ft_sql_column_text";
+
+    fn ft_fs_chmod(path: [u8], mode: i64) -> i64 = "ft_fs_chmod";
+    fn ft_fs_mkdir_0700(path: [u8]) -> i64 = "ft_fs_mkdir_0700";
+    fn ft_fs_lstat_kind(path: [u8]) -> i64 = "ft_fs_lstat_kind";
+    fn ft_fs_stat_mode(path: [u8]) -> i64 = "ft_fs_stat_mode";
+    fn ft_fs_stat_uid(path: [u8]) -> i64 = "ft_fs_stat_uid";
+    fn ft_fs_stat_size(path: [u8]) -> i64 = "ft_fs_stat_size";
+    fn ft_fs_geteuid() -> i64 = "ft_fs_geteuid";
+    fn ft_fs_getpid() -> i64 = "ft_fs_getpid";
+    fn ft_fs_pid_alive(pid: i64) -> i64 = "ft_fs_pid_alive";
+    fn ft_fs_now_ms() -> i64 = "ft_fs_now_ms";
+    fn ft_fs_random_bytes(mut out: [u8]) -> i64 = "ft_fs_random_bytes";
+    fn ft_fs_realpath(path: [u8], mut out: [u8]) -> i64 = "ft_fs_realpath";
+    fn ft_fs_write_0600_new(path: [u8], data: [u8]) -> i64 = "ft_fs_write_0600_new";
+    fn ft_fs_write_0600_atomic(path: [u8], data: [u8]) -> i64 = "ft_fs_write_0600_atomic";
+    fn ft_fs_read_file(path: [u8], mut out: [u8]) -> i64 = "ft_fs_read_file";
+    fn ft_fs_rename(old_p: [u8], new_p: [u8]) -> i64 = "ft_fs_rename";
+    fn ft_fs_unlink(path: [u8]) -> i64 = "ft_fs_unlink";
+    fn ft_fs_symlink(target: [u8], linkpath: [u8]) -> i64 = "ft_fs_symlink";
+    fn ft_fs_rm_rf(path: [u8]) -> i64 = "ft_fs_rm_rf";
+    fn ft_fs_list_dir_names(path: [u8], mut out: [u8]) -> i64 = "ft_fs_list_dir_names";
+    fn ft_fs_is_sqlite_header(path: [u8]) -> i64 = "ft_fs_is_sqlite_header";
+    fn ft_fs_flock_excl(path: [u8]) -> i64 = "ft_fs_flock_excl";
+    fn ft_fs_unlock_close(fd: i64) -> i64 = "ft_fs_unlock_close";
+    fn ft_fs_getenv(name: [u8], mut out: [u8]) -> i64 = "ft_fs_getenv";
+    fn ft_fs_sha256_hex(data: [u8], mut out: [u8]) -> i64 = "ft_fs_sha256_hex";
+}
+
+pub fn sqlite_version() -> i64 needs { StoreFfi } {
+    StoreFfi.ft_sql_libversion_number()
+}
+
+pub fn sql_errmsg(handle: i64) -> str needs { StoreFfi } {
+    let buf: Vec<u8> = Vec.with_capacity(512u64)
+    // Fill with 512 zero bytes for C output buffer.
+    let z = alloc_zero_vec(512u64)
+    let n = StoreFfi.ft_sql_errmsg(handle, mut z.items.slice_mut(0u64, 512u64))
+    let _ = buf
+    if n <= 0i64 {
+        return ""
+    }
+    let take = if n.to_u64() < 512u64 { n.to_u64() } else { 512u64 }
+    let out = copy_prefix_bytes(z, take)
+    try { std.text.from_utf8(out)? } catch { std.Malformed { .. } => "sqlite error" }
+}
+
+pub fn alloc_zero_vec(n: u64) -> Vec<u8> {
+    let v: Vec<u8> = Vec.with_capacity(n)
+    loop (i: u64 = 0u64) {
+        if i >= n { break }
+        v.push(0u8)
+        continue(i + 1u64)
+    }
+    v
+}
+
+pub fn copy_prefix_bytes(src: Vec<u8>, n: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(n)
+    let limit = if n < src.len() { n } else { src.len() }
+    loop (i: u64 = 0u64) {
+        if i >= limit { break }
+        out.push(src[i])
+        continue(i + 1u64)
+    }
+    out
+}
+
+pub fn sql_exec_ignore(handle: i64, sql: str) -> () needs { StoreFfi } {
+    let b = std.bytes.of_str(sql)
+    let _ = StoreFfi.ft_sql_exec(handle, b.view_of())
+}
+
+pub fn sql_exec(handle: i64, sql: str) -> () needs { StoreFfi } fails { StoreError } {
+    let b = std.bytes.of_str(sql)
+    let rc = StoreFfi.ft_sql_exec(handle, b.view_of())
+    if rc != SQLITE_OK {
+        let msg = sql_errmsg(handle)
+        fail StoreError.Sqlite { code: rc, message: msg }
+    }
+}
+
+pub fn sql_prepare(handle: i64, sql: str) -> i64 needs { StoreFfi } fails { StoreError } {
+    let b = std.bytes.of_str(sql)
+    let stmt = StoreFfi.ft_sql_prepare(handle, b.view_of())
+    if stmt <= 0i64 {
+        let msg = sql_errmsg(handle)
+        fail StoreError.Sqlite { code: -stmt, message: msg }
+    }
+    stmt
+}
+
+pub fn sql_bind_text(stmt: i64, idx: i64, val: str) -> () needs { StoreFfi } fails { StoreError } {
+    let b = std.bytes.of_str(val)
+    let rc = StoreFfi.ft_sql_bind_text(stmt, idx, b.view_of())
+    if rc != SQLITE_OK {
+        fail StoreError.Sqlite { code: rc, message: "bind_text failed" }
+    }
+}
+
+pub fn sql_bind_opt_text(stmt: i64, idx: i64, val: Option<str>) -> () needs { StoreFfi } fails { StoreError } {
+    match val {
+        .Some(s) => sql_bind_text(stmt, idx, s)?
+        .None => {
+            let rc = StoreFfi.ft_sql_bind_null(stmt, idx)
+            if rc != SQLITE_OK {
+                fail StoreError.Sqlite { code: rc, message: "bind_null failed" }
+            }
+        }
+    }
+}
+
+pub fn sql_bind_opt_i64(stmt: i64, idx: i64, val: Option<i64>) -> () needs { StoreFfi } fails { StoreError } {
+    match val {
+        .Some(n) => {
+            let rc = StoreFfi.ft_sql_bind_int64(stmt, idx, n)
+            if rc != SQLITE_OK {
+                fail StoreError.Sqlite { code: rc, message: "bind_int64 failed" }
+            }
+        }
+        .None => {
+            let rc = StoreFfi.ft_sql_bind_null(stmt, idx)
+            if rc != SQLITE_OK {
+                fail StoreError.Sqlite { code: rc, message: "bind_null failed" }
+            }
+        }
+    }
+}
+
+pub fn sql_bind_opt_f64(stmt: i64, idx: i64, val: Option<f64>) -> () needs { StoreFfi } fails { StoreError } {
+    match val {
+        .Some(n) => {
+            let rc = StoreFfi.ft_sql_bind_double(stmt, idx, n)
+            if rc != SQLITE_OK {
+                fail StoreError.Sqlite { code: rc, message: "bind_double failed" }
+            }
+        }
+        .None => {
+            let rc = StoreFfi.ft_sql_bind_null(stmt, idx)
+            if rc != SQLITE_OK {
+                fail StoreError.Sqlite { code: rc, message: "bind_null failed" }
+            }
+        }
+    }
+}
+
+pub fn sql_col_text(stmt: i64, col: i64) -> str needs { StoreFfi } {
+    let n = StoreFfi.ft_sql_column_text_len(stmt, col)
+    if n <= 0i64 {
+        return ""
+    }
+    let len = n.to_u64()
+    let z = alloc_zero_vec(len)
+    let _ = StoreFfi.ft_sql_column_text(stmt, col, mut z.items.slice_mut(0u64, len))
+    try { std.text.from_utf8(z)? } catch { std.Malformed { .. } => "" }
+}
+
+pub fn sql_col_opt_text(stmt: i64, col: i64) -> Option<str> needs { StoreFfi } {
+    if StoreFfi.ft_sql_column_type(stmt, col) == SQLITE_NULL {
+        .None
+    } else {
+        .Some(sql_col_text(stmt, col))
+    }
+}
+
+pub fn sql_col_opt_i64(stmt: i64, col: i64) -> Option<i64> needs { StoreFfi } {
+    if StoreFfi.ft_sql_column_type(stmt, col) == SQLITE_NULL {
+        .None
+    } else {
+        .Some(StoreFfi.ft_sql_column_int64(stmt, col))
+    }
+}
+
+pub fn sql_col_opt_f64(stmt: i64, col: i64) -> Option<f64> needs { StoreFfi } {
+    if StoreFfi.ft_sql_column_type(stmt, col) == SQLITE_NULL {
+        .None
+    } else {
+        .Some(StoreFfi.ft_sql_column_double(stmt, col))
+    }
+}
+
+pub fn sql_query_i64(handle: i64, sql: str) -> Option<i64> needs { StoreFfi } fails { StoreError } {
+    let stmt = sql_prepare(handle, sql)?
+    let rc = StoreFfi.ft_sql_step(stmt)
+    if rc == SQLITE_ROW {
+        let val: Option<i64> = if StoreFfi.ft_sql_column_type(stmt, 0i64) == SQLITE_NULL {
+            .None
+        } else {
+            .Some(StoreFfi.ft_sql_column_int64(stmt, 0i64))
+        }
+        let _ = StoreFfi.ft_sql_finalize(stmt)
+        return val
+    }
+    let _ = StoreFfi.ft_sql_finalize(stmt)
+    if rc == SQLITE_DONE {
+        return .None
+    }
+    let msg = sql_errmsg(handle)
+    fail StoreError.Sqlite { code: rc, message: msg }
+}
+
+pub fn sql_query_str(handle: i64, sql: str) -> Option<str> needs { StoreFfi } fails { StoreError } {
+    let stmt = sql_prepare(handle, sql)?
+    let rc = StoreFfi.ft_sql_step(stmt)
+    if rc == SQLITE_ROW {
+        let val = sql_col_opt_text(stmt, 0i64)
+        let _ = StoreFfi.ft_sql_finalize(stmt)
+        return val
+    }
+    let _ = StoreFfi.ft_sql_finalize(stmt)
+    if rc == SQLITE_DONE {
+        return .None
+    }
+    let msg = sql_errmsg(handle)
+    fail StoreError.Sqlite { code: rc, message: msg }
+}
+
+test "store_scaffold_and_sqlite_strict" {
+    assert fasttest_core.SCHEMA_VERSION == 2u32
+    assert CURRENT_USER_VERSION == 2u32
+    let ver = provide { StoreFfi } { sqlite_version() }
+    assert ver >= 3037000i64
+}

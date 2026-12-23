@@ -1,0 +1,6 @@
+namespace fasttest.cli
+
+pub fn dispatch(args: Vec<str>) -> (u8, str) {
+    let _ = args
+    (0u8, fasttest.service.main_help_text())
+}

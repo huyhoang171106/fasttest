@@ -1,0 +1,88 @@
+namespace fasttest_core.adapters.playwright
+
+fn junit_art(xml_text: str) -> fasttest_core.adapters.ArtifactInput {
+    fasttest_core.adapters.ArtifactInput {
+        name: "playwright.xml"
+        bytes: std.bytes.of_str(xml_text)
+    }
+}
+
+fn ctx(artifacts: Vec<fasttest_core.adapters.ArtifactInput>, exit: fasttest_core.adapters.ExitInfo) -> fasttest_core.adapters.ParseCtx {
+    fasttest_core.adapters.ParseCtx {
+        artifacts: artifacts.clone()
+        exit
+        invocation: .Test
+        root: "/tmp/fasttest-capture/t2/pw"
+        doctest_capable: .None
+    }
+}
+
+fn has_warning(warnings: [str], needle: str) -> bool {
+    for w in warnings {
+        if w == needle { return true }
+    }
+    false
+}
+
+test "playwright_pass" {
+    let xml = "<testsuites id=\"\" name=\"\" tests=\"3\" failures=\"0\" skipped=\"1\" errors=\"0\" time=\"0.488\">\n<testsuite name=\"probe.spec.js\" tests=\"3\" failures=\"0\" skipped=\"1\" errors=\"0\">\n<testcase name=\"passes one\" classname=\"probe.spec.js\" time=\"0.004\"></testcase>\n<testcase name=\"passes two\" classname=\"probe.spec.js\" time=\"0.001\"></testcase>\n<testcase name=\"skipped one\" classname=\"probe.spec.js\" time=\"0.000\"><skipped/></testcase>\n</testsuite>\n</testsuites>"
+    let r = parse(std.bytes.of_str("  1 skipped\n  2 passed (488ms)\n").view_of(), std.bytes.of_str("").view_of(), ctx([junit_art(xml)], .Code(0)))
+    assert r.totals.passed == 2u32
+    assert r.totals.skipped == 1u32
+    assert r.totals.failed == 0u32
+    assert r.diagnostics.is_empty()
+}
+
+test "playwright_fail" {
+    let xml = "<testsuites tests=\"2\" failures=\"1\" skipped=\"0\" errors=\"0\">\n<testsuite name=\"probe.spec.js\" tests=\"2\" failures=\"1\" skipped=\"0\" errors=\"0\">\n<testcase name=\"passes\" classname=\"probe.spec.js\" time=\"0.003\"></testcase>\n<testcase name=\"fails 401\" classname=\"probe.spec.js\" time=\"0.002\"><failure message=\"fails 401\" type=\"FAILURE\"><![CDATA[Error: expect(received).toBe(expected)\nExpected: 500\nReceived: 401\n    at /tmp/fasttest-capture/t2/pw/probe.spec.js:3:62]]></failure></testcase>\n</testsuite>\n</testsuites>"
+    let r = parse(std.bytes.of_str("  1 failed\n  1 passed\n").view_of(), std.bytes.of_str("").view_of(), ctx([junit_art(xml)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].kind == .TestFailure
+}
+
+test "playwright_collection_error" {
+    let xml = "<testsuites id=\"\" name=\"\" tests=\"0\" failures=\"0\" skipped=\"0\" errors=\"0\" time=\"0.032\">\n</testsuites>"
+    let out = "Error: spec exploded at import\n\n   at probe.spec.js:1\n\nError: No tests found\n"
+    let r = parse(std.bytes.of_str(out).view_of(), std.bytes.of_str("").view_of(), ctx([junit_art(xml)], .Code(1)))
+    assert r.totals.executed() == 0u32
+    assert r.diagnostics.len() >= 1u64
+}
+
+test "playwright_empty" {
+    let xml = "<testsuites id=\"\" name=\"\" tests=\"0\" failures=\"0\" skipped=\"0\" errors=\"0\" time=\"0.004\">\n</testsuites>"
+    let r = parse(std.bytes.of_str("Error: No tests found\n").view_of(), std.bytes.of_str("").view_of(), ctx([junit_art(xml)], .Code(1)))
+    assert r.totals.executed() == 0u32
+}
+
+test "playwright_malformed_xml" {
+    let xml = "<?xml version=\"1.0\"?>\n<testsuites><testsuite name=\"probe.spec.js\" tests=\"2\" failures=\"1\">\n<testcase name=\"passes\" classname=\"probe.spec.js\"/>\n<testcase name=\"fails 401\" classname=\"probe.spec.js\"><failure><![CDATA[expect(received).toBe(expected)\n"
+    let r = parse(std.bytes.of_str("  1 failed\n").view_of(), std.bytes.of_str("").view_of(), ctx([junit_art(xml)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.incomplete
+    assert has_warning(r.warnings.view_of(), "parse_error")
+}
+
+test "playwright_parametrized" {
+    let xml = "<testsuites tests=\"4\" failures=\"2\" skipped=\"0\" errors=\"0\"><testsuite name=\"probe.spec.js\" tests=\"4\" failures=\"2\"><testcase name=\"add 1+1=2\" classname=\"probe.spec.js\"/><testcase name=\"add 2+2=4\" classname=\"probe.spec.js\"/><testcase name=\"add 3+3=7\" classname=\"probe.spec.js\"><failure type=\"FAILURE\">Expected 7 Received 6</failure></testcase><testcase name=\"add 6+6=13\" classname=\"probe.spec.js\"><failure type=\"FAILURE\">Expected 13 Received 12</failure></testcase></testsuite></testsuites>"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([junit_art(xml)], .Code(1)))
+    assert r.totals.passed == 2u32
+    assert r.totals.failed == 2u32
+    assert r.diagnostics.len() == 2u64
+}
+
+test "playwright_unicode" {
+    let xml = "<testsuites tests=\"2\" failures=\"1\" skipped=\"0\" errors=\"0\"><testsuite name=\"probe.spec.js\" tests=\"2\" failures=\"1\"><testcase name=\"ünïcodé ✓ passes\" classname=\"probe.spec.js\"/><testcase name=\"échec ünïcodé ✗ fails\" classname=\"probe.spec.js\"><failure type=\"FAILURE\">Expected \"café\" Received \"thé 💥\"</failure></testcase></testsuite></testsuites>"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([junit_art(xml)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics[0u64].message.contains("café")
+}
+
+test "playwright_timeout_partial" {
+    let out = "\nRunning 2 tests using 1 worker\n\n[1/2] probe.spec.js:2:1 › quick\n[2/2] probe.spec.js:3:1 › hangs\n"
+    let r = parse(std.bytes.of_str(out).view_of(), std.bytes.of_str("").view_of(), ctx([], .TimedOut))
+    assert r.candidate_verdict == .Timeout
+    assert has_warning(r.warnings.view_of(), "junit_missing_text_fallback")
+}

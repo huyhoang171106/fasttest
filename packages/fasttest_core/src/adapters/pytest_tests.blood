@@ -1,0 +1,166 @@
+namespace fasttest_core.adapters.pytest
+
+fn junit_art(xml_text: str) -> fasttest_core.adapters.ArtifactInput {
+    fasttest_core.adapters.ArtifactInput {
+        name: "junit.xml"
+        bytes: std.bytes.of_str(xml_text)
+    }
+}
+
+fn plugin_art(jsonl: str) -> fasttest_core.adapters.ArtifactInput {
+    fasttest_core.adapters.ArtifactInput {
+        name: "fasttest-plugin.jsonl"
+        bytes: std.bytes.of_str(jsonl)
+    }
+}
+
+fn ctx(artifacts: Vec<fasttest_core.adapters.ArtifactInput>, exit: fasttest_core.adapters.ExitInfo) -> fasttest_core.adapters.ParseCtx {
+    fasttest_core.adapters.ParseCtx {
+        artifacts: artifacts.clone()
+        exit
+        invocation: .Test
+        root: "/tmp/fasttest-capture/pywork"
+        doctest_capable: .None
+    }
+}
+
+fn has_warning(warnings: [str], needle: str) -> bool {
+    for w in warnings {
+        if w == needle { return true }
+    }
+    false
+}
+
+test "pytest_pass" {
+    let xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"0\" skipped=\"1\" tests=\"3\" time=\"0.010\"><testcase classname=\"test_probe\" name=\"test_passes_one\" file=\"test_probe.py\" line=\"3\" time=\"0.000\" /><testcase classname=\"test_probe\" name=\"test_passes_two\" file=\"test_probe.py\" line=\"6\" time=\"0.000\" /><testcase classname=\"test_probe\" name=\"test_skip\" file=\"test_probe.py\" line=\"9\" time=\"0.000\"><skipped type=\"pytest.skip\" message=\"skip me\" /></testcase></testsuite></testsuites>"
+    let r = parse(std.bytes.of_str("2 passed, 1 skipped in 0.01s\n").view_of(), std.bytes.of_str("").view_of(), ctx([junit_art(xml)], .Code(0)))
+    assert r.totals.passed == 2u32
+    assert r.totals.skipped == 1u32
+    assert r.totals.failed == 0u32
+    assert r.diagnostics.is_empty()
+}
+
+test "pytest_fail" {
+    let xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"1\" tests=\"3\" time=\"0.016\"><testcase classname=\"test_probe\" name=\"test_passes_one\" file=\"test_probe.py\" line=\"3\" time=\"0.000\" /><testcase classname=\"test_probe\" name=\"test_passes_two\" file=\"test_probe.py\" line=\"7\" time=\"0.001\"><failure message=\"AssertionError: wrong letter\">def test_passes_two():\n    assert \"a\".upper() == \"Z\", \"wrong letter\"\nE   AssertionError: wrong letter\n\ntest_probe.py:9: AssertionError</failure></testcase><testcase classname=\"test_probe\" name=\"test_skip\" file=\"test_probe.py\" line=\"11\" time=\"0.000\"><skipped type=\"pytest.skip\" /></testcase></testsuite></testsuites>"
+    let r = parse(std.bytes.of_str("1 failed, 1 passed, 1 skipped in 0.02s\n").view_of(), std.bytes.of_str("").view_of(), ctx([junit_art(xml)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.totals.failed == 1u32
+    assert r.totals.skipped == 1u32
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].kind == .TestFailure
+}
+
+test "pytest_collection_error" {
+    let xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"0\" skipped=\"0\" tests=\"1\" time=\"0.060\"><testcase classname=\"\" name=\"test_bad\" file=\"test_bad.py\" time=\"0.000\"><error message=\"collection failure\">ImportError while importing test module 'test_bad.py'.\ntest_bad.py:1: in module\n    import nonexistent_module_xyz\nE   ModuleNotFoundError: No module named 'nonexistent_module_xyz'</error></testcase></testsuite></testsuites>"
+    let out = "_______________________ ERROR collecting test_bad.py _______________________\nImportError while importing test module 'test_bad.py'.\n1 error in 0.06s\n"
+    let r = parse(std.bytes.of_str(out).view_of(), std.bytes.of_str("").view_of(), ctx([junit_art(xml)], .Code(2)))
+    assert r.totals.errored == 1u32
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].kind == .CollectionError
+    assert r.diagnostics[0u64].origin == .Collection
+}
+
+test "pytest_empty" {
+    let xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"0\" skipped=\"0\" tests=\"0\" time=\"0.003\" /></testsuites>"
+    let r = parse(std.bytes.of_str("no tests ran in 0.01s\n").view_of(), std.bytes.of_str("").view_of(), ctx([junit_art(xml)], .Code(5)))
+    assert r.totals.executed() == 0u32
+    assert r.diagnostics.is_empty()
+}
+
+test "pytest_malformed_xml" {
+    let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"2\"><testcase classname=\"test_probe\" name=\"test_passes_one\" file=\"test_probe.py\" line=\"3\" time=\"0.000\" /><testcase classname=\"test_probe\" name=\"test_passes_two\" file=\"test_probe.py\" line=\"7\" time=\"0.001\"><failure"
+    let out = "FAILED test_probe.py::test_passes_two - AssertionError: wrong\n1 failed, 1 passed in 0.01s\n"
+    let r = parse(std.bytes.of_str(out).view_of(), std.bytes.of_str("").view_of(), ctx([junit_art(xml)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.incomplete
+    assert has_warning(r.warnings.view_of(), "parse_error")
+}
+
+test "pytest_parametrized" {
+    let xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"3\"><testcase classname=\"test_probe\" name=\"test_add[1-2]\" file=\"test_probe.py\" line=\"3\" /><testcase classname=\"test_probe\" name=\"test_add[2-4]\" file=\"test_probe.py\" line=\"3\" /><testcase classname=\"test_probe\" name=\"test_add[3-7]\" file=\"test_probe.py\" line=\"3\"><failure message=\"AssertionError\">assert 6 == 7</failure></testcase></testsuite></testsuites>"
+    let r = parse(std.bytes.of_str("1 failed, 2 passed in 0.02s\n").view_of(), std.bytes.of_str("").view_of(), ctx([junit_art(xml)], .Code(1)))
+    assert r.totals.passed == 2u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics.len() == 1u64
+    match r.diagnostics[0u64].test_id {
+        .Some(tid) => {
+            assert tid.name == "test_add"
+            assert tid.params == "3-7"
+        }
+        .None => assert false
+    }
+}
+
+test "pytest_unicode" {
+    let xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"2\"><testcase classname=\"test_probe\" name=\"test_café\" file=\"test_probe.py\" line=\"3\" /><testcase classname=\"test_probe\" name=\"test_échec\" file=\"test_probe.py\" line=\"6\"><failure message=\"AssertionError: ünïcodé\">E AssertionError: ünïcodé 💥</failure></testcase></testsuite></testsuites>"
+    let r = parse(std.bytes.of_str("1 failed, 1 passed in 0.02s\n").view_of(), std.bytes.of_str("").view_of(), ctx([junit_art(xml)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics[0u64].message.contains("ünïcodé")
+}
+
+test "pytest_timeout_partial" {
+    let out = "============================= test session starts ==============================\ncollected 2 items\n\ntest_slow.py ."
+    let r = parse(std.bytes.of_str(out).view_of(), std.bytes.of_str("").view_of(), ctx([], .TimedOut))
+    assert r.candidate_verdict == .Timeout
+    assert has_warning(r.warnings.view_of(), "junit_missing_text_fallback")
+}
+
+test "pytest_two_class_same_name" {
+    let xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"2\" skipped=\"0\" tests=\"4\"><testcase classname=\"test_two_class.TestAlpha\" name=\"test_check[1]\" file=\"test_two_class.py\" line=\"4\" /><testcase classname=\"test_two_class.TestAlpha\" name=\"test_check[bad]\" file=\"test_two_class.py\" line=\"4\"><failure message=\"AssertionError\">assert 'bad' != 'bad'</failure></testcase><testcase classname=\"test_two_class.TestBeta\" name=\"test_check[1]\" file=\"test_two_class.py\" line=\"10\" /><testcase classname=\"test_two_class.TestBeta\" name=\"test_check[bad]\" file=\"test_two_class.py\" line=\"10\"><failure message=\"AssertionError\">assert 'bad' != 'bad'</failure></testcase></testsuite></testsuites>"
+    let r = parse(std.bytes.of_str("2 failed, 2 passed in 0.02s\n").view_of(), std.bytes.of_str("").view_of(), ctx([junit_art(xml)], .Code(1)))
+    assert r.totals.passed == 2u32
+    assert r.totals.failed == 2u32
+    assert r.diagnostics.len() == 2u64
+    match (r.diagnostics[0u64].test_id, r.diagnostics[1u64].test_id) {
+        (.Some(t0), .Some(t1)) => {
+            assert t0.suite == ["TestAlpha"]
+            assert t1.suite == ["TestBeta"]
+            assert t0.name == "test_check"
+            assert t1.name == "test_check"
+        }
+        _ => assert false
+    }
+}
+
+test "pytest_plugin_pass" {
+    let jsonl = "{\"type\":\"hello\",\"phase\":\"init\",\"version\":1,\"pid\":101,\"worker\":null,\"plugin\":\"fasttest_reporter\"}\n{\"type\":\"collected\",\"phase\":\"collection\",\"count\":2,\"worker\":null,\"plugin\":\"fasttest_reporter\"}\n{\"type\":\"test\",\"phase\":\"setup\",\"nodeid\":\"tests/test_ok.py::test_one\",\"outcome\":\"passed\",\"duration_ms\":0,\"xfail\":null,\"worker\":null}\n{\"type\":\"test\",\"phase\":\"call\",\"nodeid\":\"tests/test_ok.py::test_one\",\"outcome\":\"passed\",\"duration_ms\":1,\"xfail\":null,\"worker\":null}\n{\"type\":\"test\",\"phase\":\"teardown\",\"nodeid\":\"tests/test_ok.py::test_one\",\"outcome\":\"passed\",\"duration_ms\":0,\"xfail\":null,\"worker\":null}\n{\"type\":\"test\",\"phase\":\"setup\",\"nodeid\":\"tests/test_ok.py::test_skip\",\"outcome\":\"skipped\",\"duration_ms\":0,\"xfail\":null,\"worker\":null}\n"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([plugin_art(jsonl)], .Code(0)))
+    assert r.totals.passed == 1u32
+    assert r.totals.skipped == 1u32
+    assert r.totals.failed == 0u32
+    assert r.diagnostics.is_empty()
+}
+
+test "pytest_plugin_fail" {
+    let jsonl = "{\"type\":\"hello\",\"phase\":\"init\",\"version\":1,\"pid\":102,\"worker\":null,\"plugin\":\"fasttest_reporter\"}\n{\"type\":\"test\",\"phase\":\"call\",\"nodeid\":\"tests/test_class.py::TestGroup::test_ok\",\"outcome\":\"passed\",\"duration_ms\":0,\"xfail\":null,\"worker\":null}\n{\"type\":\"test\",\"phase\":\"call\",\"nodeid\":\"tests/test_class.py::TestGroup::test_boom\",\"outcome\":\"failed\",\"duration_ms\":2,\"xfail\":null,\"worker\":null,\"reprcrash\":{\"path\":\"tests/test_class.py\",\"lineno\":12,\"message\":\"AssertionError: boom\",\"error_type\":\"AssertionError\"}}\n"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([plugin_art(jsonl)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].kind == .TestFailure
+}
+
+test "pytest_plugin_collection_error" {
+    let jsonl = "{\"type\":\"hello\",\"phase\":\"init\",\"version\":1,\"pid\":103,\"worker\":null,\"plugin\":\"fasttest_reporter\"}\n{\"type\":\"collection_error\",\"phase\":\"collection\",\"nodeid\":\"test_broken.py\",\"outcome\":\"error\",\"reprcrash\":{\"path\":\"\",\"lineno\":null,\"message\":\"ModuleNotFoundError: No module named 'nope'\",\"error_type\":null},\"worker\":null}\n"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([plugin_art(jsonl)], .Code(2)))
+    assert r.totals.errored == 0u32
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].kind == .CollectionError
+}
+
+test "pytest_plugin_fallback_bad_hello" {
+    let jsonl = "{\"type\":\"xello\",\"phase\":\"init\",\"version\":1,\"pid\":104,\"worker\":null}\n"
+    let xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites><testsuite name=\"pytest\" errors=\"0\" failures=\"0\" skipped=\"0\" tests=\"1\"><testcase classname=\"test_ok\" name=\"test_one\" file=\"test_ok.py\" line=\"1\" /></testsuite></testsuites>"
+    let r = parse(std.bytes.of_str("1 passed in 0.01s\n").view_of(), std.bytes.of_str("").view_of(), ctx([plugin_art(jsonl), junit_art(xml)], .Code(0)))
+    assert r.totals.passed == 1u32
+    assert r.diagnostics.is_empty()
+}
+
+test "pytest_plugin_xdist" {
+    let jsonl = "{\"type\":\"hello\",\"phase\":\"init\",\"version\":1,\"pid\":200,\"worker\":\"gw0\"}\n{\"type\":\"hello\",\"phase\":\"init\",\"version\":1,\"pid\":201,\"worker\":\"gw1\"}\n{\"type\":\"test\",\"phase\":\"call\",\"nodeid\":\"tests/test_a.py::test_one\",\"outcome\":\"passed\",\"duration_ms\":1,\"xfail\":null,\"worker\":\"gw0\"}\n{\"type\":\"test\",\"phase\":\"call\",\"nodeid\":\"tests/test_b.py::test_two\",\"outcome\":\"failed\",\"duration_ms\":2,\"xfail\":null,\"worker\":\"gw1\",\"reprcrash\":{\"path\":\"tests/test_b.py\",\"lineno\":5,\"message\":\"AssertionError: bad\",\"error_type\":\"AssertionError\"}}\n"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([plugin_art(jsonl)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics.len() == 1u64
+}

@@ -1,0 +1,123 @@
+namespace fasttest_core.derive
+
+/// Pure input to RunStatus.derive (ADR-007 V1 + ADR-008 + ADR-021 + ADR-031).
+@derive(Copy, Eq)
+pub struct DeriveInput {
+    pub scope_kind: fasttest_core.model.ScopeKind
+    pub candidate_verdict: fasttest_core.model.Verdict
+    pub min_evidence: fasttest_core.model.Evidence
+    pub exit_agreement: fasttest_core.model.ExitAgreement
+    pub invocation: fasttest_core.model.InvocationKind
+    pub tests_run: u32
+    pub error_diagnostics: u32
+    pub doctests_complete: bool
+    pub plugin_loaded: bool
+    pub allow_unverified: bool
+    pub flaky_pass: bool
+    pub allow_empty: bool = false
+    pub scoped_pass: bool = false
+}
+
+fn v1_holds(input: DeriveInput) -> bool {
+    let invocation_ok = if input.invocation == .Test {
+        input.tests_run > 0u32
+    } else {
+        input.error_diagnostics == 0u32
+    }
+    input.scope_kind == .Full
+        && input.candidate_verdict == .Passed
+        && input.min_evidence.at_least_parsed()
+        && input.exit_agreement == .Agrees
+        && invocation_ok
+        && input.doctests_complete
+        && !input.plugin_loaded
+}
+
+fn scoped_pass_holds(input: DeriveInput) -> bool {
+    let as_full = DeriveInput { scope_kind: .Full, ..input }
+    input.scoped_pass
+        && input.scope_kind == .Filtered
+        && v1_holds(as_full)
+}
+
+/// Terminal run status. priv fields make RunStatus.derive the sole
+/// constructor across packages (ADR-007).
+@derive(Copy, Eq)
+pub struct RunStatus {
+    priv verdict: fasttest_core.model.Verdict
+    priv scope_kind: fasttest_core.model.ScopeKind
+    priv verified: bool
+    priv exit_code: u8
+}
+
+pub fn RunStatus.verdict(s: RunStatus) -> fasttest_core.model.Verdict { s.verdict }
+pub fn RunStatus.scope_kind(s: RunStatus) -> fasttest_core.model.ScopeKind { s.scope_kind }
+pub fn RunStatus.verified(s: RunStatus) -> bool { s.verified }
+pub fn RunStatus.exit_code(s: RunStatus) -> u8 { s.exit_code }
+
+/// Sole constructor of a terminal RunStatus.
+/// ADR-008 exit precedence: 6 > 3 > 4 > 1 > 5 > 7 > 0.
+pub fn RunStatus.derive(input: DeriveInput) -> RunStatus {
+    let is_verified = v1_holds(input)
+    let contradicts = input.exit_agreement is .Contradicts(_)
+    let build_lint_failed = input.invocation != .Test
+        && input.error_diagnostics > 0u32
+        && (input.candidate_verdict is .Passed | .PassedWithFlaky)
+
+    if input.candidate_verdict == .Internal {
+        return RunStatus { verdict: .Internal, scope_kind: input.scope_kind, verified: false, exit_code: 6u8 }
+    }
+    if input.candidate_verdict == .InfraError {
+        return RunStatus { verdict: .InfraError, scope_kind: input.scope_kind, verified: false, exit_code: 3u8 }
+    }
+    if input.candidate_verdict is .Timeout | .Interrupted | .OutputLimit {
+        return RunStatus { verdict: input.candidate_verdict, scope_kind: input.scope_kind, verified: false, exit_code: 4u8 }
+    }
+    if contradicts || build_lint_failed {
+        return RunStatus { verdict: .Failed, scope_kind: input.scope_kind, verified: false, exit_code: 1u8 }
+    }
+    match input.candidate_verdict {
+        .Failed => RunStatus { verdict: .Failed, scope_kind: input.scope_kind, verified: false, exit_code: 1u8 }
+        .PassedWithFlaky => {
+            if input.flaky_pass && input.exit_agreement == .Unknown {
+                RunStatus { verdict: .PassedWithFlaky, scope_kind: input.scope_kind, verified: false, exit_code: 5u8 }
+            } else if input.flaky_pass {
+                RunStatus { verdict: .PassedWithFlaky, scope_kind: input.scope_kind, verified: false, exit_code: 0u8 }
+            } else {
+                RunStatus { verdict: .PassedWithFlaky, scope_kind: input.scope_kind, verified: false, exit_code: 1u8 }
+            }
+        }
+        .NoTests => {
+            if input.allow_empty && input.invocation == .Test && input.exit_agreement == .Agrees {
+                RunStatus { verdict: .Passed, scope_kind: input.scope_kind, verified: false, exit_code: 7u8 }
+            } else {
+                RunStatus { verdict: .NoTests, scope_kind: input.scope_kind, verified: false, exit_code: 5u8 }
+            }
+        }
+        .Unparsed => RunStatus { verdict: .Unparsed, scope_kind: input.scope_kind, verified: false, exit_code: 5u8 }
+        .Passed => {
+            let zero_tests = input.invocation == .Test && input.tests_run == 0u32
+            let allow_eligible = input.scope_kind is .Full | .Affected | .Rerun
+            if is_verified {
+                RunStatus { verdict: .Passed, scope_kind: input.scope_kind, verified: true, exit_code: 0u8 }
+            } else if zero_tests && input.allow_empty && input.invocation == .Test && input.exit_agreement == .Agrees {
+                RunStatus { verdict: .Passed, scope_kind: input.scope_kind, verified: false, exit_code: 7u8 }
+            } else if zero_tests || input.exit_agreement == .Unknown {
+                RunStatus { verdict: .Passed, scope_kind: input.scope_kind, verified: false, exit_code: 5u8 }
+            } else if (input.allow_unverified && allow_eligible) || scoped_pass_holds(input) {
+                RunStatus { verdict: .Passed, scope_kind: input.scope_kind, verified: false, exit_code: 0u8 }
+            } else {
+                RunStatus { verdict: .Passed, scope_kind: input.scope_kind, verified: false, exit_code: 7u8 }
+            }
+        }
+        _ => RunStatus { verdict: .Internal, scope_kind: input.scope_kind, verified: false, exit_code: 6u8 }
+    }
+}
+
+/// Lifecycle phase of a run. Only Done carries a RunStatus.
+@derive(Copy, Eq)
+pub enum RunPhase {
+    Running
+    Done(RunStatus)
+    Abandoned
+}
