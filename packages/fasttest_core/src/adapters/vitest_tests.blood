@@ -1,0 +1,108 @@
+namespace fasttest_core.adapters.vitest
+
+fn json_art(text: str) -> fasttest_core.adapters.ArtifactInput {
+    fasttest_core.adapters.ArtifactInput {
+        name: "vitest.json"
+        bytes: std.bytes.of_str(text)
+    }
+}
+
+fn plugin_art(jsonl: str) -> fasttest_core.adapters.ArtifactInput {
+    fasttest_core.adapters.ArtifactInput {
+        name: "fasttest-plugin.jsonl"
+        bytes: std.bytes.of_str(jsonl)
+    }
+}
+
+fn ctx(artifacts: Vec<fasttest_core.adapters.ArtifactInput>, exit: fasttest_core.adapters.ExitInfo) -> fasttest_core.adapters.ParseCtx {
+    fasttest_core.adapters.ParseCtx {
+        artifacts: artifacts.clone()
+        exit
+        invocation: .Test
+        root: "/tmp/fasttest-capture/t2/vitest"
+        doctest_capable: .None
+    }
+}
+
+fn has_warning(warnings: [str], needle: str) -> bool {
+    for w in warnings {
+        if w == needle { return true }
+    }
+    false
+}
+
+test "vitest_pass" {
+    let j = "{\"success\":true,\"numTotalTests\":2,\"numPassedTests\":2,\"numFailedTests\":0,\"numPendingTests\":0,\"testResults\":[{\"name\":\"/tmp/fasttest-capture/t2/vitest/math.test.js\",\"status\":\"passed\",\"message\":\"\",\"assertionResults\":[{\"ancestorTitles\":[\"math\"],\"fullName\":\"math adds\",\"title\":\"adds\",\"status\":\"passed\",\"duration\":1.2,\"failureMessages\":[]},{\"ancestorTitles\":[\"math\"],\"fullName\":\"math subs\",\"title\":\"subs\",\"status\":\"passed\",\"duration\":0.5,\"failureMessages\":[]}]}]}"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([json_art(j)], .Code(0)))
+    assert r.totals.passed == 2u32
+    assert r.totals.failed == 0u32
+    assert r.diagnostics.is_empty()
+}
+
+test "vitest_fail" {
+    let j = "{\"success\":false,\"numTotalTests\":2,\"numPassedTests\":1,\"numFailedTests\":1,\"numPendingTests\":0,\"testResults\":[{\"name\":\"/tmp/fasttest-capture/t2/vitest/math.test.js\",\"status\":\"failed\",\"message\":\"\",\"assertionResults\":[{\"ancestorTitles\":[\"math\"],\"title\":\"adds\",\"status\":\"passed\",\"duration\":1.0,\"failureMessages\":[]},{\"ancestorTitles\":[\"math\"],\"title\":\"fails\",\"status\":\"failed\",\"duration\":2.0,\"failureMessages\":[\"AssertionError: expected 401 to be 500\\n    at /tmp/fasttest-capture/t2/vitest/math.test.js:4:37\"]}]}]}"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([json_art(j)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].kind == .TestFailure
+}
+
+test "vitest_collection_error" {
+    let j = "{\"success\":false,\"numTotalTests\":0,\"numPassedTests\":0,\"numFailedTests\":0,\"numPendingTests\":0,\"testResults\":[{\"name\":\"/tmp/fasttest-capture/t2/vitest/broken.test.js\",\"status\":\"failed\",\"message\":\"Error: Cannot find module './missing'\",\"assertionResults\":[]}]}"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([json_art(j)], .Code(1)))
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].kind == .CollectionError
+}
+
+test "vitest_empty" {
+    let j = "{\"success\":true,\"numTotalTests\":0,\"numPassedTests\":0,\"numFailedTests\":0,\"numPendingTests\":0,\"testResults\":[]}"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([json_art(j)], .Code(0)))
+    assert r.totals.executed() == 0u32
+    assert r.diagnostics.is_empty()
+}
+
+test "vitest_malformed" {
+    let j = "{\"success\":false,\"testResults\":[{\"name\":\"a.test.js\""
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([json_art(j)], .Code(1)))
+    assert r.incomplete
+    assert has_warning(r.warnings.view_of(), "parse_error")
+}
+
+test "vitest_parametrized" {
+    let j = "{\"success\":false,\"numTotalTests\":3,\"numPassedTests\":2,\"numFailedTests\":1,\"numPendingTests\":0,\"testResults\":[{\"name\":\"p.test.js\",\"status\":\"failed\",\"assertionResults\":[{\"ancestorTitles\":[],\"title\":\"add 1+1=2\",\"status\":\"passed\",\"failureMessages\":[]},{\"ancestorTitles\":[],\"title\":\"add 2+2=4\",\"status\":\"passed\",\"failureMessages\":[]},{\"ancestorTitles\":[],\"title\":\"add 3+3=7\",\"status\":\"failed\",\"failureMessages\":[\"AssertionError: expected 6 to be 7\"]}]}]}"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([json_art(j)], .Code(1)))
+    assert r.totals.passed == 2u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics.len() == 1u64
+}
+
+test "vitest_unicode" {
+    let j = "{\"success\":false,\"numTotalTests\":2,\"numPassedTests\":1,\"numFailedTests\":1,\"numPendingTests\":0,\"testResults\":[{\"name\":\"u.test.js\",\"status\":\"failed\",\"assertionResults\":[{\"ancestorTitles\":[],\"title\":\"ünïcodé passes\",\"status\":\"passed\",\"failureMessages\":[]},{\"ancestorTitles\":[],\"title\":\"échec ünïcodé\",\"status\":\"failed\",\"failureMessages\":[\"AssertionError: café != thé 💥\"]}]}]}"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([json_art(j)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics[0u64].message.contains("café")
+}
+
+test "vitest_timeout_partial" {
+    let r = parse(std.bytes.of_str("RUN v2.0\n").view_of(), std.bytes.of_str("").view_of(), ctx([], .TimedOut))
+    assert r.candidate_verdict == .Timeout
+    assert has_warning(r.warnings.view_of(), "artifact_missing_text_fallback")
+}
+
+test "vitest_plugin_pass" {
+    let jsonl = "{\"type\":\"hello\",\"phase\":\"init\",\"version\":1,\"plugin\":\"fasttest-vitest-reporter\"}\n{\"type\":\"test\",\"phase\":\"call\",\"file\":\"tests/pass.test.js\",\"suite\":[\"math\"],\"name\":\"adds\",\"status\":\"passed\",\"duration_ms\":1.6,\"failure_messages\":[],\"plugin\":\"fasttest-vitest-reporter\"}\n{\"type\":\"test\",\"phase\":\"call\",\"file\":\"tests/pass.test.js\",\"suite\":[\"math\"],\"name\":\"multiplies\",\"status\":\"passed\",\"duration_ms\":0.2,\"failure_messages\":[],\"plugin\":\"fasttest-vitest-reporter\"}\n"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([plugin_art(jsonl)], .Code(0)))
+    assert r.totals.passed == 2u32
+    assert r.totals.failed == 0u32
+    assert r.diagnostics.is_empty()
+}
+
+test "vitest_plugin_fail" {
+    let jsonl = "{\"type\":\"hello\",\"phase\":\"init\",\"version\":1,\"plugin\":\"fasttest-vitest-reporter\"}\n{\"type\":\"test\",\"phase\":\"call\",\"file\":\"tests/math.test.js\",\"suite\":[\"math\"],\"name\":\"adds\",\"status\":\"passed\",\"duration_ms\":1.2,\"failure_messages\":[],\"plugin\":\"fasttest-vitest-reporter\"}\n{\"type\":\"test\",\"phase\":\"call\",\"file\":\"tests/math.test.js\",\"suite\":[\"math\"],\"name\":\"fails\",\"status\":\"failed\",\"duration_ms\":3.8,\"failure_messages\":[\"AssertionError: expected 401 to be 500\\n    at /tmp/fasttest-capture/plugin-vitest/tests/math.test.js:4:37\"],\"plugin\":\"fasttest-vitest-reporter\"}\n"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([plugin_art(jsonl)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics.len() == 1u64
+}

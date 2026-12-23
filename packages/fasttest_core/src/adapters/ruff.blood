@@ -1,0 +1,168 @@
+namespace fasttest_core.adapters.ruff
+
+fn parse_error_diag(message: str) -> fasttest_core.model.Diagnostic {
+    fasttest_core.model.Diagnostic {
+        origin: .Harness
+        kind: .ParseError
+        test_id: .None
+        error_type: .Some("ruff_json_parse_error")
+        message: fasttest_core.adapters.cap_message(message)
+        site: .None
+        frames: []
+        raw_span: .None
+        evidence: fasttest_core.adapters.parse_helpers.parsed_evidence()
+    }
+}
+
+/// Ruff `--output-format=json` parser (Lint invocation).
+pub fn parse(
+    stdout_bytes: [u8],
+    stderr_bytes: [u8],
+    ctx: fasttest_core.adapters.ParseCtx,
+) -> fasttest_core.adapters.ParseResult {
+    let (out_bytes, out_over) = fasttest_core.adapters.parse_helpers.read_stream_bounded(stdout_bytes)
+    let (err_bytes, err_over) = fasttest_core.adapters.parse_helpers.read_stream_bounded(stderr_bytes)
+    let warnings: Vec<str> = []
+    let incomplete = out_over || err_over
+    let diagnostics: Vec<fasttest_core.model.Diagnostic> = []
+    let structured = false
+
+    let stdout_text = std.text.from_utf8_lossy(out_bytes)
+    let text = if stdout_text.trim().is_empty() {
+        match fasttest_core.adapters.parse_helpers.find_artifact_bytes(ctx.artifacts.view_of(), ".json") {
+            .Some(bs) => std.text.from_utf8_lossy(bs.view_of())
+            .None => stdout_text
+        }
+    } else {
+        stdout_text
+    }
+    let trimmed = text.trim()
+    if !trimmed.is_empty() {
+        let parsed: Option<std.json.Value> = try {
+            .Some(std.json.Value.parse(trimmed)?)
+        } catch {
+            std.json.Bad { .. } => {
+                incomplete = true
+                fasttest_core.adapters.parse_helpers.push_warning(mut warnings, "parse_error")
+                diagnostics.push(parse_error_diag("ruff json parse_error"))
+                .None
+            }
+        }
+        match parsed {
+            .Some(v) if v.is_array() => {
+                structured = true
+                let n = v.len()
+                let i: u64 = 0u64
+                while i < n {
+                    match v.at_view(i) {
+                        .Some(item) => {
+                            let code = fasttest_core.adapters.parse_helpers.json_str_or_empty(item, "code")
+                            let file = fasttest_core.adapters.parse_helpers.rel_file(
+                                fasttest_core.adapters.parse_helpers.json_str_or_empty(item, "filename"),
+                                ctx.root,
+                            )
+                            let line: u64 = 0u64
+                            let col: Option<u32> = .None
+                            match item.get_view("location") {
+                                .Some(loc) => {
+                                    match fasttest_core.adapters.parse_helpers.json_u64_field(loc, "row") {
+                                        .Some(r) => line = r
+                                        .None => {}
+                                    }
+                                    match fasttest_core.adapters.parse_helpers.json_u64_field(loc, "column") {
+                                        .Some(c) => col = .Some(fasttest_core.adapters.parse_helpers.parse_u32_saturating(c))
+                                        .None => {}
+                                    }
+                                }
+                                .None => {}
+                            }
+                            let message = fasttest_core.adapters.parse_helpers.json_str_or_empty(item, "message")
+                            let code_name = if code.is_empty() { "ruff" } else { code }
+                            let site: Option<fasttest_core.model.Site> = if !file.is_empty() && line > 0u64 {
+                                .Some(fasttest_core.model.Site {
+                                    file: file.clone()
+                                    line: fasttest_core.adapters.parse_helpers.parse_u32_saturating(line)
+                                    col
+                                    symbol: .None
+                                })
+                            } else {
+                                .None
+                            }
+                            diagnostics.push(fasttest_core.model.Diagnostic {
+                                origin: .Lint
+                                kind: .LintError
+                                test_id: .Some(fasttest_core.model.TestId {
+                                    ecosystem: .Python
+                                    file: file.clone()
+                                    suite: []
+                                    name: code_name.clone()
+                                    params: ""
+                                })
+                                error_type: .Some(code_name)
+                                message: fasttest_core.adapters.cap_message(message)
+                                site
+                                frames: []
+                                raw_span: .None
+                                evidence: fasttest_core.adapters.parse_helpers.structured_evidence()
+                            })
+                        }
+                        .None => {}
+                    }
+                    i = i + 1u64
+                }
+            }
+            .Some(_) => {
+                incomplete = true
+                fasttest_core.adapters.parse_helpers.push_warning(mut warnings, "parse_error")
+                diagnostics.push(parse_error_diag("ruff json report is not an array"))
+            }
+            .None => {}
+        }
+    }
+
+    if !structured {
+        let tail = fasttest_core.adapters.parse_helpers.stderr_tail(err_bytes, 4096u64)
+        if !tail.trim().is_empty() && diagnostics.is_empty() {
+            diagnostics.push(fasttest_core.model.Diagnostic {
+                origin: .Collection
+                kind: .CollectionError
+                test_id: .None
+                error_type: .Some("ruff_config_error")
+                message: fasttest_core.adapters.cap_message(tail.trim())
+                site: .None
+                frames: []
+                raw_span: .None
+                evidence: fasttest_core.adapters.parse_helpers.parsed_evidence()
+            })
+        }
+    }
+
+    let error_diagnostics = fasttest_core.adapters.parse_helpers.count_lint_diags(diagnostics.view_of())
+    let facts = fasttest_core.adapters.ParsedFacts {
+        failures: 0u32
+        error_diagnostics
+        tests_run: 0u32
+        incomplete
+        flaky: 0u32
+    }
+    let (candidate, agreement) = fasttest_core.adapters.ExitPolicy.Lint.assess(ctx.exit, .Lint, facts)
+    let fallback: fasttest_core.model.Evidence = if structured { .Structured } else { .Parsed }
+    let min_ev = fasttest_core.adapters.parse_helpers.min_evidence_of(diagnostics.view_of(), fallback)
+    let result = fasttest_core.adapters.ParseResult {
+        diagnostics
+        outcomes: []
+        totals: fasttest_core.adapters.TestTotals.zero()
+        candidate_verdict: candidate
+        exit_agreement: agreement
+        min_evidence: min_ev
+        doctests_complete: true
+        incomplete
+        warnings
+        lint_warnings: 0u32
+    }
+    fasttest_core.adapters.parse_helpers.synthesize_contradictions(
+        mut result,
+        fasttest_core.adapters.parse_helpers.stderr_tail(err_bytes, 8192u64),
+    )
+    result
+}

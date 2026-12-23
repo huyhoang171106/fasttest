@@ -1,0 +1,2047 @@
+namespace fasttest_core.adapters.parse_helpers
+
+// Pure shared parsing helpers for Slice 2 adapters (JS/TS/Python/JVM/Dotnet/Playwright).
+// Keeps zero I/O so packages/fasttest_core remains caps: [].
+
+pub fn parsed_evidence() -> fasttest_core.model.FieldEvidence {
+    fasttest_core.model.FieldEvidence {
+        outcome: .Parsed
+        message: .Parsed
+        frames: .Parsed
+        location: .Parsed
+    }
+}
+
+pub fn structured_evidence() -> fasttest_core.model.FieldEvidence {
+    fasttest_core.model.FieldEvidence {
+        outcome: .Structured
+        message: .Structured
+        frames: .Structured
+        location: .Structured
+    }
+}
+
+pub fn min_evidence_of(
+    diags: [fasttest_core.model.Diagnostic],
+    fallback: fasttest_core.model.Evidence,
+) -> fasttest_core.model.Evidence {
+    let m = fallback
+    for d in diags {
+        m = fasttest_core.model.Evidence.min(m, d.evidence.minimum())
+    }
+    m
+}
+
+pub fn push_warning(mut warnings: Vec<str>, code: str) {
+    let found = false
+    for w in warnings {
+        if w == code {
+            found = true
+            break
+        }
+    }
+    if !found {
+        warnings.push(code.clone())
+    }
+}
+
+pub fn totals_from_outcomes(outcomes: [fasttest_core.adapters.TestOutcomeRecord]) -> fasttest_core.adapters.TestTotals {
+    let t = fasttest_core.adapters.TestTotals.zero()
+    for o in outcomes {
+        t.add(o.outcome)
+    }
+    t
+}
+
+pub fn count_error_diags(diags: [fasttest_core.model.Diagnostic]) -> u32 {
+    let n: u32 = 0u32
+    for d in diags {
+        if d.origin is .Build | .Lint | .Collection {
+            n = n + 1u32
+        }
+    }
+    n
+}
+
+pub fn count_build_diags(diags: [fasttest_core.model.Diagnostic]) -> u32 {
+    let n: u32 = 0u32
+    for d in diags {
+        if d.origin == .Build {
+            n = n + 1u32
+        }
+    }
+    n
+}
+
+pub fn count_lint_diags(diags: [fasttest_core.model.Diagnostic]) -> u32 {
+    let n: u32 = 0u32
+    for d in diags {
+        if d.origin == .Lint {
+            n = n + 1u32
+        }
+    }
+    n
+}
+
+pub fn count_collection_diags(diags: [fasttest_core.model.Diagnostic]) -> u32 {
+    let n: u32 = 0u32
+    for d in diags {
+        if d.origin == .Collection {
+            n = n + 1u32
+        }
+    }
+    n
+}
+
+// ---------------------------------------------------------------------------
+// ASCII / string / slice helpers
+// ---------------------------------------------------------------------------
+
+pub fn is_ascii_digit(b: u8) -> bool {
+    b >= 48u8 && b <= 57u8
+}
+
+pub fn is_ascii_upper(b: u8) -> bool {
+    b >= 65u8 && b <= 90u8
+}
+
+pub fn is_ascii_lower(b: u8) -> bool {
+    b >= 97u8 && b <= 122u8
+}
+
+pub fn is_ascii_alpha(b: u8) -> bool {
+    is_ascii_upper(b) || is_ascii_lower(b)
+}
+
+pub fn is_ascii_alnum(b: u8) -> bool {
+    is_ascii_alpha(b) || is_ascii_digit(b)
+}
+
+pub fn is_ascii_space(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 || b == 11u8 || b == 12u8
+}
+
+pub fn is_all_digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    let i: u64 = 0u64
+    let n = s.len()
+    while i < n {
+        if !is_ascii_digit(s.byte(i)) { return false }
+        i = i + 1u64
+    }
+    true
+}
+
+pub fn str_slice(s: str, start: u64, end: u64) -> str {
+    let n = s.len()
+    let a = if start > n { n } else { start }
+    let b = if end > n { n } else { end }
+    if b <= a { return "" }
+    let out = std.bytes.Bytes.with_capacity(b - a)
+    let v: view str = s[a..b]
+    out.push_str(v)
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+pub fn bytes_to_str_lossy(bs: [u8]) -> str {
+    std.text.from_utf8_lossy(bs)
+}
+
+pub fn strip_bom(bytes: [u8]) -> [u8] {
+    if bytes.len() >= 3u64 && bytes[0u64] == 0xEFu8 && bytes[1u64] == 0xBBu8 && bytes[2u64] == 0xBFu8 {
+        bytes[3u64..bytes.len()]
+    } else {
+        bytes
+    }
+}
+
+pub fn read_stream_bounded(bytes: [u8]) -> ([u8], bool) {
+    let cap = fasttest_core.adapters.MAX_STREAM_BYTES
+    if bytes.len() > cap {
+        (bytes[0u64..cap], true)
+    } else {
+        (bytes, false)
+    }
+}
+
+pub fn strip_prefix_str(s: str, prefix: str) -> Option<str> {
+    if s.starts_with(prefix) {
+        .Some(str_slice(s, prefix.len(), s.len()))
+    } else {
+        .None
+    }
+}
+
+pub fn strip_suffix_str(s: str, suffix: str) -> Option<str> {
+    if s.ends_with(suffix) && s.len() >= suffix.len() {
+        .Some(str_slice(s, 0u64, s.len() - suffix.len()))
+    } else {
+        .None
+    }
+}
+
+pub fn trim_start_ascii(s: str) -> str {
+    let i: u64 = 0u64
+    let n = s.len()
+    while i < n && is_ascii_space(s.byte(i)) {
+        i = i + 1u64
+    }
+    if i == 0u64 { s.clone() } else { str_slice(s, i, n) }
+}
+
+pub fn trim_end_ascii(s: str) -> str {
+    let n = s.len()
+    while n > 0u64 && is_ascii_space(s.byte(n - 1u64)) {
+        n = n - 1u64
+    }
+    if n == s.len() { s.clone() } else { str_slice(s, 0u64, n) }
+}
+
+pub fn trim_end_byte(s: str, ch: u8) -> str {
+    let n = s.len()
+    while n > 0u64 && s.byte(n - 1u64) == ch {
+        n = n - 1u64
+    }
+    if n == s.len() { s.clone() } else { str_slice(s, 0u64, n) }
+}
+
+pub fn trim_byte(s: str, ch: u8) -> str {
+    let a: u64 = 0u64
+    let b = s.len()
+    while a < b && s.byte(a) == ch {
+        a = a + 1u64
+    }
+    while b > a && s.byte(b - 1u64) == ch {
+        b = b - 1u64
+    }
+    if a == 0u64 && b == s.len() { s.clone() } else { str_slice(s, a, b) }
+}
+
+pub fn find_str_opt(s: str, pat: str) -> Option<u64> {
+    try {
+        .Some(s.find(pat)?)
+    } catch {
+        NotFound { .. } => .None
+    }
+}
+
+pub fn find_from_opt(s: str, pat: str, from: u64) -> Option<u64> {
+    if from > s.len() { return .None }
+    try {
+        .Some(s.find_from(pat, from)?)
+    } catch {
+        NotFound { .. } => .None
+    }
+}
+
+pub fn rfind_str_opt(s: str, pat: str) -> Option<u64> {
+    if pat.is_empty() { return .Some(s.len()) }
+    if pat.len() > s.len() { return .None }
+    let last: Option<u64> = .None
+    let from: u64 = 0u64
+    loop {
+        match find_from_opt(s, pat, from) {
+            .Some(pos) => {
+                last = .Some(pos)
+                from = pos + 1u64
+            }
+            .None => break
+        }
+    }
+    last
+}
+
+pub fn split_once_str(s: str, sep: str) -> Option<(str, str)> {
+    let .Some(idx) = find_str_opt(s, sep) else { return .None }
+    .Some((str_slice(s, 0u64, idx), str_slice(s, idx + sep.len(), s.len())))
+}
+
+pub fn rsplit_once_str(s: str, sep: str) -> Option<(str, str)> {
+    let .Some(idx) = rfind_str_opt(s, sep) else { return .None }
+    .Some((str_slice(s, 0u64, idx), str_slice(s, idx + sep.len(), s.len())))
+}
+
+pub fn first_line(s: str) -> str {
+    match split_once_str(s, "\n") {
+        .Some((head, _)) => trim_end_byte(head, 13u8)
+        .None => trim_end_byte(s, 13u8)
+    }
+}
+
+pub fn last_ws_token(s: str) -> str {
+    let t = trim_end_ascii(s)
+    let n = t.len()
+    let i = n
+    while i > 0u64 && !is_ascii_space(t.byte(i - 1u64)) {
+        i = i - 1u64
+    }
+    str_slice(t, i, n)
+}
+
+pub fn split_first_ws(s: str) -> Option<(str, str)> {
+    let n = s.len()
+    let i: u64 = 0u64
+    while i < n && !is_ascii_space(s.byte(i)) {
+        i = i + 1u64
+    }
+    if i == n { return .None }
+    let head = str_slice(s, 0u64, i)
+    let j = i
+    while j < n && is_ascii_space(s.byte(j)) {
+        j = j + 1u64
+    }
+    .Some((head, str_slice(s, j, n)))
+}
+
+pub fn ascii_lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0u64
+    let n = s.len()
+    while i < n {
+        let b = s.byte(i)
+        if b >= 65u8 && b <= 90u8 {
+            out.push_byte(b + 32u8)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+pub fn eq_ignore_ascii_case(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    let i: u64 = 0u64
+    let n = a.len()
+    while i < n {
+        let ba = a.byte(i)
+        let bb = b.byte(i)
+        let la = if ba >= 65u8 && ba <= 90u8 { ba + 32u8 } else { ba }
+        let lb = if bb >= 65u8 && bb <= 90u8 { bb + 32u8 } else { bb }
+        if la != lb { return false }
+        i = i + 1u64
+    }
+    true
+}
+
+pub fn parse_u64_str(s: str) -> Option<u64> {
+    let t = s.trim()
+    if t.is_empty() { return .None }
+    try {
+        .Some(std.num.parse_u64(t)?)
+    } catch {
+        std.Malformed { .. } => .None
+        std.Overflow { .. } => .None
+    }
+}
+
+pub fn parse_u32_str(s: str) -> Option<u32> {
+    let .Some(v) = parse_u64_str(s) else { return .None }
+    if v > 4294967295u64 { .None } else { .Some(v.to_u32()) }
+}
+
+pub fn parse_u32_saturating(v: u64) -> u32 {
+    if v > 4294967295u64 { 4294967295u32 } else { v.to_u32() }
+}
+
+pub fn parse_f64_str(s: str) -> Option<f64> {
+    let t = s.trim()
+    if t.is_empty() { return .None }
+    try {
+        .Some(std.num.parse_f64(t)?)
+    } catch {
+        std.Malformed { .. } => .None
+    }
+}
+
+pub fn is_finite_nonneg(v: f64) -> bool {
+    v == v && v >= 0.0 && v < 1.0e18
+}
+
+pub fn round_f64_to_u64(v: f64) -> Option<u64> {
+    if !is_finite_nonneg(v) { return .None }
+    .Some((v + 0.5).to_u64())
+}
+
+pub fn parse_time_ms(s: str) -> Option<u64> {
+    let .Some(secs) = parse_f64_str(s) else { return .None }
+    round_f64_to_u64(secs * 1000.0)
+}
+
+pub fn rel_file(path: str, root: str) -> str {
+    if !root.is_empty() {
+        let r = trim_end_byte(root, 47u8)
+        let prefix = "${r}/"
+        match strip_prefix_str(path, prefix) {
+            .Some(rel) => return rel
+            .None => {}
+        }
+    }
+    path.clone()
+}
+
+pub fn rel_file_js(path: str, root: str) -> str {
+    let p = match strip_prefix_str(path, "file://") {
+        .Some(s) => s
+        .None => path.clone()
+    }
+    rel_file(p, root)
+}
+
+pub fn file_stem(path: str) -> str {
+    let base = match rsplit_once_str(path, "/") {
+        .Some((_, tail)) => tail
+        .None => path.clone()
+    }
+    if base.is_empty() { return "" }
+    match rsplit_once_str(base, ".") {
+        .Some((head, _)) if !head.is_empty() => head
+        _ => base
+    }
+}
+
+pub fn split_params_brackets(name: str) -> (str, str) {
+    if name.ends_with("]") {
+        match rfind_str_opt(name, "[") {
+            .Some(open) if open + 1u64 < name.len() => {
+                (str_slice(name, 0u64, open), str_slice(name, open + 1u64, name.len() - 1u64))
+            }
+            _ => (name.clone(), "")
+        }
+    } else {
+        (name.clone(), "")
+    }
+}
+
+pub fn cap_chars(s: str, max_chars: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let count: u64 = 0u64
+    let pos: u64 = 0u64
+    let n = s.len()
+    while pos < n && count < max_chars {
+        let dec = std.text.decode_char(s, pos)
+        let next = pos + dec.len
+        if next > n { break }
+        let piece: view str = s[pos..next]
+        out.push_str(piece)
+        pos = next
+        count = count + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+pub fn join_raw_lines(lines: [fasttest_core.adapters.RawLine]) -> str {
+    let out = std.bytes.Bytes.new()
+    for l in lines {
+        out.push_str(l.text)
+        out.push_byte(10u8)
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+pub fn is_all_ascii_whitespace(bytes: [u8]) -> bool {
+    let i: u64 = 0u64
+    let n = bytes.len()
+    while i < n {
+        if !is_ascii_space(bytes[i]) { return false }
+        i = i + 1u64
+    }
+    true
+}
+
+pub fn stderr_tail(bytes: [u8], max_bytes: u64) -> str {
+    let n = bytes.len()
+    let start = if n > max_bytes { n - max_bytes } else { 0u64 }
+    std.text.from_utf8_lossy(bytes[start..n])
+}
+
+pub fn failure_tail(stdout: [u8], stderr: [u8], max_bytes: u64) -> str {
+    if is_all_ascii_whitespace(stderr) {
+        stderr_tail(stdout, max_bytes)
+    } else {
+        stderr_tail(stderr, max_bytes)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Frame classification & panic / stack site helpers
+// ---------------------------------------------------------------------------
+
+pub fn classify_frame_path(file: str, root: str) -> fasttest_core.model.FrameOrigin {
+    let f = file.replace("\\", "/")
+    if f.starts_with("node:") {
+        return .Runtime
+    }
+    if f.contains("node_modules")
+        || f.contains("site-packages")
+        || f.contains(".cargo/registry")
+        || f.contains("go/pkg/mod")
+        || f.contains("/rustc/")
+        || f.contains("<frozen")
+        || f.contains("/usr/lib")
+    {
+        return .Dependency
+    }
+    let root_norm = trim_end_byte(root.replace("\\", "/"), 47u8)
+    let under_root = if root_norm.is_empty() {
+        !f.starts_with("/") && !f.starts_with("../") && f != ".."
+    } else if f.starts_with(root_norm) {
+        let rest = str_slice(f, root_norm.len(), f.len())
+        rest.is_empty() || rest.starts_with("/")
+    } else {
+        !f.starts_with("/") && !f.starts_with("../") && f != ".." && !f.contains("/../")
+    }
+    if under_root { .User } else { .Unknown }
+}
+
+pub fn parse_location_tail(text: str) -> Option<(str, u32, Option<u32>)> {
+    let t = trim_end_byte(trim_end_ascii(text), 58u8)
+    let head = t.clone()
+    let col: Option<u32> = .None
+    match rsplit_once_str(t, ":") {
+        .Some((h, tail)) if is_all_digits(tail) => {
+            let .Some(c) = parse_u32_str(tail) else { return .None }
+            head = h
+            col = .Some(c)
+        }
+        _ => {}
+    }
+    let .Some((file, line_s)) = rsplit_once_str(head, ":") else { return .None }
+    let .Some(line) = parse_u32_str(line_s) else { return .None }
+    if file.is_empty() { return .None }
+    .Some((file, line, col))
+}
+
+pub fn parse_doctest_header(name: str) -> Option<(str, u32, str)> {
+    let .Some((path, rest)) = split_once_str(name, " - ") else { return .None }
+    let .Some(inner) = strip_suffix_str(rest, ")") else { return .None }
+    let .Some((item, line_s)) = rsplit_once_str(inner, " (line ") else { return .None }
+    let .Some(line) = parse_u32_str(line_s) else { return .None }
+    .Some((path, line, item))
+}
+
+pub fn find_panic_site(output: str, test_name: str) -> Option<fasttest_core.model.Site> {
+    let marker = "panicked at "
+    let .Some(idx) = find_str_opt(output, marker) else { return .None }
+    let after = str_slice(output, idx + marker.len(), output.len())
+    let line = first_line(after)
+    let .Some((file, ln, col)) = parse_location_tail(line) else { return .None }
+    if file.contains("doctest_bundle") {
+        match parse_doctest_header(test_name) {
+            .Some((df, dl, _)) => {
+                return .Some(fasttest_core.model.Site { file: df, line: dl, col: .None, symbol: .None })
+            }
+            .None => {}
+        }
+    }
+    .Some(fasttest_core.model.Site { file, line: ln, col, symbol: .None })
+}
+
+pub fn parse_backtrace_frames(output: str, root: str) -> Vec<fasttest_core.model.Frame> {
+    let frames: Vec<fasttest_core.model.Frame> = []
+    let last_func: Option<str> = .None
+    for line in output.lines() {
+        let t = line.trim()
+        match strip_prefix_str(t, "at ") {
+            .Some(rest) => {
+                match parse_location_tail(rest) {
+                    .Some((file, ln, col)) => {
+                        let origin = classify_frame_path(file, root)
+                        if frames.len() < fasttest_core.adapters.MAX_FRAMES {
+                            let f = last_func.clone()
+                            last_func = .None
+                            frames.push(fasttest_core.model.Frame { file, line: ln, col, func: f, origin })
+                        }
+                        continue
+                    }
+                    .None => {}
+                }
+            }
+            .None => {}
+        }
+        let d: u64 = 0u64
+        while d < t.len() && is_ascii_digit(t.byte(d)) {
+            d = d + 1u64
+        }
+        if d > 0u64 {
+            let after = str_slice(t, d, t.len())
+            match strip_prefix_str(after, ": ") {
+                .Some(fn_name) => {
+                    last_func = .Some(fn_name.trim())
+                }
+                .None => {}
+            }
+        }
+    }
+    frames
+}
+
+pub fn panic_diagnostic(
+    output: str,
+    test_name: str,
+    root: str,
+) -> (str, Option<fasttest_core.model.Site>, Vec<fasttest_core.model.Frame>) {
+    let s = trim_byte(output, 10u8)
+    let trimmed = s.trim()
+    let message = fasttest_core.adapters.cap_message(trimmed)
+    let frames = parse_backtrace_frames(output, root)
+    let site = find_panic_site(output, test_name)
+    (message, site, frames)
+}
+
+pub fn python_crash_site(body: str) -> Option<fasttest_core.model.Site> {
+    let lines = body.lines()
+    let i = lines.len()
+    while i > 0u64 {
+        i = i - 1u64
+        let t = lines[i].trim()
+        match split_once_str(t, ".py:") {
+            .Some((file, rest)) => {
+                match split_once_str(rest, ":") {
+                    .Some((num_s, _)) => {
+                        match parse_u32_str(num_s) {
+                            .Some(line_no) => {
+                                if !file.is_empty()
+                                    && !file.starts_with("/")
+                                    && !file.contains(" ")
+                                    && !file.contains("site-packages")
+                                {
+                                    return .Some(fasttest_core.model.Site {
+                                        file: "${file}.py"
+                                        line: line_no
+                                        col: .None
+                                        symbol: .None
+                                    })
+                                }
+                            }
+                            .None => {}
+                        }
+                    }
+                    .None => {}
+                }
+            }
+            .None => {}
+        }
+    }
+    .None
+}
+
+pub fn java_stack_site(body: str) -> Option<fasttest_core.model.Site> {
+    for line in body.lines() {
+        let t = line.trim()
+        let .Some(rest) = strip_prefix_str(t, "at ") else { continue }
+        let effective = match rsplit_once_str(rest, "/") {
+            .Some((_, tail)) => tail
+            .None => rest.clone()
+        }
+        if effective.starts_with("java.")
+            || effective.starts_with("jdk.")
+            || effective.starts_with("sun.")
+            || effective.starts_with("com.sun.")
+            || effective.starts_with("org.junit.")
+            || effective.starts_with("org.opentest4j.")
+            || effective.starts_with("org.gradle.")
+            || effective.starts_with("org.apache.")
+            || effective.starts_with("org.codehaus.")
+        {
+            continue
+        }
+        let .Some(open) = rfind_str_opt(rest, "(") else { continue }
+        let after_open = str_slice(rest, open + 1u64, rest.len())
+        let .Some(tail) = strip_suffix_str(after_open, ")") else { continue }
+        let .Some((file, line_s)) = rsplit_once_str(tail, ":") else { continue }
+        if !file.ends_with(".java") && !file.ends_with(".kt") && !file.ends_with(".scala") {
+            continue
+        }
+        let .Some(line_no) = parse_u32_str(line_s.trim()) else { continue }
+        if line_no == 0u32 { continue }
+        return .Some(fasttest_core.model.Site { file, line: line_no, col: .None, symbol: .None })
+    }
+    .None
+}
+
+pub fn derive_error_type(message: str) -> Option<str> {
+    let first = first_line(message)
+    if first.starts_with("assert") {
+        return .Some("AssertionError")
+    }
+    let .Some((head, _)) = split_once_str(first, ":") else { return .None }
+    let h = head.trim()
+    if h.is_empty() || h.len() > 64u64 || h.contains(" ") { return .None }
+    let i: u64 = 0u64
+    let n = h.len()
+    while i < n {
+        let b = h.byte(i)
+        if !is_ascii_alnum(b) && b != 95u8 && b != 46u8 {
+            return .None
+        }
+        i = i + 1u64
+    }
+    if h.ends_with("Error") || h.ends_with("Exception") || h.ends_with("Warning") || is_ascii_upper(h.byte(0u64)) {
+        .Some(h)
+    } else {
+        .None
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Contradiction synthesis
+// ---------------------------------------------------------------------------
+
+fn missing_tool_hint(tail: str) -> str {
+    if tail.contains("No module named '_pytest'") || tail.contains("No module named 'pytest'") {
+        " (pytest is not installed for this interpreter: the test run never started; run `fasttest <python-with-pytest> -m pytest`, e.g. `fasttest .venv/bin/python -m pytest`)"
+    } else {
+        ""
+    }
+}
+
+fn stderr_headline(tail: str) -> str {
+    let last_non_empty = ""
+    let preferred: Option<str> = .None
+    for line in tail.lines() {
+        let t = line.trim()
+        if t.is_empty() { continue }
+        last_non_empty = t.clone()
+        let lower = ascii_lower(t)
+        if lower.starts_with("error:")
+            || lower.starts_with("fatal:")
+            || lower.contains("panic:")
+            || lower.starts_with("go: ")
+        {
+            preferred = .Some(t.clone())
+        }
+    }
+    match preferred {
+        .Some(p) => p
+        .None => last_non_empty
+    }
+}
+
+pub fn synthesize_contradictions(
+    mut result: fasttest_core.adapters.ParseResult,
+    stderr_tail_s: str,
+) {
+    let has_failure_diag = false
+    for d in result.diagnostics {
+        if d.origin != .Harness {
+            has_failure_diag = true
+            break
+        }
+    }
+    let t = trim_end_ascii(stderr_tail_s)
+    let start = if t.len() > 2000u64 { t.len() - 2000u64 } else { 0u64 }
+    let aligned = start
+    while aligned < t.len() && !t.is_char_boundary(aligned) {
+        aligned = aligned + 1u64
+    }
+    let tail = str_slice(t, aligned, t.len())
+    let headline = stderr_headline(tail)
+    let synth: Option<fasttest_core.model.Diagnostic> = match result.exit_agreement {
+        .Contradicts(.NonZeroExitWithoutParsedFailures) if !has_failure_diag => {
+            let hint = missing_tool_hint(tail)
+            let msg = if tail.is_empty() {
+                "nonzero exit without parsed failures"
+            } else if tail.trim() == headline {
+                "nonzero exit without parsed failures; stderr tail: ${headline}${hint}"
+            } else {
+                "nonzero exit without parsed failures; stderr tail: ${headline}${hint}\n${tail}"
+            }
+            .Some(fasttest_core.model.Diagnostic {
+                origin: .Harness
+                kind: .ParseError
+                test_id: .None
+                error_type: .Some("nonzero_exit_without_parsed_failures")
+                message: fasttest_core.adapters.cap_message(msg)
+                site: .None
+                frames: []
+                raw_span: .None
+                evidence: parsed_evidence()
+            })
+        }
+        .Contradicts(.KilledByUnsentSignal { signal }) => {
+            let msg = if tail.is_empty() {
+                "killed by signal ${signal} not sent by fasttest (possible OOM)"
+            } else if tail.trim() == headline {
+                "killed by signal ${signal} not sent by fasttest (possible OOM); stderr tail: ${headline}"
+            } else {
+                "killed by signal ${signal} not sent by fasttest (possible OOM); stderr tail: ${headline}\n${tail}"
+            }
+            .Some(fasttest_core.model.Diagnostic {
+                origin: .Crash
+                kind: .Crash
+                test_id: .None
+                error_type: .Some("crash")
+                message: fasttest_core.adapters.cap_message(msg)
+                site: .None
+                frames: []
+                raw_span: .None
+                evidence: parsed_evidence()
+            })
+        }
+        _ => .None
+    }
+    match synth {
+        .Some(d) => {
+            let already = false
+            for x in result.diagnostics {
+                if x.error_type == d.error_type && x.origin == d.origin {
+                    already = true
+                    break
+                }
+            }
+            if !already {
+                result.diagnostics.push(d)
+                result.min_evidence = fasttest_core.model.Evidence.min(result.min_evidence, .Parsed)
+            }
+        }
+        .None => {}
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Plugin JSONL helpers
+// ---------------------------------------------------------------------------
+
+pub fn plugin_jsonl_records(bytes: [u8]) -> Option<Vec<std.json.Value>> {
+    let text = std.text.from_utf8_lossy(bytes)
+    let records: Vec<std.json.Value> = []
+    let hello = false
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() { continue }
+        try {
+            let v = std.json.Value.parse(t)?
+            match v.get_view("type") {
+                .Some(tv) => {
+                    match tv.as_str_view() {
+                        .Some(s) if s == "hello" => hello = true
+                        _ => {}
+                    }
+                }
+                .None => {}
+            }
+            records.push(v)
+        } catch {
+            std.json.Bad { .. } => {}
+        }
+    }
+    if hello { .Some(records) } else { .None }
+}
+
+pub fn find_plugin_records(artifacts: [fasttest_core.adapters.ArtifactInput]) -> Option<Vec<std.json.Value>> {
+    for a in artifacts {
+        if a.name == fasttest_core.adapters.PLUGIN_JSONL_NAME && !a.bytes.is_empty() {
+            return plugin_jsonl_records(a.bytes.view_of())
+        }
+    }
+    .None
+}
+
+pub fn plugin_loaded_from_artifacts(artifacts: [fasttest_core.adapters.ArtifactInput]) -> bool {
+    find_plugin_records(artifacts).is_some()
+}
+
+pub fn json_str_field(v: view std.json.Value, key: str) -> Option<str> {
+    match v.get_view(key) {
+        .Some(fv) => fv.as_str()
+        .None => .None
+    }
+}
+
+pub fn json_str_or_empty(v: view std.json.Value, key: str) -> str {
+    match json_str_field(v, key) {
+        .Some(s) => s
+        .None => ""
+    }
+}
+
+pub fn json_u64_field(v: view std.json.Value, key: str) -> Option<u64> {
+    match v.get_view(key) {
+        .Some(fv) => fv.as_u64()
+        .None => .None
+    }
+}
+
+pub fn json_f64_field(v: view std.json.Value, key: str) -> Option<f64> {
+    match v.get_view(key) {
+        .Some(fv) => fv.as_f64()
+        .None => .None
+    }
+}
+
+pub fn json_bool_field(v: view std.json.Value, key: str) -> Option<bool> {
+    match v.get_view(key) {
+        .Some(fv) => fv.as_bool()
+        .None => .None
+    }
+}
+
+pub fn json_str_array_field(v: view std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    match v.get_view(key) {
+        .Some(arr) if arr.is_array() => {
+            let n = arr.len()
+            let i: u64 = 0u64
+            while i < n {
+                match arr.at_view(i) {
+                    .Some(elem) => {
+                        match elem.as_str() {
+                            .Some(s) => out.push(s)
+                            .None => {}
+                        }
+                    }
+                    .None => {}
+                }
+                i = i + 1u64
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+pub fn find_artifact_bytes(
+    artifacts: [fasttest_core.adapters.ArtifactInput],
+    suffix: str,
+) -> Option<Vec<u8>> {
+    for a in artifacts {
+        if a.name.ends_with(suffix) && !a.bytes.is_empty() {
+            return .Some(a.bytes.clone())
+        }
+    }
+    .None
+}
+
+// ---------------------------------------------------------------------------
+// Self-contained JUnit XML parser (using Blood `xml` package)
+// ---------------------------------------------------------------------------
+
+pub struct JunitCtx {
+    pub ecosystem: fasttest_core.model.Ecosystem
+    pub line_zero_based: bool = false
+    pub root: str = ""
+}
+
+pub fn JunitCtx.new(ecosystem: fasttest_core.model.Ecosystem) -> JunitCtx {
+    JunitCtx { ecosystem, line_zero_based: false, root: "" }
+}
+
+pub struct JunitOutcome {
+    pub records: Vec<fasttest_core.adapters.TestOutcomeRecord> = []
+    pub diagnostics: Vec<fasttest_core.model.Diagnostic> = []
+    pub incomplete: bool = false
+    pub error_offset: Option<u64> = .None
+    pub nameless_ignored: u32 = 0u32
+    pub flaky: u32 = 0u32
+    pub count_mismatch_only: bool = false
+}
+
+struct JunitCaseBuilder {
+    has_case: bool = false
+    name: Option<str> = .None
+    classname: str = ""
+    file: str = ""
+    line: Option<u32> = .None
+    time_ms: Option<u64> = .None
+    failure_body: str = ""
+    failure_message: str = ""
+    failure_type: str = ""
+    error_body: str = ""
+    error_message: str = ""
+    error_type: str = ""
+    skipped_message: str = ""
+    system_out: str = ""
+    system_err: str = ""
+    has_failure: bool = false
+    has_error: bool = false
+    has_skipped: bool = false
+    has_flaky: bool = false
+    flaky_depth: u32 = 0u32
+}
+
+struct DeclaredCounts {
+    tests: Option<u64> = .None
+    failures: Option<u64> = .None
+    errors: Option<u64> = .None
+    skipped: Option<u64> = .None
+}
+
+fn add_opt_u64(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    match (a, b) {
+        (.Some(x), .Some(y)) => .Some(x + y)
+        (.Some(x), .None) => .Some(x)
+        (.None, .Some(y)) => .Some(y)
+        (.None, .None) => .None
+    }
+}
+
+fn attr_str(tok: xml.Token, buf: [u8], name: str) -> Option<str> {
+    match tok.attr(buf, name) {
+        .Some(a) => .Some(a.value(buf))
+        .None => .None
+    }
+}
+
+fn declared_of_tok(tok: xml.Token, buf: [u8]) -> DeclaredCounts {
+    DeclaredCounts {
+        tests: match attr_str(tok, buf, "tests") { .Some(v) => parse_u64_str(v), .None => .None }
+        failures: match attr_str(tok, buf, "failures") { .Some(v) => parse_u64_str(v), .None => .None }
+        errors: match attr_str(tok, buf, "errors") { .Some(v) => parse_u64_str(v), .None => .None }
+        skipped: match attr_str(tok, buf, "skipped") { .Some(v) => parse_u64_str(v), .None => .None }
+    }
+}
+
+fn add_declared(mut dst: DeclaredCounts, src: DeclaredCounts) {
+    dst.tests = add_opt_u64(dst.tests, src.tests)
+    dst.failures = add_opt_u64(dst.failures, src.failures)
+    dst.errors = add_opt_u64(dst.errors, src.errors)
+    dst.skipped = add_opt_u64(dst.skipped, src.skipped)
+}
+
+fn or_opt_u64(primary: Option<u64>, fallback: Option<u64>) -> Option<u64> {
+    match primary {
+        .Some(v) => .Some(v)
+        .None => fallback
+    }
+}
+
+fn junit_emit_case(
+    mut out: JunitOutcome,
+    mut c: JunitCaseBuilder,
+    suite_name: str,
+    ctx: JunitCtx,
+) {
+    if !c.has_case { return }
+    let raw_name = match c.name {
+        .Some(n) => n
+        .None => return
+    }
+    if raw_name.is_empty() {
+        out.nameless_ignored = out.nameless_ignored + 1u32
+        return
+    }
+    let (name, params) = split_params_brackets(raw_name)
+    let suite: Vec<str> = []
+    if !c.classname.is_empty() {
+        suite.push(c.classname.clone())
+    } else if !suite_name.is_empty() {
+        suite.push(suite_name.clone())
+    }
+    let tid = fasttest_core.model.TestId {
+        ecosystem: ctx.ecosystem
+        file: c.file.clone()
+        suite
+        name: name.clone()
+        params
+    }
+    let outcome: fasttest_core.model.Outcome = if c.has_error {
+        .Errored
+    } else if c.has_failure {
+        .Failed
+    } else if c.has_skipped {
+        .Skipped
+    } else {
+        .Passed
+    }
+    if outcome == .Passed && c.has_flaky {
+        out.flaky = out.flaky + 1u32
+    }
+    out.records.push(fasttest_core.adapters.TestOutcomeRecord {
+        test_id: tid.clone()
+        outcome
+        duration_ms: c.time_ms
+    })
+    if outcome == .Failed || outcome == .Errored {
+        let body = if c.has_error { c.error_body.clone() } else { c.failure_body.clone() }
+        let msg_attr = if c.has_error { c.error_message.clone() } else { c.failure_message.clone() }
+        let ty = if c.has_error { c.error_type.clone() } else { c.failure_type.clone() }
+        let message_src = if body.trim().is_empty() {
+            msg_attr.clone()
+        } else if ctx.ecosystem == .Python && eq_ignore_ascii_case(msg_attr.trim(), "collection failure") {
+            let root_cause: Option<str> = .None
+            let lines = body.lines()
+            let i = lines.len()
+            while i > 0u64 {
+                i = i - 1u64
+                match strip_prefix_str(trim_start_ascii(lines[i]), "E   ") {
+                    .Some(rc) => {
+                        let rct = rc.trim()
+                        if !rct.is_empty() {
+                            root_cause = .Some(rct)
+                            break
+                        }
+                    }
+                    .None => {}
+                }
+            }
+            match root_cause {
+                .Some(rc) => "${rc}\n${body.trim()}"
+                .None => body.trim()
+            }
+        } else {
+            body.trim()
+        }
+        if message_src.trim().is_empty() && !c.system_err.trim().is_empty() {
+            message_src = c.system_err.trim()
+        }
+        let (message, panic_site, frames) = panic_diagnostic(message_src, raw_name, ctx.root)
+        let raw_line = match c.line { .Some(l) => l, .None => 0u32 }
+        let case_line = if ctx.line_zero_based && !c.file.is_empty() {
+            if raw_line < 4294967295u32 { raw_line + 1u32 } else { raw_line }
+        } else {
+            raw_line
+        }
+        let py_crash: Option<fasttest_core.model.Site> = if ctx.ecosystem == .Python { python_crash_site(message_src) } else { .None }
+        let site: Option<fasttest_core.model.Site> = match py_crash {
+            .Some(s) => .Some(s)
+            .None => {
+                if !c.file.is_empty() && case_line > 0u32 {
+                    .Some(fasttest_core.model.Site { file: c.file.clone(), line: case_line, col: .None, symbol: .None })
+                } else if panic_site.is_some() {
+                    panic_site
+                } else {
+                    match java_stack_site(message_src) {
+                        .Some(js) => .Some(js)
+                        .None => {
+                            let found_js: Option<fasttest_core.model.Site> = .None
+                            for f in frames {
+                                if !f.file.contains("node_modules")
+                                    && (f.file.ends_with(".js")
+                                        || f.file.ends_with(".ts")
+                                        || f.file.ends_with(".mjs")
+                                        || f.file.ends_with(".cjs"))
+                                {
+                                    found_js = .Some(fasttest_core.model.Site {
+                                        file: f.file.clone()
+                                        line: f.line
+                                        col: f.col
+                                        symbol: .None
+                                    })
+                                    break
+                                }
+                            }
+                            match found_js {
+                                .Some(fs) => .Some(fs)
+                                .None => {
+                                    if c.file.is_empty() {
+                                        .None
+                                    } else {
+                                        .Some(fasttest_core.model.Site {
+                                            file: c.file.clone()
+                                            line: case_line
+                                            col: .None
+                                            symbol: .None
+                                        })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        out.diagnostics.push(fasttest_core.model.Diagnostic {
+            origin: .Test
+            kind: if outcome == .Errored { .TestError } else { .TestFailure }
+            test_id: .Some(tid)
+            error_type: if ty.is_empty() { .None } else { .Some(ty) }
+            message
+            site
+            frames
+            raw_span: .None
+            evidence: structured_evidence()
+        })
+    }
+}
+
+fn xml_error_offset(e: xml.Error) -> u64 {
+    match e {
+        .Malformed { at, .. } => at
+        .Truncated { at } => at
+        .TooLarge { at, .. } => at
+        .TooManyAttributes { at, .. } => at
+        .WrongState { at } => at
+    }
+}
+
+pub fn parse_junit(bytes: [u8], ctx: JunitCtx) -> JunitOutcome {
+    let out = JunitOutcome {}
+    let scanner = xml.Scanner.new()
+    scanner.push(bytes)
+    scanner.finish()
+
+    let suite_name = ""
+    let suite_stack: Vec<str> = []
+    let cur = JunitCaseBuilder {}
+    let text_target = ""
+    let text_buf = std.bytes.Bytes.new()
+    let has_pending_err = false
+    let pending_err_msg = ""
+    let pending_err_type = ""
+    let open_testsuites: u64 = 0u64
+    let root_declared = DeclaredCounts {}
+    let suite_declared = DeclaredCounts {}
+
+    loop {
+        if out.records.len() >= fasttest_core.adapters.MAX_JUNIT_TESTCASES {
+            out.incomplete = true
+            out.error_offset = .Some(scanner.offset())
+            break
+        }
+        let step: xml.Step = try {
+            scanner.next()?
+        } catch {
+            e => {
+                out.incomplete = true
+                out.error_offset = .Some(xml_error_offset(e))
+                break
+            }
+        }
+        match step {
+            .NeedMore => break
+            .Eof => {
+                if open_testsuites > 0u64 || !suite_stack.is_empty() || cur.has_case {
+                    out.incomplete = true
+                    if out.error_offset.is_none() {
+                        out.error_offset = .Some(bytes.len())
+                    }
+                }
+                break
+            }
+            .Token { token } => {
+                let buf = scanner.buffer()
+                match token.kind {
+                    .StartTag => {
+                        let tag = std.text.from_utf8_lossy(token.qualified(buf))
+                        if tag == "testsuites" {
+                            open_testsuites = open_testsuites + 1u64
+                            add_declared(mut root_declared, declared_of_tok(token, buf))
+                        } else if tag == "testsuite" {
+                            suite_name = match attr_str(token, buf, "name") { .Some(s) => s, .None => "" }
+                            suite_stack.push(suite_name.clone())
+                            add_declared(mut suite_declared, declared_of_tok(token, buf))
+                        } else if tag == "testcase" {
+                            if cur.has_case {
+                                junit_emit_case(mut out, mut cur, suite_name, ctx)
+                                cur = JunitCaseBuilder {}
+                            }
+                            let n = attr_str(token, buf, "name")
+                            let is_empty_name = match n { .Some(s) => s.is_empty(), .None => true }
+                            if is_empty_name {
+                                out.nameless_ignored = out.nameless_ignored + 1u32
+                                n = .None
+                            }
+                            cur = JunitCaseBuilder {
+                                has_case: true
+                                name: n
+                                classname: match attr_str(token, buf, "classname") { .Some(s) => s, .None => "" }
+                                file: match attr_str(token, buf, "file") { .Some(s) => s, .None => "" }
+                                line: match attr_str(token, buf, "line") { .Some(v) => parse_u32_str(v), .None => .None }
+                                time_ms: match attr_str(token, buf, "time") { .Some(v) => parse_time_ms(v), .None => .None }
+                            }
+                        } else if tag == "failure" {
+                            text_target = "failure"
+                            text_buf.clear()
+                            if cur.has_case {
+                                cur.has_failure = true
+                                cur.failure_message = match attr_str(token, buf, "message") { .Some(s) => s, .None => "" }
+                                cur.failure_type = match attr_str(token, buf, "type") { .Some(s) => s, .None => "" }
+                            }
+                        } else if tag == "error" {
+                            text_target = "error"
+                            text_buf.clear()
+                            let m = match attr_str(token, buf, "message") { .Some(s) => s, .None => "" }
+                            let t = match attr_str(token, buf, "type") { .Some(s) => s, .None => "" }
+                            if cur.has_case {
+                                cur.has_error = true
+                                cur.error_message = m
+                                cur.error_type = t
+                            } else {
+                                has_pending_err = true
+                                pending_err_msg = m
+                                pending_err_type = t
+                            }
+                        } else if tag == "skipped" {
+                            text_target = "skipped"
+                            text_buf.clear()
+                            if cur.has_case {
+                                cur.has_skipped = true
+                                cur.skipped_message = match attr_str(token, buf, "message") { .Some(s) => s, .None => "" }
+                            }
+                        } else if tag == "flakyFailure" || tag == "flakyError" {
+                            text_target = "flaky"
+                            text_buf.clear()
+                            if cur.has_case {
+                                cur.has_flaky = true
+                                cur.flaky_depth = cur.flaky_depth + 1u32
+                            }
+                        } else if tag == "rerunFailure" || tag == "rerunError" {
+                            text_target = "rerun"
+                            text_buf.clear()
+                            if cur.has_case {
+                                cur.flaky_depth = cur.flaky_depth + 1u32
+                            }
+                        } else if tag == "system-out" {
+                            let inside = cur.has_case && cur.flaky_depth > 0u32
+                            text_target = if inside { "" } else { "system-out" }
+                            text_buf.clear()
+                        } else if tag == "system-err" {
+                            let inside = cur.has_case && cur.flaky_depth > 0u32
+                            text_target = if inside { "" } else { "system-err" }
+                            text_buf.clear()
+                        }
+                    }
+                    .EmptyTag => {
+                        let tag = std.text.from_utf8_lossy(token.qualified(buf))
+                        if tag == "testsuites" {
+                            add_declared(mut root_declared, declared_of_tok(token, buf))
+                        } else if tag == "testsuite" {
+                            add_declared(mut suite_declared, declared_of_tok(token, buf))
+                        } else if tag == "testcase" {
+                            if cur.has_case {
+                                junit_emit_case(mut out, mut cur, suite_name, ctx)
+                                cur = JunitCaseBuilder {}
+                            }
+                            let n = attr_str(token, buf, "name")
+                            let is_empty_name = match n { .Some(s) => s.is_empty(), .None => true }
+                            if is_empty_name {
+                                out.nameless_ignored = out.nameless_ignored + 1u32
+                                n = .None
+                            }
+                            let tmp = JunitCaseBuilder {
+                                has_case: true
+                                name: n
+                                classname: match attr_str(token, buf, "classname") { .Some(s) => s, .None => "" }
+                                file: match attr_str(token, buf, "file") { .Some(s) => s, .None => "" }
+                                line: match attr_str(token, buf, "line") { .Some(v) => parse_u32_str(v), .None => .None }
+                                time_ms: match attr_str(token, buf, "time") { .Some(v) => parse_time_ms(v), .None => .None }
+                            }
+                            junit_emit_case(mut out, mut tmp, suite_name, ctx)
+                        } else if tag == "skipped" && cur.has_case {
+                            cur.has_skipped = true
+                        } else if (tag == "flakyFailure" || tag == "flakyError") && cur.has_case {
+                            cur.has_flaky = true
+                        }
+                    }
+                    .Text => {
+                        if !text_target.is_empty() {
+                            xml.decode_into(token.content(buf), mut text_buf)
+                        }
+                    }
+                    .Cdata => {
+                        if !text_target.is_empty() {
+                            text_buf.push_bytes(token.content(buf))
+                        }
+                    }
+                    .EndTag => {
+                        let tag = std.text.from_utf8_lossy(token.qualified(buf))
+                        if tag == "failure" {
+                            if cur.has_case {
+                                let body = std.text.from_utf8_lossy(text_buf.view_of())
+                                if cur.failure_body.trim().is_empty() {
+                                    cur.failure_body = body
+                                } else if !body.trim().is_empty() {
+                                    cur.failure_body = "${cur.failure_body}\n${body}"
+                                }
+                            }
+                            text_buf.clear()
+                            text_target = ""
+                        } else if tag == "error" {
+                            let body = std.text.from_utf8_lossy(text_buf.view_of())
+                            if cur.has_case {
+                                cur.error_body = body
+                            } else if has_pending_err {
+                                has_pending_err = false
+                                let msg = if body.trim().is_empty() { pending_err_msg.clone() } else { body.trim() }
+                                out.diagnostics.push(fasttest_core.model.Diagnostic {
+                                    origin: .Collection
+                                    kind: .CollectionError
+                                    test_id: .None
+                                    error_type: if pending_err_type.is_empty() { .None } else { .Some(pending_err_type.clone()) }
+                                    message: fasttest_core.adapters.cap_message(msg)
+                                    site: .None
+                                    frames: []
+                                    raw_span: .None
+                                    evidence: structured_evidence()
+                                })
+                            }
+                            text_buf.clear()
+                            text_target = ""
+                        } else if tag == "skipped" {
+                            if cur.has_case && cur.skipped_message.is_empty() {
+                                cur.skipped_message = std.text.from_utf8_lossy(text_buf.view_of())
+                            }
+                            text_buf.clear()
+                            text_target = ""
+                        } else if tag == "system-out" {
+                            let inside = cur.has_case && cur.flaky_depth > 0u32
+                            if !inside && cur.has_case {
+                                cur.system_out = std.text.from_utf8_lossy(text_buf.view_of())
+                            }
+                            text_buf.clear()
+                            text_target = ""
+                        } else if tag == "system-err" {
+                            let inside = cur.has_case && cur.flaky_depth > 0u32
+                            if !inside && cur.has_case {
+                                cur.system_err = std.text.from_utf8_lossy(text_buf.view_of())
+                            }
+                            text_buf.clear()
+                            text_target = ""
+                        } else if tag == "flakyFailure" || tag == "flakyError" || tag == "rerunFailure" || tag == "rerunError" {
+                            text_buf.clear()
+                            text_target = ""
+                            if cur.has_case && cur.flaky_depth > 0u32 {
+                                cur.flaky_depth = cur.flaky_depth - 1u32
+                            }
+                        } else if tag == "testcase" {
+                            if cur.has_case {
+                                junit_emit_case(mut out, mut cur, suite_name, ctx)
+                                cur = JunitCaseBuilder {}
+                            }
+                        } else if tag == "testsuites" {
+                            if open_testsuites > 0u64 {
+                                open_testsuites = open_testsuites - 1u64
+                            }
+                        } else if tag == "testsuite" {
+                            if cur.has_case {
+                                junit_emit_case(mut out, mut cur, suite_name, ctx)
+                                cur = JunitCaseBuilder {}
+                            }
+                            if !suite_stack.is_empty() {
+                                let _ = try { suite_stack.pop()? } catch { NotFound { .. } => "" }
+                            }
+                            suite_name = if suite_stack.is_empty() {
+                                ""
+                            } else {
+                                suite_stack[suite_stack.len() - 1u64].clone()
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    // Cross-check declared counts on a clean close.
+    let mismatch_detail = ""
+    if !out.incomplete {
+        let actual_tests = out.records.len()
+        let actual_failures: u64 = 0u64
+        let actual_errors: u64 = 0u64
+        let actual_skipped: u64 = 0u64
+        for r in out.records {
+            match r.outcome {
+                .Failed => actual_failures = actual_failures + 1u64
+                .Errored => actual_errors = actual_errors + 1u64
+                .Skipped => actual_skipped = actual_skipped + 1u64
+                _ => {}
+            }
+        }
+        let d_tests = or_opt_u64(root_declared.tests, suite_declared.tests)
+        let d_failures = or_opt_u64(root_declared.failures, suite_declared.failures)
+        let d_errors = or_opt_u64(root_declared.errors, suite_declared.errors)
+        let d_skipped = or_opt_u64(root_declared.skipped, suite_declared.skipped)
+        let mismatches: Vec<str> = []
+        match d_tests { .Some(d) if d != actual_tests => mismatches.push("tests declared=${d} parsed=${actual_tests}"), _ => {} }
+        match d_failures { .Some(d) if d != actual_failures => mismatches.push("failures declared=${d} parsed=${actual_failures}"), _ => {} }
+        match d_errors { .Some(d) if d != actual_errors => mismatches.push("errors declared=${d} parsed=${actual_errors}"), _ => {} }
+        match d_skipped { .Some(d) if d != actual_skipped => mismatches.push("skipped declared=${d} parsed=${actual_skipped}"), _ => {} }
+        if !mismatches.is_empty() {
+            out.incomplete = true
+            if out.error_offset.is_none() {
+                out.error_offset = .Some(bytes.len())
+            }
+            mismatch_detail = std.text.join(mismatches, " ")
+            out.count_mismatch_only = true
+        }
+    }
+
+    if out.incomplete {
+        let offset = match out.error_offset { .Some(o) => o, .None => 0u64 }
+        let tail_start = if offset < bytes.len() { offset } else { bytes.len() }
+        let tail_raw = std.text.from_utf8_lossy(bytes[tail_start..bytes.len()])
+        let tail = cap_chars(tail_raw, 80u64)
+        let msg = if mismatch_detail.is_empty() {
+            "junit parse_error at byte ${offset}: ${tail}"
+        } else {
+            "junit parse_error at byte ${offset}: ${tail} declared counts mismatch: ${mismatch_detail}"
+        }
+        out.diagnostics.push(fasttest_core.model.Diagnostic {
+            origin: .Harness
+            kind: .ParseError
+            test_id: .None
+            error_type: .Some("junit_parse_error")
+            message: fasttest_core.adapters.cap_message(msg)
+            site: .None
+            frames: []
+            raw_span: .None
+            evidence: parsed_evidence()
+        })
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Shared JUnit-family adapter helper (Maven, Gradle, Playwright)
+// ---------------------------------------------------------------------------
+
+@derive(Copy, Eq)
+pub enum JunitFwKind {
+    Maven
+    Gradle
+    Playwright
+}
+
+fn dedup_xml_artifacts(artifacts: [fasttest_core.adapters.ArtifactInput]) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    for art in artifacts {
+        if art.name.ends_with(".xml") && !art.bytes.is_empty() {
+            let dup = false
+            for existing in out {
+                if existing.view_of() == art.bytes.view_of() {
+                    dup = true
+                    break
+                }
+            }
+            if !dup {
+                out.push(art.bytes.clone())
+            }
+        }
+    }
+    out
+}
+
+fn java_test_id(
+    ecosystem: fasttest_core.model.Ecosystem,
+    classname: str,
+    raw_name: str,
+) -> fasttest_core.model.TestId {
+    let stripped = match strip_suffix_str(raw_name, "()") {
+        .Some(s) => s
+        .None => raw_name.clone()
+    }
+    let (name, params) = split_params_brackets(stripped)
+    let suite: Vec<str> = if classname.is_empty() { [] } else { [classname.clone()] }
+    fasttest_core.model.TestId { ecosystem, file: "", suite, name, params }
+}
+
+fn javac_site(line: str) -> Option<(str, u32, Option<u32>, str)> {
+    let t = line.trim()
+    if t.starts_with("[") && !t.starts_with("[ERROR] ") {
+        return .None
+    }
+    let body = match strip_prefix_str(t, "[ERROR] ") {
+        .Some(s) => s
+        .None => t.clone()
+    }
+    match find_str_opt(body, ".java:[") {
+        .Some(idx) => {
+            let split_at = idx + 5u64
+            let head = str_slice(body, 0u64, split_at)
+            let rest = str_slice(body, split_at, body.len())
+            let .Some(inner) = strip_prefix_str(rest, ":[") else { return .None }
+            let .Some(close) = find_str_opt(inner, "]") else { return .None }
+            let nums = str_slice(inner, 0u64, close)
+            let after = trim_start_ascii(str_slice(inner, close + 1u64, inner.len()))
+            let msg = match strip_prefix_str(after, ":") { .Some(s) => s.trim(), .None => after }
+            let (l_s, c_opt): (str, Option<str>) = match split_once_str(nums, ",") {
+                .Some((a, b)) => (a, .Some(b))
+                .None => (nums, .None)
+            }
+            let .Some(l) = parse_u32_str(l_s) else { return .None }
+            let c: Option<u32> = match c_opt { .Some(cs) => parse_u32_str(cs), .None => .None }
+            let file = last_ws_token(head)
+            return .Some((file, l, c, msg))
+        }
+        .None => {}
+    }
+    match find_str_opt(body, ".java:") {
+        .Some(idx) => {
+            let split_at = idx + 5u64
+            let head = str_slice(body, 0u64, split_at)
+            let rest = str_slice(body, split_at, body.len())
+            let .Some(after_colon) = strip_prefix_str(rest, ":") else { return .None }
+            let d: u64 = 0u64
+            while d < after_colon.len() && is_ascii_digit(after_colon.byte(d)) {
+                d = d + 1u64
+            }
+            let .Some(l) = parse_u32_str(str_slice(after_colon, 0u64, d)) else { return .None }
+            let after_digits = trim_start_ascii(str_slice(after_colon, d, after_colon.len()))
+            let msg = match strip_prefix_str(after_digits, ":") { .Some(s) => s.trim(), .None => after_digits }
+            if msg.starts_with("error") || body.contains("error:") {
+                let file = last_ws_token(head)
+                return .Some((file, l, .None, msg))
+            }
+        }
+        .None => {}
+    }
+    .None
+}
+
+fn maven_text(
+    text: str,
+    root: str,
+    mut outcomes: Vec<fasttest_core.adapters.TestOutcomeRecord>,
+    mut diagnostics: Vec<fasttest_core.model.Diagnostic>,
+) {
+    let saw_compile = false
+    for line in text.lines() {
+        if line.contains("COMPILATION ERROR") {
+            saw_compile = true
+        }
+        match javac_site(line) {
+            .Some((file, l, c, msg)) => {
+                saw_compile = true
+                diagnostics.push(fasttest_core.model.Diagnostic {
+                    origin: .Build
+                    kind: .CompileError
+                    test_id: .None
+                    error_type: .Some("maven_compile_error")
+                    message: fasttest_core.adapters.cap_message(msg)
+                    site: .Some(fasttest_core.model.Site { file: rel_file(file, root), line: l, col: c, symbol: .None })
+                    frames: []
+                    raw_span: .None
+                    evidence: parsed_evidence()
+                })
+                continue
+            }
+            .None => {}
+        }
+        let t = line.trim()
+        let .Some(rest) = strip_prefix_str(t, "[ERROR] ") else { continue }
+        let .Some((head, _)) = split_once_str(rest, " -- Time elapsed:") else { continue }
+        let is_fail = rest.contains("<<< FAILURE!")
+        let is_err = rest.contains("<<< ERROR!")
+        if !is_fail && !is_err { continue }
+        let (classname, method) = match rsplit_once_str(head, ".") {
+            .Some((c, m)) => (c, m)
+            .None => ("", head)
+        }
+        let tid = java_test_id(.Jvm, classname, method)
+        outcomes.push(fasttest_core.adapters.TestOutcomeRecord {
+            test_id: tid.clone()
+            outcome: if is_err { .Errored } else { .Failed }
+            duration_ms: .None
+        })
+        diagnostics.push(fasttest_core.model.Diagnostic {
+            origin: .Test
+            kind: if is_err { .TestError } else { .TestFailure }
+            test_id: .Some(tid)
+            error_type: .None
+            message: fasttest_core.adapters.cap_message("${classname}.${method}")
+            site: .None
+            frames: []
+            raw_span: .None
+            evidence: parsed_evidence()
+        })
+    }
+    if saw_compile {
+        let has_build = false
+        for d in diagnostics {
+            if d.origin == .Build { has_build = true; break }
+        }
+        if !has_build {
+            diagnostics.push(fasttest_core.model.Diagnostic {
+                origin: .Build
+                kind: .CompileError
+                test_id: .None
+                error_type: .Some("maven_compile_error")
+                message: fasttest_core.adapters.cap_message("maven compilation failure (see raw output)")
+                site: .None
+                frames: []
+                raw_span: .None
+                evidence: parsed_evidence()
+            })
+        }
+    }
+}
+
+fn parse_gradle_failure_line(left: str) -> Option<(str, str)> {
+    let t = left.trim()
+    let .Some((c, m)) = split_once_str(t, " > ") else { return .None }
+    let classname = c.trim()
+    let method = m.trim()
+    if classname.is_empty() || method.is_empty() { return .None }
+    if classname.starts_with("Task") || classname.contains(":") { return .None }
+    .Some((classname, method))
+}
+
+fn gradle_text(
+    text: str,
+    root: str,
+    mut outcomes: Vec<fasttest_core.adapters.TestOutcomeRecord>,
+    mut diagnostics: Vec<fasttest_core.model.Diagnostic>,
+) {
+    let lines = text.lines()
+    let i: u64 = 0u64
+    let n = lines.len()
+    while i < n {
+        let line = lines[i]
+        match javac_site(line) {
+            .Some((file, l, c, msg)) => {
+                diagnostics.push(fasttest_core.model.Diagnostic {
+                    origin: .Build
+                    kind: .CompileError
+                    test_id: .None
+                    error_type: .Some("gradle_compile_error")
+                    message: fasttest_core.adapters.cap_message(msg)
+                    site: .Some(fasttest_core.model.Site { file: rel_file(file, root), line: l, col: c, symbol: .None })
+                    frames: []
+                    raw_span: .None
+                    evidence: parsed_evidence()
+                })
+                i = i + 1u64
+                continue
+            }
+            .None => {}
+        }
+        let t = line.trim()
+        match split_once_str(t, " FAILED") {
+            .Some((left, _)) => {
+                match parse_gradle_failure_line(left) {
+                    .Some((classname, method)) => {
+                        let tid = java_test_id(.Jvm, classname, method)
+                        let exists = false
+                        for o in outcomes {
+                            if o.test_id == tid { exists = true; break }
+                        }
+                        if !exists {
+                            let detail: Vec<str> = []
+                            let j = i + 1u64
+                            let limit = if i + 13u64 < n { i + 13u64 } else { n }
+                            while j < limit && detail.len() < 4u64 {
+                                let nt = lines[j].trim()
+                                if nt.is_empty() || nt.ends_with("FAILED") || nt.starts_with("BUILD ") || nt.starts_with("*") {
+                                    break
+                                }
+                                detail.push(nt)
+                                j = j + 1u64
+                            }
+                            let msg = if detail.is_empty() {
+                                "${classname} > ${method} FAILED"
+                            } else {
+                                std.text.join(detail, "\n")
+                            }
+                            outcomes.push(fasttest_core.adapters.TestOutcomeRecord {
+                                test_id: tid.clone()
+                                outcome: .Failed
+                                duration_ms: .None
+                            })
+                            diagnostics.push(fasttest_core.model.Diagnostic {
+                                origin: .Test
+                                kind: .TestFailure
+                                test_id: .Some(tid)
+                                error_type: .None
+                                message: fasttest_core.adapters.cap_message(msg)
+                                site: .None
+                                frames: []
+                                raw_span: .None
+                                evidence: parsed_evidence()
+                            })
+                        }
+                    }
+                    .None => {}
+                }
+            }
+            .None => {}
+        }
+        i = i + 1u64
+    }
+    if diagnostics.is_empty() && text.contains("Execution failed for task") && text.contains("FAILED") {
+        diagnostics.push(fasttest_core.model.Diagnostic {
+            origin: .Build
+            kind: .CompileError
+            test_id: .None
+            error_type: .Some("gradle_build_error")
+            message: fasttest_core.adapters.cap_message("gradle build failed (see raw output)")
+            site: .None
+            frames: []
+            raw_span: .None
+            evidence: parsed_evidence()
+        })
+    }
+}
+
+fn playwright_loc_file(s: str) -> Option<str> {
+    let head = match split_once_str(s, " › ") {
+        .Some((h, _)) => h
+        .None => s.clone()
+    }
+    let .Some((file_and_line, col_s)) = rsplit_once_str(head, ":") else { return .None }
+    let .Some(_) = parse_u32_str(col_s.trim()) else { return .None }
+    let .Some((file, line_s)) = rsplit_once_str(file_and_line, ":") else { return .None }
+    let .Some(line_no) = parse_u32_str(line_s.trim()) else { return .None }
+    if file.is_empty() || line_no == 0u32 { return .None }
+    .Some(file)
+}
+
+fn playwright_parts_title(s: str) -> str {
+    let title = match find_str_opt(s, " › ") {
+        .Some(i) => str_slice(s, i + 5u64, s.len()).trim()
+        .None => s.trim()
+    }
+    if title.ends_with(")") {
+        match rfind_str_opt(title, " (") {
+            .Some(open) => {
+                let inner = str_slice(title, open + 2u64, title.len() - 1u64)
+                let digits = trim_end_byte(trim_end_byte(inner, 115u8), 109u8)
+                if !digits.is_empty() {
+                    let ok = true
+                    let i: u64 = 0u64
+                    while i < digits.len() {
+                        let b = digits.byte(i)
+                        if !is_ascii_digit(b) && b != 46u8 { ok = false; break }
+                        i = i + 1u64
+                    }
+                    if ok {
+                        return str_slice(title, 0u64, open).trim()
+                    }
+                }
+            }
+            .None => {}
+        }
+    }
+    title
+}
+
+fn playwright_push(
+    file: str,
+    title: str,
+    outcome: fasttest_core.model.Outcome,
+    mut outcomes: Vec<fasttest_core.adapters.TestOutcomeRecord>,
+    mut diagnostics: Vec<fasttest_core.model.Diagnostic>,
+    mut seen: Vec<fasttest_core.model.TestId>,
+) {
+    let parts = title.split(" › ")
+    let suite: Vec<str> = []
+    let name = ""
+    if parts.len() > 1u64 {
+        let i: u64 = 0u64
+        while i + 1u64 < parts.len() {
+            suite.push(parts[i].trim())
+            i = i + 1u64
+        }
+        name = parts[parts.len() - 1u64].trim()
+    } else {
+        name = title.trim()
+    }
+    let tid = fasttest_core.model.TestId {
+        ecosystem: .Js
+        file: file.clone()
+        suite
+        name: name.clone()
+        params: ""
+    }
+    for s in seen {
+        if s == tid { return }
+    }
+    seen.push(tid.clone())
+    outcomes.push(fasttest_core.adapters.TestOutcomeRecord {
+        test_id: tid.clone()
+        outcome
+        duration_ms: .None
+    })
+    if outcome == .Failed {
+        diagnostics.push(fasttest_core.model.Diagnostic {
+            origin: .Test
+            kind: .TestFailure
+            test_id: .Some(tid)
+            error_type: .None
+            message: fasttest_core.adapters.cap_message("${file} › ${title}")
+            site: .None
+            frames: []
+            raw_span: .None
+            evidence: parsed_evidence()
+        })
+    }
+}
+
+fn strip_pw_marker(t: str) -> Option<(fasttest_core.model.Outcome, str)> {
+    match strip_prefix_str(t, "✓") {
+        .Some(rest) => return .Some((.Passed, rest.trim()))
+        .None => {}
+    }
+    match strip_prefix_str(t, "✘") {
+        .Some(rest) => return .Some((.Failed, rest.trim()))
+        .None => {}
+    }
+    match strip_prefix_str(t, "×") {
+        .Some(rest) => return .Some((.Failed, rest.trim()))
+        .None => {}
+    }
+    .None
+}
+
+fn playwright_text(
+    text: str,
+    mut outcomes: Vec<fasttest_core.adapters.TestOutcomeRecord>,
+    mut diagnostics: Vec<fasttest_core.model.Diagnostic>,
+) {
+    let seen: Vec<fasttest_core.model.TestId> = []
+    for line in text.lines() {
+        let t = line.trim()
+        match strip_pw_marker(t) {
+            .Some((outcome, rest0)) => {
+                let rest = match split_first_ws(rest0) {
+                    .Some((tok, tail)) if is_all_digits(tok) => tail.trim()
+                    _ => rest0
+                }
+                match playwright_loc_file(rest) {
+                    .Some(file) => {
+                        let full = playwright_parts_title(rest)
+                        playwright_push(file, full, outcome, mut outcomes, mut diagnostics, mut seen)
+                    }
+                    .None => {}
+                }
+            }
+            .None => {}
+        }
+    }
+    for line in text.lines() {
+        let t = line.trim()
+        match playwright_loc_file(t) {
+            .Some(file) if !file.is_empty() && file.contains(".") => {
+                let full = playwright_parts_title(t)
+                playwright_push(file, full, .Failed, mut outcomes, mut diagnostics, mut seen)
+            }
+            _ => {}
+        }
+    }
+}
+
+fn playwright_collection_error(text: str) -> Option<str> {
+    let lines = text.lines()
+    let i: u64 = 0u64
+    let n = lines.len()
+    while i < n {
+        let t = lines[i].trim()
+        i = i + 1u64
+        let .Some(rest0) = strip_prefix_str(t, "Error:") else { continue }
+        let rest = rest0.trim()
+        if rest.starts_with("No tests found") { continue }
+        let msg = "Error: ${rest}"
+        while i < n && msg.len() <= 512u64 {
+            let nt = lines[i].trim()
+            if nt.is_empty() || nt.starts_with("Error:") { break }
+            msg = "${msg}\n${nt}"
+            i = i + 1u64
+        }
+        return .Some(msg)
+    }
+    .None
+}
+
+pub fn parse_junit_fw(
+    kind: JunitFwKind,
+    ecosystem: fasttest_core.model.Ecosystem,
+    stdout_bytes: [u8],
+    stderr_bytes: [u8],
+    ctx: fasttest_core.adapters.ParseCtx,
+) -> fasttest_core.adapters.ParseResult {
+    let (out_bytes, out_over) = read_stream_bounded(stdout_bytes)
+    let (err_bytes, err_over) = read_stream_bounded(stderr_bytes)
+    let warnings: Vec<str> = []
+    let incomplete = out_over || err_over
+    let outcomes: Vec<fasttest_core.adapters.TestOutcomeRecord> = []
+    let diagnostics: Vec<fasttest_core.model.Diagnostic> = []
+
+    let xmls = dedup_xml_artifacts(ctx.artifacts.view_of())
+    let parsed_xml = false
+    let flaky: u32 = 0u32
+    if !xmls.is_empty() {
+        parsed_xml = true
+        let jctx = JunitCtx { ecosystem, line_zero_based: false, root: ctx.root.clone() }
+        for x in xmls {
+            let res = parse_junit(x.view_of(), jctx)
+            flaky = flaky + res.flaky
+            incomplete = incomplete || res.incomplete
+            if res.incomplete {
+                push_warning(mut warnings, "parse_error")
+            }
+            if res.nameless_ignored > 0u32 {
+                push_warning(mut warnings, "nameless_testcase_ignored")
+            }
+            for o in move res.records {
+                outcomes.push(o)
+            }
+            for d in move res.diagnostics {
+                diagnostics.push(d)
+            }
+        }
+    } else {
+        push_warning(mut warnings, "junit_missing_text_fallback")
+        let out_s = std.text.from_utf8_lossy(out_bytes)
+        let err_s = std.text.from_utf8_lossy(err_bytes)
+        let text = "${out_s}\n${err_s}"
+        match kind {
+            .Maven => maven_text(text, ctx.root, mut outcomes, mut diagnostics)
+            .Gradle => gradle_text(text, ctx.root, mut outcomes, mut diagnostics)
+            .Playwright => playwright_text(text, mut outcomes, mut diagnostics)
+        }
+    }
+
+    let totals = totals_from_outcomes(outcomes.view_of())
+    totals.flaky = flaky
+    let error_diagnostics = count_error_diags(diagnostics.view_of())
+    let facts = fasttest_core.adapters.ParsedFacts {
+        failures: totals.failures()
+        error_diagnostics
+        tests_run: totals.executed()
+        incomplete
+        flaky: totals.flaky
+    }
+    let (candidate, agreement) = fasttest_core.adapters.ExitPolicy.Junit.assess(ctx.exit, ctx.invocation, facts)
+
+    if kind == .Playwright && parsed_xml && totals.recorded() == 0u32 && diagnostics.is_empty() {
+        let out_s = std.text.from_utf8_lossy(out_bytes)
+        let err_s = std.text.from_utf8_lossy(err_bytes)
+        let combined = "${out_s}\n${err_s}"
+        match playwright_collection_error(combined) {
+            .Some(msg) => {
+                diagnostics.push(fasttest_core.model.Diagnostic {
+                    origin: .Collection
+                    kind: .CollectionError
+                    test_id: .None
+                    error_type: .Some("collection_error")
+                    message: fasttest_core.adapters.cap_message(msg)
+                    site: .None
+                    frames: []
+                    raw_span: .None
+                    evidence: parsed_evidence()
+                })
+                candidate = .Failed
+                agreement = .Agrees
+            }
+            .None => {}
+        }
+    }
+    if kind == .Playwright
+        && parsed_xml
+        && !incomplete
+        && totals.recorded() == 0u32
+        && diagnostics.is_empty()
+        && (ctx.exit is .Code(_))
+    {
+        candidate = .NoTests
+        agreement = .Agrees
+    }
+
+    let fallback: fasttest_core.model.Evidence = if parsed_xml { .Structured } else { .Parsed }
+    let min_ev = min_evidence_of(diagnostics.view_of(), fallback)
+    let result = fasttest_core.adapters.ParseResult {
+        diagnostics
+        outcomes
+        totals
+        candidate_verdict: candidate
+        exit_agreement: agreement
+        min_evidence: min_ev
+        doctests_complete: true
+        incomplete
+        warnings
+        lint_warnings: 0u32
+    }
+    synthesize_contradictions(mut result, stderr_tail(err_bytes, 8192u64))
+    result
+}

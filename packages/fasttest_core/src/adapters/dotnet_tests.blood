@@ -1,0 +1,86 @@
+namespace fasttest_core.adapters.dotnet
+
+fn trx_art(text: str) -> fasttest_core.adapters.ArtifactInput {
+    fasttest_core.adapters.ArtifactInput {
+        name: "results.trx"
+        bytes: std.bytes.of_str(text)
+    }
+}
+
+fn ctx(artifacts: Vec<fasttest_core.adapters.ArtifactInput>, exit: fasttest_core.adapters.ExitInfo) -> fasttest_core.adapters.ParseCtx {
+    fasttest_core.adapters.ParseCtx {
+        artifacts: artifacts.clone()
+        exit
+        invocation: .Test
+        root: "/tmp/fasttest-capture/t2/dotnet"
+        doctest_capable: .None
+    }
+}
+
+fn has_warning(warnings: [str], needle: str) -> bool {
+    for w in warnings {
+        if w == needle { return true }
+    }
+    false
+}
+
+test "dotnet_pass" {
+    let trx = "<?xml version=\"1.0\" encoding=\"utf-8\"?><TestRun xmlns=\"http://microsoft.com/schemas/VisualStudio/TeamTest/2010\"><Results><UnitTestResult testName=\"CalcTests.PassesOne\" duration=\"00:00:00.0010000\" outcome=\"Passed\" /><UnitTestResult testName=\"CalcTests.PassesTwo\" duration=\"00:00:00.0020000\" outcome=\"Passed\" /></Results></TestRun>"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([trx_art(trx)], .Code(0)))
+    assert r.totals.passed == 2u32
+    assert r.totals.failed == 0u32
+    assert r.diagnostics.is_empty()
+}
+
+test "dotnet_fail" {
+    let trx = "<?xml version=\"1.0\" encoding=\"utf-8\"?><TestRun xmlns=\"http://microsoft.com/schemas/VisualStudio/TeamTest/2010\"><Results><UnitTestResult testName=\"CalcTests.PassesOne\" duration=\"00:00:00.0010000\" outcome=\"Passed\" /><UnitTestResult testName=\"CalcTests.Fails401\" duration=\"00:00:00.0036661\" outcome=\"Failed\"><Output><ErrorInfo><Message>Assert.Equal() Failure: Expected 500, Actual 401</Message><StackTrace>at CalcTests.Fails401() in /tmp/fasttest-capture/t2/dotnet/CalcTests.cs:line 12</StackTrace></ErrorInfo></Output></UnitTestResult></Results></TestRun>"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([trx_art(trx)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].kind == .TestFailure
+}
+
+test "dotnet_collection_build_error" {
+    let out = "/tmp/fasttest-capture/t2/dotnet/Bad.cs(3,5): error CS1002: ; expected [/tmp/fasttest-capture/t2/dotnet/Probe.csproj]\n"
+    let r = parse(std.bytes.of_str(out).view_of(), std.bytes.of_str("").view_of(), ctx([], .Code(1)))
+    assert !r.diagnostics.is_empty()
+    assert has_warning(r.warnings.view_of(), "artifact_missing_text_fallback")
+}
+
+test "dotnet_empty" {
+    let trx = "<?xml version=\"1.0\" encoding=\"utf-8\"?><TestRun xmlns=\"http://microsoft.com/schemas/VisualStudio/TeamTest/2010\"><Results></Results></TestRun>"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([trx_art(trx)], .Code(0)))
+    assert r.totals.executed() == 0u32
+    assert r.diagnostics.is_empty()
+}
+
+test "dotnet_malformed_trx" {
+    let trx = "<?xml version=\"1.0\" encoding=\"utf-8\"?><TestRun><Results><UnitTestResult testName=\"CalcTests.Passes\" outcome=\"Passed\" /><UnitTestResult testName=\"CalcTests.Fails\" outcome=\"Failed\"><Output><ErrorInfo><Message>boom"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([trx_art(trx)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.incomplete
+    assert has_warning(r.warnings.view_of(), "parse_error")
+}
+
+test "dotnet_parametrized" {
+    let trx = "<?xml version=\"1.0\" encoding=\"utf-8\"?><TestRun xmlns=\"http://microsoft.com/schemas/VisualStudio/TeamTest/2010\"><Results><UnitTestResult testName=\"CalcTests.Add(a: 1, b: 1, want: 2)\" outcome=\"Passed\" /><UnitTestResult testName=\"CalcTests.Add(a: 2, b: 2, want: 4)\" outcome=\"Passed\" /><UnitTestResult testName=\"CalcTests.Add(a: 3, b: 3, want: 7)\" outcome=\"Failed\"><Output><ErrorInfo><Message>Expected 7 got 6</Message></ErrorInfo></Output></UnitTestResult></Results></TestRun>"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([trx_art(trx)], .Code(1)))
+    assert r.totals.passed == 2u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics.len() == 1u64
+}
+
+test "dotnet_unicode" {
+    let trx = "<?xml version=\"1.0\" encoding=\"utf-8\"?><TestRun xmlns=\"http://microsoft.com/schemas/VisualStudio/TeamTest/2010\"><Results><UnitTestResult testName=\"CalcTests.ÜnïcodéPasses\" outcome=\"Passed\" /><UnitTestResult testName=\"CalcTests.ÉchecFails\" outcome=\"Failed\"><Output><ErrorInfo><Message>café != thé 💥</Message></ErrorInfo></Output></UnitTestResult></Results></TestRun>"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([trx_art(trx)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics[0u64].message.contains("café")
+}
+
+test "dotnet_timeout_partial" {
+    let r = parse(std.bytes.of_str("Starting test execution, please wait...\n").view_of(), std.bytes.of_str("").view_of(), ctx([], .TimedOut))
+    assert r.candidate_verdict == .Timeout
+    assert has_warning(r.warnings.view_of(), "artifact_missing_text_fallback")
+}

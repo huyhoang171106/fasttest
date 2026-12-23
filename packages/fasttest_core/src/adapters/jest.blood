@@ -1,0 +1,183 @@
+namespace fasttest_core.adapters.jest
+
+fn jest_text_lines(
+    lines: [fasttest_core.adapters.RawLine],
+    mut file: str,
+    mut outcomes: Vec<fasttest_core.adapters.TestOutcomeRecord>,
+    mut diagnostics: Vec<fasttest_core.model.Diagnostic>,
+) {
+    for l in lines {
+        let t = l.text.trim()
+        match fasttest_core.adapters.parse_helpers.strip_prefix_str(t, "FAIL ") {
+            .Some(rest) => {
+                file = rest.trim()
+                continue
+            }
+            .None => {}
+        }
+        let .Some(rest0) = fasttest_core.adapters.parse_helpers.strip_prefix_str(t, "●") else {
+            continue
+        }
+        let rest = rest0.trim()
+        if rest.is_empty() || rest.starts_with("Console") {
+            continue
+        }
+        let parts = rest.split(" › ")
+        let suite: Vec<str> = []
+        let name = ""
+        if parts.len() > 1u64 {
+            let i: u64 = 0u64
+            while i + 1u64 < parts.len() {
+                suite.push(parts[i].trim())
+                i = i + 1u64
+            }
+            name = parts[parts.len() - 1u64].trim()
+        } else {
+            name = rest.clone()
+        }
+        if name.is_empty() { continue }
+        let tid = fasttest_core.model.TestId {
+            ecosystem: .Js
+            file: file.clone()
+            suite
+            name
+            params: ""
+        }
+        outcomes.push(fasttest_core.adapters.TestOutcomeRecord {
+            test_id: tid.clone()
+            outcome: .Failed
+            duration_ms: .None
+        })
+        diagnostics.push(fasttest_core.model.Diagnostic {
+            origin: .Test
+            kind: .TestFailure
+            test_id: .Some(tid)
+            error_type: .None
+            message: fasttest_core.adapters.cap_message("FAIL ${file} ● ${rest}")
+            site: .None
+            frames: []
+            raw_span: .None
+            evidence: fasttest_core.adapters.parse_helpers.parsed_evidence()
+        })
+    }
+}
+
+/// Jest parser (plugin JSONL > JSON report > stderr/stdout text fallback).
+pub fn parse(
+    stdout_bytes: [u8],
+    stderr_bytes: [u8],
+    ctx: fasttest_core.adapters.ParseCtx,
+) -> fasttest_core.adapters.ParseResult {
+    let (out_bytes, out_over) = fasttest_core.adapters.parse_helpers.read_stream_bounded(stdout_bytes)
+    let (err_bytes, err_over) = fasttest_core.adapters.parse_helpers.read_stream_bounded(stderr_bytes)
+    let out_lines = fasttest_core.adapters.split_lines_lossy(out_bytes)
+    let err_lines = fasttest_core.adapters.split_lines_lossy(err_bytes)
+
+    let warnings: Vec<str> = []
+    let incomplete = out_over || err_over
+    let outcomes: Vec<fasttest_core.adapters.TestOutcomeRecord> = []
+    let diagnostics: Vec<fasttest_core.model.Diagnostic> = []
+    let source: fasttest_core.model.Evidence = .Structured
+    let zero_tests = false
+
+    let plugin_recs = fasttest_core.adapters.parse_helpers.find_plugin_records(ctx.artifacts.view_of())
+    let json_bytes = fasttest_core.adapters.parse_helpers.find_artifact_bytes(ctx.artifacts.view_of(), ".json")
+    let has_json_art = json_bytes.is_some()
+    let parsed_json = false
+
+    match plugin_recs {
+        .Some(recs) => {
+            parsed_json = true
+            fasttest_core.adapters.vitest.parse_plugin_events(recs.view_of(), ctx.root, mut outcomes, mut diagnostics)
+            let has_coll = fasttest_core.adapters.parse_helpers.count_collection_diags(diagnostics.view_of()) > 0u32
+            zero_tests = outcomes.is_empty() && !has_coll
+        }
+        .None => {
+            match json_bytes {
+                .Some(bs) => {
+                    let parsed: Option<std.json.Value> = try {
+                        .Some(std.json.Value.parse_bytes(bs.view_of())?)
+                    } catch {
+                        std.json.Bad { .. } => {
+                            incomplete = true
+                            fasttest_core.adapters.parse_helpers.push_warning(mut warnings, "parse_error")
+                            diagnostics.push(fasttest_core.model.Diagnostic {
+                                origin: .Harness
+                                kind: .ParseError
+                                test_id: .None
+                                error_type: .Some("jest_json_parse_error")
+                                message: fasttest_core.adapters.cap_message("jest json parse_error")
+                                site: .None
+                                frames: []
+                                raw_span: .None
+                                evidence: fasttest_core.adapters.parse_helpers.parsed_evidence()
+                            })
+                            .None
+                        }
+                    }
+                    match parsed {
+                        .Some(v) => {
+                            parsed_json = true
+                            fasttest_core.adapters.vitest.parse_json_report(v, ctx.root, mut outcomes, mut diagnostics)
+                            let total = match fasttest_core.adapters.parse_helpers.json_u64_field(v, "numTotalTests") {
+                                .Some(n) => n
+                                .None => 0u64
+                            }
+                            let failed_suites = match fasttest_core.adapters.parse_helpers.json_u64_field(v, "numFailedTestSuites") {
+                                .Some(n) => n
+                                .None => 0u64
+                            }
+                            let has_coll = fasttest_core.adapters.parse_helpers.count_collection_diags(diagnostics.view_of()) > 0u32
+                            zero_tests = total == 0u64 && failed_suites == 0u64 && !has_coll
+                        }
+                        .None => {}
+                    }
+                }
+                .None => {}
+            }
+        }
+    }
+
+    if !parsed_json {
+        source = .Parsed
+        if !has_json_art {
+            fasttest_core.adapters.parse_helpers.push_warning(mut warnings, "artifact_missing_text_fallback")
+        }
+        let cur_file = ""
+        jest_text_lines(err_lines.view_of(), mut cur_file, mut outcomes, mut diagnostics)
+        jest_text_lines(out_lines.view_of(), mut cur_file, mut outcomes, mut diagnostics)
+    }
+
+    let totals = fasttest_core.adapters.parse_helpers.totals_from_outcomes(outcomes.view_of())
+    let error_diagnostics = fasttest_core.adapters.parse_helpers.count_error_diags(diagnostics.view_of())
+    let facts = fasttest_core.adapters.ParsedFacts {
+        failures: totals.failures()
+        error_diagnostics
+        tests_run: totals.executed()
+        incomplete
+        flaky: totals.flaky
+    }
+    let (candidate, agreement) = fasttest_core.adapters.ExitPolicy.Vitest.assess(ctx.exit, ctx.invocation, facts)
+    if zero_tests && !incomplete && (ctx.exit == .Code(0i32) || ctx.exit == .Code(1i32)) {
+        candidate = .NoTests
+        agreement = .Agrees
+    }
+    let min_ev = fasttest_core.adapters.parse_helpers.min_evidence_of(diagnostics.view_of(), source)
+    let result = fasttest_core.adapters.ParseResult {
+        diagnostics
+        outcomes
+        totals
+        candidate_verdict: candidate
+        exit_agreement: agreement
+        min_evidence: min_ev
+        doctests_complete: true
+        incomplete
+        warnings
+        lint_warnings: 0u32
+    }
+    fasttest_core.adapters.parse_helpers.synthesize_contradictions(
+        mut result,
+        fasttest_core.adapters.parse_helpers.stderr_tail(err_bytes, 8192u64),
+    )
+    result
+}
