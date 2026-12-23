@@ -1,0 +1,562 @@
+namespace fasttest.select.tests
+
+fn make_temp_dir(tag: str) -> str needs { fasttest_exec.ExecFfi } {
+    let pid = fasttest_exec.ExecFfi.ft_exec_getpid()
+    let ns = fasttest_exec.ExecFfi.ft_exec_now_ns()
+    let dir = "/tmp/ft-sel-test-$tag-$pid-$ns"
+    let db = std.bytes.of_str(dir)
+    let _ = fasttest_exec.ExecFfi.ft_exec_mkdir_all(db.view_of())
+    dir
+}
+
+fn mkdir_p(path: str) -> () needs { fasttest_exec.ExecFfi } {
+    let pb = std.bytes.of_str(path)
+    let _ = fasttest_exec.ExecFfi.ft_exec_mkdir_all(pb.view_of())
+}
+
+fn write_text(path: str, content: str) -> () needs { fasttest_exec.ExecFfi } {
+    let dir = fasttest.select.dirname(path)
+    if !dir.is_empty() {
+        mkdir_p(dir)
+    }
+    let data = std.bytes.of_str(content)
+    let _ = fasttest_exec.write_file_bytes(path, data.view_of())
+}
+
+fn cleanup_dir(dir: str) -> () needs { fasttest_exec.ExecFfi } {
+    let db = std.bytes.of_str(dir)
+    let _ = fasttest_exec.ExecFfi.ft_exec_remove_all(db.view_of())
+}
+
+fn run_git(dir: str, args: [str]) -> bool needs { fasttest_exec.ExecFfi } {
+    let argv: Vec<str> = ["git", "-C", dir.clone()]
+    for a in args { argv.push(a.clone()) }
+    match fasttest.select.run_capture_str(argv.view_of(), dir, 65536u64) {
+        .Some((code, _out)) => code == 0i64
+        .None => false
+    }
+}
+
+fn make_change(path: str, kind: fasttest.select.ChangeKind) -> fasttest.select.Change {
+    fasttest.select.Change {
+        path: path.clone()
+        kind
+        digest: .Some("d-$path")
+    }
+}
+
+fn test_cfg() -> fasttest.select.SelectCfg {
+    fasttest.select.SelectCfg {
+        always_full_globs: ["fixtures/**", "**/*.snap"]
+        max_changed_ratio: 0.30
+        vendored: ["vendor"]
+    }
+}
+
+fn make_meta(
+    run_id: str,
+    scope_key: str,
+    started_at: i64,
+    verified: bool,
+    move manifests: Vec<fasttest_store.meta.ManifestEntry>,
+) -> fasttest_store.meta.RunMeta {
+    fasttest_store.meta.RunMeta {
+        schema_version: 2u32
+        run_id: run_id.clone()
+        scope_key: scope_key.clone()
+        parent_run_id: .None
+        kind: "run"
+        scope_kind: "full"
+        scope_json: "{\"kind\":\"full\"}"
+        framework: "cargo"
+        invocation: "test"
+        argv: []
+        cwd: "/tmp"
+        env_fp: "env-fp"
+        tool_versions_json: .None
+        tree_hash: .None
+        git_head: .None
+        supervisor_pid: .None
+        recovered_runs: []
+        started_at
+        ended_at: .Some(started_at + 10i64)
+        raw_bytes: .Some(0i64)
+        raw_limit: .None
+        phase: "done"
+        derive_input: .Some(fasttest_store.meta.DeriveInputMeta {
+            scope_kind: "full"
+            candidate_verdict: "passed"
+            min_evidence: "parsed"
+            exit_agreement: "agrees"
+            signal: 0i32
+            invocation: "test"
+            tests_run: 1u32
+            error_diagnostics: 0u32
+            doctests_complete: true
+            plugin_loaded: false
+            allow_unverified: false
+            flaky_pass: false
+            allow_empty: false
+            scoped_pass: false
+        })
+        verdict: .Some("passed")
+        verified
+        exit_code: .Some(0i64)
+        totals: .None
+        tests: []
+        groups: []
+        occurrences: []
+        manifests
+    }
+}
+
+test "glob_matcher_covers_globs_and_embed_patterns" {
+    assert fasttest.select.glob_match("fixtures/**", "fixtures/a/b.txt")
+    assert fasttest.select.glob_match("**/*.snap", "a/b/c.snap")
+    assert fasttest.select.glob_match("**/*.snap", "c.snap")
+    assert fasttest.select.glob_match("static/*", "static/logo.png")
+    assert !fasttest.select.glob_match("static/*", "static/sub/logo.png")
+    assert !fasttest.select.glob_match("fixtures/**", "src/fixtures/a.txt")
+    assert fasttest.select.glob_match("src/*.rs", "src/lib.rs")
+    assert !fasttest.select.glob_match("src/*.rs", "src/sub/lib.rs")
+}
+
+test "include_targets_resolve_against_including_file" {
+    let content = "include!(\"helper.rs\");\ninclude_str! (\"data.txt\")\ninclude_bytes!(r#\"../assets/blob.bin\"#);\ninclude!(concat!(\"gen\", \".rs\"));\nlet include = 1;\n"
+    let targets = fasttest.select.include_targets_in(content, "core/src/lib.rs")
+    assert targets.len() == 3u64
+    assert targets[0] == "core/src/helper.rs"
+    assert targets[1] == "core/src/data.txt"
+    assert targets[2] == "core/assets/blob.bin"
+    assert fasttest.select.resolve_include_target("src/main.rs", "/abs/path.rs").is_none()
+}
+
+test "classifier_fires_all_s3_triggers" {
+    let flags = fasttest.select.ContentFlags.empty()
+    flags.include_targets.insert("crates/core/src/lib.rs")
+    flags.embed_directive_files.insert("pkg/a/a.go")
+    flags.embed_targets.insert("pkg/a/data.txt")
+
+    let cases: Vec<(str, fasttest_core.model.Framework, str, fasttest.select.ChangeKind)> = [
+        ("Cargo.lock", .Cargo, "lockfile_changed", .Modified)
+        ("go.sum", .GoTest, "lockfile_changed", .Modified)
+        ("package-lock.json", .Vitest, "lockfile_changed", .Modified)
+        ("rust-toolchain.toml", .Cargo, "toolchain_changed", .Modified)
+        (".github/workflows/ci.yml", .Cargo, "ci_config_changed", .Modified)
+        (".env", .Cargo, "env_file_changed", .Modified)
+        ("crates/a/build.rs", .Cargo, "build_script_changed", .Modified)
+        ("crates/core/src/lib.rs", .Cargo, "include_target_changed", .Modified)
+        ("pkg/a/a.go", .GoTest, "go_embed_changed", .Modified)
+        ("pkg/a/data.txt", .GoTest, "go_embed_changed", .Modified)
+        ("vitest.config.ts", .Vitest, "config_changed", .Modified)
+        ("tsconfig.json", .Tsc, "config_changed", .Modified)
+        ("conftest.py", .Pytest, "config_changed", .Modified)
+        ("pytest.ini", .Pytest, "config_changed", .Modified)
+        ("pyproject.toml", .Pytest, "config_changed", .Modified)
+        ("fixtures/x.txt", .Cargo, "always_full_glob", .Modified)
+        ("a/b.snap", .Cargo, "always_full_glob", .Modified)
+        ("vendor/lib/a.rs", .Cargo, "vendored_changed", .Modified)
+        ("src/old.rs", .Cargo, "file_deleted", .Deleted)
+        ("Cargo.toml", .Cargo, "config_changed", .Modified)
+        ("go.mod", .GoTest, "config_changed", .Modified)
+    ]
+
+    for c in cases {
+        let reasons = fasttest.select.classify_triggers(
+            c.1,
+            [make_change(c.0, c.3)],
+            100u64,
+            test_cfg(),
+            flags,
+        )
+        let matched = false
+        for r in reasons {
+            if r.starts_with(c.2) {
+                matched = true
+                break
+            }
+        }
+        assert matched
+    }
+}
+
+test "classifier_rename_and_max_changed_ratio" {
+    let renamed: Vec<fasttest.select.Change> = [
+        fasttest.select.Change { path: "src/old.rs", kind: .Deleted, digest: .Some("same") }
+        fasttest.select.Change { path: "src/new.rs", kind: .Added, digest: .Some("same") }
+    ]
+    let r1 = fasttest.select.classify_triggers(
+        .Cargo,
+        renamed.view_of(),
+        100u64,
+        test_cfg(),
+        fasttest.select.ContentFlags.empty(),
+    )
+    let saw_rename = false
+    let saw_delete = false
+    for r in r1 {
+        if r.starts_with("file_renamed:src/old.rs->src/new.rs") { saw_rename = true }
+        if r.starts_with("file_deleted") { saw_delete = true }
+    }
+    assert saw_rename
+    assert !saw_delete
+
+    let many: Vec<fasttest.select.Change> = [
+        make_change("src/f0.rs", .Modified)
+        make_change("src/f1.rs", .Modified)
+        make_change("src/f2.rs", .Modified)
+        make_change("src/f3.rs", .Modified)
+    ]
+    let r2 = fasttest.select.classify_triggers(
+        .Cargo,
+        many.view_of(),
+        10u64,
+        test_cfg(),
+        fasttest.select.ContentFlags.empty(),
+    )
+    let saw_ratio = false
+    for r in r2 {
+        if r.starts_with("changed_ratio_exceeded:0.40>0.30") { saw_ratio = true }
+    }
+    assert saw_ratio
+}
+
+test "scope_key_ignores_verbosity_and_filters_but_not_env_or_tool" {
+    let base: Vec<str> = ["--release"]
+    let noisy: Vec<str> = ["--release", "-q", "my_test"]
+    let filtered: Vec<str> = ["--release", "-k", "math", "--", "x"]
+    let env_a: Vec<str> = ["RUSTFLAGS="]
+    let env_b: Vec<str> = ["RUSTFLAGS=-Copt-level=3"]
+    let k1 = fasttest.select.scope_key_with("", "cargo", fasttest.select.normalize_argv(base.view_of()).view_of(), env_a.view_of(), "cargo 1")
+    let k2 = fasttest.select.scope_key_with("", "cargo", fasttest.select.normalize_argv(noisy.view_of()).view_of(), env_a.view_of(), "cargo 1")
+    let k3 = fasttest.select.scope_key_with("", "cargo", fasttest.select.normalize_argv(filtered.view_of()).view_of(), env_a.view_of(), "cargo 1")
+    let k4 = fasttest.select.scope_key_with("", "cargo", fasttest.select.normalize_argv(base.view_of()).view_of(), env_b.view_of(), "cargo 1")
+    let k5 = fasttest.select.scope_key_with("", "cargo", fasttest.select.normalize_argv(base.view_of()).view_of(), env_a.view_of(), "cargo 2")
+    assert k1 == k2
+    assert k1 == k3
+    assert k1 != k4
+    assert k1 != k5
+}
+
+test "order_failed_first_preserves_order_and_dedups" {
+    let sel: Vec<str> = ["app", "core", "mid", "other", "core"]
+    let failed: Vec<str> = ["mid", "app", "nonexistent"]
+    let ordered = fasttest.select.order_failed_first(sel.view_of(), failed.view_of())
+    assert ordered.len() == 4u64
+    assert ordered[0] == "app"
+    assert ordered[1] == "mid"
+    assert ordered[2] == "core"
+    assert ordered[3] == "other"
+}
+
+test "parse_git_status_v2_z_extracts_oid_and_paths" {
+    let b = std.bytes.Bytes.new()
+    b.push_str("# branch.oid 0123456789abcdef0123456789abcdef01234567")
+    b.push_byte(0u8)
+    b.push_str("1 .M N... 100644 100644 100644 abcdef12 abcdef34 src/lib.rs")
+    b.push_byte(0u8)
+    b.push_str("1 .D N... 100644 100644 000000 abcdef12 00000000 src/old.rs")
+    b.push_byte(0u8)
+    b.push_str("? src/new.rs")
+    b.push_byte(0u8)
+    b.push_str("? target/debug/foo")
+    b.push_byte(0u8)
+    let st = fasttest.select.parse_git_status_v2_z(b.view_of())
+    assert st.head_oid == "0123456789abcdef0123456789abcdef01234567"
+    assert st.dirty_paths.len() == 2u64
+    assert st.dirty_paths[0] == "src/lib.rs"
+    assert st.dirty_paths[1] == "src/new.rs"
+    assert st.deleted_paths.len() == 1u64
+    assert st.deleted_paths[0] == "src/old.rs"
+}
+
+test "git_head_fast_symbolic_and_detached" {
+    provide { fasttest_exec.ExecFfi } {
+        let dir = make_temp_dir("githead")
+        let sha = "0123456789abcdef0123456789abcdef01234567"
+        write_text("$dir/.git/HEAD", "ref: refs/heads/main\n")
+        write_text("$dir/.git/refs/heads/main", "$sha\n")
+        assert fasttest.select.git_head_fast(dir) == .Some(sha.clone())
+        write_text("$dir/.git/HEAD", "$sha\n")
+        assert fasttest.select.git_head_fast(dir) == .Some(sha.clone())
+        cleanup_dir(dir)
+    }
+}
+
+test "tree_hash_clean_dirty_untracked_and_non_git" {
+    provide { fasttest_exec.ExecFfi } {
+        // Non-git fallback
+        let ng = make_temp_dir("nongit")
+        write_text("$ng/a.txt", "hello")
+        let h_ng1 = fasttest.select.tree_hash(ng)
+        assert h_ng1.is_some()
+        write_text("$ng/a.txt", "world")
+        let h_ng2 = fasttest.select.tree_hash(ng)
+        assert h_ng2.is_some()
+        assert h_ng1 != h_ng2
+        cleanup_dir(ng)
+
+        // Git repo: clean -> dirty -> untracked
+        let repo = make_temp_dir("gitth")
+        write_text("$repo/src/lib.rs", "pub fn a() -> i32 { 1 }\n")
+        let ok_init = run_git(repo, ["init", "-q"])
+        assert ok_init
+        let _ = run_git(repo, ["config", "user.email", "test@fasttest.local"])
+        let _ = run_git(repo, ["config", "user.name", "fasttest"])
+        let _ = run_git(repo, ["add", "."])
+        let ok_commit = run_git(repo, ["commit", "-q", "-m", "init"])
+        assert ok_commit
+
+        let h_clean1 = fasttest.select.tree_hash(repo)
+        let h_clean2 = fasttest.select.tree_hash(repo)
+        assert h_clean1.is_some()
+        assert h_clean1 == h_clean2
+
+        // Dirty
+        write_text("$repo/src/lib.rs", "pub fn a() -> i32 { 2 }\n")
+        let h_dirty = fasttest.select.tree_hash(repo)
+        assert h_dirty.is_some()
+        assert h_dirty != h_clean1
+
+        // Untracked
+        write_text("$repo/src/extra.rs", "pub fn b() {}\n")
+        let h_untracked = fasttest.select.tree_hash(repo)
+        assert h_untracked.is_some()
+        assert h_untracked != h_dirty
+
+        cleanup_dir(repo)
+    }
+}
+
+test "manifest_zero_budget_times_out" {
+    provide { fasttest_exec.ExecFfi } {
+        let dir = make_temp_dir("timeout")
+        write_text("$dir/src/lib.rs", "pub fn f(){}")
+        let snap = fasttest.select.compute_manifest(dir, 0u64)
+        assert snap.timed_out
+        cleanup_dir(dir)
+    }
+}
+
+test "cargo_workspace_closure_real_fixture" {
+    provide { fasttest_exec.ExecFfi } {
+        let root = "benches/selection/fixtures/cargo-ws"
+        // Changing core affects core -> mid -> app, NOT other
+        let res = fasttest.select.cargo_select(root, ["core/src/lib.rs"], [])
+        match res {
+            .Ok(.Subset { tier, selected, selector_args, .. }) => {
+                assert tier == .Graph
+                assert selected.len() == 3u64
+                assert selected[0] == "app"
+                assert selected[1] == "core"
+                assert selected[2] == "mid"
+                assert selector_args.contains("--no-fail-fast")
+                assert selector_args.contains("-p")
+            }
+            _ => assert false
+        }
+
+        // Changing other affects only other
+        let res_other = fasttest.select.cargo_select(root, ["other/src/lib.rs"], [])
+        match res_other {
+            .Ok(.Subset { selected, .. }) => {
+                assert selected.len() == 1u64
+                assert selected[0] == "other"
+            }
+            _ => assert false
+        }
+
+        // Failed-first ordering puts previously failed crate first
+        let res_ff = fasttest.select.cargo_select(root, ["core/src/lib.rs"], ["mid"])
+        match res_ff {
+            .Ok(.Subset { selected, .. }) => {
+                assert selected[0] == "mid"
+                assert selected.len() == 3u64
+            }
+            _ => assert false
+        }
+
+        // Unmapped root file falls back to Full
+        let res_unmapped = fasttest.select.cargo_select(root, ["README.md"], [])
+        match res_unmapped {
+            .Ok(.Full { reasons }) => {
+                assert reasons.len() == 1u64
+                assert reasons[0] == "unmapped_file:README.md"
+            }
+            _ => assert false
+        }
+    }
+}
+
+test "go_import_closure_transitive" {
+    provide { fasttest_exec.ExecFfi } {
+        let dir = make_temp_dir("gograph")
+        write_text("$dir/go.mod", "module example.com/demo\n\ngo 1.22\n")
+        write_text("$dir/pkg/a/a.go", "package a\n\nfunc A() int { return 1 }\n")
+        write_text("$dir/pkg/b/b.go", "package b\n\nimport \"example.com/demo/pkg/a\"\n\nfunc B() int { return a.A() }\n")
+        write_text("$dir/cmd/app/main.go", "package main\n\nimport (\n\t\"example.com/demo/pkg/b\"\n)\n\nfunc main() { _ = b.B() }\n")
+        write_text("$dir/pkg/other/o.go", "package other\n\nfunc O() int { return 2 }\n")
+
+        let res = fasttest.select.go_select(dir, ["pkg/a/a.go"], [])
+        match res {
+            .Ok(.Subset { tier, selected, selector_args, .. }) => {
+                assert tier == .Graph
+                assert selected.len() == 3u64
+                assert selected.contains("example.com/demo/pkg/a")
+                assert selected.contains("example.com/demo/pkg/b")
+                assert selected.contains("example.com/demo/cmd/app")
+                assert !selected.contains("example.com/demo/pkg/other")
+                assert selector_args.contains("./pkg/a")
+                assert selector_args.contains("./cmd/app")
+            }
+            _ => assert false
+        }
+        cleanup_dir(dir)
+    }
+}
+
+test "vitest_jest_selection_and_unavailable_fallback" {
+    provide { fasttest_exec.ExecFfi } {
+        let dir = make_temp_dir("jsapp")
+        write_text("$dir/package.json", "{\"name\":\"demo\"}")
+        write_text("$dir/node_modules/.bin/vitest", "#!/bin/sh\n")
+        write_text("$dir/node_modules/.bin/jest", "#!/bin/sh\n")
+
+        assert fasttest.select.js_mappable("src/math.mjs")
+        assert fasttest.select.js_mappable("test/math.test.mjs")
+        assert fasttest.select.js_mappable("src/__tests__/foo")
+        assert !fasttest.select.js_mappable("README.md")
+
+        let vsel = fasttest.select.select_for_framework(dir, .Vitest, ["src/math.mjs", "src/sub.mjs"], ["src/sub.mjs"])
+        match vsel {
+            .Subset { tier, selected, .. } => {
+                assert tier == .Native
+                assert selected.len() == 2u64
+                assert selected[0] == "src/sub.mjs"
+                assert selected[1] == "src/math.mjs"
+            }
+            _ => assert false
+        }
+
+        let jsel = fasttest.select.select_for_framework(dir, .Jest, ["src/math.mjs"], [])
+        match jsel {
+            .Subset { tier, selected, .. } => {
+                assert tier == .Native
+                assert selected[0] == "src/math.mjs"
+            }
+            _ => assert false
+        }
+
+        let unmapped = fasttest.select.select_for_framework(dir, .Vitest, ["README.md"], [])
+        match unmapped {
+            .Full { reasons } => assert reasons[0] == "unmapped_file:README.md"
+            _ => assert false
+        }
+
+        // Fixture without local node_modules/.bin/vitest falls back gracefully if not on PATH
+        let fixture = "benches/selection/fixtures/vitest-app"
+        let fsel = fasttest.select.select_for_framework(fixture, .Vitest, ["src/math.mjs"], [])
+        assert fsel.is_full() || !fsel.selected().is_empty()
+
+        cleanup_dir(dir)
+    }
+}
+
+test "plan_coverage_deferred_and_pytest_and_cargo_subset" {
+    provide { fasttest_exec.ExecFfi } {
+        let root = make_temp_dir("planws")
+        write_text("$root/Cargo.toml", "[workspace]\nresolver = \"2\"\nmembers = [\"core\", \"mid\", \"app\", \"other\"]\n")
+        write_text("$root/core/Cargo.toml", "[package]\nname = \"core\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+        write_text("$root/core/src/lib.rs", "pub fn c() -> i32 { 1 }\n")
+        write_text("$root/mid/Cargo.toml", "[package]\nname = \"mid\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\ncore = { path = \"../core\" }\n")
+        write_text("$root/mid/src/lib.rs", "pub fn m() -> i32 { core::c() }\n")
+        write_text("$root/app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nmid = { path = \"../mid\" }\n")
+        write_text("$root/app/src/lib.rs", "pub fn a() -> i32 { mid::m() }\n")
+        write_text("$root/other/Cargo.toml", "[package]\nname = \"other\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+        write_text("$root/other/src/lib.rs", "pub fn o() -> i32 { 2 }\n")
+        mkdir_p("$root/.git")
+
+        let key = fasttest.select.scope_key(.Cargo, [], [], "cargo-test-tool")
+        let snap = fasttest.select.compute_manifest(root, fasttest.select.TREE_HASH_BUDGET_MS)
+        let manifests: Vec<fasttest_store.meta.ManifestEntry> = []
+        snap.entries.for_each(|_k, e| {
+            let dig = if e.path == "core/src/lib.rs" { "modified-baseline-digest" } else { e.digest.clone() }
+            manifests.push(fasttest_store.meta.ManifestEntry {
+                path: e.path.clone()
+                mode: e.mode
+                digest: dig
+            })
+        })
+        let meta = make_meta("01JTESTBASELINE00000000000", key, 1000i64, true, move manifests)
+
+        // Normal plan on cargo-ws -> subset [app, core, mid]
+        let input = fasttest.select.SelectionInput {
+            root: root.clone()
+            framework: .Cargo
+            tool: "cargo-test-tool"
+        }
+        let outcome = fasttest.select.plan(input, [meta.clone()])
+        match outcome.selection {
+            .Subset { tier, selected, .. } => {
+                assert tier == .Graph
+                assert selected.len() == 3u64
+                assert selected.contains("app")
+                assert selected.contains("core")
+                assert selected.contains("mid")
+            }
+            _ => assert false
+        }
+
+        // ADR-024: coverage_opt_in always resolves to Full with coverage_tier_deferred
+        let cov_input = fasttest.select.SelectionInput {
+            root: root.clone()
+            framework: .Cargo
+            tool: "cargo-test-tool"
+            coverage_opt_in: true
+        }
+        let cov_outcome = fasttest.select.plan(cov_input, [meta.clone()])
+        assert cov_outcome.selection.is_full()
+        assert cov_outcome.selection.reasons().contains(fasttest.select.COVERAGE_DEFERRED_REASON)
+
+        // Pytest has no default selector
+        let py_key = fasttest.select.scope_key(.Pytest, [], [], "pytest-tool")
+        let py_meta = make_meta("01JTESTPYBASELINE000000000", py_key, 1000i64, true, [])
+        let py_input = fasttest.select.SelectionInput {
+            root: root.clone()
+            framework: .Pytest
+            tool: "pytest-tool"
+        }
+        let py_outcome = fasttest.select.plan(py_input, [py_meta])
+        assert py_outcome.selection.is_full()
+        assert py_outcome.selection.reasons().contains("coverage_tier_deferred") == false
+
+        cleanup_dir(root)
+    }
+}
+
+test "perf_real_fixtures_latency" {
+    provide { fasttest_exec.ExecFfi } {
+        let cargo_root = "benches/selection/fixtures/cargo-ws"
+        let vitest_root = "benches/selection/fixtures/vitest-app"
+
+        let t0 = fasttest.select.now_ns()
+        let _ = fasttest.select.cargo_select(cargo_root, ["core/src/lib.rs"], [])
+        let t1 = fasttest.select.now_ns()
+        let cargo_us = (t1 - t0) / 1000i64
+
+        let t2 = fasttest.select.now_ns()
+        let _ = fasttest.select.tree_hash_fast(cargo_root)
+        let t3 = fasttest.select.now_ns()
+        let hash_us = (t3 - t2) / 1000i64
+
+        let t4 = fasttest.select.now_ns()
+        let _ = fasttest.select.compute_manifest(vitest_root, fasttest.select.TREE_HASH_BUDGET_MS)
+        let t5 = fasttest.select.now_ns()
+        let vitest_us = (t5 - t4) / 1000i64
+
+        // Well under Rust baselines: cargo_ws_plan 34.2ms, warm_cache_hit 6.90ms
+        assert cargo_us < 10000i64
+        assert hash_us < 30000i64
+        assert vitest_us < 20000i64
+    }
+}
