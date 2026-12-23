@@ -1,0 +1,88 @@
+namespace fasttest_core.adapters.eslint
+
+fn ctx(exit: fasttest_core.adapters.ExitInfo) -> fasttest_core.adapters.ParseCtx {
+    fasttest_core.adapters.ParseCtx {
+        artifacts: []
+        exit
+        invocation: .Build
+        root: "/tmp/fasttest-capture/t2/eslint"
+        doctest_capable: .None
+    }
+}
+
+fn run_eslint(stdout: str, stderr: str, exit: fasttest_core.adapters.ExitInfo) -> fasttest_core.adapters.ParseResult {
+    parse(std.bytes.of_str(stdout).view_of(), std.bytes.of_str(stderr).view_of(), ctx(exit))
+}
+
+fn has_warning(warnings: [str], needle: str) -> bool {
+    for w in warnings {
+        if w == needle { return true }
+    }
+    false
+}
+
+test "eslint_pass" {
+    let out = "[{\"filePath\":\"/tmp/fasttest-capture/t2/eslint/clean.js\",\"messages\":[],\"suppressedMessages\":[],\"errorCount\":0,\"fatalErrorCount\":0,\"warningCount\":0,\"fixableErrorCount\":0,\"fixableWarningCount\":0,\"usedDeprecatedRules\":[]}]\n"
+    let r = run_eslint(out, "", .Code(0))
+    assert r.diagnostics.is_empty()
+    assert r.error_diagnostics() == 0u32
+    assert r.warnings.is_empty()
+}
+
+test "eslint_fail_two_errors" {
+    let out = "[{\"filePath\":\"/tmp/fasttest-capture/t2/eslint/bad.js\",\"messages\":[{\"ruleId\":\"no-unused-vars\",\"severity\":2,\"message\":\"'unusedA' is assigned a value but never used.\",\"line\":1,\"column\":7},{\"ruleId\":\"eqeqeq\",\"severity\":2,\"message\":\"Expected '===' and instead saw '=='.\",\"line\":2,\"column\":7}],\"errorCount\":2,\"warningCount\":0}]"
+    let r = run_eslint(out, "", .Code(1))
+    assert r.diagnostics.len() == 2u64
+    assert r.diagnostics[0u64].kind == .LintError
+    assert r.diagnostics[0u64].error_type == .Some("no-unused-vars")
+    assert r.diagnostics[1u64].error_type == .Some("eqeqeq")
+    assert r.error_diagnostics() == 2u32
+}
+
+test "eslint_collection_fatal_parse_error" {
+    let out = "[{\"filePath\":\"/tmp/fasttest-capture/t2/eslint/broken.js\",\"messages\":[{\"ruleId\":null,\"nodeType\":null,\"fatal\":true,\"severity\":2,\"message\":\"Parsing error: Unexpected token ;\",\"line\":1,\"column\":16}],\"errorCount\":1,\"fatalErrorCount\":1,\"warningCount\":0}]\n"
+    let r = run_eslint(out, "", .Code(1))
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].error_type == .Some("fatal")
+    match r.diagnostics[0u64].site {
+        .Some(s) => {
+            assert s.line == 1u32
+            assert s.col == .Some(16u32)
+        }
+        .None => assert false
+    }
+}
+
+test "eslint_empty" {
+    let out = "[{\"filePath\":\"/tmp/fasttest-capture/t2/eslint/empty.js\",\"messages\":[],\"errorCount\":0,\"warningCount\":0}]\n"
+    let r = run_eslint(out, "", .Code(0))
+    assert r.diagnostics.is_empty()
+    assert r.warnings.is_empty()
+}
+
+test "eslint_malformed_json" {
+    let out = "[{\"filePath\":\"/x.js\",\"messages\":[{\"ruleId\":\"no-unused-vars\",\"severity\":2,\"message\":\"x is defined but never used.\",\"line\":1,\"column\":1}],\"errorCount\":1"
+    let r = run_eslint(out, "", .Code(1))
+    assert r.incomplete
+    assert has_warning(r.warnings.view_of(), "parse_error")
+}
+
+test "eslint_unicode_message" {
+    let out = "[{\"filePath\":\"/tmp/fasttest-capture/t2/eslint/café.js\",\"messages\":[{\"ruleId\":\"no-unused-vars\",\"severity\":2,\"message\":\"'ünïcodé' is never used.\",\"line\":1,\"column\":7}],\"errorCount\":1,\"warningCount\":0}]"
+    let r = run_eslint(out, "", .Code(1))
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].message.contains("ünïcodé")
+}
+
+test "eslint_warning_only_does_not_fail" {
+    let out = "[{\"filePath\":\"/tmp/fasttest-capture/t2/eslint/warn.js\",\"messages\":[{\"ruleId\":\"no-console\",\"severity\":1,\"message\":\"Unexpected console statement.\",\"line\":1,\"column\":1}],\"errorCount\":0,\"warningCount\":1}]"
+    let r = run_eslint(out, "", .Code(0))
+    assert r.diagnostics.is_empty()
+    assert r.lint_warnings == 1u32
+}
+
+test "eslint_timeout_partial" {
+    let r = run_eslint("", "", .TimedOut)
+    assert r.diagnostics.is_empty()
+    assert r.candidate_verdict == .Timeout
+}

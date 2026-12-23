@@ -1,0 +1,1248 @@
+namespace fasttest_core.adapters.pytest
+
+/// One `-rfE`/`-rA` short-summary line: `FAILED path::id - msg`.
+@derive(Eq)
+pub struct SummaryLine {
+    pub word: str
+    pub nodeid: str
+    pub message: str
+}
+
+/// Split a node id into `(file, suite, name, params)`.
+pub fn split_nodeid(nodeid: str) -> Option<(str, Vec<str>, str, str)> {
+    let (head, params): (str, str) = if nodeid.ends_with("]") {
+        match fasttest_core.adapters.parse_helpers.rfind_str_opt(nodeid, "[") {
+            .Some(open) if open + 1u64 < nodeid.len() => {
+                (
+                    fasttest_core.adapters.parse_helpers.str_slice(nodeid, 0u64, open),
+                    fasttest_core.adapters.parse_helpers.str_slice(nodeid, open + 1u64, nodeid.len() - 1u64),
+                )
+            }
+            _ => (nodeid.clone(), "")
+        }
+    } else {
+        (nodeid.clone(), "")
+    }
+    let parts = head.split("::")
+    if parts.len() < 2u64 { return .None }
+    let file = parts[0u64].clone()
+    let name = parts[parts.len() - 1u64].clone()
+    if file.is_empty() || name.is_empty() { return .None }
+    let suite: Vec<str> = []
+    let i: u64 = 1u64
+    while i + 1u64 < parts.len() {
+        suite.push(parts[i].clone())
+        i = i + 1u64
+    }
+    .Some((file, suite, name, params))
+}
+
+/// Rebuild the canonical node id for a stored pytest `TestId`.
+pub fn nodeid_of(id: fasttest_core.model.TestId) -> str {
+    let parts: Vec<str> = []
+    if !id.file.is_empty() {
+        parts.push(id.file.clone())
+    }
+    for s in id.suite {
+        parts.push(s.clone())
+    }
+    let last = if id.params.is_empty() { id.name.clone() } else { "${id.name}[${id.params}]" }
+    parts.push(last)
+    std.text.join(parts, "::")
+}
+
+fn summary_word(t: str) -> Option<(str, str)> {
+    match fasttest_core.adapters.parse_helpers.strip_prefix_str(t, "FAILED") {
+        .Some(r) => return .Some(("FAILED", r))
+        .None => {}
+    }
+    match fasttest_core.adapters.parse_helpers.strip_prefix_str(t, "ERROR") {
+        .Some(r) => return .Some(("ERROR", r))
+        .None => {}
+    }
+    match fasttest_core.adapters.parse_helpers.strip_prefix_str(t, "PASSED") {
+        .Some(r) => return .Some(("PASSED", r))
+        .None => {}
+    }
+    match fasttest_core.adapters.parse_helpers.strip_prefix_str(t, "SKIPPED") {
+        .Some(r) => return .Some(("SKIPPED", r))
+        .None => {}
+    }
+    match fasttest_core.adapters.parse_helpers.strip_prefix_str(t, "XFAIL") {
+        .Some(r) => return .Some(("XFAIL", r))
+        .None => {}
+    }
+    match fasttest_core.adapters.parse_helpers.strip_prefix_str(t, "XPASS") {
+        .Some(r) => return .Some(("XPASS", r))
+        .None => {}
+    }
+    .None
+}
+
+/// Parse short-summary lines from text lines.
+pub fn parse_summary_lines(lines: [str]) -> Vec<SummaryLine> {
+    let out: Vec<SummaryLine> = []
+    for line in lines {
+        let t = fasttest_core.adapters.parse_helpers.trim_end_ascii(line)
+        match summary_word(t) {
+            .Some((word, rest0)) => {
+                let rest = fasttest_core.adapters.parse_helpers.trim_start_ascii(rest0)
+                let (nodeid, msg): (str, str) = match fasttest_core.adapters.parse_helpers.split_once_str(rest, " - ") {
+                    .Some((n, m)) => (n.trim(), m.trim())
+                    .None => (rest.trim(), "")
+                }
+                if (!nodeid.is_empty() && !nodeid.contains(" ")) || nodeid.contains("::") {
+                    out.push(SummaryLine { word, nodeid, message: msg })
+                }
+            }
+            .None => {}
+        }
+    }
+    out
+}
+
+/// Parse pytest's terminal test-level total (`== 4 failed, 1 passed in 0.02s ==`),
+/// subtracting one per `SUBFAILED` line.
+pub fn terminal_test_total(lines: [str]) -> Option<u64> {
+    let subfailed: u64 = 0u64
+    let summary: Option<str> = .None
+    for line in lines {
+        let t = line.trim()
+        if t.starts_with("SUBFAILED") {
+            subfailed = subfailed + 1u64
+        }
+        if t.starts_with("=") && t.ends_with("=") && t.contains(" in ") {
+            summary = .Some(t)
+        }
+    }
+    let .Some(sum_line) = summary else { return .None }
+    let words: Vec<str> = []
+    let cur = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    let n = sum_line.len()
+    while i < n {
+        let b = sum_line.byte(i)
+        if b == 44u8 || b == 61u8 || fasttest_core.adapters.parse_helpers.is_ascii_space(b) {
+            if !cur.is_empty() {
+                words.push(std.text.from_utf8_lossy(cur.view_of()))
+                cur.clear()
+            }
+        } else {
+            cur.push_byte(b)
+        }
+        i = i + 1u64
+    }
+    if !cur.is_empty() {
+        words.push(std.text.from_utf8_lossy(cur.view_of()))
+    }
+    let total: u64 = 0u64
+    let seen = false
+    let wi: u64 = 0u64
+    while wi + 1u64 < words.len() {
+        let label = words[wi + 1u64]
+        let counted = label == "passed"
+            || label == "failed"
+            || label == "error"
+            || label == "errors"
+            || label == "skipped"
+            || label == "xfailed"
+            || label == "xpassed"
+        if counted {
+            match fasttest_core.adapters.parse_helpers.parse_u64_str(words[wi]) {
+                .Some(num) => {
+                    total = total + num
+                    seen = true
+                }
+                .None => {}
+            }
+        }
+        wi = wi + 1u64
+    }
+    if !seen { return .None }
+    if total > subfailed { .Some(total - subfailed) } else { .Some(0u64) }
+}
+
+fn collection_files(lines: [fasttest_core.adapters.RawLine], mut out: Vec<str>) {
+    for l in lines {
+        let t = fasttest_core.adapters.parse_helpers.trim_byte(l.text.trim(), 95u8).trim()
+        match fasttest_core.adapters.parse_helpers.strip_prefix_str(t, "ERROR collecting ") {
+            .Some(rest) => {
+                let file = fasttest_core.adapters.parse_helpers.trim_end_byte(rest.trim(), 95u8).trim()
+                if !file.is_empty() && !out.contains(file) {
+                    out.push(file)
+                }
+            }
+            .None => {}
+        }
+        match fasttest_core.adapters.parse_helpers.strip_prefix_str(t, "ERROR ") {
+            .Some(rest) => {
+                let p = rest.trim()
+                if !p.contains("::") && p.ends_with(".py") && !out.contains(p) {
+                    out.push(p)
+                }
+            }
+            .None => {}
+        }
+    }
+}
+
+fn plugin_rel_path(path: str, root: str) -> str {
+    let r = fasttest_core.adapters.parse_helpers.rel_file(path, root)
+    match fasttest_core.adapters.parse_helpers.strip_prefix_str(r, "./") {
+        .Some(s) => s
+        .None => r
+    }
+}
+
+fn plugin_record_outcome(rec: view std.json.Value) -> Option<(fasttest_core.model.Outcome, u8)> {
+    let outcome = fasttest_core.adapters.parse_helpers.json_str_field(rec, "outcome")
+    let .Some(out_s) = outcome else { return .None }
+    let phase = match fasttest_core.adapters.parse_helpers.json_str_field(rec, "phase") {
+        .Some(p) => p
+        .None => "call"
+    }
+    let xfail = match rec.get_view("xfail") {
+        .Some(v) => {
+            if v.is_null() {
+                false
+            } else {
+                match v.as_str_view() {
+                    .Some(s) => !s.is_empty()
+                    .None => true
+                }
+            }
+        }
+        .None => false
+    }
+    match out_s {
+        "failed" if phase == "call" => .Some((.Failed, 4u8))
+        "failed" => .Some((.Errored, 5u8))
+        "skipped" if xfail => .Some((.XFailed, 2u8))
+        "skipped" => .Some((.Skipped, 3u8))
+        "passed" if xfail => .Some((.XPassed, 1u8))
+        "passed" => .Some((.Passed, 0u8))
+        _ => .None
+    }
+}
+
+struct PluginAcc {
+    outcome: fasttest_core.model.Outcome
+    rank: u8
+    duration_ms: u64
+    crash_message: str
+    crash_path: str
+    crash_lineno: u64
+    crash_error_type: str
+    has_crash: bool
+}
+
+fn is_worker_rec(rec: view std.json.Value) -> bool {
+    match fasttest_core.adapters.parse_helpers.json_str_field(rec, "worker") {
+        .Some(w) => !w.is_empty()
+        .None => false
+    }
+}
+
+fn parse_plugin_records(
+    records: [std.json.Value],
+    root: str,
+    exit: fasttest_core.adapters.ExitInfo,
+    mut outcomes: Vec<fasttest_core.adapters.TestOutcomeRecord>,
+    mut diagnostics: Vec<fasttest_core.model.Diagnostic>,
+    mut incomplete: bool,
+) {
+    let any_worker = false
+    for rec in records {
+        if fasttest_core.adapters.parse_helpers.json_str_or_empty(rec, "type") == "test" && is_worker_rec(rec) {
+            any_worker = true
+            break
+        }
+    }
+
+    let order: Vec<str> = []
+    let by_nodeid = Map.new<str, PluginAcc>()
+    let collected: Option<u64> = .None
+    let sessionfinish = false
+
+    for rec in records {
+        let rt = fasttest_core.adapters.parse_helpers.json_str_or_empty(rec, "type")
+        if rt == "collected" {
+            match fasttest_core.adapters.parse_helpers.json_u64_field(rec, "count") {
+                .Some(n) => {
+                    collected = match collected {
+                        .Some(c) => .Some(if n > c { n } else { c })
+                        .None => .Some(n)
+                    }
+                }
+                .None => {}
+            }
+        } else if rt == "sessionfinish" {
+            sessionfinish = true
+        } else if rt == "collection_error" {
+            if any_worker && !is_worker_rec(rec) { continue }
+            let message = "collection error"
+            let crash_err_type = ""
+            match rec.get_view("reprcrash") {
+                .Some(cr) if !cr.is_null() => {
+                    match fasttest_core.adapters.parse_helpers.json_str_field(cr, "message") {
+                        .Some(m) => message = m
+                        .None => {}
+                    }
+                    crash_err_type = fasttest_core.adapters.parse_helpers.json_str_or_empty(cr, "error_type")
+                }
+                _ => {}
+            }
+            let nodeid = fasttest_core.adapters.parse_helpers.json_str_or_empty(rec, "nodeid")
+            let site: Option<fasttest_core.model.Site> = .None
+            for line in message.lines() {
+                let t = line.trim()
+                match fasttest_core.adapters.parse_helpers.strip_suffix_str(t, ": in <module>") {
+                    .Some(head) => {
+                        match fasttest_core.adapters.parse_helpers.rsplit_once_str(head, ":") {
+                            .Some((fp, ln_s)) => {
+                                match fasttest_core.adapters.parse_helpers.parse_u32_str(ln_s) {
+                                    .Some(ln) => {
+                                        let f = plugin_rel_path(fp, root)
+                                        if !f.is_empty() {
+                                            site = .Some(fasttest_core.model.Site {
+                                                file: f
+                                                line: ln
+                                                col: .None
+                                                symbol: .None
+                                            })
+                                        }
+                                        break
+                                    }
+                                    .None => {}
+                                }
+                            }
+                            .None => {}
+                        }
+                    }
+                    .None => {}
+                }
+            }
+            let file = match site {
+                .Some(s) if s.file.ends_with(".py") => s.file.clone()
+                _ => nodeid
+            }
+            let stem = fasttest_core.adapters.parse_helpers.file_stem(file)
+            let tid: Option<fasttest_core.model.TestId> = if file.is_empty() {
+                .None
+            } else {
+                .Some(fasttest_core.model.TestId {
+                    ecosystem: .Python
+                    file
+                    suite: []
+                    name: stem
+                    params: ""
+                })
+            }
+            let err_ty: Option<str> = if !crash_err_type.is_empty() {
+                .Some(crash_err_type)
+            } else {
+                fasttest_core.adapters.parse_helpers.derive_error_type(message)
+            }
+            diagnostics.push(fasttest_core.model.Diagnostic {
+                origin: .Collection
+                kind: .CollectionError
+                test_id: tid
+                error_type: err_ty
+                message: fasttest_core.adapters.cap_message(message)
+                site
+                frames: []
+                raw_span: .None
+                evidence: fasttest_core.adapters.parse_helpers.structured_evidence()
+            })
+        } else if rt == "test" {
+            if any_worker && !is_worker_rec(rec) { continue }
+            let .Some(nodeid) = fasttest_core.adapters.parse_helpers.json_str_field(rec, "nodeid") else {
+                continue
+            }
+            let .Some((outcome, rank)) = plugin_record_outcome(rec) else {
+                continue
+            }
+            if split_nodeid(nodeid).is_none() { continue }
+            let dur = match fasttest_core.adapters.parse_helpers.json_u64_field(rec, "duration_ms") {
+                .Some(d) => d
+                .None => 0u64
+            }
+            let c_has = false
+            let c_msg = ""
+            let c_path = ""
+            let c_line: u64 = 0u64
+            let c_et = ""
+            match rec.get_view("reprcrash") {
+                .Some(cr) if !cr.is_null() => {
+                    c_has = true
+                    c_msg = fasttest_core.adapters.parse_helpers.json_str_or_empty(cr, "message")
+                    c_path = fasttest_core.adapters.parse_helpers.json_str_or_empty(cr, "path")
+                    c_line = match fasttest_core.adapters.parse_helpers.json_u64_field(cr, "lineno") {
+                        .Some(n) => n
+                        .None => 0u64
+                    }
+                    c_et = fasttest_core.adapters.parse_helpers.json_str_or_empty(cr, "error_type")
+                }
+                _ => {}
+            }
+            let prev = by_nodeid.get_view(nodeid)
+            match prev {
+                .Some(old) => {
+                    let next = PluginAcc {
+                        outcome: if rank > old.rank { outcome } else { old.outcome }
+                        rank: if rank > old.rank { rank } else { old.rank }
+                        duration_ms: old.duration_ms + dur
+                        crash_message: if rank > old.rank { c_msg } else if !old.has_crash && c_has { c_msg } else { old.crash_message.clone() }
+                        crash_path: if rank > old.rank { c_path } else if !old.has_crash && c_has { c_path } else { old.crash_path.clone() }
+                        crash_lineno: if rank > old.rank { c_line } else if !old.has_crash && c_has { c_line } else { old.crash_lineno }
+                        crash_error_type: if rank > old.rank { c_et } else if !old.has_crash && c_has { c_et } else { old.crash_error_type.clone() }
+                        has_crash: if rank > old.rank { c_has } else { old.has_crash || c_has }
+                    }
+                    by_nodeid.insert(nodeid.clone(), move next)
+                }
+                .None => {
+                    order.push(nodeid.clone())
+                    by_nodeid.insert(nodeid.clone(), PluginAcc {
+                        outcome
+                        rank
+                        duration_ms: dur
+                        crash_message: c_msg
+                        crash_path: c_path
+                        crash_lineno: c_line
+                        crash_error_type: c_et
+                        has_crash: c_has
+                    })
+                }
+            }
+        }
+    }
+
+    if !sessionfinish && exit == .Code(0i32) {
+        match collected {
+            .Some(c) if c > order.len() => incomplete = true
+            _ => {}
+        }
+    }
+
+    for nodeid in order {
+        let .Some(acc) = by_nodeid.get_view(nodeid) else { continue }
+        let .Some((file, suite, name, params)) = split_nodeid(nodeid) else { continue }
+        let tid = fasttest_core.model.TestId {
+            ecosystem: .Python
+            file
+            suite
+            name
+            params
+        }
+        outcomes.push(fasttest_core.adapters.TestOutcomeRecord {
+            test_id: tid.clone()
+            outcome: acc.outcome
+            duration_ms: .Some(acc.duration_ms)
+        })
+        if acc.outcome != .Failed && acc.outcome != .Errored { continue }
+        let site: Option<fasttest_core.model.Site> = if acc.has_crash && acc.crash_lineno > 0u64 {
+            let f = plugin_rel_path(acc.crash_path, root)
+            if f.is_empty() {
+                .None
+            } else {
+                .Some(fasttest_core.model.Site {
+                    file: f
+                    line: fasttest_core.adapters.parse_helpers.parse_u32_saturating(acc.crash_lineno)
+                    col: .None
+                    symbol: .None
+                })
+            }
+        } else {
+            .None
+        }
+        let err_ty: Option<str> = if acc.has_crash && !acc.crash_error_type.is_empty() {
+            .Some(acc.crash_error_type.clone())
+        } else {
+            fasttest_core.adapters.parse_helpers.derive_error_type(acc.crash_message)
+        }
+        let msg = if acc.crash_message.is_empty() {
+            "${nodeid} failed"
+        } else {
+            acc.crash_message.clone()
+        }
+        let ev: fasttest_core.model.FieldEvidence = if site.is_some() {
+            fasttest_core.adapters.parse_helpers.structured_evidence()
+        } else {
+            fasttest_core.model.FieldEvidence {
+                outcome: .Structured
+                message: .Structured
+                frames: .Parsed
+                location: .Parsed
+            }
+        }
+        diagnostics.push(fasttest_core.model.Diagnostic {
+            origin: .Test
+            kind: if acc.outcome == .Failed { .TestFailure } else { .TestError }
+            test_id: .Some(tid)
+            error_type: err_ty
+            message: fasttest_core.adapters.cap_message(msg)
+            site
+            frames: []
+            raw_span: .None
+            evidence: ev
+        })
+    }
+}
+
+fn canonicalize_test_id(move tid: fasttest_core.model.TestId) -> fasttest_core.model.TestId {
+    if tid.file.is_empty() || tid.suite.len() != 1u64 {
+        return tid
+    }
+    let dotted = tid.suite[0u64].clone()
+    if dotted == "pytest" {
+        return fasttest_core.model.TestId { suite: [], ..tid }
+    }
+    let stem = fasttest_core.adapters.parse_helpers.file_stem(tid.file)
+    let parts = dotted.split(".")
+    let pos: Option<u64> = .None
+    let i: u64 = 0u64
+    while i < parts.len() {
+        if parts[i] == stem {
+            pos = .Some(i)
+        }
+        i = i + 1u64
+    }
+    match pos {
+        .Some(p) => {
+            let new_suite: Vec<str> = []
+            let j = p + 1u64
+            while j < parts.len() {
+                new_suite.push(parts[j].clone())
+                j = j + 1u64
+            }
+            fasttest_core.model.TestId { suite: new_suite, ..tid }
+        }
+        .None => tid
+    }
+}
+
+fn canonicalize_suites(
+    mut outcomes: Vec<fasttest_core.adapters.TestOutcomeRecord>,
+    mut diagnostics: Vec<fasttest_core.model.Diagnostic>,
+) {
+    let i: u64 = 0u64
+    while i < outcomes.len() {
+        let old = outcomes[i].clone()
+        let updated = fasttest_core.adapters.TestOutcomeRecord {
+            test_id: canonicalize_test_id(old.test_id)
+            ..old
+        }
+        try { let _ = std.Vec.replace(mut outcomes, i, move updated)? } catch { NotFound { .. } => {} }
+        i = i + 1u64
+    }
+    let j: u64 = 0u64
+    while j < diagnostics.len() {
+        let old = diagnostics[j].clone()
+        match old.test_id {
+            .Some(t) => {
+                let updated = fasttest_core.model.Diagnostic {
+                    test_id: .Some(canonicalize_test_id(t))
+                    ..old
+                }
+                try { let _ = std.Vec.replace(mut diagnostics, j, move updated)? } catch { NotFound { .. } => {} }
+            }
+            .None => {}
+        }
+        j = j + 1u64
+    }
+}
+
+fn remap_nodeids(
+    summary: [SummaryLine],
+    mut outcomes: Vec<fasttest_core.adapters.TestOutcomeRecord>,
+    mut diagnostics: Vec<fasttest_core.model.Diagnostic>,
+) {
+    for s in summary {
+        if s.word != "FAILED" && s.word != "ERROR" && s.word != "XFAIL" && s.word != "XPASS" {
+            continue
+        }
+        let .Some((file, suite, name, params)) = split_nodeid(s.nodeid) else {
+            continue
+        }
+        let node_test = fasttest_core.model.TestId {
+            ecosystem: .Python
+            file: file.clone()
+            suite
+            name: name.clone()
+            params: params.clone()
+        }
+        let i: u64 = 0u64
+        while i < outcomes.len() {
+            let o = outcomes[i].clone()
+            let id_match = o.test_id.suite == node_test.suite
+                && o.test_id.name == name
+                && o.test_id.params == params
+                && (o.test_id.file.is_empty() || o.test_id.file == file)
+            if id_match {
+                if o.outcome == .Failed || o.outcome == .Errored {
+                    let updated = fasttest_core.adapters.TestOutcomeRecord { test_id: node_test.clone(), ..o }
+                    try { let _ = std.Vec.replace(mut outcomes, i, move updated)? } catch { NotFound { .. } => {} }
+                } else if s.word == "XFAIL" && o.outcome == .Skipped {
+                    let updated = fasttest_core.adapters.TestOutcomeRecord { test_id: node_test.clone(), outcome: .XFailed, ..o }
+                    try { let _ = std.Vec.replace(mut outcomes, i, move updated)? } catch { NotFound { .. } => {} }
+                } else if s.word == "XPASS" && o.outcome == .Passed {
+                    let updated = fasttest_core.adapters.TestOutcomeRecord { test_id: node_test.clone(), outcome: .XPassed, ..o }
+                    try { let _ = std.Vec.replace(mut outcomes, i, move updated)? } catch { NotFound { .. } => {} }
+                }
+            }
+            i = i + 1u64
+        }
+        let j: u64 = 0u64
+        while j < diagnostics.len() {
+            let d = diagnostics[j].clone()
+            match d.test_id {
+                .Some(t) => {
+                    if t.suite == node_test.suite
+                        && t.name == name
+                        && t.params == params
+                        && (t.file.is_empty() || t.file == file)
+                    {
+                        let updated = fasttest_core.model.Diagnostic { test_id: .Some(node_test.clone()), ..d }
+                        try { let _ = std.Vec.replace(mut diagnostics, j, move updated)? } catch { NotFound { .. } => {} }
+                    }
+                }
+                .None => {}
+            }
+            j = j + 1u64
+        }
+    }
+}
+
+struct FailureSection {
+    header: str
+    body: str
+    start: u64
+    end: u64
+    stream: fasttest_core.model.RawStream
+}
+
+fn failure_sections(
+    lines: [fasttest_core.adapters.RawLine],
+    stream: fasttest_core.model.RawStream,
+) -> Vec<FailureSection> {
+    let out: Vec<FailureSection> = []
+    let in_section = false
+    let capturing = false
+    let has_cur = false
+    let cur_header = ""
+    let cur_body = std.bytes.Bytes.new()
+    let cur_start: u64 = 0u64
+    let cur_end: u64 = 0u64
+
+    for l in lines {
+        let t = fasttest_core.adapters.parse_helpers.trim_end_ascii(l.text)
+        if t.starts_with("====") {
+            if has_cur {
+                out.push(FailureSection {
+                    header: cur_header.clone()
+                    body: std.text.from_utf8_lossy(cur_body.view_of())
+                    start: cur_start
+                    end: cur_end
+                    stream
+                })
+                has_cur = false
+                cur_body.clear()
+            }
+            let title = fasttest_core.adapters.parse_helpers.trim_byte(t, 61u8).trim()
+            in_section = title == "FAILURES" || title == "ERRORS"
+            continue
+        }
+        if !in_section { continue }
+        if t.len() > 4u64 && t.starts_with("__") && t.ends_with("__") {
+            let header = fasttest_core.adapters.parse_helpers.trim_byte(t, 95u8).trim()
+            if !header.is_empty() {
+                if has_cur {
+                    out.push(FailureSection {
+                        header: cur_header.clone()
+                        body: std.text.from_utf8_lossy(cur_body.view_of())
+                        start: cur_start
+                        end: cur_end
+                        stream
+                    })
+                    cur_body.clear()
+                }
+                has_cur = true
+                capturing = false
+                cur_header = header
+                cur_start = l.start
+                cur_end = l.end
+                continue
+            }
+        }
+        if t.starts_with("---") && t.contains(" Captured ") {
+            capturing = true
+        }
+        if has_cur && !capturing {
+            cur_body.push_str(t)
+            cur_body.push_byte(10u8)
+            cur_end = l.end
+        }
+    }
+    if has_cur {
+        out.push(FailureSection {
+            header: cur_header
+            body: std.text.from_utf8_lossy(cur_body.view_of())
+            start: cur_start
+            end: cur_end
+            stream
+        })
+    }
+    out
+}
+
+fn section_matches(raw_header: str, tid: fasttest_core.model.TestId) -> bool {
+    let h = match fasttest_core.adapters.parse_helpers.strip_prefix_str(raw_header, "ERROR at setup of ") {
+        .Some(r) => r.trim()
+        .None => match fasttest_core.adapters.parse_helpers.strip_prefix_str(raw_header, "ERROR at teardown of ") {
+            .Some(r) => r.trim()
+            .None => raw_header.trim()
+        }
+    }
+    let leaf = if tid.params.is_empty() { tid.name.clone() } else { "${tid.name}[${tid.params}]" }
+    let full = std.text.join(tid.suite, ".")
+    if !full.is_empty() {
+        full = "${full}.${leaf}"
+    } else {
+        full = leaf.clone()
+    }
+    h == full || (tid.suite.is_empty() && h == leaf)
+}
+
+fn section_test(header: str, body: str) -> Option<fasttest_core.model.TestId> {
+    let (head, params): (str, str) = if header.ends_with("]") {
+        match fasttest_core.adapters.parse_helpers.find_str_opt(header, "[") {
+            .Some(open) => (
+                fasttest_core.adapters.parse_helpers.str_slice(header, 0u64, open),
+                fasttest_core.adapters.parse_helpers.str_slice(header, open + 1u64, header.len() - 1u64),
+            )
+            .None => (header.clone(), "")
+        }
+    } else {
+        (header.clone(), "")
+    }
+    if head.is_empty() || head.contains(" ") { return .None }
+    let parts = head.split(".")
+    if parts.is_empty() { return .None }
+    let name = parts[parts.len() - 1u64].clone()
+    let suite: Vec<str> = []
+    let i: u64 = 0u64
+    while i + 1u64 < parts.len() {
+        suite.push(parts[i].clone())
+        i = i + 1u64
+    }
+    let file = ""
+    for line in body.lines() {
+        match fasttest_core.adapters.parse_helpers.split_once_str(line.trim(), ".py:") {
+            .Some((f, rest)) => {
+                let num_s = match fasttest_core.adapters.parse_helpers.split_once_str(rest, ":") {
+                    .Some((ns, _)) => ns
+                    .None => rest
+                }
+                if fasttest_core.adapters.parse_helpers.parse_u32_str(num_s).is_some()
+                    && !f.is_empty()
+                    && !f.starts_with("/")
+                    && !f.contains(" ")
+                {
+                    file = "${f}.py"
+                    break
+                }
+            }
+            .None => {}
+        }
+    }
+    .Some(fasttest_core.model.TestId {
+        ecosystem: .Python
+        file
+        suite
+        name
+        params
+    })
+}
+
+fn apply_section(d: fasttest_core.model.Diagnostic, sec: FailureSection) -> fasttest_core.model.Diagnostic {
+    let body = sec.body.trim()
+    if body.is_empty() { return d.clone() }
+    let root_err: Option<str> = .None
+    for line in body.lines() {
+        match fasttest_core.adapters.parse_helpers.strip_prefix_str(fasttest_core.adapters.parse_helpers.trim_start_ascii(line), "E ") {
+            .Some(r) => {
+                let rt = r.trim()
+                if !rt.is_empty() {
+                    root_err = .Some(rt)
+                    break
+                }
+            }
+            .None => {}
+        }
+    }
+    let err_ty: Option<str> = match d.error_type {
+        .Some(et) => .Some(et.clone())
+        .None => match root_err {
+            .Some(re) => fasttest_core.adapters.parse_helpers.derive_error_type(re)
+            .None => .None
+        }
+    }
+    let site: Option<fasttest_core.model.Site> = match fasttest_core.adapters.parse_helpers.python_crash_site(body) {
+        .Some(s) => .Some(s)
+        .None => d.site.clone()
+    }
+    fasttest_core.model.Diagnostic {
+        error_type: err_ty
+        message: fasttest_core.adapters.cap_message(body)
+        site
+        raw_span: .Some(fasttest_core.model.RawSpan { stream: sec.stream, start: sec.start, end: sec.end })
+        ..d.clone()
+    }
+}
+
+fn scan_collection_stream(
+    lines: [fasttest_core.adapters.RawLine],
+    stream: fasttest_core.model.RawStream,
+    mut diagnostics: Vec<fasttest_core.model.Diagnostic>,
+) {
+    let i: u64 = 0u64
+    let n = lines.len()
+    while i < n {
+        let t = lines[i].text.trim()
+        match fasttest_core.adapters.parse_helpers.strip_prefix_str(t, "ERROR collecting ") {
+            .Some(rest) => {
+                let file = fasttest_core.adapters.parse_helpers.trim_end_byte(rest.trim(), 95u8).trim()
+                let body: Vec<str> = [t]
+                let body_start = lines[i].start
+                let body_end = lines[i].end
+                let j = i + 1u64
+                while j < n && body.len() < 40u64 {
+                    let l = fasttest_core.adapters.parse_helpers.trim_end_ascii(lines[j].text)
+                    if l.starts_with("====") || l.starts_with("ERROR ") { break }
+                    body_end = lines[j].end
+                    body.push(l)
+                    j = j + 1u64
+                }
+                diagnostics.push(fasttest_core.model.Diagnostic {
+                    origin: .Collection
+                    kind: .CollectionError
+                    test_id: .None
+                    error_type: .Some(file)
+                    message: fasttest_core.adapters.cap_message(std.text.join(body, "\n"))
+                    site: .None
+                    frames: []
+                    raw_span: .Some(fasttest_core.model.RawSpan { stream, start: body_start, end: body_end })
+                    evidence: fasttest_core.adapters.parse_helpers.parsed_evidence()
+                })
+                i = j
+                continue
+            }
+            .None => {}
+        }
+        match fasttest_core.adapters.parse_helpers.strip_prefix_str(t, "ImportError while loading conftest ") {
+            .Some(rest) => {
+                let conftest = fasttest_core.adapters.parse_helpers.trim_byte(
+                    fasttest_core.adapters.parse_helpers.trim_byte(
+                        fasttest_core.adapters.parse_helpers.trim_end_byte(rest.trim(), 46u8),
+                        39u8,
+                    ),
+                    34u8,
+                )
+                let body: Vec<str> = [t]
+                let body_start = lines[i].start
+                let body_end = lines[i].end
+                let last_site: Option<fasttest_core.model.Site> = .None
+                let root_err: Option<str> = .None
+                let j = i + 1u64
+                while j < n && body.len() < 40u64 {
+                    let l = fasttest_core.adapters.parse_helpers.trim_end_ascii(lines[j].text)
+                    if l.starts_with("====") || l.starts_with("ERROR ") { break }
+                    body_end = lines[j].end
+                    let lt = l.trim()
+                    let e_opt: Option<str> = match fasttest_core.adapters.parse_helpers.strip_prefix_str(lt, "E   ") {
+                        .Some(em) => .Some(em)
+                        .None => fasttest_core.adapters.parse_helpers.strip_prefix_str(lt, "E\t")
+                    }
+                    match e_opt {
+                        .Some(em) => root_err = .Some(em.trim())
+                        .None => {
+                            match fasttest_core.adapters.parse_helpers.split_once_str(lt, ":") {
+                                .Some((f, rest_line)) => {
+                                    let ln_s = match fasttest_core.adapters.parse_helpers.split_once_str(rest_line, ":") {
+                                        .Some((ls, _)) => ls
+                                        .None => rest_line
+                                    }
+                                    match fasttest_core.adapters.parse_helpers.parse_u32_str(ln_s) {
+                                        .Some(ln) if !f.is_empty() && !f.contains(" ") => {
+                                            last_site = .Some(fasttest_core.model.Site {
+                                                file: f
+                                                line: ln
+                                                col: .None
+                                                symbol: .None
+                                            })
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                                .None => {}
+                            }
+                        }
+                    }
+                    body.push(l)
+                    j = j + 1u64
+                }
+                let err_ty: Option<str> = match root_err {
+                    .Some(re) => match fasttest_core.adapters.parse_helpers.derive_error_type(re) {
+                        .Some(et) => .Some(et)
+                        .None => .Some("ImportError")
+                    }
+                    .None => .Some("ImportError")
+                }
+                let body_s = std.text.join(body, "\n")
+                let msg = match root_err {
+                    .Some(re) => "${re} (while loading conftest '${conftest}')\n${body_s}"
+                    .None => body_s
+                }
+                diagnostics.push(fasttest_core.model.Diagnostic {
+                    origin: .Collection
+                    kind: .CollectionError
+                    test_id: .None
+                    error_type: err_ty
+                    message: fasttest_core.adapters.cap_message(msg)
+                    site: last_site
+                    frames: []
+                    raw_span: .Some(fasttest_core.model.RawSpan { stream, start: body_start, end: body_end })
+                    evidence: fasttest_core.adapters.parse_helpers.parsed_evidence()
+                })
+                i = j
+                continue
+            }
+            .None => {}
+        }
+        i = i + 1u64
+    }
+}
+
+fn text_fallback(
+    out_lines: [fasttest_core.adapters.RawLine],
+    err_lines: [fasttest_core.adapters.RawLine],
+    summary: [SummaryLine],
+    mut outcomes: Vec<fasttest_core.adapters.TestOutcomeRecord>,
+    mut diagnostics: Vec<fasttest_core.model.Diagnostic>,
+) {
+    for s in summary {
+        let .Some((file, suite, name, params)) = split_nodeid(s.nodeid) else { continue }
+        let outcome: Option<fasttest_core.model.Outcome> = match s.word {
+            "FAILED" => .Some(.Failed)
+            "ERROR" => .Some(.Errored)
+            "PASSED" => .Some(.Passed)
+            "SKIPPED" => .Some(.Skipped)
+            "XFAIL" => .Some(.XFailed)
+            "XPASS" => .Some(.XPassed)
+            _ => .None
+        }
+        let .Some(out_v) = outcome else { continue }
+        let tid = fasttest_core.model.TestId {
+            ecosystem: .Python
+            file
+            suite
+            name
+            params
+        }
+        outcomes.push(fasttest_core.adapters.TestOutcomeRecord {
+            test_id: tid.clone()
+            outcome: out_v
+            duration_ms: .None
+        })
+        if out_v == .Failed || out_v == .Errored {
+            let msg = if s.message.is_empty() {
+                s.nodeid.clone()
+            } else if s.message.starts_with("-") {
+                fasttest_core.adapters.parse_helpers.trim_byte(s.message, 45u8).trim()
+            } else {
+                "${s.nodeid} - ${s.message}"
+            }
+            diagnostics.push(fasttest_core.model.Diagnostic {
+                origin: .Test
+                kind: if out_v == .Errored { .TestError } else { .TestFailure }
+                test_id: .Some(tid)
+                error_type: .None
+                message: fasttest_core.adapters.cap_message(msg)
+                site: .None
+                frames: []
+                raw_span: .None
+                evidence: fasttest_core.adapters.parse_helpers.parsed_evidence()
+            })
+        }
+    }
+
+    scan_collection_stream(out_lines, .Stdout, mut diagnostics)
+    scan_collection_stream(err_lines, .Stderr, mut diagnostics)
+
+    let sections = failure_sections(out_lines, .Stdout)
+    let err_secs = failure_sections(err_lines, .Stderr)
+    for es in move err_secs {
+        sections.push(es)
+    }
+    let used: Vec<bool> = []
+    let ui: u64 = 0u64
+    while ui < sections.len() {
+        used.push(false)
+        ui = ui + 1u64
+    }
+
+    let di: u64 = 0u64
+    while di < diagnostics.len() {
+        let d = diagnostics[di].clone()
+        if d.origin == .Test {
+            match d.test_id {
+                .Some(tid) => {
+                    let si: u64 = 0u64
+                    while si < sections.len() {
+                        if !used[si] && section_matches(sections[si].header, tid) {
+                            try { let _ = std.Vec.replace(mut used, si, true)? } catch { NotFound { .. } => {} }
+                            let updated = apply_section(d, sections[si].clone())
+                            try { let _ = std.Vec.replace(mut diagnostics, di, move updated)? } catch { NotFound { .. } => {} }
+                            break
+                        }
+                        si = si + 1u64
+                    }
+                }
+                .None => {}
+            }
+        }
+        di = di + 1u64
+    }
+
+    let si: u64 = 0u64
+    while si < sections.len() {
+        if !used[si] {
+            let sec = sections[si].clone()
+            match fasttest_core.adapters.parse_helpers.strip_prefix_str(sec.header, "ERROR collecting ") {
+                .Some(f0) => {
+                    let file = f0.trim()
+                    let exists = false
+                    for d in diagnostics {
+                        if d.origin == .Collection && d.error_type == .Some(file.clone()) {
+                            exists = true
+                            break
+                        }
+                    }
+                    if !exists {
+                        let d = fasttest_core.model.Diagnostic {
+                            origin: .Collection
+                            kind: .CollectionError
+                            test_id: .None
+                            error_type: .Some(file.clone())
+                            message: ""
+                            site: .None
+                            frames: []
+                            raw_span: .None
+                            evidence: fasttest_core.adapters.parse_helpers.parsed_evidence()
+                        }
+                        d = apply_section(d, sec)
+                        d.error_type = .Some(file)
+                        diagnostics.push(d)
+                    }
+                }
+                .None => {
+                    let (errored, sec_name): (bool, str) = match fasttest_core.adapters.parse_helpers.strip_prefix_str(sec.header, "ERROR at setup of ") {
+                        .Some(r) => (true, r.trim())
+                        .None => match fasttest_core.adapters.parse_helpers.strip_prefix_str(sec.header, "ERROR at teardown of ") {
+                            .Some(r) => (true, r.trim())
+                            .None => (false, sec.header.clone())
+                        }
+                    }
+                    match section_test(sec_name, sec.body) {
+                        .Some(tid) => {
+                            outcomes.push(fasttest_core.adapters.TestOutcomeRecord {
+                                test_id: tid.clone()
+                                outcome: if errored { .Errored } else { .Failed }
+                                duration_ms: .None
+                            })
+                            let d = fasttest_core.model.Diagnostic {
+                                origin: .Test
+                                kind: if errored { .TestError } else { .TestFailure }
+                                test_id: .Some(tid)
+                                error_type: .None
+                                message: ""
+                                site: .None
+                                frames: []
+                                raw_span: .None
+                                evidence: fasttest_core.adapters.parse_helpers.parsed_evidence()
+                            }
+                            d = apply_section(d, sec)
+                            diagnostics.push(d)
+                        }
+                        .None => {}
+                    }
+                }
+            }
+        }
+        si = si + 1u64
+    }
+}
+
+/// The pytest parser (plugin JSONL > JUnit XML > text fallback).
+pub fn parse(
+    stdout_bytes: [u8],
+    stderr_bytes: [u8],
+    ctx: fasttest_core.adapters.ParseCtx,
+) -> fasttest_core.adapters.ParseResult {
+    let (out_bytes, out_over) = fasttest_core.adapters.parse_helpers.read_stream_bounded(stdout_bytes)
+    let (err_bytes, err_over) = fasttest_core.adapters.parse_helpers.read_stream_bounded(stderr_bytes)
+    let out_lines = fasttest_core.adapters.split_lines_lossy(out_bytes)
+    let err_lines = fasttest_core.adapters.split_lines_lossy(err_bytes)
+
+    let out_text_lines: Vec<str> = []
+    let all_text_lines: Vec<str> = []
+    for l in out_lines {
+        out_text_lines.push(l.text.clone())
+        all_text_lines.push(l.text.clone())
+    }
+    for l in err_lines {
+        all_text_lines.push(l.text.clone())
+    }
+    let all_text = std.text.join(all_text_lines, "\n")
+
+    let warnings: Vec<str> = []
+    let incomplete = out_over || err_over
+    let outcomes: Vec<fasttest_core.adapters.TestOutcomeRecord> = []
+    let diagnostics: Vec<fasttest_core.model.Diagnostic> = []
+    let nameless_ignored: u32 = 0u32
+    let source: fasttest_core.model.Evidence = .Structured
+    let flaky: u32 = 0u32
+
+    let summary = parse_summary_lines(all_text_lines.view_of())
+    let plugin_recs = fasttest_core.adapters.parse_helpers.find_plugin_records(ctx.artifacts.view_of())
+    let has_plugin = plugin_recs.is_some()
+    let junit_bytes = fasttest_core.adapters.parse_helpers.find_artifact_bytes(ctx.artifacts.view_of(), ".xml")
+
+    match plugin_recs {
+        .Some(recs) => {
+            parse_plugin_records(recs.view_of(), ctx.root, ctx.exit, mut outcomes, mut diagnostics, mut incomplete)
+        }
+        .None => {
+            match junit_bytes {
+                .Some(bs) => {
+                    let jctx = fasttest_core.adapters.parse_helpers.JunitCtx {
+                        ecosystem: .Python
+                        line_zero_based: true
+                        root: ctx.root.clone()
+                    }
+                    let res = fasttest_core.adapters.parse_helpers.parse_junit(bs.view_of(), jctx)
+                    if res.count_mismatch_only {
+                        let term = terminal_test_total(out_text_lines.view_of())
+                        if term == .Some(res.records.len()) {
+                            res.incomplete = false
+                            let kept: Vec<fasttest_core.model.Diagnostic> = []
+                            for d in move res.diagnostics {
+                                if d.error_type != .Some("junit_parse_error") {
+                                    kept.push(d)
+                                }
+                            }
+                            res.diagnostics = kept
+                        }
+                    }
+                    outcomes = res.records
+                    diagnostics = res.diagnostics
+                    nameless_ignored = res.nameless_ignored
+                    flaky = res.flaky
+                    incomplete = incomplete || res.incomplete
+                    if res.incomplete {
+                        fasttest_core.adapters.parse_helpers.push_warning(mut warnings, "parse_error")
+                    }
+                    if nameless_ignored > 0u32 {
+                        fasttest_core.adapters.parse_helpers.push_warning(mut warnings, "nameless_testcase_ignored")
+                    }
+                    canonicalize_suites(mut outcomes, mut diagnostics)
+                }
+                .None => {
+                    source = .Parsed
+                    fasttest_core.adapters.parse_helpers.push_warning(mut warnings, "junit_missing_text_fallback")
+                    text_fallback(out_lines.view_of(), err_lines.view_of(), summary.view_of(), mut outcomes, mut diagnostics)
+                }
+            }
+        }
+    }
+
+    let coll_files: Vec<str> = []
+    collection_files(out_lines.view_of(), mut coll_files)
+    collection_files(err_lines.view_of(), mut coll_files)
+    if !coll_files.is_empty() {
+        let di: u64 = 0u64
+        while di < diagnostics.len() {
+            let d = diagnostics[di].clone()
+            if d.origin == .Test && d.kind == .TestError {
+                match d.test_id {
+                    .Some(tid) => {
+                        let is_coll = false
+                        for f in coll_files {
+                            if tid.file == f && tid.name == fasttest_core.adapters.parse_helpers.file_stem(f) {
+                                is_coll = true
+                                break
+                            }
+                        }
+                        if is_coll {
+                            let updated = fasttest_core.model.Diagnostic {
+                                origin: .Collection
+                                kind: .CollectionError
+                                ..d
+                            }
+                            try { let _ = std.Vec.replace(mut diagnostics, di, move updated)? } catch { NotFound { .. } => {} }
+                        }
+                    }
+                    .None => {}
+                }
+            }
+            di = di + 1u64
+        }
+    }
+
+    if !has_plugin {
+        remap_nodeids(summary.view_of(), mut outcomes, mut diagnostics)
+    }
+
+    let totals = fasttest_core.adapters.parse_helpers.totals_from_outcomes(outcomes.view_of())
+    totals.flaky = flaky
+    let error_diagnostics = fasttest_core.adapters.parse_helpers.count_error_diags(diagnostics.view_of())
+    let facts = fasttest_core.adapters.ParsedFacts {
+        failures: totals.failures()
+        error_diagnostics
+        tests_run: totals.executed()
+        incomplete
+        flaky: totals.flaky
+    }
+    let (candidate, agreement) = fasttest_core.adapters.ExitPolicy.Pytest.assess(ctx.exit, ctx.invocation, facts)
+
+    if ctx.exit == .Code(2i32) {
+        let has_coll_diag = fasttest_core.adapters.parse_helpers.count_collection_diags(diagnostics.view_of()) > 0u32
+        if error_diagnostics > 0u32 && has_coll_diag {
+            candidate = .Failed
+            agreement = .Agrees
+        } else if nameless_ignored == 0u32
+            && !all_text.contains("KeyboardInterrupt")
+            && !all_text.contains("Interrupted")
+            && outcomes.is_empty()
+            && diagnostics.is_empty()
+            && all_text.contains("usage:")
+        {
+            candidate = .InfraError
+            agreement = .Unknown
+        }
+    }
+
+    let min_ev = fasttest_core.adapters.parse_helpers.min_evidence_of(diagnostics.view_of(), source)
+    fasttest_core.adapters.ParseResult {
+        diagnostics
+        outcomes
+        totals
+        candidate_verdict: candidate
+        exit_agreement: agreement
+        min_evidence: min_ev
+        doctests_complete: true
+        incomplete
+        warnings
+        lint_warnings: 0u32
+    }
+}

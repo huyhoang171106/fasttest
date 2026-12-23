@@ -1,0 +1,17 @@
+namespace fasttest_core.adapters.playwright
+
+/// Playwright parser (JUnit XML reporter; list-reporter text fallback;
+/// zero tests in clean XML -> NoTests even on exit 1).
+pub fn parse(
+    stdout_bytes: [u8],
+    stderr_bytes: [u8],
+    ctx: fasttest_core.adapters.ParseCtx,
+) -> fasttest_core.adapters.ParseResult {
+    fasttest_core.adapters.parse_helpers.parse_junit_fw(
+        .Playwright,
+        .Js,
+        stdout_bytes,
+        stderr_bytes,
+        ctx,
+    )
+}

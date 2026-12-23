@@ -1,0 +1,86 @@
+namespace fasttest_core.adapters.maven
+
+fn junit_art(name: str, xml_text: str) -> fasttest_core.adapters.ArtifactInput {
+    fasttest_core.adapters.ArtifactInput {
+        name: name.clone()
+        bytes: std.bytes.of_str(xml_text)
+    }
+}
+
+fn ctx(artifacts: Vec<fasttest_core.adapters.ArtifactInput>, exit: fasttest_core.adapters.ExitInfo) -> fasttest_core.adapters.ParseCtx {
+    fasttest_core.adapters.ParseCtx {
+        artifacts: artifacts.clone()
+        exit
+        invocation: .Test
+        root: "/tmp/fasttest-capture/t2/maven"
+        doctest_capable: .None
+    }
+}
+
+fn has_warning(warnings: [str], needle: str) -> bool {
+    for w in warnings {
+        if w == needle { return true }
+    }
+    false
+}
+
+test "maven_pass" {
+    let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuite name=\"com.example.CalcTest\" tests=\"2\" errors=\"0\" skipped=\"0\" failures=\"0\">\n  <testcase name=\"adds\" classname=\"com.example.CalcTest\" time=\"0.01\"/>\n  <testcase name=\"subs\" classname=\"com.example.CalcTest\" time=\"0.02\"/>\n</testsuite>"
+    let r = parse(std.bytes.of_str("[INFO] BUILD SUCCESS\n").view_of(), std.bytes.of_str("").view_of(), ctx([junit_art("TEST-com.example.CalcTest.xml", xml)], .Code(0)))
+    assert r.totals.passed == 2u32
+    assert r.totals.failed == 0u32
+    assert r.diagnostics.is_empty()
+    assert r.warnings.is_empty()
+}
+
+test "maven_fail" {
+    let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuite name=\"com.example.CalcTest\" tests=\"2\" errors=\"0\" skipped=\"0\" failures=\"1\">\n  <testcase name=\"passes\" classname=\"com.example.CalcTest\" time=\"0.01\"/>\n  <testcase name=\"fails\" classname=\"com.example.CalcTest\" time=\"0.02\">\n    <failure message=\"expected: &lt;7&gt; but was: &lt;6&gt;\" type=\"org.opentest4j.AssertionFailedError\">org.opentest4j.AssertionFailedError: expected 7 got 6\n\tat com.example.CalcTest.fails(CalcTest.java:14)</failure>\n  </testcase>\n</testsuite>"
+    let r = parse(std.bytes.of_str("[ERROR] BUILD FAILURE\n").view_of(), std.bytes.of_str("").view_of(), ctx([junit_art("TEST-com.example.CalcTest.xml", xml)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].kind == .TestFailure
+}
+
+test "maven_collection_compile_error" {
+    let out = "[ERROR] COMPILATION ERROR :\n[ERROR] /src/Bad.java:[3,5] error: cannot find symbol\n[ERROR] BUILD FAILURE\n"
+    let r = parse(std.bytes.of_str(out).view_of(), std.bytes.of_str("").view_of(), ctx([], .Code(1)))
+    assert r.error_diagnostics() >= 1u32 || !r.diagnostics.is_empty()
+    assert has_warning(r.warnings.view_of(), "junit_missing_text_fallback")
+}
+
+test "maven_empty" {
+    let out = "[INFO] No tests to run.\n[INFO] BUILD SUCCESS\n"
+    let r = parse(std.bytes.of_str(out).view_of(), std.bytes.of_str("").view_of(), ctx([], .Code(0)))
+    assert r.totals.executed() == 0u32
+    assert r.diagnostics.is_empty()
+}
+
+test "maven_malformed_xml" {
+    let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuite name=\"com.example.CalcTest\" tests=\"2\" skipped=\"0\" failures=\"1\" errors=\"0\">\n  <testcase name=\"passes\" classname=\"com.example.CalcTest\"/>\n  <testcase name=\"fails\" classname=\"com.example.CalcTest\"><failure message=\"boom\""
+    let r = parse(std.bytes.of_str("BUILD FAILURE\n").view_of(), std.bytes.of_str("").view_of(), ctx([junit_art("TEST-com.example.CalcTest.xml", xml)], .Code(1)))
+    assert r.incomplete
+    assert has_warning(r.warnings.view_of(), "parse_error")
+}
+
+test "maven_parametrized" {
+    let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuite name=\"com.example.CalcTest\" tests=\"3\" errors=\"0\" skipped=\"0\" failures=\"1\">\n  <testcase name=\"adds(int, int)[1]\" classname=\"com.example.CalcTest\" time=\"0.01\"/>\n  <testcase name=\"adds(int, int)[2]\" classname=\"com.example.CalcTest\" time=\"0.01\"/>\n  <testcase name=\"adds(int, int)[3]\" classname=\"com.example.CalcTest\" time=\"0.01\"><failure message=\"bad\" type=\"AssertionFailedError\">bad</failure></testcase>\n</testsuite>"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([junit_art("TEST-com.example.CalcTest.xml", xml)], .Code(1)))
+    assert r.totals.passed == 2u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics.len() == 1u64
+}
+
+test "maven_unicode" {
+    let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuite name=\"com.example.CalcTest\" tests=\"2\" errors=\"0\" skipped=\"0\" failures=\"1\">\n  <testcase name=\"ünïcodéPässes\" classname=\"com.example.CalcTest\"/>\n  <testcase name=\"ünïcodéFäïls\" classname=\"com.example.CalcTest\"><failure message=\"échec ünïcodé\" type=\"AssertionFailedError\">échec ünïcodé</failure></testcase>\n</testsuite>"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([junit_art("TEST-com.example.CalcTest.xml", xml)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics[0u64].message.contains("échec")
+}
+
+test "maven_timeout_partial" {
+    let r = parse(std.bytes.of_str("[INFO] Running com.example.CalcTest\n").view_of(), std.bytes.of_str("").view_of(), ctx([], .TimedOut))
+    assert r.candidate_verdict == .Timeout
+    assert has_warning(r.warnings.view_of(), "junit_missing_text_fallback")
+}

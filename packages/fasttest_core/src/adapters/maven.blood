@@ -1,0 +1,17 @@
+namespace fasttest_core.adapters.maven
+
+/// Maven parser (surefire JUnit XML through shared parse_junit;
+/// console-text fallback for compile failures and kills).
+pub fn parse(
+    stdout_bytes: [u8],
+    stderr_bytes: [u8],
+    ctx: fasttest_core.adapters.ParseCtx,
+) -> fasttest_core.adapters.ParseResult {
+    fasttest_core.adapters.parse_helpers.parse_junit_fw(
+        .Maven,
+        .Jvm,
+        stdout_bytes,
+        stderr_bytes,
+        ctx,
+    )
+}

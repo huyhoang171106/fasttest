@@ -1,0 +1,86 @@
+namespace fasttest_core.adapters.gradle
+
+fn junit_art(name: str, xml_text: str) -> fasttest_core.adapters.ArtifactInput {
+    fasttest_core.adapters.ArtifactInput {
+        name: name.clone()
+        bytes: std.bytes.of_str(xml_text)
+    }
+}
+
+fn ctx(artifacts: Vec<fasttest_core.adapters.ArtifactInput>, exit: fasttest_core.adapters.ExitInfo) -> fasttest_core.adapters.ParseCtx {
+    fasttest_core.adapters.ParseCtx {
+        artifacts: artifacts.clone()
+        exit
+        invocation: .Test
+        root: "/tmp/fasttest-capture/t2/gradle"
+        doctest_capable: .None
+    }
+}
+
+fn has_warning(warnings: [str], needle: str) -> bool {
+    for w in warnings {
+        if w == needle { return true }
+    }
+    false
+}
+
+test "gradle_pass" {
+    let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuite name=\"com.example.CalcTest\" tests=\"2\" skipped=\"0\" failures=\"0\" errors=\"0\" time=\"0.03\">\n  <testcase name=\"adds()\" classname=\"com.example.CalcTest\" time=\"0.01\"/>\n  <testcase name=\"subs()\" classname=\"com.example.CalcTest\" time=\"0.02\"/>\n</testsuite>"
+    let r = parse(std.bytes.of_str("BUILD SUCCESSFUL in 402ms\n").view_of(), std.bytes.of_str("").view_of(), ctx([junit_art("TEST-com.example.CalcTest.xml", xml)], .Code(0)))
+    assert r.totals.passed == 2u32
+    assert r.totals.failed == 0u32
+    assert r.diagnostics.is_empty()
+}
+
+test "gradle_fail" {
+    let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuite name=\"com.example.CalcTest\" tests=\"2\" skipped=\"0\" failures=\"1\" errors=\"0\" time=\"0.03\">\n  <testcase name=\"passes()\" classname=\"com.example.CalcTest\" time=\"0.01\"/>\n  <testcase name=\"fails()\" classname=\"com.example.CalcTest\" time=\"0.02\">\n    <failure message=\"org.opentest4j.AssertionFailedError: expected: &lt;7&gt; but was: &lt;6&gt;\" type=\"org.opentest4j.AssertionFailedError\">org.opentest4j.AssertionFailedError: expected 7 got 6\n\tat com.example.CalcTest.fails(CalcTest.java:8)</failure>\n  </testcase>\n</testsuite>"
+    let r = parse(std.bytes.of_str("> Task :test FAILED\n").view_of(), std.bytes.of_str("BUILD FAILED\n").view_of(), ctx([junit_art("TEST-com.example.CalcTest.xml", xml)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics.len() == 1u64
+}
+
+test "gradle_collection_compile_error" {
+    let err = "> Task :compileTestJava FAILED\n/tmp/Bad.java:3: error: cannot find symbol\nBUILD FAILED\n"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str(err).view_of(), ctx([], .Code(1)))
+    assert !r.diagnostics.is_empty()
+    assert has_warning(r.warnings.view_of(), "junit_missing_text_fallback")
+}
+
+test "gradle_empty" {
+    let out = "> Task :test NO-SOURCE\n\nBUILD SUCCESSFUL in 402ms\n"
+    let r = parse(std.bytes.of_str(out).view_of(), std.bytes.of_str("").view_of(), ctx([], .Code(0)))
+    assert r.totals.executed() == 0u32
+    assert r.diagnostics.is_empty()
+}
+
+test "gradle_malformed_xml" {
+    let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuite name=\"com.example.CalcTest\" tests=\"3\" skipped=\"0\" failures=\"1\" errors=\"0\">\n  <testcase name=\"passes()\" classname=\"com.example.CalcTest\"/>\n  <testcase name=\"fails()\" classname=\"com.example.CalcTest\"><failure message=\"expected 2 got 3\" type=\"org.opentest4j.AssertionFailedError\"\n"
+    let r = parse(std.bytes.of_str("BUILD FAILED\n").view_of(), std.bytes.of_str("").view_of(), ctx([junit_art("TEST-com.example.CalcTest.xml", xml)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.incomplete
+    assert has_warning(r.warnings.view_of(), "parse_error")
+}
+
+test "gradle_parametrized" {
+    let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuite name=\"com.example.CalcTest\" tests=\"6\" skipped=\"0\" failures=\"2\" errors=\"0\" time=\"0.03\">\n  <properties/>\n  <testcase name=\"[1] 1, 1, 2\" classname=\"com.example.CalcTest\" time=\"0.017\"/>\n  <testcase name=\"[2] 2, 2, 4\" classname=\"com.example.CalcTest\" time=\"0.001\"/>\n  <testcase name=\"[3] 3, 3, 7\" classname=\"com.example.CalcTest\" time=\"0.006\"><failure message=\"expected: &lt;7&gt; but was: &lt;6&gt;\" type=\"org.opentest4j.AssertionFailedError\">org.opentest4j.AssertionFailedError</failure></testcase>\n  <testcase name=\"[4] 4, 4, 8\" classname=\"com.example.CalcTest\" time=\"0.001\"/>\n  <testcase name=\"[5] 5, 5, 10\" classname=\"com.example.CalcTest\" time=\"0.001\"/>\n  <testcase name=\"[6] 6, 6, 13\" classname=\"com.example.CalcTest\" time=\"0.002\"><failure message=\"expected: &lt;13&gt; but was: &lt;12&gt;\" type=\"org.opentest4j.AssertionFailedError\">org.opentest4j.AssertionFailedError</failure></testcase>\n</testsuite>"
+    let r = parse(std.bytes.of_str("> Task :test FAILED\n").view_of(), std.bytes.of_str("6 tests completed, 2 failed\n").view_of(), ctx([junit_art("TEST-com.example.CalcTest.xml", xml)], .Code(1)))
+    assert r.totals.passed == 4u32
+    assert r.totals.failed == 2u32
+    assert r.diagnostics.len() == 2u64
+}
+
+test "gradle_unicode" {
+    let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuite name=\"com.example.CalcTest\" tests=\"2\" skipped=\"0\" failures=\"1\" errors=\"0\" time=\"0.02\">\n  <properties/>\n  <testcase name=\"ünïcodéPässes()\" classname=\"com.example.CalcTest\" time=\"0.013\"/>\n  <testcase name=\"ünïcodéFäïls()\" classname=\"com.example.CalcTest\" time=\"0.006\">\n    <failure message=\"org.opentest4j.AssertionFailedError: échec ünïcodé ==&gt; expected: &lt;thé &#x1f4a5;&gt; but was: &lt;café&gt;\" type=\"org.opentest4j.AssertionFailedError\">org.opentest4j.AssertionFailedError: échec ünïcodé</failure>\n  </testcase>\n</testsuite>"
+    let r = parse(std.bytes.of_str("> Task :test FAILED\n").view_of(), std.bytes.of_str("2 tests completed, 1 failed\n").view_of(), ctx([junit_art("TEST-com.example.CalcTest.xml", xml)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics.len() == 1u64
+}
+
+test "gradle_timeout_partial" {
+    let out = "> Task :compileTestJava\n> Task :testClasses\n"
+    let r = parse(std.bytes.of_str(out).view_of(), std.bytes.of_str("").view_of(), ctx([], .TimedOut))
+    assert r.candidate_verdict == .Timeout
+    assert has_warning(r.warnings.view_of(), "junit_missing_text_fallback")
+}

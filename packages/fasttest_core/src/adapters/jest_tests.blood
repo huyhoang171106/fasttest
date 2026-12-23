@@ -1,0 +1,107 @@
+namespace fasttest_core.adapters.jest
+
+fn json_art(text: str) -> fasttest_core.adapters.ArtifactInput {
+    fasttest_core.adapters.ArtifactInput {
+        name: "jest.json"
+        bytes: std.bytes.of_str(text)
+    }
+}
+
+fn plugin_art(jsonl: str) -> fasttest_core.adapters.ArtifactInput {
+    fasttest_core.adapters.ArtifactInput {
+        name: "fasttest-plugin.jsonl"
+        bytes: std.bytes.of_str(jsonl)
+    }
+}
+
+fn ctx(artifacts: Vec<fasttest_core.adapters.ArtifactInput>, exit: fasttest_core.adapters.ExitInfo) -> fasttest_core.adapters.ParseCtx {
+    fasttest_core.adapters.ParseCtx {
+        artifacts: artifacts.clone()
+        exit
+        invocation: .Test
+        root: "/tmp/fasttest-capture/t2/jest"
+        doctest_capable: .None
+    }
+}
+
+fn has_warning(warnings: [str], needle: str) -> bool {
+    for w in warnings {
+        if w == needle { return true }
+    }
+    false
+}
+
+test "jest_pass" {
+    let j = "{\"success\":true,\"numTotalTests\":2,\"numPassedTests\":2,\"numFailedTests\":0,\"numPendingTests\":0,\"testResults\":[{\"name\":\"/tmp/fasttest-capture/t2/jest/pass.test.js\",\"status\":\"passed\",\"message\":\"\",\"assertionResults\":[{\"ancestorTitles\":[\"math\"],\"title\":\"adds\",\"status\":\"passed\",\"duration\":1,\"failureMessages\":[]},{\"ancestorTitles\":[\"math\"],\"title\":\"subs\",\"status\":\"passed\",\"duration\":1,\"failureMessages\":[]}]}]}"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([json_art(j)], .Code(0)))
+    assert r.totals.passed == 2u32
+    assert r.totals.failed == 0u32
+    assert r.diagnostics.is_empty()
+}
+
+test "jest_fail" {
+    let j = "{\"success\":false,\"numTotalTests\":2,\"numPassedTests\":1,\"numFailedTests\":1,\"numPendingTests\":0,\"testResults\":[{\"name\":\"/tmp/fasttest-capture/t2/jest/fail.test.js\",\"status\":\"failed\",\"message\":\"\",\"assertionResults\":[{\"ancestorTitles\":[\"math\"],\"title\":\"adds\",\"status\":\"passed\",\"duration\":1,\"failureMessages\":[]},{\"ancestorTitles\":[\"math\"],\"title\":\"fails\",\"status\":\"failed\",\"duration\":2,\"failureMessages\":[\"Error: expect(received).toBe(expected)\\nExpected: 500\\nReceived: 401\\n    at Object.toBe (/tmp/fasttest-capture/t2/jest/fail.test.js:3:37)\"]}]}]}"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([json_art(j)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics.len() == 1u64
+}
+
+test "jest_collection_error" {
+    let j = "{\"success\":false,\"numTotalTests\":0,\"numPassedTests\":0,\"numFailedTests\":0,\"numPendingTests\":0,\"testResults\":[{\"name\":\"/tmp/fasttest-capture/t2/jest/broken.test.js\",\"status\":\"failed\",\"message\":\"SyntaxError: Unexpected token\",\"assertionResults\":[]}]}"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([json_art(j)], .Code(1)))
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].kind == .CollectionError
+}
+
+test "jest_empty" {
+    let j = "{\"success\":true,\"numTotalTests\":0,\"numPassedTests\":0,\"numFailedTests\":0,\"numPendingTests\":0,\"testResults\":[]}"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([json_art(j)], .Code(0)))
+    assert r.totals.executed() == 0u32
+    assert r.diagnostics.is_empty()
+}
+
+test "jest_malformed" {
+    let j = "{\"success\":false,\"testResults\":[{\"name\":\"broken.test.js\""
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([json_art(j)], .Code(1)))
+    assert r.incomplete
+    assert has_warning(r.warnings.view_of(), "parse_error")
+}
+
+test "jest_parametrized" {
+    let j = "{\"success\":false,\"numTotalTests\":3,\"numPassedTests\":2,\"numFailedTests\":1,\"numPendingTests\":0,\"testResults\":[{\"name\":\"p.test.js\",\"status\":\"failed\",\"assertionResults\":[{\"ancestorTitles\":[],\"title\":\"add 1+1=2\",\"status\":\"passed\",\"failureMessages\":[]},{\"ancestorTitles\":[],\"title\":\"add 2+2=4\",\"status\":\"passed\",\"failureMessages\":[]},{\"ancestorTitles\":[],\"title\":\"add 3+3=7\",\"status\":\"failed\",\"failureMessages\":[\"Expected: 7 Received: 6\"]}]}]}"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([json_art(j)], .Code(1)))
+    assert r.totals.passed == 2u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics.len() == 1u64
+}
+
+test "jest_unicode" {
+    let j = "{\"success\":false,\"numTotalTests\":2,\"numPassedTests\":1,\"numFailedTests\":1,\"numPendingTests\":0,\"testResults\":[{\"name\":\"u.test.js\",\"status\":\"failed\",\"assertionResults\":[{\"ancestorTitles\":[],\"title\":\"ünïcodé ok\",\"status\":\"passed\",\"failureMessages\":[]},{\"ancestorTitles\":[],\"title\":\"échec ünïcodé\",\"status\":\"failed\",\"failureMessages\":[\"Expected café got thé 💥\"]}]}]}"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([json_art(j)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics[0u64].message.contains("café")
+}
+
+test "jest_timeout_partial" {
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([], .TimedOut))
+    assert r.candidate_verdict == .Timeout
+    assert has_warning(r.warnings.view_of(), "artifact_missing_text_fallback")
+}
+
+test "jest_plugin_pass" {
+    let jsonl = "{\"type\":\"hello\",\"phase\":\"init\",\"version\":1,\"plugin\":\"fasttest-jest-reporter\"}\n{\"type\":\"test\",\"phase\":\"call\",\"file\":\"/tmp/fasttest-capture/plugin-jest/pass.test.js\",\"suite\":[\"math\"],\"name\":\"adds\",\"status\":\"passed\",\"duration_ms\":1,\"failure_messages\":[],\"plugin\":\"fasttest-jest-reporter\"}\n"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([plugin_art(jsonl)], .Code(0)))
+    assert r.totals.passed == 1u32
+    assert r.totals.failed == 0u32
+    assert r.diagnostics.is_empty()
+}
+
+test "jest_plugin_fail" {
+    let jsonl = "{\"type\":\"hello\",\"phase\":\"init\",\"version\":1,\"plugin\":\"fasttest-jest-reporter\"}\n{\"type\":\"test\",\"phase\":\"call\",\"file\":\"/tmp/fasttest-capture/plugin-jest/fail.test.js\",\"suite\":[\"math\"],\"name\":\"adds\",\"status\":\"passed\",\"duration_ms\":1,\"failure_messages\":[],\"plugin\":\"fasttest-jest-reporter\"}\n{\"type\":\"test\",\"phase\":\"call\",\"file\":\"/tmp/fasttest-capture/plugin-jest/fail.test.js\",\"suite\":[\"math\"],\"name\":\"fails\",\"status\":\"failed\",\"duration_ms\":1,\"failure_messages\":[\"Error: expect(received).toBe(expected)\\n    at Object.toBe (/tmp/fasttest-capture/plugin-jest/fail.test.js:3:37)\"],\"plugin\":\"fasttest-jest-reporter\"}\n"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([plugin_art(jsonl)], .Code(1)))
+    assert r.totals.passed == 1u32
+    assert r.totals.failed == 1u32
+    assert r.diagnostics.len() == 1u64
+}
