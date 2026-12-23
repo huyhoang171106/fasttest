@@ -1,0 +1,321 @@
+namespace fasttest.service.history
+
+// History annotation for group views (ADR-011, ARCHITECTURE §8):
+// - `new`: fp_stable unseen in any run started before this run
+// - `flaky`: any test in the group passes the store flaky rule up to this run
+// - `regression`: a test in the group fails now and passed in the last verified
+//   run on an ancestor tree.
+
+/// True iff `base` is `cur` or an ancestor of `cur` in `root`'s git history.
+/// Missing heads or git failures are false.
+pub fn git_is_ancestor_or_same(
+    root: str,
+    base: Option<str>,
+    cur: Option<str>,
+) -> bool needs { fasttest_exec.ExecFfi } {
+    let b = match base {
+        .Some(v) => v
+        .None => return false
+    }
+    let c = match cur {
+        .Some(v) => v
+        .None => return false
+    }
+    if b.is_empty() || c.is_empty() {
+        return false
+    }
+    if b == c {
+        return true
+    }
+    let argv: Vec<str> = ["git", "merge-base", "--is-ancestor", b.clone(), c.clone()]
+    match fasttest.select.run_capture_bytes(argv.view_of(), root, 4096u64) {
+        .Some((code, _)) => code == 0i64
+        .None => false
+    }
+}
+
+/// True if `fp_stable` appears in any run started before `run_id`.
+pub fn seen_fp_stable_before(
+    store: fasttest_store.store.Store,
+    fp_stable: str,
+    run_id: str,
+) -> bool needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let handle = fasttest_store.store.Store.handle_for_test(store)
+    let cur_row = fasttest_store.store.Store.run_row(store, run_id)?
+    let started_at = match cur_row {
+        .Some(r) => r.started_at
+        .None => return false
+    }
+    let sql = "SELECT 1 FROM groups g JOIN runs r ON r.id = g.run_id WHERE g.fp_stable = ?1 AND (r.started_at < ?2 OR (r.started_at = ?2 AND r.id < ?3)) LIMIT 1"
+    let stmt = fasttest_store.sql_prepare(handle, sql)?
+    let found = try {
+        fasttest_store.sql_bind_text(stmt, 1i64, fp_stable)?
+        fasttest_store.sql_bind_opt_i64(stmt, 2i64, .Some(started_at))?
+        fasttest_store.sql_bind_text(stmt, 3i64, run_id)?
+        let step = fasttest_store.StoreFfi.ft_sql_step(stmt)
+        let res = step == fasttest_store.SQLITE_ROW
+        fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+        res
+    } catch {
+        e => {
+            fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+            fail e
+        }
+    }
+    found
+}
+
+/// Return the observation outcome string for `(test_id, run_id)` if present.
+pub fn observation_outcome_in_run(
+    store: fasttest_store.store.Store,
+    test_id: i64,
+    run_id: str,
+) -> Option<str> needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let handle = fasttest_store.store.Store.handle_for_test(store)
+    let sql = "SELECT outcome FROM results WHERE test_id = ?1 AND run_id = ?2 ORDER BY attempt DESC LIMIT 1"
+    let stmt = fasttest_store.sql_prepare(handle, sql)?
+    let out: Option<str> = try {
+        fasttest_store.sql_bind_opt_i64(stmt, 1i64, .Some(test_id))?
+        fasttest_store.sql_bind_text(stmt, 2i64, run_id)?
+        let step = fasttest_store.StoreFfi.ft_sql_step(stmt)
+        let res: Option<str> = if step == fasttest_store.SQLITE_ROW {
+            .Some(fasttest_store.sql_col_text(stmt, 0i64))
+        } else {
+            .None
+        }
+        fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+        res
+    } catch {
+        e => {
+            fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+            fail e
+        }
+    }
+    out
+}
+
+/// Convert a core `TestId` into store `TestIdMeta`.
+pub fn test_id_to_meta(t: fasttest_core.model.TestId) -> fasttest_store.meta.TestIdMeta {
+    fasttest_store.meta.TestIdMeta {
+        ecosystem: fasttest_core.model.Ecosystem.as_str(t.ecosystem),
+        file: t.file.clone(),
+        suite: fasttest.adapters.clone_strs(t.suite.view_of()),
+        name: t.name.clone(),
+        params: t.params.clone(),
+    }
+}
+
+/// `new` annotation (ADR-011): true iff `fp_stable` appears in no run started before `run_id`.
+pub fn is_new_group(
+    store: fasttest_store.store.Store,
+    run_id: str,
+    fp_stable: str,
+) -> bool needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    !seen_fp_stable_before(store, fp_stable, run_id)?
+}
+
+/// Whether `test` is flaky at `run_id` using observations up to and including `run_id`.
+pub fn is_flaky_test_at(
+    store: fasttest_store.store.Store,
+    r#test: fasttest_core.model.TestId,
+    run_id: str,
+) -> bool needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    let tid = match fasttest_store.store.Store.test_id_of(store, test_id_to_meta(r#test))? {
+        .Some(v) => v
+        .None => return false
+    }
+    let row = match fasttest_store.store.Store.run_row(store, run_id)? {
+        .Some(r) => r
+        .None => return false
+    }
+    let all_obs = fasttest_store.store.Store.observations(store, tid)?
+    let scoped: Vec<fasttest_store.history.Obs> = []
+    for o in all_obs {
+        if o.started_at < row.started_at || (o.started_at == row.started_at && o.run_id <= run_id) {
+            scoped.push(o.clone())
+        }
+    }
+    fasttest_store.history.flaky_stats(scoped.view_of()).is_flaky
+}
+
+/// Check whether `test_id` passed in a prior verified run on an ancestor tree with a different tree_hash.
+pub fn passed_in_verified_ancestor(
+    store: fasttest_store.store.Store,
+    root: str,
+    test_id: i64,
+    run_id: str,
+) -> bool needs { fasttest_store.StoreFfi, fasttest_exec.ExecFfi } fails { fasttest_store.StoreError } {
+    let cur_row = match fasttest_store.store.Store.run_row(store, run_id)? {
+        .Some(r) => r
+        .None => return false
+    }
+    let handle = fasttest_store.store.Store.handle_for_test(store)
+    let sql = "SELECT r.tree_hash, r.git_head, res.outcome FROM results res JOIN runs r ON r.id = res.run_id WHERE res.test_id = ?1 AND r.verified = 1 AND r.status = 'done' AND (r.started_at < ?2 OR (r.started_at = ?2 AND r.id < ?3)) ORDER BY r.started_at DESC, r.id DESC"
+    let stmt = fasttest_store.sql_prepare(handle, sql)?
+    let candidates: Vec<(Option<str>, Option<str>, str)> = []
+    try {
+        fasttest_store.sql_bind_opt_i64(stmt, 1i64, .Some(test_id))?
+        fasttest_store.sql_bind_opt_i64(stmt, 2i64, .Some(cur_row.started_at))?
+        fasttest_store.sql_bind_text(stmt, 3i64, run_id)?
+        loop {
+            let step = fasttest_store.StoreFfi.ft_sql_step(stmt)
+            if step != fasttest_store.SQLITE_ROW { break }
+            let th = fasttest_store.sql_col_opt_text(stmt, 0i64)
+            let gh = fasttest_store.sql_col_opt_text(stmt, 1i64)
+            let oc = fasttest_store.sql_col_text(stmt, 2i64)
+            candidates.push((th, gh, oc))
+        }
+        fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+    } catch {
+        e => {
+            fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+            fail e
+        }
+    }
+    for cand in candidates {
+        // Must be a different tree when both tree hashes are known.
+        let same_tree = match (cand.0, cur_row.tree_hash) {
+            (.Some(a), .Some(b)) => a == b
+            _ => false
+        }
+        if same_tree {
+            continue
+        }
+        if git_is_ancestor_or_same(root, cand.1, cur_row.git_head) {
+            return fasttest_store.history.outcome_polarity(cand.2) == .Some(true)
+        }
+    }
+    false
+}
+
+/// Whether `test` regressed at `run_id`: it fails now and passed in the last verified ancestor run.
+pub fn is_regression_test(
+    store: fasttest_store.store.Store,
+    root: str,
+    run_id: str,
+    r#test: fasttest_core.model.TestId,
+) -> bool needs { fasttest_store.StoreFfi, fasttest_exec.ExecFfi } fails { fasttest_store.StoreError } {
+    let tid = match fasttest_store.store.Store.test_id_of(store, test_id_to_meta(r#test))? {
+        .Some(v) => v
+        .None => return false
+    }
+    let outcome = match observation_outcome_in_run(store, tid, run_id)? {
+        .Some(o) => o
+        .None => return false
+    }
+    if fasttest_store.history.outcome_polarity(outcome) != .Some(false) {
+        return false
+    }
+    passed_in_verified_ancestor(store, root, tid, run_id)?
+}
+
+fn test_cache_key(t: fasttest_core.model.TestId) -> str {
+    let eco = fasttest_core.model.Ecosystem.as_str(t.ecosystem)
+    let suite_joined = ""
+    for i in 0u64..t.suite.len() {
+        if i > 0u64 {
+            suite_joined = "$suite_joined\u{001f}"
+        }
+        suite_joined = "$suite_joined${t.suite[i]}"
+    }
+    "$eco|${t.file}|$suite_joined|${t.name}|${t.params}"
+}
+
+/// Annotate every group in place: `is_new`, `is_flaky`, `is_regression` from the store.
+pub fn annotate_groups(
+    store: fasttest_store.store.Store,
+    root: str,
+    run_id: str,
+    move groups: Vec<fasttest_core.distill.AmbGroup>,
+) -> Vec<fasttest_core.distill.AmbGroup> needs { fasttest_store.StoreFfi, fasttest_exec.ExecFfi } fails { fasttest_store.StoreError } {
+    if groups.is_empty() {
+        return groups
+    }
+    let fp_cache: std.Map<str, bool> = std.Map.new()
+    let flaky_cache: std.Map<str, bool> = std.Map.new()
+    let reg_cache: std.Map<str, bool> = std.Map.new()
+    let out: Vec<fasttest_core.distill.AmbGroup> = []
+    for g in groups {
+        let fp = g.group.fp_stable.clone()
+        let is_new = try {
+            fp_cache.get(fp)?
+        } catch {
+            std.NotFound { .. } => {
+                let v = is_new_group(store, run_id, fp)?
+                fp_cache.insert(fp.clone(), v)
+                v
+            }
+        }
+        let tests: Vec<(str, fasttest_core.model.TestId)> = []
+        let seen_keys: Vec<str> = []
+        for occ in g.occurrences {
+            match occ.test_id {
+                .Some(t) => {
+                    let k = test_cache_key(t)
+                    let found = false
+                    for sk in seen_keys {
+                        if sk == k { found = true; break }
+                    }
+                    if !found {
+                        seen_keys.push(k.clone())
+                        tests.push((k, t.clone()))
+                    }
+                }
+                .None => {}
+            }
+        }
+        match g.group.representative.test_id {
+            .Some(t) => {
+                let k = test_cache_key(t)
+                let found = false
+                for sk in seen_keys {
+                    if sk == k { found = true; break }
+                }
+                if !found {
+                    seen_keys.push(k.clone())
+                    tests.push((k, t.clone()))
+                }
+            }
+            .None => {}
+        }
+        let is_flaky = false
+        let is_regression = false
+        for pair in tests {
+            let fl = try {
+                flaky_cache.get(pair.0)?
+            } catch {
+                std.NotFound { .. } => {
+                    let v = is_flaky_test_at(store, pair.1, run_id)?
+                    flaky_cache.insert(pair.0.clone(), v)
+                    v
+                }
+            }
+            if fl {
+                is_flaky = true
+            }
+            if !is_regression {
+                let rg = try {
+                    reg_cache.get(pair.0)?
+                } catch {
+                    std.NotFound { .. } => {
+                        let v = is_regression_test(store, root, run_id, pair.1)?
+                        reg_cache.insert(pair.0.clone(), v)
+                        v
+                    }
+                }
+                if rg {
+                    is_regression = true
+                }
+            }
+        }
+        out.push(fasttest_core.distill.AmbGroup {
+            group: g.group.clone(),
+            occurrences: g.occurrences.clone(),
+            is_new,
+            is_flaky,
+            is_regression,
+            first_seen: g.first_seen,
+        })
+    }
+    out
+}
