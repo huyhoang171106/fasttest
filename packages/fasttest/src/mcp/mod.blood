@@ -1,5 +1,980 @@
 namespace fasttest.mcp
 
+// Hand-written MCP stdio server (ADR-002, CONTRACTS §3):
+// NDJSON over stdio with a 4 MiB frame cap, 9 tools returning
+// CLI `--json` envelopes as `structuredContent`, detached
+// `__supervise` spawning, run_limit, long-poll `get_run_status`,
+// `notifications/cancelled`, and clean EOF shutdown.
+// Calls only `fasttest.service` (boundary gate).
+
+pub const SERVER_VERSION: str = "0.1.0"
+
 pub fn server_name() -> str {
     "fasttest"
+}
+
+struct ActiveInfo {
+    run_id: str
+    detached: bool
+    supervisor_pid: u32
+}
+
+struct ServerState {
+    root: str
+    state_dir: Option<str>
+    suppressed: Vec<str> = []
+    active_keys: Vec<str> = []
+    active_infos: Vec<ActiveInfo> = []
+}
+
+fn is_suppressed(state: ServerState, key: str) -> bool {
+    for k in state.suppressed {
+        if k == key {
+            return true
+        }
+    }
+    false
+}
+
+fn mark_suppressed(mut state: ServerState, key: str) {
+    if !is_suppressed(state, key) {
+        state.suppressed.push(key.clone())
+    }
+}
+
+fn register_active(mut state: ServerState, key: str, info: ActiveInfo) {
+    for i in 0u64..state.active_keys.len() {
+        if state.active_keys[i] == key {
+            state.active_infos[i] = info.clone()
+            return
+        }
+    }
+    state.active_keys.push(key.clone())
+    state.active_infos.push(info.clone())
+}
+
+fn find_active_by_key(state: ServerState, key: str) -> Option<ActiveInfo> {
+    for i in 0u64..state.active_keys.len() {
+        if state.active_keys[i] == key {
+            return .Some(state.active_infos[i].clone())
+        }
+    }
+    .None
+}
+
+fn find_active_by_run_prefix(state: ServerState, reference: str) -> Option<ActiveInfo> {
+    for i in 0u64..state.active_infos.len() {
+        let info = state.active_infos[i]
+        if info.run_id == reference || info.run_id.starts_with(reference) {
+            return .Some(info.clone())
+        }
+    }
+    .None
+}
+
+fn forget_run(mut state: ServerState, run_id: str) {
+    let new_keys: Vec<str> = []
+    let new_infos: Vec<ActiveInfo> = []
+    for i in 0u64..state.active_infos.len() {
+        if state.active_infos[i].run_id != run_id {
+            new_keys.push(state.active_keys[i].clone())
+            new_infos.push(state.active_infos[i].clone())
+        }
+    }
+    state.active_keys = new_keys
+    state.active_infos = new_infos
+}
+
+fn write_line(frame: str) needs { std.sys.Stdio } {
+    let line = "$frame\n"
+    let b = std.bytes.of_str(line)
+    try {
+        std.sys.Stdio.write_out(b.view_of())?
+    } catch {
+        _ => {}
+    }
+}
+
+fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            for i in 0u64..keys.len() {
+                if keys[i] == key {
+                    return .Some(values[i].clone())
+                }
+            }
+            .None
+        }
+        _ => .None
+    }
+}
+
+fn usage_err(message: str, hint: str) -> fasttest.service.ServiceError {
+    fasttest.service.ServiceError.usage("usage", message, hint)
+}
+
+fn parse_structured(envelope: str) -> std.json.Value {
+    try {
+        std.json.Value.parse(envelope)?
+    } catch {
+        _ => .Null
+    }
+}
+
+fn exit_of_value(v: std.json.Value) -> u64 {
+    let status = match obj_get(v, "status") {
+        .Some(s) => s
+        .None => return 0u64
+    }
+    let ec = match obj_get(status, "exit_code") {
+        .Some(.Number { value: n }) => n.text
+        _ => return 0u64
+    }
+    try {
+        std.num.parse_u64(ec)?
+    } catch {
+        _ => 0u64
+    }
+}
+
+fn is_error_exit(exit_code: u64) -> bool {
+    exit_code == 2u64 || exit_code == 3u64 || exit_code == 6u64
+}
+
+fn tool_result_obj(text: str, structured: std.json.Value, is_err: bool) -> std.json.Value {
+    let c_item = std.json.object()
+    c_item.push("type", .Str { value: "text" })
+    c_item.push("text", .Str { value: text.clone() })
+    let content_items = std.json.object().values
+    content_items.push(c_item.finish())
+    let o = std.json.object()
+    o.push("content", .List { items: content_items })
+    o.push("isError", .Bool { value: is_err })
+    o.push("structuredContent", structured)
+    o.finish()
+}
+
+fn ok_result(envelope: str, text: str) -> std.json.Value {
+    let val = parse_structured(envelope)
+    let is_err = is_error_exit(exit_of_value(val.clone()))
+    tool_result_obj(text, val, is_err)
+}
+
+fn error_result(command: str, err: fasttest.service.ServiceError) -> std.json.Value {
+    let envelope = fasttest.service.render_error_envelope(command, err)
+    let exit = fasttest.service.ServiceError.exit_of(err).to_u64()
+    let msg = fasttest.service.ServiceError.message_of(err)
+    tool_result_obj(msg, parse_structured(envelope), is_error_exit(exit))
+}
+
+fn read_result_val(command: str, result: fasttest.service.ReadResult) -> std.json.Value {
+    let envelope = fasttest.service.render_read_envelope(command, result)
+    let text = fasttest.service.render_read_text_for(command, result, .Mcp)
+    if command == "raw" {
+        if result.payload_bytes is .Some(bytes) {
+            text = try {
+                std.text.from_utf8_slice(bytes.view_of())?
+            } catch {
+                _ => text
+            }
+        }
+    }
+    ok_result(envelope, text)
+}
+
+fn run_text(
+    state: ServerState,
+    run_id: str,
+    kind: str,
+    outcome: fasttest.service.RunOutcome,
+    cfg: fasttest.config.Config,
+    secrets: [str],
+    summary_max_bytes: u64,
+) -> str needs { fasttest.service.ServiceHost } {
+    let dir_opt: Option<str> = try {
+        .Some(fasttest.service.read.resolve_dir(state.root, state.state_dir)?)
+    } catch {
+        _ => .None
+    }
+    let merged: Vec<str> = match dir_opt {
+        .Some(d) => fasttest.service.read.secrets_for_run(d, run_id, secrets)
+        .None => {
+            let out: Vec<str> = []
+            for s in secrets { out.push(s.clone()) }
+            out
+        }
+    }
+    let patterns: Vec<str> = match dir_opt {
+        .Some(d) => fasttest.service.read.patterns_for_run(d, run_id, cfg)
+        .None => cfg.redact_extra_patterns.clone()
+    }
+    fasttest.service.render_run_text_for(
+        kind,
+        outcome,
+        .Some(state.root.clone()),
+        summary_max_bytes,
+        .Mcp,
+        merged.view_of(),
+        patterns.view_of(),
+    )
+}
+
+// -- Argument extraction (type errors are usage, exit 2) ----------
+
+fn opt_string(args: std.json.Value, key: str) -> Result<Option<str>, fasttest.service.ServiceError> {
+    match obj_get(args, key) {
+        .None => .Ok(.None)
+        .Some(.Null) => .Ok(.None)
+        .Some(.Str { value: s }) => .Ok(.Some(s.clone()))
+        _ => .Err(usage_err("$key must be a string", "pass a string value"))
+    }
+}
+
+fn req_string(args: std.json.Value, key: str) -> Result<str, fasttest.service.ServiceError> {
+    match opt_string(args, key)? {
+        .Some(s) => .Ok(s)
+        .None => .Err(usage_err("$key is required", "pass the required argument"))
+    }
+}
+
+fn opt_bool(args: std.json.Value, key: str) -> Result<bool, fasttest.service.ServiceError> {
+    match obj_get(args, key) {
+        .None => .Ok(false)
+        .Some(.Null) => .Ok(false)
+        .Some(.Bool { value: b }) => .Ok(b)
+        _ => .Err(usage_err("$key must be a boolean", "pass true/false"))
+    }
+}
+
+fn opt_u64(args: std.json.Value, key: str) -> Result<Option<u64>, fasttest.service.ServiceError> {
+    match obj_get(args, key) {
+        .None => .Ok(.None)
+        .Some(.Null) => .Ok(.None)
+        .Some(.Number { value: n }) => {
+            let v = try {
+                std.num.parse_u64(n.text)?
+            } catch {
+                _ => return .Err(usage_err("$key must be a non-negative integer", "pass an integer value"))
+            }
+            .Ok(.Some(v))
+        }
+        _ => .Err(usage_err("$key must be an integer", "pass an integer value"))
+    }
+}
+
+fn opt_string_array(args: std.json.Value, key: str) -> Result<Vec<str>, fasttest.service.ServiceError> {
+    match obj_get(args, key) {
+        .None => .Ok([])
+        .Some(.Null) => .Ok([])
+        .Some(.List { items }) => {
+            let out: Vec<str> = []
+            for i in 0u64..items.len() {
+                match items[i] {
+                    .Str { value: s } => out.push(s.clone())
+                    _ => return .Err(usage_err("$key entries must be strings", "pass an array of strings"))
+                }
+            }
+            .Ok(out)
+        }
+        _ => .Err(usage_err("$key must be an array of strings", "pass an array of strings"))
+    }
+}
+
+fn progress_token_of(params: std.json.Value) -> Option<std.json.Value> {
+    match obj_get(params, "_meta") {
+        .Some(m) => obj_get(m, "progressToken")
+        .None => .None
+    }
+}
+
+// -- run_limit -----------------------------------------------------
+
+fn vec_contains_str(xs: [str], target: str) -> bool {
+    for x in xs {
+        if x == target { return true }
+    }
+    false
+}
+
+fn check_run_limit(
+    mut state: ServerState,
+    cfg: fasttest.config.Config,
+) -> Result<(), fasttest.service.ServiceError> needs { fasttest.service.ServiceHost } {
+    let limit = if cfg.max_active_runs == 0u64 { 1u64 } else { cfg.max_active_runs }
+    let ids: Vec<str> = []
+    let active_list = fasttest.service.detached.active_runs(state.root, state.state_dir)
+    for pair in active_list {
+        ids.push(pair.0.clone())
+    }
+    let keep_keys: Vec<str> = []
+    let keep_infos: Vec<ActiveInfo> = []
+    for i in 0u64..state.active_infos.len() {
+        let info = state.active_infos[i]
+        let still_active = vec_contains_str(ids.view_of(), info.run_id)
+            || fasttest.service.detached.run_still_active(state.root, state.state_dir, info.run_id, info.supervisor_pid)
+        if still_active {
+            if !vec_contains_str(ids.view_of(), info.run_id) {
+                ids.push(info.run_id.clone())
+            }
+            keep_keys.push(state.active_keys[i].clone())
+            keep_infos.push(info.clone())
+        }
+    }
+    state.active_keys = keep_keys
+    state.active_infos = keep_infos
+    if ids.len() >= limit {
+        let active_id = if !ids.is_empty() { ids[0u64].clone() } else { "" }
+        return .Err(fasttest.service.ServiceError.coded(
+            "run_limit",
+            3u8,
+            "run_limit: run $active_id is still active (max_active_runs=$limit)",
+            "wait for the active run with get_run_status, or cancel_run it",
+        ))
+    }
+    .Ok(())
+}
+
+fn send_progress(token: std.json.Value, snap: fasttest.service.detached.RunningSnapshot) needs { std.sys.Stdio } {
+    let data = std.json.object()
+    data.push("elapsed_ms", .Number { value: std.json.Number { text: "${snap.elapsed_ms}" } })
+    data.push("stdout_bytes", .Number { value: std.json.Number { text: "${snap.stdout_bytes}" } })
+    data.push("stderr_bytes", .Number { value: std.json.Number { text: "${snap.stderr_bytes}" } })
+    data.push("approximate", .Bool { value: true })
+    let params = std.json.object()
+    params.push("progressToken", token)
+    params.push("progress", .Number { value: std.json.Number { text: "${snap.elapsed_ms}" } })
+    params.push("data", data.finish())
+    write_line(frame_notification("notifications/progress", params.finish()))
+}
+
+enum CallOutcome {
+    Result(std.json.Value)
+    RpcError { code: i64, message: str }
+    Suppress
+}
+
+fn wait_for_run(
+    mut state: ServerState,
+    key: str,
+    progress_token: Option<std.json.Value>,
+    run_id: str,
+    command: str,
+    detach: bool,
+    cfg: fasttest.config.Config,
+    secrets: [str],
+    summary_max: u64,
+) -> Option<std.json.Value> needs { std.sys.Stdio, fasttest.service.ServiceHost } {
+    if detach {
+        let snap = try {
+            match fasttest.service.detached.run_status_snapshot(state.root, state.state_dir, run_id, cfg, secrets, summary_max)? {
+                .Running(s) => s
+                _ => fasttest.service.detached.synthetic_running(run_id, command)
+            }
+        } catch {
+            _ => fasttest.service.detached.synthetic_running(run_id, command)
+        }
+        let envelope = fasttest.service.detached.running_envelope(command, snap)
+        return .Some(ok_result(envelope, "running run $run_id"))
+    }
+    let now = fasttest.service.now_ms()
+    let deadline = now + cfg.mcp_soft_deadline_ms
+    let next_progress = now + 2000u64
+    loop {
+        if is_suppressed(state, key) {
+            return .None
+        }
+        let view_res: Result<fasttest.service.detached.RunStatusView, fasttest.service.ServiceError> = try {
+            .Ok(fasttest.service.detached.run_status_snapshot(state.root, state.state_dir, run_id, cfg, secrets, summary_max)?)
+        } catch {
+            e => .Err(e)
+        }
+        match view_res {
+            .Ok(.Done { envelope, outcome, .. }) => {
+                forget_run(mut state, run_id)
+                let text = run_text(state, run_id, command, outcome, cfg, secrets, summary_max)
+                return .Some(ok_result(envelope, text))
+            }
+            .Ok(.Abandoned { run_id: ab_id, kind, scope, stdout_bytes, stderr_bytes, elapsed_ms }) => {
+                forget_run(mut state, run_id)
+                let kind_copy = kind.clone()
+                let v = fasttest.service.detached.RunStatusView.Abandoned { run_id: ab_id, kind, scope, stdout_bytes, stderr_bytes, elapsed_ms }
+                let envelope = fasttest.service.detached.abandoned_envelope(kind_copy, v)
+                return .Some(ok_result(envelope, "run $run_id abandoned (supervisor died)"))
+            }
+            .Ok(.Running(snap)) => {
+                let cur = fasttest.service.now_ms()
+                if progress_token is .Some(tok) {
+                    if cur >= next_progress {
+                        send_progress(tok.clone(), snap)
+                        next_progress = cur + 2000u64
+                    }
+                }
+                if cur >= deadline {
+                    let envelope = fasttest.service.detached.running_envelope(command, snap)
+                    return .Some(ok_result(envelope, "running run $run_id"))
+                }
+            }
+            .Err(e) => {
+                let code = fasttest.service.ServiceError.code_of(e)
+                if code == "run_not_found" {
+                    if fasttest.service.now_ms() >= deadline {
+                        let alive = match find_active_by_key(state, key) {
+                            .Some(info) => fasttest.service.detached.pid_alive(info.supervisor_pid.to_i64())
+                            .None => false
+                        }
+                        if alive {
+                            let snap = fasttest.service.detached.synthetic_running(run_id, command)
+                            let envelope = fasttest.service.detached.running_envelope(command, snap)
+                            return .Some(ok_result(envelope, "running run $run_id"))
+                        }
+                        return .Some(error_result(command, e))
+                    }
+                } else {
+                    return .Some(error_result(command, e))
+                }
+            }
+        }
+        fasttest.service.sleep_ms(150u64)
+    }
+}
+
+// -- Tool handlers -------------------------------------------------
+
+fn tool_run_tests(
+    mut state: ServerState,
+    key: str,
+    args: std.json.Value,
+    progress_token: Option<std.json.Value>,
+) -> CallOutcome needs { std.sys.Stdio, std.sys.Env, fasttest.service.ServiceHost } {
+    let verify_hint = match opt_bool(args, "verify") {
+        .Ok(v) => v
+        .Err(e) => return .Result(error_result("run", e))
+    }
+    let command = if verify_hint { "verify" } else { "run" }
+    let suite = match opt_string(args, "suite") {
+        .Ok(v) => v
+        .Err(e) => return .Result(error_result(command, e))
+    }
+    let runner = match opt_string(args, "runner") {
+        .Ok(v) => v
+        .Err(e) => return .Result(error_result(command, e))
+    }
+    let affected = match opt_bool(args, "affected") {
+        .Ok(v) => v
+        .Err(e) => return .Result(error_result(command, e))
+    }
+    let base = match opt_string(args, "base") {
+        .Ok(v) => v
+        .Err(e) => return .Result(error_result(command, e))
+    }
+    let run_args = match opt_string_array(args, "args") {
+        .Ok(v) => v
+        .Err(e) => return .Result(error_result(command, e))
+    }
+    let timeout_s = match opt_u64(args, "timeout_s") {
+        .Ok(v) => v
+        .Err(e) => return .Result(error_result(command, e))
+    }
+    let max_bytes = match opt_u64(args, "max_bytes") {
+        .Ok(v) => v
+        .Err(e) => return .Result(error_result(command, e))
+    }
+    let detach = match opt_bool(args, "detach") {
+        .Ok(v) => v
+        .Err(e) => return .Result(error_result(command, e))
+    }
+    let (cfg, secrets) = match fasttest.service.load_config_and_secrets(state.root) {
+        .Ok(p) => p
+        .Err(e) => return .Result(error_result(command, e))
+    }
+    match check_run_limit(mut state, cfg) {
+        .Ok(()) => {}
+        .Err(e) => return .Result(error_result(command, e))
+    }
+    let params = fasttest.service.detached.McpRunParams {
+        suite,
+        runner,
+        affected,
+        verify: verify_hint,
+        base,
+        args: run_args,
+        timeout_s,
+        max_bytes,
+    }
+    let req = try {
+        fasttest.service.detached.prepare_mcp_run(state.root, state.state_dir, cfg, params)?
+    } catch {
+        e => return .Result(error_result(command, e))
+    }
+    let spawned = try {
+        fasttest.service.detached.spawn_run(req)?
+    } catch {
+        e => return .Result(error_result(command, e))
+    }
+    register_active(mut state, key, ActiveInfo {
+        run_id: spawned.run_id.clone(),
+        detached: detach,
+        supervisor_pid: spawned.supervisor_pid,
+    })
+    let run_id = spawned.run_id
+    if is_suppressed(state, key) {
+        let _ = fasttest.service.detached.signal_supervisor(spawned.supervisor_pid)
+        forget_run(mut state, run_id)
+        return .Suppress
+    }
+    let summary_max = max_bytes ?? cfg.summary_max_bytes
+    match wait_for_run(mut state, key, progress_token, run_id, command, detach, cfg, secrets.view_of(), summary_max) {
+        .Some(res) => .Result(res)
+        .None => .Suppress
+    }
+}
+
+fn tool_rerun_failed(
+    mut state: ServerState,
+    key: str,
+    args: std.json.Value,
+    progress_token: Option<std.json.Value>,
+) -> CallOutcome needs { std.sys.Stdio, std.sys.Env, fasttest.service.ServiceHost } {
+    let reference = match opt_string(args, "run_id") {
+        .Ok(.Some(r)) => r
+        .Ok(.None) => "last"
+        .Err(e) => return .Result(error_result("rerun", e))
+    }
+    let detach = match opt_bool(args, "detach") {
+        .Ok(v) => v
+        .Err(e) => return .Result(error_result("rerun", e))
+    }
+    let (cfg, secrets) = match fasttest.service.load_config_and_secrets(state.root) {
+        .Ok(p) => p
+        .Err(e) => return .Result(error_result("rerun", e))
+    }
+    try {
+        fasttest.service.detached.validate_rerun_target(state.root, state.state_dir, reference)?
+    } catch {
+        e => return .Result(error_result("rerun", e))
+    }
+    match check_run_limit(mut state, cfg) {
+        .Ok(()) => {}
+        .Err(e) => return .Result(error_result("rerun", e))
+    }
+    let spawned = try {
+        fasttest.service.detached.spawn_rerun(
+            state.root,
+            state.state_dir,
+            reference,
+            cfg.timeout_ms,
+            cfg.max_raw_bytes,
+            cfg.grace_ms,
+            cfg.flaky_pass,
+            cfg.sweep_orphans,
+            cfg.redact_extra_patterns.clone(),
+            cfg.redact_env_allowlist.clone(),
+        )?
+    } catch {
+        e => return .Result(error_result("rerun", e))
+    }
+    register_active(mut state, key, ActiveInfo {
+        run_id: spawned.run_id.clone(),
+        detached: detach,
+        supervisor_pid: spawned.supervisor_pid,
+    })
+    let run_id = spawned.run_id
+    if is_suppressed(state, key) {
+        let _ = fasttest.service.detached.signal_supervisor(spawned.supervisor_pid)
+        forget_run(mut state, run_id)
+        return .Suppress
+    }
+    match wait_for_run(mut state, key, progress_token, run_id, "rerun", detach, cfg, secrets.view_of(), cfg.summary_max_bytes) {
+        .Some(res) => .Result(res)
+        .None => .Suppress
+    }
+}
+
+fn tool_get_run_status(
+    mut state: ServerState,
+    key: str,
+    args: std.json.Value,
+) -> CallOutcome needs { std.sys.Env, fasttest.service.ServiceHost } {
+    let run_id = match req_string(args, "run_id") {
+        .Ok(v) => v
+        .Err(e) => return .Result(error_result("get_run_status", e))
+    }
+    let wait_s = match opt_u64(args, "wait_s") {
+        .Ok(.Some(w)) => w
+        .Ok(.None) => 0u64
+        .Err(e) => return .Result(error_result("get_run_status", e))
+    }
+    if wait_s > 50u64 {
+        let e = usage_err("wait_s $wait_s exceeds the 50s long-poll cap", "pass wait_s within 0..=50")
+        return .Result(error_result("get_run_status", e))
+    }
+    let (cfg, secrets) = match fasttest.service.load_config_and_secrets(state.root) {
+        .Ok(p) => p
+        .Err(e) => return .Result(error_result("get_run_status", e))
+    }
+    let now = fasttest.service.now_ms()
+    let deadline = now + wait_s * 1000u64
+    let missing_deadline = now + 5000u64
+    loop {
+        if is_suppressed(state, key) {
+            return .Suppress
+        }
+        let view_res: Result<fasttest.service.detached.RunStatusView, fasttest.service.ServiceError> = try {
+            .Ok(fasttest.service.detached.run_status_snapshot(state.root, state.state_dir, run_id, cfg, secrets.view_of(), cfg.summary_max_bytes)?)
+        } catch {
+            e => .Err(e)
+        }
+        match view_res {
+            .Ok(.Done { envelope, kind, outcome }) => {
+                forget_run(mut state, run_id)
+                let text = run_text(state, run_id, kind, outcome, cfg, secrets.view_of(), cfg.summary_max_bytes)
+                return .Result(ok_result(envelope, text))
+            }
+            .Ok(.Abandoned { run_id: ab_id, kind, scope, stdout_bytes, stderr_bytes, elapsed_ms }) => {
+                forget_run(mut state, run_id)
+                let kind_copy = kind.clone()
+                let v = fasttest.service.detached.RunStatusView.Abandoned { run_id: ab_id, kind, scope, stdout_bytes, stderr_bytes, elapsed_ms }
+                let envelope = fasttest.service.detached.abandoned_envelope(kind_copy, v)
+                return .Result(ok_result(envelope, "run $run_id abandoned (supervisor died)"))
+            }
+            .Ok(.Running(snap)) => {
+                if fasttest.service.now_ms() >= deadline {
+                    let cmd = if snap.kind.is_empty() { "run" } else { snap.kind }
+                    let envelope = fasttest.service.detached.running_envelope(cmd, snap)
+                    return .Result(ok_result(envelope, "running run ${snap.run_id}"))
+                }
+            }
+            .Err(e) => {
+                let code = fasttest.service.ServiceError.code_of(e)
+                let known = find_active_by_run_prefix(state, run_id).is_some()
+                if code != "run_not_found" || !known || fasttest.service.now_ms() >= missing_deadline {
+                    return .Result(error_result("get_run_status", e))
+                }
+            }
+        }
+        fasttest.service.sleep_ms(150u64)
+    }
+}
+
+fn handle_tool_call(
+    mut state: ServerState,
+    params: std.json.Value,
+    progress_token: Option<std.json.Value>,
+    key: str,
+) -> CallOutcome needs { std.sys.Stdio, std.sys.Env, fasttest.service.ServiceHost } {
+    if is_suppressed(state, key) {
+        return .Suppress
+    }
+    let name = match obj_get(params, "name") {
+        .Some(.Str { value: n }) => n
+        _ => return .RpcError { code: -32602i64, message: "tools/call needs a tool name" }
+    }
+    let args = match obj_get(params, "arguments") {
+        .Some(a) => match a {
+            .Object { .. } => a
+            _ => {
+                let cmd = cli_command_for_tool(name)
+                return .Result(error_result(cmd, usage_err("tools/call needs an arguments object", "pass arguments {}")))
+            }
+        }
+        _ => {
+            let cmd = cli_command_for_tool(name)
+            return .Result(error_result(cmd, usage_err("tools/call needs an arguments object", "pass arguments {}")))
+        }
+    }
+    let token: Option<std.json.Value> = match progress_token {
+        .Some(t) => .Some(t.clone())
+        .None => progress_token_of(params)
+    }
+    match name {
+        "run_tests" => tool_run_tests(mut state, key, args, token)
+        "rerun_failed" => tool_rerun_failed(mut state, key, args, token)
+        "get_run_status" => tool_get_run_status(mut state, key, args)
+        "get_failures" => {
+            let reference = match opt_string(args, "run_id") {
+                .Ok(v) => v
+                .Err(e) => return .Result(error_result("failures", e))
+            }
+            let page = match opt_u64(args, "page") {
+                .Ok(.Some(p)) => {
+                    if p >= 1u64 && p <= 86400u64 {
+                        p
+                    } else {
+                        return .Result(error_result(
+                            "failures",
+                            usage_err("page $p out of range (must be 1..=86400)", "pass a page between 1 and 86400"),
+                        ))
+                    }
+                }
+                .Ok(.None) => 1u64
+                .Err(e) => return .Result(error_result("failures", e))
+            }
+            let (cfg, secrets) = match fasttest.service.load_config_and_secrets(state.root) {
+                .Ok(p) => p
+                .Err(e) => return .Result(error_result("failures", e))
+            }
+            try {
+                let res = fasttest.service.read.failures(state.root, state.state_dir, reference, page, cfg, secrets.view_of())?
+                .Result(read_result_val("failures", res))
+            } catch {
+                e => .Result(error_result("failures", e))
+            }
+        }
+        "get_failure_detail" => {
+            let reference = match req_string(args, "ref") {
+                .Ok(v) => v
+                .Err(e) => return .Result(error_result("detail", e))
+            }
+            let offset = match opt_u64(args, "offset") {
+                .Ok(.Some(o)) => o
+                .Ok(.None) => 0u64
+                .Err(e) => return .Result(error_result("detail", e))
+            }
+            let limit = match opt_u64(args, "limit") {
+                .Ok(.Some(l)) => l
+                .Ok(.None) => 50u64
+                .Err(e) => return .Result(error_result("detail", e))
+            }
+            if limit == 0u64 || limit > 200u64 {
+                return .Result(error_result("detail", usage_err("limit $limit is outside 1..=200", "pass limit within 1..=200")))
+            }
+            let (cfg, secrets) = match fasttest.service.load_config_and_secrets(state.root) {
+                .Ok(p) => p
+                .Err(e) => return .Result(error_result("detail", e))
+            }
+            try {
+                let res = fasttest.service.read.detail(state.root, state.state_dir, reference, offset, limit, cfg, secrets.view_of())?
+                .Result(read_result_val("detail", res))
+            } catch {
+                e => .Result(error_result("detail", e))
+            }
+        }
+        "read_raw" => {
+            let reference = match req_string(args, "run_id") {
+                .Ok(v) => v
+                .Err(e) => return .Result(error_result("raw", e))
+            }
+            let stream = match req_string(args, "stream") {
+                .Ok(v) => v
+                .Err(e) => return .Result(error_result("raw", e))
+            }
+            let offset = match opt_u64(args, "offset") {
+                .Ok(.Some(o)) => o
+                .Ok(.None) => 0u64
+                .Err(e) => return .Result(error_result("raw", e))
+            }
+            let len_opt = match opt_u64(args, "len") {
+                .Ok(v) => v
+                .Err(e) => return .Result(error_result("raw", e))
+            }
+            let (cfg, secrets) = match fasttest.service.load_config_and_secrets(state.root) {
+                .Ok(p) => p
+                .Err(e) => return .Result(error_result("raw", e))
+            }
+            try {
+                let res = fasttest.service.read.raw(state.root, state.state_dir, reference, stream, offset, len_opt, false, cfg, secrets.view_of())?
+                .Result(read_result_val("raw", res))
+            } catch {
+                e => .Result(error_result("raw", e))
+            }
+        }
+        "plan_tests" => {
+            let runner = match opt_string(args, "runner") {
+                .Ok(v) => v
+                .Err(e) => return .Result(error_result("plan", e))
+            }
+            if runner is .Some(r) {
+                if !is_mcp_runner(r) {
+                    return .Result(error_result(
+                        "plan",
+                        usage_err("runner \"$r\" is not in the MCP runner enum", "pass one of the contracted MCP runner names"),
+                    ))
+                }
+            }
+            let base = match opt_string(args, "base") {
+                .Ok(v) => v
+                .Err(e) => return .Result(error_result("plan", e))
+            }
+            let (cfg, _) = match fasttest.service.load_config_and_secrets(state.root) {
+                .Ok(p) => p
+                .Err(e) => return .Result(error_result("plan", e))
+            }
+            try {
+                let res = fasttest.service.read.plan(state.root, state.state_dir, runner, base, false, cfg)?
+                .Result(read_result_val("plan", res))
+            } catch {
+                e => .Result(error_result("plan", e))
+            }
+        }
+        "test_history" => {
+            let test_id = match opt_string(args, "test") {
+                .Ok(v) => v
+                .Err(e) => return .Result(error_result("history", e))
+            }
+            let group = match opt_string(args, "group") {
+                .Ok(v) => v
+                .Err(e) => return .Result(error_result("history", e))
+            }
+            let limit = match opt_u64(args, "limit") {
+                .Ok(.Some(l)) => l
+                .Ok(.None) => 50u64
+                .Err(e) => return .Result(error_result("history", e))
+            }
+            if limit > 200u64 {
+                return .Result(error_result("history", usage_err("limit $limit exceeds the 200 cap", "pass limit within 1..=200")))
+            }
+            let (cfg, secrets) = match fasttest.service.load_config_and_secrets(state.root) {
+                .Ok(p) => p
+                .Err(e) => return .Result(error_result("history", e))
+            }
+            try {
+                let res = fasttest.service.read.history(state.root, state.state_dir, test_id, group, limit, cfg, secrets.view_of())?
+                .Result(read_result_val("history", res))
+            } catch {
+                e => .Result(error_result("history", e))
+            }
+        }
+        "cancel_run" => {
+            let reference = match req_string(args, "run_id") {
+                .Ok(v) => v
+                .Err(e) => return .Result(error_result("cancel", e))
+            }
+            let _ = match fasttest.service.load_config_and_secrets(state.root) {
+                .Ok(p) => p
+                .Err(e) => return .Result(error_result("cancel", e))
+            }
+            let cancel_res: Result<fasttest.service.ReadResult, fasttest.service.ServiceError> = try {
+                .Ok(fasttest.service.read.cancel(state.root, state.state_dir, reference)?)
+            } catch {
+                e => .Err(e)
+            }
+            match cancel_res {
+                .Ok(result) => {
+                    let data_val = parse_structured(result.data_json)
+                    let already_cancelled = match obj_get(data_val, "cancelled") {
+                        .Some(.Bool { value: b }) => b
+                        _ => false
+                    }
+                    if !already_cancelled {
+                        if find_active_by_run_prefix(state, reference) is .Some(info) {
+                            if fasttest.service.detached.signal_supervisor(info.supervisor_pid) {
+                                result.data_json = "{\"run_id\":${std.json.encode(info.run_id)},\"phase\":\"running\",\"cancelled\":true}"
+                            }
+                        }
+                    }
+                    .Result(read_result_val("cancel", result))
+                }
+                .Err(e) => {
+                    match find_active_by_run_prefix(state, reference) {
+                        .Some(info) => {
+                            if fasttest.service.detached.signal_supervisor(info.supervisor_pid) {
+                                let res = fasttest.service.ReadResult.new("{\"run_id\":${std.json.encode(info.run_id)},\"phase\":\"running\",\"cancelled\":true}")
+                                .Result(read_result_val("cancel", res))
+                            } else {
+                                .Result(error_result("cancel", e))
+                            }
+                        }
+                        .None => .Result(error_result("cancel", e))
+                    }
+                }
+            }
+        }
+        _ => .RpcError { code: -32602i64, message: "unknown tool \"$name\"" }
+    }
+}
+
+fn handle_cancelled(mut state: ServerState, params: std.json.Value) needs { fasttest.service.ServiceHost } {
+    let rid = match obj_get(params, "requestId") {
+        .Some(v) => v
+        .None => match obj_get(params, "id") {
+            .Some(v) => v
+            .None => return
+        }
+    }
+    let key = request_key(rid)
+    mark_suppressed(mut state, key)
+    if find_active_by_key(state, key) is .Some(info) {
+        if !info.detached {
+            let _ = fasttest.service.detached.signal_supervisor(info.supervisor_pid)
+        }
+    }
+}
+
+/// MCP stdio server entry (`fasttest mcp`). Runs until stdin EOF.
+pub fn serve(
+    root: str,
+    state_dir: Option<str>,
+) -> u8 needs { std.sys.Env, std.sys.Stdio, fasttest.service.ServiceHost } {
+    let state = ServerState {
+        root: root.clone(),
+        state_dir: state_dir.clone(),
+    }
+    let reader = std.io.StdinLineReader.new(std.io.Options.bounded(MAX_FRAME_BYTES))
+    loop {
+        let line_opt: Option<str> = try {
+            reader.next_line()?
+        } catch {
+            std.io.TooLong { .. } => {
+                write_line(frame_error(.Null, -32600i64, "frame exceeds the 4 MiB cap"))
+                continue
+            }
+            _ => {
+                write_line(frame_error(.Null, -32700i64, "parse error"))
+                continue
+            }
+        }
+        let .Some(line) = line_opt else {
+            break
+        }
+        let frame = match parse_jsonrpc_frame(line) {
+            .Ok(f) => f
+            .Err((code, msg)) => {
+                write_line(frame_error(.Null, code, msg))
+                continue
+            }
+        }
+        match frame {
+            .Notification { method, params } => {
+                if method == "notifications/cancelled" {
+                    handle_cancelled(mut state, params)
+                }
+            }
+            .Request { id, key, method, params } => {
+                match method {
+                    "initialize" => {
+                        match negotiate_protocol(params) {
+                            .Ok(version) => write_line(frame_result(id, initialize_result(version, SERVER_VERSION)))
+                            .Err(msg) => write_line(frame_error(id, -32602i64, msg))
+                        }
+                    }
+                    "ping" => {
+                        write_line(frame_result(id, std.json.object().finish()))
+                    }
+                    "tools/list" => {
+                        write_line(frame_result(id, tools_list_result()))
+                    }
+                    "tools/call" => {
+                        let token = progress_token_of(params)
+                        match handle_tool_call(mut state, params, token, key) {
+                            .Result(res) => {
+                                if !is_suppressed(state, key) {
+                                    write_line(frame_result(id, res))
+                                }
+                            }
+                            .RpcError { code, message } => {
+                                if !is_suppressed(state, key) {
+                                    write_line(frame_error(id, code, message))
+                                }
+                            }
+                            .Suppress => {}
+                        }
+                    }
+                    _ => {
+                        write_line(frame_error(id, -32601i64, "method not found"))
+                    }
+                }
+            }
+        }
+    }
+    0u8
 }
