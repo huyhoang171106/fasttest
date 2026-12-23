@@ -1,0 +1,43 @@
+namespace fasttest_exec
+
+/// Cooperative cancellation handle backed by a C atomic flag + non-blocking
+/// self-pipe. `cancel()` sets the atomic flag and writes a byte to the
+/// pipe so a supervisor blocked in `poll` wakes immediately.
+@derive(Copy, Eq)
+pub struct CancelToken {
+    handle: i64
+}
+
+pub fn CancelToken.new() -> CancelToken needs { ExecFfi } {
+    let h = ExecFfi.ft_exec_cancel_new()
+    CancelToken { handle: h }
+}
+
+pub fn CancelToken.clone_handle(t: CancelToken) -> CancelToken needs { ExecFfi } {
+    let h = ExecFfi.ft_exec_cancel_clone(t.handle)
+    CancelToken { handle: h }
+}
+
+pub fn CancelToken.cancel(t: CancelToken) needs { ExecFfi } {
+    let _ = ExecFfi.ft_exec_cancel_cancel(t.handle)
+}
+
+pub fn CancelToken.is_cancelled(t: CancelToken) -> bool needs { ExecFfi } {
+    ExecFfi.ft_exec_cancel_is_cancelled(t.handle) != 0i64
+}
+
+pub fn CancelToken.read_fd(t: CancelToken) -> i64 needs { ExecFfi } {
+    ExecFfi.ft_exec_cancel_read_fd(t.handle)
+}
+
+pub fn CancelToken.drain(t: CancelToken) -> i64 needs { ExecFfi } {
+    ExecFfi.ft_exec_cancel_drain(t.handle)
+}
+
+pub fn CancelToken.release(t: CancelToken) needs { ExecFfi } {
+    let _ = ExecFfi.ft_exec_cancel_release(t.handle)
+}
+
+pub fn CancelToken.raw_handle(t: CancelToken) -> i64 {
+    t.handle
+}

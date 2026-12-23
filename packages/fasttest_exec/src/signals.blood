@@ -1,0 +1,36 @@
+namespace fasttest_exec
+
+/// Catch SIGINT/SIGTERM from process start instead of dying by the
+/// default action: a cancel that lands while a detached supervisor is
+/// still preparing is replayed once `signal_source_install` runs.
+pub fn arm_early_cancel() -> Result<(), ExecError> needs { ExecFfi } {
+    let rc = ExecFfi.ft_exec_arm_early_cancel()
+    if rc < 0i64 {
+        .Err(.Io { errno: -rc, message: "arm_early_cancel failed" })
+    } else {
+        .Ok(())
+    }
+}
+
+pub struct SignalSource {
+    pub read_fd: i64
+}
+
+pub fn SignalSource.install() -> Result<SignalSource, ExecError> needs { ExecFfi } {
+    let fd = ExecFfi.ft_exec_signal_install()
+    if fd < 0i64 {
+        .Err(.Io { errno: -fd, message: "signal_install failed" })
+    } else {
+        .Ok(SignalSource { read_fd: fd })
+    }
+}
+
+pub fn SignalSource.drain(s: SignalSource) -> u32 needs { ExecFfi } {
+    let n = ExecFfi.ft_exec_signal_drain(s.read_fd)
+    if n < 0i64 { 0u32 } else { n.to_u32() }
+}
+
+pub fn SignalSource.uninstall(s: SignalSource) needs { ExecFfi } {
+    let _ = s.read_fd
+    let _ = ExecFfi.ft_exec_signal_uninstall()
+}

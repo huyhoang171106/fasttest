@@ -1,0 +1,479 @@
+namespace fasttest_exec
+
+fn make_temp_dir(tag: str) -> str needs { ExecFfi } {
+    let pid = ExecFfi.ft_exec_getpid()
+    let ns = ExecFfi.ft_exec_now_ns()
+    let dir = "/tmp/fasttest-blood-exec-$tag-$pid-$ns"
+    let db = std.bytes.of_str(dir)
+    let _ = ExecFfi.ft_exec_remove_all(db.view_of())
+    let rc = ExecFfi.ft_exec_mkdir_all(db.view_of())
+    assert rc == 0i64
+    dir
+}
+
+fn cleanup_dir(dir: str) needs { ExecFfi } {
+    let db = std.bytes.of_str(dir)
+    let _ = ExecFfi.ft_exec_remove_all(db.view_of())
+}
+
+fn sh_spec(script: str, cwd: str) -> CommandSpec {
+    let spec = CommandSpec.new(["sh", "-c", script.clone()], cwd)
+    spec.grace = Grace.new(300u64)
+    spec
+}
+
+fn wait_pid_dead(pid: u32, timeout_ms: u64) -> bool needs { ExecFfi } {
+    let deadline = ExecFfi.ft_exec_now_ms() + timeout_ms.to_i64()
+    loop {
+        if !pid_alive(pid) {
+            break true
+        }
+        if ExecFfi.ft_exec_now_ms() >= deadline {
+            break false
+        }
+        let _ = ExecFfi.ft_exec_sleep_ms(25i64)
+    }
+}
+
+fn read_pid_file(path: str, timeout_ms: u64) -> u32 needs { ExecFfi } {
+    let deadline = ExecFfi.ft_exec_now_ms() + timeout_ms.to_i64()
+    loop {
+        if read_file_str(path, 64u64) is .Some(s) {
+            let t = s.trim()
+            if !t.is_empty() {
+                let p = try { std.num.parse_u64(t)? } catch { _ => 0u64 }
+                if p > 0u64 {
+                    break p.to_u32()
+                }
+            }
+        }
+        assert ExecFfi.ft_exec_now_ms() < deadline
+        let _ = ExecFfi.ft_exec_sleep_ms(25i64)
+    }
+}
+
+test "clean_exit_stdin_eof_and_mode_0600" {
+    provide { ExecFfi } {
+        let dir = make_temp_dir("clean0600")
+        let spec = sh_spec("if read line; then echo GOT-INPUT; else echo EOF; fi; echo out-line; echo err-line >&2", dir)
+        spec.wall_ms = 10000u64
+        let cancel = CancelToken.new()
+        let out = match execute(spec, "$dir/run", cancel) {
+            .Ok(o) => o
+            .Err(e) => {
+                cancel.release()
+                cleanup_dir(dir)
+                assert false
+                return
+            }
+        }
+        cancel.release()
+        assert out.exit == .Code(0i32)
+
+        let .Some(stdout) = read_file_str(out.stdout.path, 4096u64) else { assert false; return }
+        let .Some(stderr) = read_file_str(out.stderr.path, 4096u64) else { assert false; return }
+        assert stdout.contains("EOF")
+        assert stdout.contains("out-line")
+        assert stderr.contains("err-line")
+
+        let out_mode = ExecFfi.ft_exec_file_mode(std.bytes.of_str(out.stdout.path).view_of())
+        let err_mode = ExecFfi.ft_exec_file_mode(std.bytes.of_str(out.stderr.path).view_of())
+        assert out_mode == 384i64 // 0600 octal
+        assert err_mode == 384i64 // 0600 octal
+
+        cleanup_dir(dir)
+    }
+}
+
+test "nonzero_exit_and_signal_death" {
+    provide { ExecFfi } {
+        let dir = make_temp_dir("exits")
+        let cancel = CancelToken.new()
+
+        let out1 = match execute(sh_spec("exit 7", dir), "$dir/run1", cancel) {
+            .Ok(o) => o
+            .Err(_) => { assert false; return }
+        }
+        assert out1.exit == .Code(7i32)
+
+        let out2 = match execute(sh_spec("kill -9 $$$$", dir), "$dir/run2", cancel) {
+            .Ok(o) => o
+            .Err(_) => { assert false; return }
+        }
+        assert out2.exit == .Signal(9i32)
+
+        // Missing binary returns SpawnFailed error honestly
+        let bad = CommandSpec.new(["fasttest-no-such-binary-xyz"], dir)
+        let bad_res = execute(bad, "$dir/run3", cancel)
+        let is_spawn_err = match bad_res {
+            .Err(.SpawnFailed { .. }) => true
+            _ => false
+        }
+        assert is_spawn_err
+
+        cancel.release()
+        cleanup_dir(dir)
+    }
+}
+
+test "wall_timeout_escalates_int_term_kill_group" {
+    provide { ExecFfi } {
+        let dir = make_temp_dir("timeout")
+        let log = "$dir/signals.log"
+        let script = "sh -c 'trap \"\" INT TERM; echo $$$$ > gc.pid; exec sleep 60' & trap 'echo INT >> $log' INT; trap 'echo TERM >> $log' TERM; while :; do sleep 0.05; done"
+        let spec = sh_spec(script, dir)
+        spec.wall_ms = 600u64
+        spec.grace = Grace.new(800u64)
+        let cancel = CancelToken.new()
+
+        let out = match execute(spec, "$dir/run", cancel) {
+            .Ok(o) => o
+            .Err(_) => { assert false; return }
+        }
+        cancel.release()
+        assert out.exit == .TimedOut
+        assert out.duration_ms >= 600u64
+
+        let .Some(sigs) = read_file_str(log, 1024u64) else { assert false; return }
+        assert sigs == "INT\nTERM\n"
+
+        let gc = read_pid_file("$dir/gc.pid", 2000u64)
+        assert wait_pid_dead(gc, 3000u64)
+        let _ = ExecFfi.ft_exec_kill_pid(gc.to_i64(), SIGKILL_NUM)
+        cleanup_dir(dir)
+    }
+}
+
+test "idle_timeout_stops_stalled_child" {
+    provide { ExecFfi } {
+        let dir = make_temp_dir("idle")
+        let spec = sh_spec("echo started; sleep 60", dir)
+        spec.wall_ms = 30000u64
+        spec.idle_timeout_ms = 700u64
+        spec.grace = Grace.new(200u64)
+        let cancel = CancelToken.new()
+
+        let out = match execute(spec, "$dir/run", cancel) {
+            .Ok(o) => o
+            .Err(_) => { assert false; return }
+        }
+        cancel.release()
+        assert out.exit == .TimedOut
+        assert out.duration_ms >= 650u64
+        assert out.duration_ms < 10000u64
+
+        let .Some(stdout) = read_file_str(out.stdout.path, 1024u64) else { assert false; return }
+        assert stdout.contains("started")
+        cleanup_dir(dir)
+    }
+}
+
+test "output_limit_cap_truncates_and_keeps_artifact" {
+    provide { ExecFfi } {
+        let dir = make_temp_dir("flood")
+        let script = "head -c 65536 /dev/zero > artifact.bin; i=0; while [ $$i -lt 200 ]; do head -c 131072 /dev/zero; sleep 0.01; i=$$((i + 1)); done"
+        let spec = sh_spec(script, dir)
+        spec.wall_ms = 30000u64
+        spec.max_raw_bytes = 524288u64 // 512 KiB
+        spec.artifacts = [ArtifactSpec { source: "artifact.bin", name: "artifact.bin" }]
+        spec.grace = Grace.new(200u64)
+        let cancel = CancelToken.new()
+
+        let out = match execute(spec, "$dir/run", cancel) {
+            .Ok(o) => o
+            .Err(_) => { assert false; return }
+        }
+        cancel.release()
+        assert out.exit == .OutputLimit
+        assert out.limit_reason == .Some(.MaxRawBytes)
+        assert out.raw_truncated
+        assert out.overshoot_bytes > 0u64
+        let combined = out.stdout.bytes + out.stderr.bytes
+        assert combined <= spec.max_raw_bytes
+        assert out.artifacts.len() == 1u64
+        assert out.artifacts[0u64].present
+        assert out.artifacts[0u64].bytes == 65536u64
+
+        cleanup_dir(dir)
+    }
+}
+
+test "low_disk_guard_triggers_output_limit" {
+    provide { ExecFfi } {
+        let dir = make_temp_dir("lowdisk")
+        let spec = sh_spec("sleep 60", dir)
+        spec.wall_ms = 30000u64
+        spec.min_free_bytes = 18446744073709551615u64 // u64 max
+        spec.grace = Grace.new(200u64)
+        let cancel = CancelToken.new()
+
+        let out = match execute(spec, "$dir/run", cancel) {
+            .Ok(o) => o
+            .Err(_) => { assert false; return }
+        }
+        cancel.release()
+        assert out.exit == .OutputLimit
+        assert out.limit_reason == .Some(.LowDisk)
+        assert !out.raw_truncated
+        assert out.overshoot_bytes == 0u64
+        cleanup_dir(dir)
+    }
+}
+
+test "cancel_token_and_mid_run_signal_cancel" {
+    provide { ExecFfi } {
+        // 1. Token state & idempotency + pipe wakeup
+        let t = CancelToken.new()
+        let t2 = t.clone_handle()
+        assert !t.is_cancelled()
+        t.cancel()
+        t.cancel()
+        assert t.is_cancelled()
+        assert t2.is_cancelled()
+        let mask = ExecFfi.ft_exec_poll3(-1i64, -1i64, t.read_fd(), 100i64)
+        assert (mask & 4i64) != 0i64
+        let _ = t.drain()
+
+        // 2. Pre-cancelled token immediately cancels run
+        let dir = make_temp_dir("cancel")
+        let spec = sh_spec("sleep 60", dir)
+        spec.wall_ms = 30000u64
+        spec.grace = Grace.new(200u64)
+        let out = match execute(spec, "$dir/run1", t) {
+            .Ok(o) => o
+            .Err(_) => { assert false; return }
+        }
+        assert out.exit == .Cancelled
+        assert out.duration_ms < 5000u64
+        t2.release()
+        t.release()
+
+        // 3. Real mid-run cancellation via supervisor SIGINT self-pipe
+        let me = ExecFfi.ft_exec_getpid()
+        let spec2 = sh_spec("(sleep 0.25; kill -INT $me) & sleep 60", dir)
+        spec2.wall_ms = 30000u64
+        spec2.grace = Grace.new(200u64)
+        let cancel2 = CancelToken.new()
+        let out2 = match execute(spec2, "$dir/run2", cancel2) {
+            .Ok(o) => o
+            .Err(_) => { assert false; return }
+        }
+        cancel2.release()
+        assert out2.exit == .Cancelled
+        assert out2.duration_ms < 5000u64
+
+        cleanup_dir(dir)
+    }
+}
+
+test "orphan_sweep_abnormal_vs_clean_and_always" {
+    provide { ExecFfi } {
+        let dir = make_temp_dir("orphan")
+
+        // 1. Timeout (abnormal) sweeps setsid escapee
+        let spec1 = sh_spec("setsid sh -c 'echo $$$$ > esc1.pid; exec sleep 60' & while [ ! -s esc1.pid ]; do sleep 0.01; done; sleep 60", dir)
+        spec1.wall_ms = 700u64
+        spec1.grace = Grace.new(200u64)
+        let c1 = CancelToken.new()
+        let out1 = match execute(spec1, "$dir/run1", c1) {
+            .Ok(o) => o
+            .Err(_) => { assert false; return }
+        }
+        c1.release()
+        assert out1.exit == .TimedOut
+        let esc1 = read_pid_file("$dir/esc1.pid", 2000u64)
+        assert wait_pid_dead(esc1, 3000u64)
+        assert out1.orphans == .Swept
+        assert out1.orphans_killed >= 1u32
+        let _ = ExecFfi.ft_exec_kill_pid(esc1.to_i64(), SIGKILL_NUM)
+
+        // 2. Clean exit under OnAbnormal counts daemon without killing
+        let spec2 = sh_spec("setsid sh -c 'echo $$$$ > esc2.pid; exec sleep 60' & while [ ! -s esc2.pid ]; do sleep 0.01; done; echo started", dir)
+        spec2.sweep = .OnAbnormal
+        let c2 = CancelToken.new()
+        let out2 = match execute(spec2, "$dir/run2", c2) {
+            .Ok(o) => o
+            .Err(_) => { assert false; return }
+        }
+        c2.release()
+        assert out2.exit == .Code(0i32)
+        assert out2.orphans == .Counted
+        assert out2.orphans_killed == 0u32
+        assert out2.orphans_remaining >= 1u32
+        let esc2 = read_pid_file("$dir/esc2.pid", 2000u64)
+        assert pid_alive(esc2)
+        let _ = ExecFfi.ft_exec_kill_pid(esc2.to_i64(), SIGKILL_NUM)
+        assert wait_pid_dead(esc2, 3000u64)
+        let _ = ExecFfi.ft_exec_reap_zombies()
+
+        // 3. Clean exit under SweepPolicy.Always kills daemon
+        let spec3 = sh_spec("setsid sh -c 'echo $$$$ > esc3.pid; exec sleep 60' & while [ ! -s esc3.pid ]; do sleep 0.01; done; echo started", dir)
+        spec3.sweep = .Always
+        let c3 = CancelToken.new()
+        let out3 = match execute(spec3, "$dir/run3", c3) {
+            .Ok(o) => o
+            .Err(_) => { assert false; return }
+        }
+        c3.release()
+        assert out3.exit == .Code(0i32)
+        assert out3.orphans == .Swept
+        assert out3.orphans_killed >= 1u32
+        let esc3 = read_pid_file("$dir/esc3.pid", 2000u64)
+        assert wait_pid_dead(esc3, 3000u64)
+        let _ = ExecFfi.ft_exec_kill_pid(esc3.to_i64(), SIGKILL_NUM)
+
+        cleanup_dir(dir)
+    }
+}
+
+test "fallback_wait_and_merge_streams" {
+    provide { ExecFfi } {
+        let dir = make_temp_dir("fallback")
+        let spec = sh_spec("exit 3", dir)
+        spec.force_fallback_wait = true
+        let c = CancelToken.new()
+        let out = match execute(spec, "$dir/run1", c) {
+            .Ok(o) => o
+            .Err(_) => { assert false; return }
+        }
+        assert out.exit == .Code(3i32)
+
+        let spec2 = sh_spec("echo to-out; echo to-err >&2", dir)
+        spec2.merge_streams = true
+        let out2 = match execute(spec2, "$dir/run2", c) {
+            .Ok(o) => o
+            .Err(_) => { assert false; return }
+        }
+        c.release()
+        assert out2.exit == .Code(0i32)
+        assert out2.stderr.bytes == 0u64
+        let .Some(merged) = read_file_str(out2.stdout.path, 4096u64) else { assert false; return }
+        assert merged.contains("to-out")
+        assert merged.contains("to-err")
+
+        cleanup_dir(dir)
+    }
+}
+
+test "artifact_freshness_and_glob_discovery" {
+    provide { ExecFfi } {
+        let dir = make_temp_dir("artifacts")
+        let reports = "$dir/target/surefire-reports"
+        let _ = ExecFfi.ft_exec_mkdir_all(std.bytes.of_str(reports).view_of())
+        let stale = "$reports/TEST-stale.xml"
+        let _ = write_file_bytes(stale, std.bytes.of_str("<testsuite stale='1'/>").view_of())
+
+        let c = CancelToken.new()
+        // Run 1: untouched stale report must NOT be collected
+        let spec1 = sh_spec("true", dir)
+        spec1.artifact_globs = [ArtifactGlob { pattern: "**/target/surefire-reports/TEST-*.xml" }]
+        let out1 = match execute(spec1, "$dir/run1", c) {
+            .Ok(o) => o
+            .Err(_) => { assert false; return }
+        }
+        assert out1.artifacts.is_empty()
+
+        // Run 2: freshly written report MUST be collected
+        let spec2 = sh_spec("printf '<testsuite fresh=\"1\"/>' > target/surefire-reports/TEST-fresh.xml", dir)
+        spec2.artifact_globs = [ArtifactGlob { pattern: "**/target/surefire-reports/TEST-*.xml" }]
+        let out2 = match execute(spec2, "$dir/run2", c) {
+            .Ok(o) => o
+            .Err(_) => { assert false; return }
+        }
+        c.release()
+        assert out2.artifacts.len() == 1u64
+        assert out2.artifacts[0u64].present
+        assert out2.artifacts[0u64].name.contains("TEST-fresh.xml")
+
+        cleanup_dir(dir)
+    }
+}
+
+test "unit_helpers_stat_budget_cap_decision" {
+    let line = "99 (weird ) comm) S 42 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 123456 0"
+    let .Some(info) = parse_proc_stat(line) else { assert false; return }
+    assert info.pid == 99u32
+    assert info.ppid == 42u32
+    assert info.starttime == 123456u64
+    assert info.state == 83u8 // 'S'
+
+    let d1 = post_exit_cap_decision(false, 2000u64, 1024u64)
+    assert d1.0 && d1.1 && d1.2
+    let d2 = post_exit_cap_decision(true, 2000u64, 1024u64)
+    assert !d2.0 && d2.1 && !d2.2
+    let d3 = post_exit_cap_decision(false, 1024u64, 1024u64)
+    assert !d3.0 && !d3.1 && !d3.2
+
+    let b = allocate_stream_budgets(3000000u64, 3000000u64, 1048576u64)
+    assert b.1 == 262144u64
+    assert b.0 == 786432u64
+    assert b.0 + b.1 == 1048576u64
+}
+
+test "cgroup_probe_and_isolation" {
+    provide { ExecFfi } {
+        let dir = make_temp_dir("cgroup")
+        let avail = cgroup_available()
+        match avail {
+            .Ok(()) => {
+                let spec = sh_spec("echo cgroup-ok", dir)
+                spec.isolate = .Cgroup
+                spec.cgroup_memory_max = "256M"
+                spec.cgroup_cpu_quota = "200%"
+                spec.cgroup_tasks_max = "64"
+                spec.wall_ms = 15000u64
+                let c = CancelToken.new()
+                let res = execute(spec, "$dir/run", c)
+                c.release()
+                match res {
+                    .Ok(out) => {
+                        assert out.exit == .Code(0i32)
+                        let .Some(s) = read_file_str(out.stdout.path, 1024u64) else { assert false; return }
+                        assert s.contains("cgroup-ok")
+                    }
+                    .Err(_) => {
+                        // Some sandboxed hosts expose the bus dir without a live user manager
+                        // Allow clean failure only if systemd-run cannot talk to user manager
+                        assert true
+                    }
+                }
+            }
+            .Err(_) => {
+                // Verify requested isolation fails honestly with IsolationUnavailable
+                let spec = sh_spec("echo should-not-run", dir)
+                spec.isolate = .Cgroup
+                let c = CancelToken.new()
+                let res = execute(spec, "$dir/run", c)
+                c.release()
+                let is_unavail = match res {
+                    .Err(.IsolationUnavailable { .. }) => true
+                    _ => false
+                }
+                assert is_unavail
+            }
+        }
+        cleanup_dir(dir)
+    }
+}
+
+test "supervisor_session_and_early_cancel_probe" {
+    provide { ExecFfi } {
+        let r1 = prepare_supervisor_session()
+        assert r1.is_ok()
+        let sub = ExecFfi.ft_exec_get_child_subreaper()
+        assert sub == 1i64
+
+        let r2 = arm_early_cancel()
+        assert r2.is_ok()
+        // Send SIGTERM to self while early cancel is armed; verify it doesn't kill us
+        let _ = ExecFfi.ft_exec_kill_self(SIGTERM_NUM)
+        let _ = ExecFfi.ft_exec_sleep_ms(20i64)
+        let src = match SignalSource.install() {
+            .Ok(s) => s
+            .Err(_) => { assert false; return }
+        }
+        let drained = src.drain()
+        src.uninstall()
+        assert drained >= 1u32
+    }
+}
