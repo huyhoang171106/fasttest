@@ -1,0 +1,278 @@
+namespace fasttest.mcp
+
+fn read_golden_mcp(rel_path: str) -> str needs { std.sys.Fs } {
+    let raw = try {
+        std.sys.Fs.read_regular_bounded(rel_path, 1048576u64)?
+    } catch {
+        _ => {
+            assert false
+            return ""
+        }
+    }
+    try {
+        raw.to_str()?
+    } catch {
+        _ => {
+            assert false
+            ""
+        }
+    }
+}
+
+fn find_golden_mcp(subpath: str) -> str needs { std.sys.Fs } {
+    let candidates = [subpath.clone(), "../../$subpath"]
+    for p in candidates {
+        let ok = try {
+            let _ = std.sys.Fs.lstat(p)?
+            true
+        } catch {
+            _ => false
+        }
+        if ok {
+            return read_golden_mcp(p)
+        }
+    }
+    assert false
+    ""
+}
+
+fn json_eq(a: std.json.Value, b: std.json.Value) -> bool {
+    match a {
+        .Null => match b { .Null => true, _ => false }
+        .Bool { value: av } => match b { .Bool { value: bv } => av == bv, _ => false }
+        .Number { value: an } => match b { .Number { value: bn } => an.text == bn.text, _ => false }
+        .Str { value: as_ } => match b { .Str { value: bs } => as_ == bs, _ => false }
+        .List { items: ai } => {
+            match b {
+                .List { items: bi } => {
+                    if ai.len() != bi.len() {
+                        return false
+                    }
+                    for i in 0..ai.len() {
+                        if !json_eq(ai[i].clone(), bi[i].clone()) {
+                            return false
+                        }
+                    }
+                    true
+                }
+                _ => false
+            }
+        }
+        .Object { keys: ak, values: av } => {
+            match b {
+                .Object { keys: bk, values: bv } => {
+                    if ak.len() != bk.len() {
+                        return false
+                    }
+                    for i in 0..ak.len() {
+                        let k = ak[i]
+                        let found = false
+                        for j in 0..bk.len() {
+                            if bk[j] == k {
+                                if !json_eq(av[i].clone(), bv[j].clone()) {
+                                    return false
+                                }
+                                found = true
+                                break
+                            }
+                        }
+                        if !found {
+                            return false
+                        }
+                    }
+                    true
+                }
+                _ => false
+            }
+        }
+    }
+}
+
+fn parse_json(text: str) -> std.json.Value {
+    try {
+        std.json.Value.parse(text)?
+    } catch {
+        std.json.Bad { .. } => {
+            assert false
+            .Null
+        }
+    }
+}
+
+test "protocol_versions_and_cap" {
+    let vs = protocol_versions()
+    assert vs.len() == 4u64
+    assert vs[0u64] == "2025-11-25"
+    assert vs[1u64] == "2025-06-18"
+    assert vs[2u64] == "2025-03-26"
+    assert vs[3u64] == "2024-11-05"
+    assert MAX_FRAME_BYTES == 4194304u64
+    assert check_frame_cap(MAX_FRAME_BYTES) == .Ok
+    assert check_frame_cap(MAX_FRAME_BYTES + 1u64) == .Oversized
+}
+
+test "negotiate_protocol_never_downgrades" {
+    assert negotiate_protocol(parse_json("{}")) == .Ok("2025-11-25")
+    assert negotiate_protocol(parse_json("{\"protocolVersion\":null}")) == .Ok("2025-11-25")
+    assert negotiate_protocol(parse_json("{\"protocolVersion\":\"2025-03-26\"}")) == .Ok("2025-03-26")
+    assert negotiate_protocol(parse_json("{\"protocolVersion\":\"2024-11-05\"}")) == .Ok("2024-11-05")
+    assert negotiate_protocol(parse_json("{\"protocolVersion\":\"1999-01-01\"}")).is_err()
+
+    // Array chooses newest common version, regardless of client order.
+    let arr = parse_json("{\"protocolVersion\":[\"2024-11-05\",\"2025-06-18\",\"2099-01-01\"]}")
+    assert negotiate_protocol(arr) == .Ok("2025-06-18")
+
+    let no_common = parse_json("{\"protocolVersion\":[\"2099-01-01\",\"2000-01-01\"]}")
+    assert negotiate_protocol(no_common).is_err()
+
+    let bad_type = parse_json("{\"protocolVersion\":123}")
+    assert negotiate_protocol(bad_type).is_err()
+}
+
+test "jsonrpc_framing_and_parsing" {
+    assert request_key(parse_json("\"abc\"")) == "s:abc"
+    assert request_key(parse_json("42")) == "n:42"
+    assert request_key(.Null) == "null"
+
+    let res = frame_result(parse_json("7"), parse_json("{\"ok\":true}"))
+    let res_v = parse_json(res)
+    assert json_eq(res_v, parse_json("{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"ok\":true}}"))
+
+    let err = frame_error(parse_json("\"r1\""), -32601i64, "method not found")
+    let err_v = parse_json(err)
+    assert json_eq(
+        err_v,
+        parse_json("{\"jsonrpc\":\"2.0\",\"id\":\"r1\",\"error\":{\"code\":-32601,\"message\":\"method not found\"}}"),
+    )
+
+    let notif = frame_notification("notifications/progress", parse_json("{\"progress\":10}"))
+    let notif_v = parse_json(notif)
+    assert json_eq(
+        notif_v,
+        parse_json("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progress\":10}}"),
+    )
+
+    match parse_jsonrpc_frame("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}") {
+        .Ok(.Request { key, method, .. }) => {
+            assert key == "n:1"
+            assert method == "ping"
+        }
+        _ => assert false
+    }
+    match parse_jsonrpc_frame("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{}}") {
+        .Ok(.Notification { method, .. }) => assert method == "notifications/cancelled"
+        _ => assert false
+    }
+    match parse_jsonrpc_frame("{not json") {
+        .Err((code, _)) => assert code == -32700i64
+        _ => assert false
+    }
+    match parse_jsonrpc_frame("[1,2,3]") {
+        .Err((code, _)) => assert code == -32600i64
+        _ => assert false
+    }
+}
+
+test "tools_list_matches_golden_structurally" {
+    provide { std.sys.Host } {
+        let golden_text = find_golden_mcp("tests/contract/mcp-tools-list.json")
+        let golden_val = parse_json(golden_text)
+        let actual_text = tools_list_json()
+        let actual_val = parse_json(actual_text)
+
+        assert json_eq(actual_val, golden_val)
+        assert actual_text.len() <= 5120u64
+        assert mcp_runners().len() == 15u64
+        assert !is_mcp_runner("generic")
+        assert is_mcp_runner("cargo")
+        assert is_mcp_runner("playwright")
+    }
+}
+
+test "validate_tool_args_strict_all_9_tools" {
+    // Unknown tool and non-object args.
+    assert validate_tool_args("bogus_tool", parse_json("{}")).is_err()
+    assert validate_tool_args("run_tests", parse_json("[]")).is_err()
+
+    // 1. run_tests
+    assert validate_tool_args("run_tests", parse_json("{}")).is_ok()
+    assert validate_tool_args(
+        "run_tests",
+        parse_json("{\"runner\":\"cargo\",\"args\":[\"-p\",\"core\"],\"timeout_s\":1,\"max_bytes\":1024,\"detach\":true}"),
+    ).is_ok()
+    assert validate_tool_args("run_tests", parse_json("{\"timeout_s\":86400,\"max_bytes\":65536}")).is_ok()
+    assert validate_tool_args("run_tests", parse_json("{\"extra\":1}")).is_err()
+    assert validate_tool_args("run_tests", parse_json("{\"runner\":\"generic\"}")).is_err()
+    assert validate_tool_args("run_tests", parse_json("{\"timeout_s\":0}")).is_err()
+    assert validate_tool_args("run_tests", parse_json("{\"timeout_s\":86401}")).is_err()
+    assert validate_tool_args("run_tests", parse_json("{\"max_bytes\":1023}")).is_err()
+    assert validate_tool_args("run_tests", parse_json("{\"max_bytes\":65537}")).is_err()
+    assert validate_tool_args("run_tests", parse_json("{\"max_bytes\":\"4096\"}")).is_err()
+    assert validate_tool_args("run_tests", parse_json("{\"detach\":\"yes\"}")).is_err()
+    // args maxItems 64 vs 65
+    let ok64 = "["
+    let bad65 = "["
+    for i in 0..64 {
+        if i > 0 { ok64.push(","); bad65.push(",") }
+        ok64.push("\"a\"")
+        bad65.push("\"a\"")
+    }
+    ok64.push("]")
+    bad65.push(",\"a\"]")
+    assert validate_tool_args("run_tests", parse_json("{\"args\":$ok64}")).is_ok()
+    assert validate_tool_args("run_tests", parse_json("{\"args\":$bad65}")).is_err()
+
+    // 2. get_run_status
+    assert validate_tool_args("get_run_status", parse_json("{\"run_id\":\"01ABC\",\"wait_s\":0}")).is_ok()
+    assert validate_tool_args("get_run_status", parse_json("{\"run_id\":\"01ABC\",\"wait_s\":50}")).is_ok()
+    assert validate_tool_args("get_run_status", parse_json("{}")).is_err()
+    assert validate_tool_args("get_run_status", parse_json("{\"run_id\":\"01ABC\",\"wait_s\":51}")).is_err()
+    assert validate_tool_args("get_run_status", parse_json("{\"run_id\":\"01ABC\",\"nope\":true}")).is_err()
+
+    // 3. get_failures
+    assert validate_tool_args("get_failures", parse_json("{}")).is_ok()
+    assert validate_tool_args("get_failures", parse_json("{\"run_id\":\"last\",\"page\":1}")).is_ok()
+    assert validate_tool_args("get_failures", parse_json("{\"page\":0}")).is_err()
+    assert validate_tool_args("get_failures", parse_json("{\"page\":86401}")).is_err()
+    assert validate_tool_args("get_failures", parse_json("{\"foo\":1}")).is_err()
+
+    // 4. get_failure_detail
+    assert validate_tool_args("get_failure_detail", parse_json("{\"ref\":\"abc:123\",\"offset\":0,\"limit\":1}")).is_ok()
+    assert validate_tool_args("get_failure_detail", parse_json("{\"ref\":\"abc:123\",\"limit\":200}")).is_ok()
+    assert validate_tool_args("get_failure_detail", parse_json("{}")).is_err()
+    assert validate_tool_args("get_failure_detail", parse_json("{\"ref\":\"abc:123\",\"limit\":0}")).is_err()
+    assert validate_tool_args("get_failure_detail", parse_json("{\"ref\":\"abc:123\",\"limit\":201}")).is_err()
+    assert validate_tool_args("get_failure_detail", parse_json("{\"ref\":\"abc:123\",\"x\":1}")).is_err()
+
+    // 5. read_raw
+    assert validate_tool_args("read_raw", parse_json("{\"run_id\":\"r1\",\"stream\":\"stdout\",\"offset\":0,\"len\":0}")).is_ok()
+    assert validate_tool_args("read_raw", parse_json("{\"run_id\":\"r1\",\"stream\":\"stderr\",\"len\":65536}")).is_ok()
+    assert validate_tool_args("read_raw", parse_json("{\"run_id\":\"r1\"}")).is_err()
+    assert validate_tool_args("read_raw", parse_json("{\"stream\":\"stdout\"}")).is_err()
+    assert validate_tool_args("read_raw", parse_json("{\"run_id\":\"r1\",\"stream\":\"stdin\"}")).is_err()
+    assert validate_tool_args("read_raw", parse_json("{\"run_id\":\"r1\",\"stream\":\"stdout\",\"len\":65537}")).is_err()
+    assert validate_tool_args("read_raw", parse_json("{\"run_id\":\"r1\",\"stream\":\"stdout\",\"unredacted\":true}")).is_err()
+
+    // 6. rerun_failed
+    assert validate_tool_args("rerun_failed", parse_json("{}")).is_ok()
+    assert validate_tool_args("rerun_failed", parse_json("{\"run_id\":\"last\",\"detach\":false}")).is_ok()
+    assert validate_tool_args("rerun_failed", parse_json("{\"extra\":1}")).is_err()
+
+    // 7. plan_tests
+    assert validate_tool_args("plan_tests", parse_json("{}")).is_ok()
+    assert validate_tool_args("plan_tests", parse_json("{\"runner\":\"pytest\",\"base\":\"last\"}")).is_ok()
+    assert validate_tool_args("plan_tests", parse_json("{\"runner\":\"generic\"}")).is_err()
+    assert validate_tool_args("plan_tests", parse_json("{\"select\":\"coverage\"}")).is_err()
+
+    // 8. test_history
+    assert validate_tool_args("test_history", parse_json("{}")).is_ok()
+    assert validate_tool_args("test_history", parse_json("{\"test\":\"t1\",\"group\":\"g1\",\"limit\":200}")).is_ok()
+    assert validate_tool_args("test_history", parse_json("{\"limit\":0}")).is_err()
+    assert validate_tool_args("test_history", parse_json("{\"limit\":201}")).is_err()
+    assert validate_tool_args("test_history", parse_json("{\"extra\":1}")).is_err()
+
+    // 9. cancel_run
+    assert validate_tool_args("cancel_run", parse_json("{\"run_id\":\"01ABC\"}")).is_ok()
+    assert validate_tool_args("cancel_run", parse_json("{}")).is_err()
+    assert validate_tool_args("cancel_run", parse_json("{\"run_id\":\"01ABC\",\"force\":true}")).is_err()
+}

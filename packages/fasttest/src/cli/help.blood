@@ -1,0 +1,133 @@
+namespace fasttest.cli
+
+/// General help text (byte-identical to `tests/contract/help-main.txt`).
+pub const GENERAL_HELP: str = "fasttest — verified, distilled test/build/lint runs\n\nusage: fasttest <command> [flags] [-- <runner args>]\n       fasttest <runner cmd...>   same as run -- <runner cmd...> (fasttest cargo test, fasttest pytest -x)\n\ncommands:\n  run       run a suite once (exits 0 only when verified)\n  verify    full-scope run; exits 0 only if V1 holds, never loads plugins\n  wrap      run an arbitrary command (CLI only, always unverified)\n  plan      print the selection plan, spawns nothing\n  status    is the current tree verified green?\n  trust     trust this repo's fasttest.toml (sha256 record)\n  cancel    cancel a run\n  failures  list a run's failure groups, paged\n  detail    one group's occurrences, paged\n  raw       read a byte range of a run's stdout/stderr\n  rerun     rerun exactly the failed tests of a run\n  history   past outcomes for a test, group, or recent runs\n  flaky     tests observed flaking across runs\n  gc        retention housekeeping (100 runs / 1 GiB, leases+pinned kept)\n  reindex   rebuild the store from runs/*/meta.json\n  doctor    store health report\n  export    JSONL export sink (one self-contained object per run)\n  mcp       MCP stdio server (9 tools, NDJSON over stdio)\n\nglobal flags:\n  --root <dir>            repository root (default: nearest fasttest.toml/.git/manifest ancestor)\n  --state-dir <dir>       state directory (env FASTTEST_STATE_DIR)\n  --quiet                 suppress text output\n  --color never|auto|always\n  --help, -h              this help (per-command: fasttest <command> --help)\n\ndurations use 90s|5m|1h form; --timeout defaults to 30m.\nRun `fasttest <command> --help` for per-command flags.\n"
+
+pub const RUNTIME_FLAGS: str = "runtime flags:\n  --timeout <dur>         wall-clock deadline (default 30m)\n  --idle-timeout <dur>    cancel when output stops growing (off by default)\n  --summary-max-bytes N   JSON summary cap (default 4096, minimum 1024)\n  --max-raw-bytes <size>  combined stdout+stderr cap (default 64MiB)\n  --flaky fail|pass       exit code for PassedWithFlaky (default fail)\n  --isolate none|cgroup   strong isolation via systemd-run scope (Linux opt-in)\n  --rank-hint <path>      RankHint sidecar reordering groups (opt-in, run/verify only)\n  --sweep-orphans         sweep leftover processes also after clean exits\n  --allow-empty           NoTests becomes an unverified pass (exit 7)\n"
+
+pub const GLOBAL_FLAGS_FOOTER: str = "\nglobal flags: --root, --state-dir, --quiet, --color never|auto|always, --json where listed.\n"
+
+/// All 18 public CLI commands.
+pub fn commands() -> Vec<str> {
+    [
+        "run",
+        "verify",
+        "wrap",
+        "plan",
+        "status",
+        "trust",
+        "cancel",
+        "failures",
+        "detail",
+        "raw",
+        "rerun",
+        "history",
+        "flaky",
+        "gc",
+        "reindex",
+        "doctor",
+        "export",
+        "mcp",
+    ]
+}
+
+pub fn is_command(name: str) -> bool {
+    for c in commands() {
+        if c == name {
+            return true
+        }
+    }
+    false
+}
+
+/// General CLI help text (byte-identical to `tests/contract/help-main.txt`).
+pub fn main_help() -> str {
+    GENERAL_HELP
+}
+
+/// Raw body for one command (matches Rust `cli::help::command_help`).
+pub fn command_body(cmd: str) -> Option<str> {
+    match cmd {
+        "run" => .Some(
+            "usage: fasttest run [--runner <fw>] [--suite <name>] [--affected [--base <run>]]\n                    [--strategy failed-first] [--select=coverage] [runtime]\n                    [--allow-unverified] [--plugin] [--explain] [--no-cache] [--json]\n                    [-- <runner args>]\n\nRuns the suite once and prints a distilled, verified summary.\nExit 0 requires V1 (full scope, parsed-or-better evidence, agreeing\nexit, doctests complete, no plugin); an unverified pass exits 7\n(--allow-unverified turns 7 into 0 for run/rerun only).\n--select=coverage is an opt-in, currently deferred (ADR-024): it\nalways runs the full suite with reason coverage_tier_deferred and\nreads no coverage map. It is never the default.\nA pass whose inputs (tree, lockfiles, toolchain, env, args) are\nunchanged replays from the hermetic cache; --no-cache or\nFASTTEST_CACHE=0 always re-runs.\n\nrunners: cargo, nextest, igl, pytest, vitest, jest, go, tsc, eslint, ruff, clippy, maven, gradle, dotnet, playwright\n"
+        )
+        "verify" => .Some(
+            "usage: fasttest verify [--runner <fw>] [--suite <name>] [runtime]\n                       [--no-doctests] [--explain] [--json] [-- <runner args>]\n\nFull-scope verification: exits 0 only when V1 holds. Never loads\nplugins (--plugin and --allow-unverified are rejected). Combining\n--suite with trailing runner args is a usage error.\n"
+        )
+        "wrap" => .Some(
+            "usage: fasttest wrap [--timeout <dur>] [--json] -- <argv...>\n\nRuns an arbitrary command under supervision with heuristic\nevidence. Always unverified (exit 7 on pass). CLI only.\n"
+        )
+        "plan" => .Some(
+            "usage: fasttest plan [--runner <fw>] [--base <run>] [--select=coverage] [--json]\n\nPrints the selection plan and spawns nothing. --base takes a run\nreference (prefix >= 6 chars or `last`), never a git ref.\n--select=coverage shows the deferred coverage tier (always Full,\nreason coverage_tier_deferred; ADR-024).\n"
+        )
+        "status" => .Some(
+            "usage: fasttest status [--runner <fw>] [--suite <name>] [--json]\n\nExits 0 iff a verified run exists at the current tree hash for the\nscope (all frameworks when unspecified), else 7.\n"
+        )
+        "trust" => .Some(
+            "usage: fasttest trust [--revoke] [--json]\n\nRecords the sha256 of this repo's fasttest.toml in the state dir\n(MCP suites require it). --revoke removes the record.\n"
+        )
+        "cancel" => .Some(
+            "usage: fasttest cancel <run> [--json]\n\nSignals a still-running run's supervisor; finished runs report\ntheir phase unchanged.\n"
+        )
+        "failures" => .Some(
+            "usage: fasttest failures [<run>|last] [--page N] [--json]\n\nLists failure groups in rank order. Pages are 1-based and sized\nto the summary budget; an out-of-range page is empty (not an error).\n"
+        )
+        "detail" => .Some(
+            "usage: fasttest detail <group_ref> [--offset N] [--limit N] [--json]\n\ngroup_ref is <run_prefix>=6>:<fp_strict 12hex> from `failures`.\nOccurrences page at --limit (default 50, max 200); each page is at\nmost 64 KiB. Unknown refs exit 2 (group_not_found).\n"
+        )
+        "raw" => .Some(
+            "usage: fasttest raw <run> --stream stdout|stderr [--offset N]\n                    [--len N<=65536] [--unredacted] [--json]\n\nPrints an exact byte range of the run's raw stream, redacted\nunless --unredacted (CLI only). Pruned runs exit 3 (raw_pruned).\n"
+        )
+        "rerun" => .Some(
+            "usage: fasttest rerun [<run>|last] [--allow-unverified] [--json]\n\nReruns exactly the failed tests stored for the run (pytest,\ncargo, nextest, vitest). Scope is `rerun`: a pass exits 7.\n"
+        )
+        "history" => .Some(
+            "usage: fasttest history [--test <id>|--group <fp>] [--limit N] [--json]\n\nPast outcomes, newest first. --limit defaults to 50, max 200.\nResponses carry history_depth and aggregated (ADR-011); all\noutput is redacted.\n"
+        )
+        "flaky" => .Some(
+            "usage: fasttest flaky [--json]\n\nTests whose outcome disagreed across recorded runs.\n"
+        )
+        "gc" => .Some(
+            "usage: fasttest gc [--json]\n\nEnforces retention caps (max_runs=100, max_raw=1GiB, whichever\nfirst) over unpinned runs; leased, baseline and latest-failing\nruns are kept. Pruned raw reads fail with raw_pruned (exit 3).\n"
+        )
+        "reindex" => .Some(
+            "usage: fasttest reindex [--json]\n\nRebuilds the store from runs/*/meta.json (a corrupt state.db is\nrenamed aside, never deleted).\n"
+        )
+        "doctor" => .Some(
+            "usage: fasttest doctor [--json]\n\nStore health checks; exit 6 when a check fails.\n"
+        )
+        "export" => .Some(
+            "usage: fasttest export [<run>|last] [--format jsonl] [--out <file>] [--json]\n\nJSONL export sink (P9, ADR-026): one self-contained, redacted JSON\nobject per run (schema_version-stamped, CONTRACTS §2 shapes),\noldest first. Without a run reference every recorded run is\nexported; with one, just that run. Output goes to stdout, or to\n--out <file> (0600). Only --format jsonl is shipped; otlp is\ndeferred (no partial sink). CLI only (no MCP tool).\n"
+        )
+        "mcp" => .Some(
+            "usage: fasttest mcp\n\nMCP stdio server (hand-written JSON-RPC 2.0 over NDJSON stdio,\nADR-002/012): 9 tools with CLI --json parity, detach +\n__supervise long-poll, soft deadline, progress and cancel.\nDetached runs survive server shutdown.\n"
+        )
+        _ => .None
+    }
+}
+
+/// Full per-command help (byte-identical to `tests/contract/help-run.txt`
+/// and `tests/contract/help-verify.txt` for `run` and `verify`).
+pub fn command_help(cmd: str) -> Option<str> {
+    let .Some(body) = command_body(cmd) else {
+        return .None
+    }
+    let out = body.clone()
+    if cmd == "run" || cmd == "verify" {
+        out.push("\n")
+        out.push(RUNTIME_FLAGS)
+    }
+    out.push(GLOBAL_FLAGS_FOOTER)
+    .Some(out)
+}
+
+/// Full help for an optional command topic (falls back to `main_help()`).
+pub fn full_help(command: Option<str>) -> str {
+    match command {
+        .None => main_help()
+        .Some(name) => match command_help(name) {
+            .Some(text) => text
+            .None => main_help()
+        }
+    }
+}
