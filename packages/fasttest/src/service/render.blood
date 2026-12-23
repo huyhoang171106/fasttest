@@ -500,7 +500,7 @@ fn read_status_json(result: ReadResult) -> str {
                 }
                 "{\"phase\":${json_str(result.phase)},\"verdict\":${json_str(v)},\"scope\":$scope_j,\"verified\":$ver,\"exit_code\":${st.exit_code()}}"
             }
-            .None => "null"
+            .None => "{\"phase\":${json_str(result.phase)},\"verified\":false,\"exit_code\":${result.exit_code}}"
         }
     }
 }
@@ -562,19 +562,61 @@ fn tail_truncate(s: str, max_bytes: u64) -> str {
     "…${fasttest_core.adapters.sub_str(s, start, b.len())}"
 }
 
-fn headline_for_text(msg: str) -> str {
-    let b = std.bytes.of_str(msg)
-    let start = 0u64
-    for i in 0u64..=b.len() {
-        if i == b.len() || b[i] == 10u8 {
-            let line = fasttest_core.adapters.sub_str(msg, start, i).trim()
-            if !line.is_empty() {
-                return head_truncate(line, 160u64)
+/// Pick the most actionable single headline line for text/index output.
+/// Prefers pytest's `E   ...` root-cause line over a leading `def test_...`
+/// signature, and appends the panic reason line when Rust emits a two-line
+/// `thread '...' panicked at ...:` header.
+pub fn headline_for_text(msg: str) -> str {
+    let lines = msg.lines()
+    for raw_line in lines {
+        let trimmed_start = trim_leading_ws(raw_line)
+        if trimmed_start.starts_with("E   ") {
+            let rest = fasttest_core.adapters.sub_str(trimmed_start, 4u64, trimmed_start.len()).trim()
+            if !rest.is_empty() && !rest.starts_with("+") {
+                return rest
             }
-            start = i + 1u64
         }
     }
-    ""
+    let first = ""
+    let second = ""
+    let found_first = false
+    for raw_line in lines {
+        let t = raw_line.trim()
+        if t.is_empty() { continue }
+        if !found_first {
+            first = t
+            found_first = true
+        } else {
+            second = t
+            break
+        }
+    }
+    if first.starts_with("thread '") && first.contains("panicked at ") && !second.is_empty() {
+        let rest = fasttest_core.adapters.sub_str(first, 8u64, first.len())
+        let q_idx: Option<u64> = try { .Some(rest.find("'")?) } catch { std.NotFound { .. } => .None }
+        match q_idx {
+            .Some(q) => {
+                let test_name = fasttest_core.adapters.sub_str(rest, 0u64, q)
+                return "$test_name: $second"
+            }
+            .None => return "$first $second"
+        }
+    }
+    first
+}
+
+fn trim_leading_ws(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let i = 0u64
+    loop {
+        if i >= b.len() { break }
+        if b[i] == 32u8 || b[i] == 9u8 || b[i] == 13u8 {
+            i += 1u64
+        } else {
+            break
+        }
+    }
+    fasttest_core.adapters.sub_str(s, i, b.len())
 }
 
 fn compact_argv_for_text(argv: [str]) -> Vec<str> {
@@ -768,7 +810,7 @@ pub fn render_run_text_for(
         } else {
             "  $orig_s $kind_s x${g.group.count} $site_s [$test_tag] $reference\n"
         }
-        let hl = headline_for_text(derived_text(rep.message, secrets, patterns))
+        let hl = head_truncate(headline_for_text(derived_text(rep.message, secrets, patterns)), 160u64)
         if !hl.is_empty() {
             block = "$block    $hl\n"
         }
