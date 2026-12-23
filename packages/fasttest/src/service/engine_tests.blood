@@ -1,0 +1,332 @@
+namespace fasttest.service
+
+// Slice 5b comprehensive end-to-end test suite:
+// service engine (mod.blood), read/lifecycle (read.blood), detached & MCP helpers (detached.blood).
+
+fn eng_mkdir(dir: str) needs { fasttest_store.StoreFfi } {
+    try { fasttest_store.layout.create_dir_all_0700(dir)? } catch { _ => {} }
+}
+
+fn eng_tmpdir(tag: str) -> str needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } {
+    let pid = fasttest_exec.ExecFfi.ft_exec_getpid()
+    let ts = fasttest_store.layout.now_ms()
+    let dir = "/tmp/fasttest-eng-${tag}-${pid}-${ts}"
+    eng_mkdir(dir)
+    dir
+}
+
+fn eng_rm(dir: str) needs { fasttest_exec.ExecFfi } {
+    let _ = fasttest_exec.execute(
+        fasttest_exec.CommandSpec.new(["/bin/rm", "-rf", dir.clone()], "/tmp"),
+        "/tmp",
+        fasttest_exec.CancelToken.new(),
+    )
+}
+
+fn eng_write(path: str, content: str) needs { fasttest_store.StoreFfi } {
+    try { fasttest_store.layout.write_file_0600_atomic(path, content)? } catch { _ => {} }
+}
+
+fn eng_write_script(path: str, content: str) needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } {
+    try { fasttest_store.layout.write_file_0600_atomic(path, content)? } catch { _ => {} }
+    let _ = fasttest_exec.execute(
+        fasttest_exec.CommandSpec.new(["/bin/chmod", "755", path.clone()], "/tmp"),
+        "/tmp",
+        fasttest_exec.CancelToken.new(),
+    )
+}
+
+fn eng_contains(haystack: str, needle: str) -> bool {
+    std.text.contains(haystack, needle)
+}
+
+fn eng_generic_req(root: str, state: str, argv: Vec<str>) -> RunRequest {
+    let (det, rest) = build_detection(.Generic, argv.view_of())
+    let req = RunRequest.new(.Generic, det, root)
+    req.state_dir = .Some(state.clone())
+    req.user_args = rest
+    req
+}
+
+test "engine_runner_resolution_and_detection" {
+    assert(framework_of_runner("cargo") == .Some(.Cargo))
+    assert(framework_of_runner("nextest") == .Some(.Nextest))
+    assert(framework_of_runner("igl") == .Some(.Igl))
+    assert(framework_of_runner("pytest") == .Some(.Pytest))
+    assert(framework_of_runner("vitest") == .Some(.Vitest))
+    assert(framework_of_runner("jest") == .Some(.Jest))
+    assert(framework_of_runner("go") == .Some(.GoTest))
+    assert(framework_of_runner("go-test") == .None)
+    assert(framework_of_runner("tsc") == .Some(.Tsc))
+    assert(framework_of_runner("eslint") == .Some(.Eslint))
+    assert(framework_of_runner("ruff") == .Some(.Ruff))
+    assert(framework_of_runner("clippy") == .Some(.Clippy))
+    assert(framework_of_runner("maven") == .Some(.Maven))
+    assert(framework_of_runner("gradle") == .Some(.Gradle))
+    assert(framework_of_runner("dotnet") == .Some(.Dotnet))
+    assert(framework_of_runner("playwright") == .Some(.Playwright))
+    assert(framework_of_runner("generic") == .None)
+    assert(framework_of_runner("nope") == .None)
+
+    assert(runner_name_of(.GoTest) == "go")
+    assert(runner_name_of(.Cargo) == "cargo")
+    assert(runner_name_of(.Pytest) == "pytest")
+
+    assert(infer_framework_from_args(["cargo", "test"]) == .Some(.Cargo))
+    assert(infer_framework_from_args(["cargo", "nextest", "run"]) == .Some(.Nextest))
+    assert(infer_framework_from_args(["cargo", "clippy"]) == .Some(.Clippy))
+    assert(infer_framework_from_args(["pytest", "-q"]) == .Some(.Pytest))
+    assert(infer_framework_from_args(["python3", "-m", "pytest"]) == .Some(.Pytest))
+    assert(infer_framework_from_args(["go", "test", "./..."]) == .Some(.GoTest))
+    assert(infer_framework_from_args(["vitest", "run"]) == .Some(.Vitest))
+    assert(infer_framework_from_args(["jest"]) == .Some(.Jest))
+    assert(infer_framework_from_args(["unknown-tool"]) == .None)
+
+    assert(user_filtered(.Cargo, ["--lib", "my_test"]))
+    assert(!user_filtered(.Cargo, ["--workspace"]))
+    assert(user_filtered(.Pytest, ["-k", "foo"]))
+    assert(!user_filtered(.Pytest, ["-q"]))
+    assert(user_filtered(.GoTest, ["-run", "TestFoo"]))
+    assert(!user_filtered(.GoTest, ["./..."]))
+
+    provide { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } {
+        let dir = eng_tmpdir("detect")
+        let cfg = fasttest.config.Config.default()
+        let rs_dir = "$dir/rs"
+        eng_mkdir(rs_dir)
+        eng_write("$rs_dir/Cargo.toml", "[package]\nname = \"demo\"\n")
+        assert(detect_framework_from_root(rs_dir, cfg.clone())? == .Cargo)
+
+        let go_dir = "$dir/go"
+        eng_mkdir(go_dir)
+        eng_write("$go_dir/go.mod", "module example.com/demo\n")
+        assert(detect_framework_from_root(go_dir, cfg.clone())? == .GoTest)
+
+        let py_dir = "$dir/py"
+        eng_mkdir(py_dir)
+        eng_write("$py_dir/pyproject.toml", "[tool.pytest.ini_options]\n")
+        assert(detect_framework_from_root(py_dir, cfg)? == .Pytest)
+        eng_rm(dir)
+    }
+}
+
+test "engine_real_run_lifecycle_and_reads" {
+    provide { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } { provide { std.sys.Host } {
+        let dir = eng_tmpdir("e2e")
+        let root = "$dir/repo"
+        let state = "$dir/state"
+        eng_mkdir(root)
+        eng_mkdir(state)
+
+        let script = "$root/fail_script.sh"
+        eng_write_script(script, "#!/bin/sh\necho 'hello secret_tok_98765'\necho 'BOOM line 1' >&2\nexit 1\n")
+
+        let req = eng_generic_req(root, state, [script.clone()])
+        req.extra_env = ["API_KEY=secret_tok_98765"]
+        let out = run(req)?
+        assert(!out.run_id.is_empty())
+        assert(out.status.exit_code() == 1u8 || out.status.exit_code() == 7u8)
+        assert(fasttest.select.fs_is_file("$state/runs/${out.run_id}/meta.json"))
+        assert(fasttest.select.fs_is_file("$state/runs/${out.run_id}/secrets.json"))
+        assert(fasttest.select.fs_is_file("$state/state.db"))
+
+        let rendered = render_json(out.clone(), root, 8000u64, "run", ["secret_tok_98765"], [])
+        assert(eng_contains(rendered, "\"schema_version\":2"))
+        assert(!eng_contains(rendered, "secret_tok_98765"))
+
+        let cfg = fasttest.config.Config.default()
+        // Read: status (unverified generic script -> exit 7 per ADR-008)
+        let st_res = fasttest.service.read.status(root, .Some(state.clone()), .None, .None, cfg.clone())?
+        assert(st_res.exit_code == 7u8)
+        assert(eng_contains(st_res.data_json, "\"verified\":false"))
+
+        // Read: raw redacted vs unredacted vs len cap
+        let raw_red = fasttest.service.read.raw(root, .Some(state.clone()), out.run_id, "stdout", 0u64, .Some(1024u64), false, cfg.clone(), ["secret_tok_98765"])?
+        assert(raw_red.exit_code == 0u8)
+        assert(!eng_contains(raw_red.data_json, "secret_tok_98765"))
+        assert(eng_contains(raw_red.data_json, "\"unredacted\":false"))
+
+        let raw_unred = fasttest.service.read.raw(root, .Some(state.clone()), out.run_id, "stdout", 0u64, .Some(1024u64), true, cfg.clone(), ["secret_tok_98765"])?
+        assert(eng_contains(raw_unred.data_json, "secret_tok_98765"))
+        assert(eng_contains(raw_unred.data_json, "\"unredacted\":true"))
+
+        let raw_cap = fasttest.service.read.raw(root, .Some(state.clone()), out.run_id, "stdout", 0u64, .Some(5u64), true, cfg.clone(), [])?
+        assert(eng_contains(raw_cap.data_json, "\"len\":5"))
+        assert(eng_contains(raw_cap.data_json, "\"truncated\":true"))
+
+        // Read: failures & history & flaky
+        let fails = fasttest.service.read.failures(root, .Some(state.clone()), .Some(out.run_id.clone()), 1u64, cfg.clone(), [])?
+        assert(fails.exit_code == 0u8)
+        assert(eng_contains(fails.data_json, "\"groups_total\":"))
+
+        let hist = fasttest.service.read.history(root, .Some(state.clone()), .None, .None, 10u64, cfg.clone(), [])?
+        assert(hist.exit_code == 0u8)
+        assert(eng_contains(hist.data_json, out.run_id))
+
+        let flk = fasttest.service.read.flaky(root, .Some(state.clone()), cfg.clone(), [])?
+        assert(flk.exit_code == 0u8)
+
+        // Read: cancel on already-done run is idempotent
+        let cxl = fasttest.service.read.cancel(root, .Some(state.clone()), out.run_id)?
+        assert(cxl.exit_code == 0u8)
+        assert(eng_contains(cxl.data_json, "\"cancelled\":false"))
+
+        // Read: trust record & revoke
+        eng_write("$root/fasttest.toml", "[suites]\nunit = [\"pytest\", \"-q\"]\n")
+        let tr = fasttest.service.read.trust(root, .Some(state.clone()), false)?
+        assert(tr.exit_code == 0u8)
+        assert(fasttest.service.read.is_trusted(root, .Some(state.clone())))
+        let rv = fasttest.service.read.trust(root, .Some(state.clone()), true)?
+        assert(rv.exit_code == 0u8)
+        assert(!fasttest.service.read.is_trusted(root, .Some(state.clone())))
+
+        // Read: plan & explain & explain_plan
+        let plan_req = eng_generic_req(root, state, [script])
+        let ex_plan = explain_plan(plan_req.clone())?
+        assert(!ex_plan.argv.is_empty())
+        let ex_json = explain(plan_req)?
+        assert(eng_contains(ex_json, "fail_script.sh"))
+
+        let pl = fasttest.service.read.plan(root, .Some(state.clone()), .Some("pytest"), .None, false, cfg.clone())?
+        assert(pl.exit_code == 0u8)
+
+        // Read: export_jsonl & reindex & gc & doctor
+        let exp = fasttest.service.read.export_jsonl(root, .Some(state.clone()), .Some(out.run_id.clone()), cfg.clone(), [])?
+        assert(exp.exit_code == 0u8)
+        assert(eng_contains(exp.data_json, "\"runs\":1"))
+        let exp_body = match exp.payload_bytes {
+            .Some(b) => try { std.text.from_utf8(b)? } catch { _ => "" }
+            .None => ""
+        }
+        assert(eng_contains(exp_body, out.run_id))
+
+        let rx = fasttest.service.read.reindex(root, .Some(state.clone()))?
+        assert(rx.exit_code == 0u8)
+
+        let gcr = fasttest.service.read.gc(root, .Some(state.clone()), cfg)?
+        assert(gcr.exit_code == 0u8)
+
+        let doc = fasttest.service.read.doctor(root, .Some(state.clone()))?
+        assert(doc.exit_code == 0u8)
+        assert(eng_contains(doc.data_json, "store_integrity"))
+
+        eng_rm(dir)
+    } }
+}
+
+test "engine_help_text_and_mcp_validators" {
+    let help = main_help_text()
+    assert(eng_contains(help, "fasttest"))
+    assert(eng_contains(help, "run"))
+
+    let runners = fasttest.service.detached.mcp_runners()
+    assert(runners.len() == 15u64)
+    assert(fasttest.adapters.str_in(runners.view_of(), "cargo"))
+    assert(fasttest.adapters.str_in(runners.view_of(), "pytest"))
+    assert(!fasttest.adapters.str_in(runners.view_of(), "generic"))
+
+    provide { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } {
+        // Go: -run ok, -exec rejected, space form allowed
+        fasttest.service.detached.validate_mcp_args("go", .Some(.GoTest), ["-v", "-run", "TestA"], "/tmp")?
+        let go_exec = try {
+            fasttest.service.detached.validate_mcp_args("go", .Some(.GoTest), ["-exec", "/bin/sh"], "/tmp")?
+            false
+        } catch {
+            e => ServiceError.code_of(e) == "command_not_allowed"
+        }
+        assert(go_exec)
+
+        // Pytest: -kexpr and -vq allowed, -p rejected
+        fasttest.service.detached.validate_mcp_args("pytest", .Some(.Pytest), ["-kexpr", "-vq"], "/tmp")?
+        let py_p = try {
+            fasttest.service.detached.validate_mcp_args("pytest", .Some(.Pytest), ["-p", "evil"], "/tmp")?
+            false
+        } catch {
+            e => ServiceError.code_of(e) == "command_not_allowed"
+        }
+        assert(py_p)
+
+        // Path escape rejected
+        let esc = try {
+            fasttest.service.detached.validate_mcp_args("pytest", .Some(.Pytest), ["../../etc/passwd"], "/tmp/project")?
+            false
+        } catch {
+            e => ServiceError.code_of(e) == "command_not_allowed"
+        }
+        assert(esc)
+    }
+}
+
+test "engine_detached_envelopes_and_prepare_mcp_run" {
+    provide { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } {
+        let dir = eng_tmpdir("det")
+        let root = "$dir/repo"
+        let state = "$dir/state"
+        eng_mkdir(root)
+        eng_mkdir(state)
+        eng_write("$root/fasttest.toml", "[suites]\nunit = [\"pytest\", \"-q\"]\n")
+
+        let cfg = fasttest.config.Config.default()
+        cfg.suites.insert("unit", ["pytest", "-q"])
+        cfg.repo_suites.push("unit")
+        // Untrusted repo suite rejected with config_untrusted
+        let untrusted = try {
+            let p = fasttest.service.detached.McpRunParams {
+                suite: .Some("unit"),
+            }
+            let _ = fasttest.service.detached.prepare_mcp_run(root, .Some(state.clone()), cfg.clone(), p)?
+            false
+        } catch {
+            e => ServiceError.code_of(e) == "config_untrusted"
+        }
+        assert(untrusted)
+
+        // verify + args rejected
+        let va_rej = try {
+            let p = fasttest.service.detached.McpRunParams {
+                runner: .Some("pytest"),
+                args: ["-q"],
+                verify: true,
+            }
+            let _ = fasttest.service.detached.prepare_mcp_run(root, .Some(state.clone()), cfg, p)?
+            false
+        } catch {
+            e => ServiceError.code_of(e) == "usage"
+        }
+        assert(va_rej)
+
+        // Synthetic running & envelopes
+        let snap = fasttest.service.detached.synthetic_running("01ARZ3NDEKTSV4RRFFQ69G5FAV", "run")
+        let renv = fasttest.service.detached.running_envelope("run", snap)
+        assert(eng_contains(renv, "\"schema_version\":2"))
+        assert(eng_contains(renv, "\"phase\":\"running\""))
+
+        let ab_view = fasttest.service.detached.RunStatusView.Abandoned {
+            run_id: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            kind: "run",
+            scope: fasttest_core.model.Scope.full_plain(),
+            stdout_bytes: 12u64,
+            stderr_bytes: 34u64,
+            elapsed_ms: 567u64,
+        }
+        let aenv = fasttest.service.detached.abandoned_envelope("run", ab_view)
+        assert(eng_contains(aenv, "\"phase\":\"abandoned\""))
+
+        // pid_alive on current process
+        let my_pid = fasttest_exec.ExecFfi.ft_exec_getpid()
+        assert(fasttest.service.detached.pid_alive(my_pid))
+        let actives = fasttest.service.detached.active_runs(root, .Some(state.clone()))
+        assert(actives.is_empty())
+
+        // validate_base_ref rejects option-like refs
+        let bad_ref = try {
+            fasttest.service.detached.validate_base_ref(root, .Some(state.clone()), "--exec=evil")?
+            false
+        } catch {
+            _ => true
+        }
+        assert(bad_ref)
+
+        eng_rm(dir)
+    }
+}
