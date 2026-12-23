@@ -1,0 +1,275 @@
+namespace fasttest.adapters
+
+/// Pure helper computing active nextest profile from args and optional env var.
+pub fn nextest_active_profile_with(args: [str], env_profile: Option<str>) -> str {
+    if flag_value(args, "--profile", "-P") is .Some(p) {
+        if !p.is_empty() {
+            return p.clone()
+        }
+    }
+    if env_profile is .Some(p) {
+        if !p.is_empty() {
+            return p.clone()
+        }
+    }
+    "default"
+}
+
+/// Active nextest profile for injection: user's `--profile`/`-P`,
+/// else `NEXTEST_PROFILE`, else `default`.
+pub fn nextest_active_profile(args: [str]) -> str needs { std.sys.Env } {
+    nextest_active_profile_with(args, std.sys.Env.var("NEXTEST_PROFILE"))
+}
+
+fn toml_basic_escape(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() + 2u64)
+    let bytes: [u8] = s
+    for i in 0..bytes.len {
+        let b = bytes[i]
+        if b == 34u8 {
+            out.push_str("\\\"")
+        } else if b == 92u8 {
+            out.push_str("\\\\")
+        } else if b < 32u8 {
+            out.push_str("\\u00")
+            let hi = b >> 4u8
+            let lo = b & 15u8
+            out.push_byte(if hi < 10u8 { 48u8 + hi } else { 55u8 + hi })
+            out.push_byte(if lo < 10u8 { 48u8 + lo } else { 55u8 + lo })
+        } else {
+            out.push_byte(b)
+        }
+    }
+    try { out.to_str()? } catch { _ => s.clone() }
+}
+
+fn is_valid_profile_name(profile: str) -> bool {
+    if profile.is_empty() {
+        return false
+    }
+    let bytes: [u8] = profile
+    for i in 0..bytes.len {
+        let b = bytes[i]
+        if !is_ascii_alnum(b) && b != 45u8 && b != 95u8 {
+            return false
+        }
+    }
+    true
+}
+
+/// Write the generated nextest tool-config into `run_dir`.
+/// Returns `(config_path, junit_path)`.
+pub fn nextest_write_tool_config(
+    run_dir: str,
+    profile: str,
+) -> Result<(str, str), PlanError> needs { fasttest_exec.ExecFfi } {
+    if !is_valid_profile_name(profile) {
+        return .Err(.Message {
+            message: "invalid nextest profile name \"$profile\"",
+        })
+    }
+    fs_mkdir_all(run_dir)?
+    let junit = join_path(run_dir, "junit.xml")
+    let config = join_path(run_dir, "nextest-tool-config.toml")
+    let esc_junit = toml_basic_escape(junit)
+    let body = "[profile.$profile.junit]\npath = \"$esc_junit\"\n"
+    fs_write_text(config, body)?
+    .Ok((config, junit))
+}
+
+fn nextest_validate_filter_segment(name: str) -> Result<(), PlanError> {
+    validate_rerun_segment(name, false)?
+    if has_whitespace(name) || has_any_byte(name, "()|&!\"'\\") {
+        return .Err(.RejectedId { id: name.clone() })
+    }
+    .Ok(())
+}
+
+/// The `verify` doctest phase: `cargo test --doc --message-format=json`.
+pub fn nextest_doctest_command(
+    root: str,
+    timeout_ms: u64,
+    max_raw: u64,
+) -> fasttest_exec.CommandSpec {
+    let req = PlanReq {
+        root: root.clone(),
+        user_args: [],
+        timeout_ms,
+        max_raw_bytes: max_raw,
+        selector_args: [],
+    }
+    let s = make_spec(["cargo", "test", "--doc", "--message-format=json"], req)
+    s.merge_streams = true
+    s
+}
+
+pub fn nextest_detect(argv: [str], _m: ManifestSnapshot) -> Option<Detection> {
+    if argv.len == 0u64 {
+        return .None
+    }
+    let prog = program_name(argv[0u64])
+    if prog == "cargo" && argv.len > 1u64 && argv[1u64] == "nextest" {
+        let args_from = if argv.len > 2u64 && argv[2u64] == "run" { 3u64 } else { 2u64 }
+        return .Some(Detection {
+            kind: .Exact,
+            framework: .Nextest,
+            invocation: .Test,
+            subcommand: "run",
+            args_from,
+            prefix: [argv[0u64].clone(), argv[1u64].clone()],
+        })
+    }
+    if prog == "nextest" || prog == "cargo-nextest" {
+        if argv.len == 1u64 || argv[1u64] == "run" {
+            let args_from = if argv.len > 1u64 && argv[1u64] == "run" { 2u64 } else { 1u64 }
+            return .Some(Detection {
+                kind: .Exact,
+                framework: .Nextest,
+                invocation: .Test,
+                subcommand: "run",
+                args_from,
+                prefix: [argv[0u64].clone()],
+            })
+        }
+    }
+    if wrapper_token_index(argv, "nextest").is_some() {
+        return .Some(Detection {
+            kind: .Wrapper,
+            framework: .Nextest,
+            invocation: .Test,
+            subcommand: "run",
+            args_from: argv.len,
+            prefix: clone_strs(argv),
+        })
+    }
+    .None
+}
+
+pub fn nextest_plan(
+    d: Detection,
+    req: PlanReq,
+    run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> needs { fasttest_exec.ExecFfi, std.sys.Env } {
+    if d.kind == .Wrapper {
+        return .Err(.Message {
+            message: "wrapper invocations are planned by the caller without injection",
+        })
+    }
+    let argv: Vec<str> = ["cargo", "nextest", "run"]
+    let artifacts: Vec<fasttest_exec.ArtifactSpec> = []
+    if !has_flag(req.user_args, "--tool-config-file") {
+        let profile = nextest_active_profile(req.user_args)
+        let (config, junit) = nextest_write_tool_config(run_dir, profile)?
+        argv.push("--tool-config-file")
+        argv.push("fasttest:$config")
+        artifacts.push(fasttest_exec.ArtifactSpec {
+            source: junit,
+            name: "junit.xml",
+        })
+    }
+    for a in req.selector_args {
+        argv.push(a.clone())
+    }
+    for a in req.user_args {
+        argv.push(a.clone())
+    }
+    let s = make_spec(move argv, req)
+    s.artifacts = move artifacts
+    .Ok(s)
+}
+
+pub fn nextest_rerun(
+    base: fasttest_exec.CommandSpec,
+    ids: [fasttest_core.model.TestId],
+    run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> needs { fasttest_exec.ExecFfi, std.sys.Env } {
+    if ids.len == 0u64 {
+        return .Err(.Message { message: "no ids to rerun" })
+    }
+    for id in ids {
+        if is_doctest_id(id) {
+            return .Err(.RejectedId {
+                id: "doctest id is not runnable by nextest: ${id.name}",
+            })
+        }
+        nextest_validate_filter_segment(id.name)?
+    }
+    let argv: Vec<str> = ["cargo", "nextest", "run"]
+    let artifacts: Vec<fasttest_exec.ArtifactSpec> = []
+    for a in base.artifacts {
+        artifacts.push(a.clone())
+    }
+    let i = 0u64
+    while i < base.argv.len() {
+        let tok = base.argv[i]
+        if tok == "--tool-config-file" {
+            if i + 1u64 < base.argv.len() {
+                let v = base.argv[i + 1u64]
+                if v.starts_with("fasttest:") {
+                    let profile = nextest_active_profile(base.argv)
+                    let (config, junit) = nextest_write_tool_config(run_dir, profile)?
+                    argv.push("--tool-config-file")
+                    argv.push("fasttest:$config")
+                    artifacts = [fasttest_exec.ArtifactSpec {
+                        source: junit,
+                        name: "junit.xml",
+                    }]
+                } else {
+                    argv.push(tok.clone())
+                    argv.push(v.clone())
+                }
+            }
+            i = i + 2u64
+            continue
+        }
+        if strip_prefix_str(tok, "--tool-config-file=") is .Some(v) {
+            if v.starts_with("fasttest:") {
+                let profile = nextest_active_profile(base.argv)
+                let (config, junit) = nextest_write_tool_config(run_dir, profile)?
+                argv.push("--tool-config-file=fasttest:$config")
+                artifacts = [fasttest_exec.ArtifactSpec {
+                    source: junit,
+                    name: "junit.xml",
+                }]
+            } else {
+                argv.push("--tool-config-file=$v")
+            }
+        }
+        i = i + 1u64
+    }
+    let expr_parts: Vec<str> = []
+    for id in ids {
+        expr_parts.push("test(=${id.name})")
+    }
+    let expr = std.text.join(expr_parts, " | ")
+    argv.push("-E")
+    argv.push(expr)
+    let s = base.clone()
+    s.argv = move argv
+    s.artifacts = move artifacts
+    .Ok(s)
+}
+
+pub fn nextest_allowed_flags() -> Vec<FlagRule> {
+    [
+        flag("--package", true),
+        flag("-p", true),
+        flag("--workspace", false),
+        flag("--profile", true),
+        flag("-P", true),
+        flag("--no-fail-fast", false),
+        flag("--retries", true),
+        flag("--test-threads", true),
+        flag("--no-tests", true),
+        flag("--run-ignored", true),
+        flag("--exact", true),
+        flag("--offline", false),
+        flag("--frozen", false),
+        flag("--locked", false),
+        flag("--exclude", true),
+    ]
+}
+
+pub fn nextest_output_flags() -> Vec<str> {
+    ["--tool-config-file"]
+}

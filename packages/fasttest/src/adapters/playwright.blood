@@ -1,0 +1,138 @@
+namespace fasttest.adapters
+
+pub fn playwright_detect(argv: [str], _m: ManifestSnapshot) -> Option<Detection> {
+    if argv.len == 0u64 {
+        return .None
+    }
+    let prog = program_name(argv[0u64])
+    if prog == "playwright" || prog == "playwright.cmd" {
+        let args_from = if argv.len > 1u64 && argv[1u64] == "test" { 2u64 } else { 1u64 }
+        return .Some(Detection {
+            kind: .Exact,
+            framework: .Playwright,
+            invocation: .Test,
+            subcommand: "test",
+            args_from,
+            prefix: [argv[0u64].clone()],
+        })
+    }
+    if prog == "npx" && argv.len > 1u64 && argv[1u64] == "playwright" {
+        let args_from = if argv.len > 2u64 && argv[2u64] == "test" { 3u64 } else { 2u64 }
+        return .Some(Detection {
+            kind: .Exact,
+            framework: .Playwright,
+            invocation: .Test,
+            subcommand: "test",
+            args_from,
+            prefix: [argv[0u64].clone(), argv[1u64].clone()],
+        })
+    }
+    .None
+}
+
+pub fn playwright_plan(
+    d: Detection,
+    req: PlanReq,
+    run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> needs { fasttest_exec.ExecFfi } {
+    if d.kind == .Wrapper {
+        return .Err(.Message {
+            message: "wrapper invocations are planned by the caller without injection",
+        })
+    }
+    let binary = find_bin(req.root, "playwright")
+    let argv: Vec<str> = [binary, "test"]
+    let user_reporter = has_flag(req.user_args, "--reporter")
+    if !user_reporter {
+        argv.push("--reporter=junit")
+    }
+    for a in req.selector_args {
+        argv.push(a.clone())
+    }
+    for a in req.user_args {
+        argv.push(a.clone())
+    }
+    let junit = join_path(run_dir, "playwright.xml")
+    let s = make_spec(move argv, req)
+    s.env.set.push(("PLAYWRIGHT_JUNIT_OUTPUT_NAME", junit.clone()))
+    if !user_reporter {
+        s.artifacts = [fasttest_exec.ArtifactSpec {
+            source: junit,
+            name: "playwright.xml",
+        }]
+    }
+    s.artifact_globs = [
+        fasttest_exec.ArtifactGlob { pattern: "test-results/*.xml" },
+        fasttest_exec.ArtifactGlob { pattern: "test-results.xml" },
+    ]
+    .Ok(s)
+}
+
+pub fn playwright_rerun(
+    base: fasttest_exec.CommandSpec,
+    ids: [fasttest_core.model.TestId],
+    run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> needs { fasttest_exec.ExecFfi } {
+    if ids.len == 0u64 {
+        return .Err(.Message { message: "no ids to rerun" })
+    }
+    let files: Vec<str> = []
+    let titles: Vec<str> = []
+    for id in ids {
+        let file = if !id.file.is_empty() {
+            id.file.clone()
+        } else if !id.suite.is_empty() {
+            id.suite[0u64].clone()
+        } else {
+            ""
+        }
+        if file.is_empty() {
+            return .Err(.RejectedId {
+                id: "playwright rerun needs the spec file from the stored id",
+            })
+        }
+        validate_rerun_segment(file, false)?
+        if file.contains("\n") || id.name.contains("\n") || id.name.contains("\r") {
+            return .Err(.RejectedId { id: file })
+        }
+        validate_rerun_segment(id.name, false)?
+        if !str_in(files, file) {
+            files.push(file)
+        }
+        titles.push(regex_escape(id.name))
+    }
+    let binary = find_bin(base.cwd, "playwright")
+    let junit = join_path(run_dir, "playwright.xml")
+    let argv: Vec<str> = [binary, "test", "--reporter=junit", "--grep", std.text.join(titles, "|")]
+    for f in files {
+        argv.push(f.clone())
+    }
+    let s = base.clone()
+    s.argv = move argv
+    s.env.set = [("PLAYWRIGHT_JUNIT_OUTPUT_NAME", junit.clone())]
+    s.artifacts = [fasttest_exec.ArtifactSpec {
+        source: junit,
+        name: "playwright.xml",
+    }]
+    s.artifact_globs = [
+        fasttest_exec.ArtifactGlob { pattern: "test-results/*.xml" },
+        fasttest_exec.ArtifactGlob { pattern: "test-results.xml" },
+    ]
+    .Ok(s)
+}
+
+pub fn playwright_allowed_flags() -> Vec<FlagRule> {
+    [
+        flag("--grep", true),
+        flag("-g", true),
+        flag("--project", true),
+        flag("--workers", true),
+        flag("--retries", true),
+        flag("--timeout", true),
+        flag("--headed", false),
+    ]
+}
+
+pub fn playwright_output_flags() -> Vec<str> {
+    ["--reporter"]
+}

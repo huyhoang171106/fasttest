@@ -1,0 +1,255 @@
+namespace fasttest.config
+
+fn make_cfg_tmpdir(tag: str) -> str needs { fasttest_store.StoreFfi } {
+    let pid = fasttest_store.layout.current_pid()
+    let ms = fasttest_store.layout.now_ms()
+    let dir = "/tmp/fasttest-blood-cfg-$tag-$pid-$ms"
+    try { fasttest_store.layout.rm_rf(dir)? } catch { _ => () }
+    let _ = try {
+        fasttest_store.layout.create_dir_all_0700(dir)?
+    } catch {
+        _ => assert false
+    }
+    dir
+}
+
+fn write_cfg_file(dir: str, name: str, body: str) needs { fasttest_store.StoreFfi } {
+    let p = fasttest_store.layout.path_join(dir, name)
+    let _ = try {
+        fasttest_store.layout.write_file_0600_atomic(p, body)?
+    } catch {
+        _ => assert false
+    }
+}
+
+test "duration_forms" {
+    assert parse_duration("90s") == .Some(90000u64)
+    assert parse_duration("5m") == .Some(300000u64)
+    assert parse_duration("1h") == .Some(3600000u64)
+    assert parse_duration_secs("90s") == .Some(90u64)
+    assert parse_duration_secs("5m") == .Some(300u64)
+    assert parse_duration_secs("1h") == .Some(3600u64)
+    assert parse_duration("90") == .None
+    assert parse_duration("-5s") == .None
+    assert parse_duration("1.5h") == .None
+    assert parse_duration("") == .None
+    assert parse_duration("10x") == .None
+    assert parse_duration("s") == .None
+    assert parse_duration("366d") == .None
+    assert parse_duration("9000h") == .None
+}
+
+test "size_forms" {
+    assert parse_size("1024") == .Some(1024u64)
+    assert parse_size("64KiB") == .Some(65536u64)
+    assert parse_size("64MiB") == .Some(64u64 * 1024u64 * 1024u64)
+    assert parse_size("1GiB") == .Some(1024u64 * 1024u64 * 1024u64)
+    assert parse_size("64KB") == .Some(64000u64)
+    assert parse_size("64MB") == .Some(64u64 * 1000u64 * 1000u64)
+    assert parse_size("1GB") == .Some(1000u64 * 1000u64 * 1000u64)
+    assert parse_size("512B") == .Some(512u64)
+    assert parse_size("big") == .None
+    assert parse_size("") == .None
+}
+
+test "precedence_cli_over_env_over_file_over_default" {
+    provide { fasttest_store.StoreFfi } {
+    provide { std.sys.Host } {
+        let dir = make_cfg_tmpdir("prec")
+        write_cfg_file(dir, "fasttest.toml", "[run]\ntimeout = \"5m\"\nsummary_max_bytes = 2048\n")
+
+        let env: [(str, str)] = [
+            ("FASTTEST_RUN_TIMEOUT", "90s"),
+            ("FASTTEST_RUN_SUMMARY_MAX_BYTES", "3072"),
+        ]
+        let cfg = match load(dir, CliOverrides.default(), env) {
+            .Ok(c) => c
+            .Err(_) => { assert false; return }
+        }
+        assert cfg.timeout_ms == 90000u64
+        assert cfg.summary_max_bytes == 3072u64
+
+        let cli = CliOverrides.default()
+        cli.timeout_ms = .Some(45000u64)
+        let cfg2 = match load(dir, cli, env) {
+            .Ok(c) => c
+            .Err(_) => { assert false; return }
+        }
+        assert cfg2.timeout_ms == 45000u64
+        assert cfg2.summary_max_bytes == 3072u64
+
+        let cfg3 = match load(dir, CliOverrides.default(), []) {
+            .Ok(c) => c
+            .Err(_) => { assert false; return }
+        }
+        assert cfg3.timeout_ms == 300000u64
+        assert cfg3.summary_max_bytes == 2048u64
+        assert cfg3.max_raw_bytes == 64u64 * 1024u64 * 1024u64
+
+        try { fasttest_store.layout.rm_rf(dir)? } catch { _ => () }
+    }
+    }
+}
+
+test "unknown_keys_error_x_keys_allowed" {
+    provide { fasttest_store.StoreFfi } {
+    provide { std.sys.Host } {
+        let dir = make_cfg_tmpdir("unknown")
+        write_cfg_file(dir, "fasttest.toml", "[run]\ntypo_key = \"1s\"\n")
+        let bad = load(dir, CliOverrides.default(), [])
+        assert bad.is_err()
+
+        write_cfg_file(
+            dir,
+            "fasttest.toml",
+            "x_note = \"hi\"\n[run]\nx_custom = 3\ntimeout = \"90s\"\n",
+        )
+        let cfg = match load(dir, CliOverrides.default(), []) {
+            .Ok(c) => c
+            .Err(_) => { assert false; return }
+        }
+        assert cfg.timeout_ms == 90000u64
+
+        try { fasttest_store.layout.rm_rf(dir)? } catch { _ => () }
+    }
+    }
+}
+
+test "plugin_and_sidecar_untrusted_repo_rejected" {
+    provide { fasttest_store.StoreFfi } {
+    provide { std.sys.Host } {
+        let dir = make_cfg_tmpdir("untrusted")
+        write_cfg_file(dir, "fasttest.toml", "[run]\nplugin = \"/tmp/x.py\"\n")
+        match load(dir, CliOverrides.default(), []) {
+            .Err(e) => assert e.code == "config_untrusted"
+            .Ok(_) => assert false
+        }
+
+        write_cfg_file(dir, "fasttest.toml", "[run]\nsidecar = \"/tmp/fasttest-trim\"\n")
+        match load(dir, CliOverrides.default(), []) {
+            .Err(e) => assert e.code == "config_untrusted"
+            .Ok(_) => assert false
+        }
+
+        write_cfg_file(dir, "fasttest.toml", "[redact]\nenv_allowlist = [\"FOO\"]\n")
+        match load(dir, CliOverrides.default(), []) {
+            .Err(e) => assert e.code == "config_untrusted"
+            .Ok(_) => assert false
+        }
+
+        write_cfg_file(dir, "fasttest.toml", "[runner.cargo]\nargs = [\"--locked\"]\n")
+        match load(dir, CliOverrides.default(), []) {
+            .Err(e) => assert e.code == "config_untrusted"
+            .Ok(_) => assert false
+        }
+
+        // Trusted user-global layer allows plugin & sidecar.
+        let cfg = Config.default()
+        assert apply_file_toml(mut cfg, "[run]\nplugin = true\n", true).is_ok()
+        assert cfg.plugin == .Some("")
+        assert apply_file_toml(mut cfg, "[run]\nplugin = \"/tmp/p.py\"\n", true).is_ok()
+        assert cfg.plugin == .Some("/tmp/p.py")
+        assert apply_file_toml(mut cfg, "[run]\nsidecar = \"/tmp/fasttest-trim\"\n", true).is_ok()
+        assert cfg.sidecar == .Some("/tmp/fasttest-trim")
+
+        let cli = CliOverrides.default()
+        cli.sidecar = .Some("/tmp/other-trim")
+        apply_cli(mut cfg, cli)
+        assert cfg.sidecar == .Some("/tmp/other-trim")
+
+        try { fasttest_store.layout.rm_rf(dir)? } catch { _ => () }
+    }
+    }
+}
+
+test "env_never_creates_suites" {
+    provide { fasttest_store.StoreFfi } {
+    provide { std.sys.Host } {
+        let dir = make_cfg_tmpdir("envsuite")
+        write_cfg_file(dir, "fasttest.toml", "[project]\n")
+        let env: [(str, str)] = [("FASTTEST_SUITES_UNIT_ARGV", "cargo,test")]
+        assert load(dir, CliOverrides.default(), env).is_err()
+
+        write_cfg_file(dir, "fasttest.toml", "[suites.unit]\nargv = [\"cargo\", \"test\"]\n")
+        let cfg = match load(dir, CliOverrides.default(), env) {
+            .Ok(c) => c
+            .Err(_) => { assert false; return }
+        }
+        let .Some(argv) = cfg.suites.lookup("unit") else { assert false; return }
+        assert argv.len() == 2u64
+        assert argv[0u64] == "cargo"
+        assert argv[1u64] == "test"
+        assert cfg.repo_suites.len() == 1u64
+        assert cfg.repo_suites[0u64] == "unit"
+
+        try { fasttest_store.layout.rm_rf(dir)? } catch { _ => () }
+    }
+    }
+}
+
+test "user_global_config_path_resolution" {
+    assert user_global_config_path_from_env(.Some("/custom/xdg"), .Some("/home/u"))
+        == .Some("/custom/xdg/fasttest/config.toml")
+    assert user_global_config_path_from_env(.Some(""), .Some("/home/u"))
+        == .Some("/home/u/.config/fasttest/config.toml")
+    assert user_global_config_path_from_env(.None, .Some("/home/u"))
+        == .Some("/home/u/.config/fasttest/config.toml")
+    assert user_global_config_path_from_env(.None, .None) == .None
+}
+
+test "root_discovery_walks_up" {
+    provide { fasttest_store.StoreFfi } {
+        let dir = make_cfg_tmpdir("root")
+        write_cfg_file(dir, "Cargo.toml", "[package]\nname = \"x\"\n")
+        let nested = "$dir/a/b/c"
+        let _ = try {
+            fasttest_store.layout.create_dir_all_0700(nested)?
+        } catch {
+            _ => assert false
+        }
+        let found = match discover_root(nested, .None) {
+            .Ok(p) => p
+            .Err(_) => { assert false; return }
+        }
+        assert found == dir
+        assert discover_root(dir, .Some("$dir/missing")).is_err()
+        try { fasttest_store.layout.rm_rf(dir)? } catch { _ => () }
+    }
+}
+
+test "trust_sha256_roundtrip_and_tamper" {
+    provide { fasttest_store.StoreFfi } {
+        assert sha256_hex_str("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+        let dir = make_cfg_tmpdir("trust")
+        let state = fasttest_store.layout.path_join(dir, "state")
+        let _ = try {
+            fasttest_store.layout.create_dir_all_0700(state)?
+        } catch {
+            _ => assert false
+        }
+        let cfg_path = fasttest_store.layout.path_join(dir, "fasttest.toml")
+        assert trust_status(state, cfg_path) == .Missing
+
+        write_cfg_file(dir, "fasttest.toml", "[run]\ntimeout = \"1m\"\n")
+        assert trust_status(state, cfg_path) == .Untrusted
+
+        let d1 = match record_trust(state, cfg_path) {
+            .Ok(d) => d
+            .Err(_) => { assert false; return }
+        }
+        assert d1.len() == 64u64
+        assert trust_status(state, cfg_path) == .Trusted
+        assert TrustStatus.is_trusted(.Trusted)
+
+        write_cfg_file(dir, "fasttest.toml", "[run]\ntimeout = \"2m\"\n")
+        assert trust_status(state, cfg_path) == .Untrusted
+
+        assert record_trust(state, cfg_path).is_ok()
+        assert trust_status(state, cfg_path) == .Trusted
+        revoke_trust(state)
+        assert trust_status(state, cfg_path) == .Untrusted
+
+        try { fasttest_store.layout.rm_rf(dir)? } catch { _ => () }
+    }
+}

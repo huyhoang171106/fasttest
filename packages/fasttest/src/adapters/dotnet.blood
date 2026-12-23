@@ -1,0 +1,123 @@
+namespace fasttest.adapters
+
+const DOTNET_TRX_GLOB: str = "**/TestResults/*.trx"
+
+pub fn dotnet_detect(argv: [str], _m: ManifestSnapshot) -> Option<Detection> {
+    if argv.len == 0u64 {
+        return .None
+    }
+    let prog = program_name(argv[0u64])
+    if prog == "dotnet" && argv.len > 1u64 && argv[1u64] == "test" {
+        return .Some(Detection {
+            kind: .Exact,
+            framework: .Dotnet,
+            invocation: .Test,
+            subcommand: "test",
+            args_from: 2u64,
+            prefix: [argv[0u64].clone()],
+        })
+    }
+    .None
+}
+
+pub fn dotnet_plan(
+    d: Detection,
+    req: PlanReq,
+    run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> {
+    if d.kind == .Wrapper {
+        return .Err(.Message {
+            message: "wrapper invocations are planned by the caller without injection",
+        })
+    }
+    let argv: Vec<str> = ["dotnet", "test"]
+    let artifacts: Vec<fasttest_exec.ArtifactSpec> = []
+    if !has_flag(req.user_args, "--logger") {
+        let trx = join_path(run_dir, "results.trx")
+        argv.push("--logger")
+        argv.push("trx;LogFileName=$trx")
+        artifacts.push(fasttest_exec.ArtifactSpec {
+            source: trx,
+            name: "results.trx",
+        })
+    }
+    for a in req.selector_args {
+        argv.push(a.clone())
+    }
+    for a in req.user_args {
+        argv.push(a.clone())
+    }
+    let s = make_spec(move argv, req)
+    s.artifacts = move artifacts
+    s.artifact_globs = [fasttest_exec.ArtifactGlob { pattern: DOTNET_TRX_GLOB }]
+    .Ok(s)
+}
+
+fn dotnet_validate_part(part: str, allow_empty: bool) -> Result<(), PlanError> {
+    if part.is_empty() && !allow_empty {
+        return .Err(.RejectedId { id: part.clone() })
+    }
+    if part.starts_with("-") || has_any_byte(part, "|\n=~") {
+        return .Err(.RejectedId { id: part.clone() })
+    }
+    .Ok(())
+}
+
+pub fn dotnet_rerun(
+    base: fasttest_exec.CommandSpec,
+    ids: [fasttest_core.model.TestId],
+    run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> {
+    if ids.len == 0u64 {
+        return .Err(.Message { message: "no ids to rerun" })
+    }
+    let exprs: Vec<str> = []
+    for id in ids {
+        let class = if id.suite.is_empty() { "" } else { id.suite[0u64].clone() }
+        dotnet_validate_part(class, true)?
+        dotnet_validate_part(id.name, false)?
+        let fqn = if class.is_empty() {
+            id.name.clone()
+        } else {
+            "$class.${id.name}"
+        }
+        let expr = "FullyQualifiedName~$fqn"
+        if !str_in(exprs, expr) {
+            exprs.push(expr)
+        }
+    }
+    let trx = join_path(run_dir, "results.trx")
+    let argv: Vec<str> = [
+        "dotnet",
+        "test",
+        "--logger",
+        "trx;LogFileName=$trx",
+        "--filter",
+        std.text.join(exprs, "|"),
+    ]
+    let s = base.clone()
+    s.argv = move argv
+    s.artifacts = [fasttest_exec.ArtifactSpec {
+        source: trx,
+        name: "results.trx",
+    }]
+    s.artifact_globs = [fasttest_exec.ArtifactGlob { pattern: DOTNET_TRX_GLOB }]
+    .Ok(s)
+}
+
+pub fn dotnet_allowed_flags() -> Vec<FlagRule> {
+    [
+        flag("--filter", true),
+        flag("-c", true),
+        flag("--configuration", true),
+        flag("--no-build", false),
+        flag("-v", true),
+        flag("--verbosity", true),
+        flag("-f", true),
+        flag("--framework", true),
+    ]
+}
+
+pub fn dotnet_output_flags() -> Vec<str> {
+    ["--logger"]
+}

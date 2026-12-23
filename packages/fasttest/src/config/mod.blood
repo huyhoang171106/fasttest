@@ -1,0 +1,988 @@
+namespace fasttest.config
+
+/// One configuration failure (CLI maps it to exit 2 with `code`,
+/// `config_invalid` unless a more specific code applies, e.g.
+/// `config_untrusted` for a repo-file plugin/sidecar path, T1b).
+pub struct ConfigError {
+    pub code: str
+    pub message: str
+}
+
+pub fn ConfigError.invalid(message: str) -> ConfigError {
+    ConfigError { code: "config_invalid", message: message.clone() }
+}
+
+pub fn ConfigError.with_code(code: str, message: str) -> ConfigError {
+    ConfigError { code: code.clone(), message: message.clone() }
+}
+
+/// CLI-side overrides (highest precedence). `None` means "not given
+/// on the command line" and falls through to env/file/default.
+pub struct CliOverrides {
+    pub timeout_ms: Option<u64> = .None
+    pub summary_max_bytes: Option<u64> = .None
+    pub max_raw_bytes: Option<u64> = .None
+    /// `--flaky pass` => `Some(true)`, `--flaky fail` => `Some(false)`.
+    pub flaky_pass: Option<bool> = .None
+    /// `--sweep-orphans` seen on the command line.
+    pub sweep_orphans: bool = false
+    /// `--rank-hint <path>` (ADR-016 sidecar; CLI or user-global
+    /// config only, never repo `fasttest.toml`, never MCP).
+    pub sidecar: Option<str> = .None
+}
+
+pub fn CliOverrides.default() -> CliOverrides {
+    CliOverrides {
+        timeout_ms: .None,
+        summary_max_bytes: .None,
+        max_raw_bytes: .None,
+        flaky_pass: .None,
+        sweep_orphans: false,
+        sidecar: .None,
+    }
+}
+
+/// Effective configuration after merging every layer.
+pub struct Config {
+    /// Resolved repository root.
+    pub root: str
+    /// `<root>/fasttest.toml` when it exists.
+    pub config_path: Option<str>
+    pub default_runner: Option<str>
+    pub vendored: Vec<str>
+    /// `[suites.<name>] argv` from the file (env may override an
+    /// existing suite's argv, never create one).
+    pub suites: std.Map<str, Vec<str>>
+    /// Suite names defined by the repo `fasttest.toml` (as opposed
+    /// to the trusted user-global config). The MCP trust gate
+    /// (ADR-012/T1b) requires `fasttest trust` for exactly these.
+    pub repo_suites: Vec<str>
+    pub timeout_ms: u64
+    pub grace_ms: u64
+    pub max_raw_bytes: u64
+    pub summary_max_bytes: u64
+    pub mcp_soft_deadline_ms: u64
+    pub flaky_pass: bool
+    pub sweep_orphans: bool
+    pub max_active_runs: u64
+    pub always_full_globs: Vec<str>
+    pub max_changed_ratio: f64
+    pub retention_max_runs: u64
+    pub retention_max_raw: u64
+    pub retention_results_runs: u64
+    pub redact_extra_patterns: Vec<str>
+    pub redact_env_allowlist: Vec<str>
+    /// `[runner.<name>] args` from the file.
+    pub runner_args: std.Map<str, Vec<str>>
+    /// `[run] plugin` from the **user-global** config only
+    /// (CONTRACTS §4/T1b): `Some(path)` requests reporter plugins
+    /// (empty path = stock reporters), `None` = not requested.
+    /// A repo `fasttest.toml` carrying the key is rejected with
+    /// `config_untrusted`; there is no env mapping.
+    pub plugin: Option<str>
+    /// `[run] sidecar` from the **user-global** config only
+    /// (CONTRACTS §4/T1b): RankHint sidecar path. A repo
+    /// `fasttest.toml` carrying the key is rejected with
+    /// `config_untrusted`; there is no env mapping.
+    pub sidecar: Option<str>
+}
+
+pub fn Config.default() -> Config {
+    Config {
+        root: "",
+        config_path: .None,
+        default_runner: .None,
+        vendored: [],
+        suites: std.Map.new(),
+        repo_suites: [],
+        timeout_ms: 30u64 * 60u64 * 1000u64,
+        grace_ms: 2u64 * 1000u64,
+        max_raw_bytes: 64u64 * 1024u64 * 1024u64,
+        summary_max_bytes: 4096u64,
+        mcp_soft_deadline_ms: 50u64 * 1000u64,
+        flaky_pass: false,
+        sweep_orphans: false,
+        max_active_runs: 1u64,
+        always_full_globs: ["fixtures/**", "**/*.snap"],
+        max_changed_ratio: 0.30,
+        retention_max_runs: 100u64,
+        retention_max_raw: 1024u64 * 1024u64 * 1024u64,
+        retention_results_runs: 1000u64,
+        redact_extra_patterns: [],
+        redact_env_allowlist: [],
+        runner_args: std.Map.new(),
+        plugin: .None,
+        sidecar: .None,
+    }
+}
+
+const MAX_DURATION_SECS: u64 = 365u64 * 86400u64
+
+fn all_ascii_digits(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    let bytes: [u8] = s
+    for i in 0..bytes.len {
+        let b = bytes[i]
+        if b < 48u8 || b > 57u8 {
+            return false
+        }
+    }
+    true
+}
+
+fn checked_mul_u64(a: u64, b: u64) -> Option<u64> {
+    if a == 0u64 || b == 0u64 {
+        return .Some(0u64)
+    }
+    let max_u64 = 18446744073709551615u64
+    if a > max_u64 / b {
+        return .None
+    }
+    .Some(a * b)
+}
+
+fn strip_suffix_str(s: str, suf: str) -> Option<str> {
+    if s.ends_with(suf) {
+        let end = s.len() - suf.len()
+        let v: view str = s[0..end]
+        .Some(v.to_owned())
+    } else {
+        .None
+    }
+}
+
+fn strip_prefix_str(s: str, pre: str) -> Option<str> {
+    if s.starts_with(pre) {
+        let start = pre.len()
+        let v: view str = s[start..s.len()]
+        .Some(v.to_owned())
+    } else {
+        .None
+    }
+}
+
+/// Parse a CONTRACTS duration: `90s`, `5m`, `1h` (suffix required).
+/// Returns seconds capped at 1 year.
+pub fn parse_duration_secs(s: str) -> Option<u64> {
+    let t = s.trim()
+    let (num_raw, mult) = if strip_suffix_str(t, "s") is .Some(n) {
+        (n, 1u64)
+    } else if strip_suffix_str(t, "m") is .Some(n) {
+        (n, 60u64)
+    } else if strip_suffix_str(t, "h") is .Some(n) {
+        (n, 3600u64)
+    } else {
+        return .None
+    }
+    let num = num_raw.trim()
+    if !all_ascii_digits(num) {
+        return .None
+    }
+    let secs = try { std.num.parse_u64(num)? } catch { _ => { return .None } }
+    let total = match checked_mul_u64(secs, mult) {
+        .Some(v) => v
+        .None => return .None
+    }
+    if total > MAX_DURATION_SECS {
+        return .None
+    }
+    .Some(total)
+}
+
+/// Parse a CONTRACTS duration: `90s`, `5m`, `1h` (suffix required).
+/// Returns milliseconds.
+pub fn parse_duration_ms(s: str) -> Option<u64> {
+    match parse_duration_secs(s) {
+        .Some(secs) => .Some(secs * 1000u64)
+        .None => .None
+    }
+}
+
+/// Alias matching Rust `parse_duration` returning milliseconds.
+pub fn parse_duration(s: str) -> Option<u64> {
+    parse_duration_ms(s)
+}
+
+/// Parse a size: plain bytes, or `64KiB` / `64MiB` / `1GiB` /
+/// `64KB` / `64MB` / `1GB` / `512B`.
+pub fn parse_size(s: str) -> Option<u64> {
+    let t = s.trim()
+    let (num_raw, mult) = if strip_suffix_str(t, "KiB") is .Some(n) {
+        (n, 1024u64)
+    } else if strip_suffix_str(t, "MiB") is .Some(n) {
+        (n, 1024u64 * 1024u64)
+    } else if strip_suffix_str(t, "GiB") is .Some(n) {
+        (n, 1024u64 * 1024u64 * 1024u64)
+    } else if strip_suffix_str(t, "KB") is .Some(n) {
+        (n, 1000u64)
+    } else if strip_suffix_str(t, "MB") is .Some(n) {
+        (n, 1000u64 * 1000u64)
+    } else if strip_suffix_str(t, "GB") is .Some(n) {
+        (n, 1000u64 * 1000u64 * 1000u64)
+    } else if strip_suffix_str(t, "B") is .Some(n) {
+        (n, 1u64)
+    } else {
+        (t, 1u64)
+    }
+    let num = num_raw.trim()
+    if !all_ascii_digits(num) {
+        return .None
+    }
+    let v = try { std.num.parse_u64(num)? } catch { _ => { return .None } }
+    checked_mul_u64(v, mult)
+}
+
+fn known_manifests() -> Vec<str> {
+    [
+        "Cargo.toml",
+        "pyproject.toml",
+        "setup.py",
+        "package.json",
+        "go.mod",
+        "pom.xml",
+        "build.gradle",
+        "build.gradle.kts",
+    ]
+}
+
+fn path_exists(p: str) -> bool needs { fasttest_store.StoreFfi } {
+    fasttest_store.layout.lstat_kind(p) != fasttest_store.KIND_MISSING
+}
+
+fn is_file(p: str) -> bool needs { fasttest_store.StoreFfi } {
+    fasttest_store.layout.lstat_kind(p) == fasttest_store.KIND_FILE
+}
+
+fn is_dir(p: str) -> bool needs { fasttest_store.StoreFfi } {
+    fasttest_store.layout.lstat_kind(p) == fasttest_store.KIND_DIR
+}
+
+fn dir_has_marker(dir: str) -> bool needs { fasttest_store.StoreFfi } {
+    if path_exists(fasttest_store.layout.path_join(dir, "fasttest.toml")) {
+        return true
+    }
+    if path_exists(fasttest_store.layout.path_join(dir, ".git")) {
+        return true
+    }
+    for m in known_manifests() {
+        if path_exists(fasttest_store.layout.path_join(dir, m)) {
+            return true
+        }
+    }
+    false
+}
+
+/// Resolve the repository root: explicit `--root` (must exist),
+/// else the nearest ancestor of `start` holding `fasttest.toml`,
+/// `.git`, or a known manifest, else `start` itself.
+pub fn discover_root(start: str, explicit: Option<str>) -> Result<str, ConfigError> needs { fasttest_store.StoreFfi } {
+    if explicit is .Some(root) {
+        let kind = fasttest_store.layout.lstat_kind(root)
+        if kind == fasttest_store.KIND_MISSING {
+            return .Err(ConfigError.invalid("root $root: not found"))
+        }
+        if kind == fasttest_store.KIND_FILE {
+            let p = fasttest_store.layout.path_parent(root)
+            if p.is_empty() {
+                return .Ok("/")
+            }
+            return .Ok(p)
+        }
+        if kind != fasttest_store.KIND_DIR {
+            return .Err(ConfigError.invalid("root $root is not a directory"))
+        }
+        return .Ok(root.clone())
+    }
+    let cur = start.clone()
+    loop {
+        if dir_has_marker(cur) {
+            return .Ok(cur)
+        }
+        let parent = fasttest_store.layout.path_parent(cur)
+        if parent.is_empty() || parent == cur {
+            break
+        }
+        cur = parent
+    }
+    .Ok(start.clone())
+}
+
+fn is_x_key(key: str) -> bool {
+    key.starts_with("x_")
+}
+
+fn str_in_slice(xs: [str], target: str) -> bool {
+    for x in xs {
+        if x == target {
+            return true
+        }
+    }
+    false
+}
+
+fn check_keys(entries: [toml.Entry], allowed: [str], where_: str) -> Result<(), ConfigError> {
+    for e in entries {
+        if is_x_key(e.key) {
+            continue
+        }
+        if !str_in_slice(allowed, e.key) {
+            let msg = if where_.is_empty() {
+                "unknown config key .${e.key}"
+            } else {
+                "unknown config key $where_.${e.key}"
+            }
+            return .Err(ConfigError.invalid(msg))
+        }
+    }
+    .Ok(())
+}
+
+fn entry_get(entries: [toml.Entry], key: str) -> Option<toml.Value> {
+    for e in entries {
+        if e.key == key {
+            return .Some(e.value.clone())
+        }
+    }
+    .None
+}
+
+fn as_table(v: toml.Value, where_: str) -> Result<Vec<toml.Entry>, ConfigError> {
+    match v {
+        .Table { entries } => .Ok(entries.clone())
+        _ => .Err(ConfigError.invalid("config $where_ must be a table"))
+    }
+}
+
+fn get_string(entries: [toml.Entry], key: str, where_: str) -> Result<Option<str>, ConfigError> {
+    let .Some(v) = entry_get(entries, key) else { return .Ok(.None) }
+    match v {
+        .Str { v: s } => .Ok(.Some(s))
+        _ => .Err(ConfigError.invalid("config $where_.$key must be a string"))
+    }
+}
+
+fn get_strings(entries: [toml.Entry], key: str, where_: str) -> Result<Option<Vec<str>>, ConfigError> {
+    let .Some(v) = entry_get(entries, key) else { return .Ok(.None) }
+    let items = match v {
+        .Array { items } => items
+        _ => return .Err(ConfigError.invalid("config $where_.$key must be an array"))
+    }
+    let out: Vec<str> = []
+    for item in items {
+        match item {
+            .Str { v: s } => out.push(s.clone())
+            _ => return .Err(ConfigError.invalid("config $where_.$key entries must be strings"))
+        }
+    }
+    .Ok(.Some(out))
+}
+
+fn get_duration_ms(entries: [toml.Entry], key: str, where_: str) -> Result<Option<u64>, ConfigError> {
+    let .Some(s) = get_string(entries, key, where_)? else { return .Ok(.None) }
+    match parse_duration_ms(s) {
+        .Some(ms) => .Ok(.Some(ms))
+        .None => .Err(ConfigError.invalid("config $where_.$key bad duration \"$s\""))
+    }
+}
+
+fn get_size(entries: [toml.Entry], key: str, where_: str) -> Result<Option<u64>, ConfigError> {
+    let .Some(s) = get_string(entries, key, where_)? else { return .Ok(.None) }
+    match parse_size(s) {
+        .Some(sz) => .Ok(.Some(sz))
+        .None => .Err(ConfigError.invalid("config $where_.$key bad size \"$s\""))
+    }
+}
+
+fn get_u64(entries: [toml.Entry], key: str, where_: str) -> Result<Option<u64>, ConfigError> {
+    let .Some(v) = entry_get(entries, key) else { return .Ok(.None) }
+    match v {
+        .Int { v: n } => {
+            if n >= 0i64 {
+                .Ok(.Some(n.to_u64()))
+            } else {
+                .Err(ConfigError.invalid("config $where_.$key must be a non-negative integer"))
+            }
+        }
+        _ => .Err(ConfigError.invalid("config $where_.$key must be a non-negative integer"))
+    }
+}
+
+fn get_bool(entries: [toml.Entry], key: str, where_: str) -> Result<Option<bool>, ConfigError> {
+    let .Some(v) = entry_get(entries, key) else { return .Ok(.None) }
+    match v {
+        .Bool { v: b } => .Ok(.Some(b))
+        _ => .Err(ConfigError.invalid("config $where_.$key must be a boolean"))
+    }
+}
+
+fn get_float(entries: [toml.Entry], key: str, where_: str) -> Result<Option<f64>, ConfigError> {
+    let .Some(v) = entry_get(entries, key) else { return .Ok(.None) }
+    match v {
+        .Float { v: f } => .Ok(.Some(f))
+        _ => .Err(ConfigError.invalid("config $where_.$key must be a number"))
+    }
+}
+
+/// Env var name for a config path segment (uppercased, non-alnum
+/// folded to `_`).
+pub fn env_segment(segment: str) -> str {
+    let out = ""
+    let bytes: [u8] = segment
+    for i in 0..bytes.len {
+        let b = bytes[i]
+        if b >= 97u8 && b <= 122u8 {
+            let ub: u8 = b - 32u8
+            let s = try { std.text.from_utf8([ub])? } catch { _ => "" }
+            out.push(s)
+        } else if (b >= 65u8 && b <= 90u8) || (b >= 48u8 && b <= 57u8) {
+            let s = try { std.text.from_utf8([b])? } catch { _ => "" }
+            out.push(s)
+        } else {
+            out.push("_")
+        }
+    }
+    out
+}
+
+fn env_list(env: std.Map<str, str>, key: str) -> Option<Vec<str>> {
+    let .Some(v) = env.lookup(key) else { return .None }
+    let out: Vec<str> = []
+    for part in v.split(",") {
+        let t = part.trim()
+        if !t.is_empty() {
+            out.push(t)
+        }
+    }
+    .Some(out)
+}
+
+/// Pure helper computing user-global config path from XDG_CONFIG_HOME / HOME.
+pub fn user_global_config_path_from_env(xdg: Option<str>, home: Option<str>) -> Option<str> {
+    if xdg is .Some(x) {
+        if !x.is_empty() {
+            return .Some("$x/fasttest/config.toml")
+        }
+    }
+    if home is .Some(h) {
+        if !h.is_empty() {
+            return .Some("$h/.config/fasttest/config.toml")
+        }
+    }
+    .None
+}
+
+/// User-global config path: `${XDG_CONFIG_HOME:-~/.config}/fasttest/config.toml`
+/// (CONTRACTS §4). Trusted by definition (ADR-012).
+pub fn user_global_config_path() -> Option<str> needs { std.sys.Env } {
+    let xdg = std.sys.Env.var("XDG_CONFIG_HOME")
+    let home = std.sys.Env.var("HOME")
+    user_global_config_path_from_env(xdg, home)
+}
+
+fn parse_flaky(value: str, where_: str) -> Result<bool, ConfigError> {
+    match value {
+        "pass" => .Ok(true)
+        "fail" => .Ok(false)
+        _ => .Err(ConfigError.invalid("$where_ must be \"fail\" or \"pass\", got \"$value\""))
+    }
+}
+
+/// Parse a TOML document string and apply its layer onto `cfg`.
+/// Returns sorted suite names defined in this document.
+pub fn apply_file_toml(mut cfg: Config, text: str, trusted: bool) -> Result<Vec<str>, ConfigError> {
+    let doc = try {
+        toml.parse(text)?
+    } catch {
+        e => return .Err(ConfigError.invalid(e.msg))
+    }
+    apply_file(mut cfg, doc, trusted)
+}
+
+fn apply_file(mut cfg: Config, doc: toml.Value, trusted: bool) -> Result<Vec<str>, ConfigError> {
+    let suite_names: Vec<str> = []
+    let top = as_table(doc, "")?
+    check_keys(
+        top,
+        ["project", "suites", "run", "select", "retention", "redact", "runner"],
+        "",
+    )?
+
+    if entry_get(top, "project") is .Some(v) {
+        let t = as_table(v, "project")?
+        check_keys(t, ["default_runner", "vendored"], "project")?
+        if get_string(t, "default_runner", "project")? is .Some(s) {
+            cfg.default_runner = .Some(s)
+        }
+        if get_strings(t, "vendored", "project")? is .Some(list) {
+            cfg.vendored = list
+        }
+    }
+
+    if entry_get(top, "suites") is .Some(v) {
+        let t = as_table(v, "suites")?
+        for e in t {
+            if is_x_key(e.key) {
+                continue
+            }
+            let st = as_table(e.value, "suites.${e.key}")?
+            check_keys(st, ["argv"], "suites.${e.key}")?
+            let .Some(argv) = get_strings(st, "argv", "suites.${e.key}")? else {
+                return .Err(ConfigError.invalid("config suites.${e.key}.argv is required"))
+            }
+            cfg.suites.insert(e.key.clone(), move argv)
+            suite_names.push(e.key.clone())
+        }
+    }
+
+    if entry_get(top, "run") is .Some(v) {
+        let t = as_table(v, "run")?
+        check_keys(
+            t,
+            [
+                "timeout",
+                "max_raw_bytes",
+                "summary_max_bytes",
+                "grace",
+                "mcp_soft_deadline",
+                "flaky",
+                "sweep_orphans",
+                "max_active_runs",
+                "plugin",
+                "sidecar",
+            ],
+            "run",
+        )?
+        // Plugin paths are accepted only from the trusted user-global
+        // config or CLI flags (CONTRACTS §4, T1b).
+        if entry_get(t, "plugin") is .Some(pv) {
+            if !trusted {
+                return .Err(ConfigError.with_code(
+                    "config_untrusted",
+                    "run.plugin in repo fasttest.toml rejected (untrusted): move it to ~/.config/fasttest/config.toml or pass --plugin",
+                ))
+            }
+            match pv {
+                .Bool { v: true } => cfg.plugin = .Some("")
+                .Bool { v: false } => cfg.plugin = .None
+                .Str { v: s } => cfg.plugin = .Some(s.clone())
+                _ => return .Err(ConfigError.invalid("config run.plugin must be a boolean or a path string"))
+            }
+        }
+        // Sidecar paths are code-loading keys, like plugin (T1b, ADR-016).
+        if entry_get(t, "sidecar") is .Some(sv) {
+            if !trusted {
+                return .Err(ConfigError.with_code(
+                    "config_untrusted",
+                    "run.sidecar in repo fasttest.toml rejected (untrusted): move it to ~/.config/fasttest/config.toml or pass --rank-hint",
+                ))
+            }
+            match sv {
+                .Str { v: s } => {
+                    if !s.is_empty() {
+                        cfg.sidecar = .Some(s.clone())
+                    } else {
+                        return .Err(ConfigError.invalid("config run.sidecar must be a path string"))
+                    }
+                }
+                .Bool { v: false } => cfg.sidecar = .None
+                _ => return .Err(ConfigError.invalid("config run.sidecar must be a path string"))
+            }
+        }
+        if get_duration_ms(t, "timeout", "run")? is .Some(d) {
+            cfg.timeout_ms = d
+        }
+        if get_size(t, "max_raw_bytes", "run")? is .Some(sz) {
+            cfg.max_raw_bytes = sz
+        }
+        if get_u64(t, "summary_max_bytes", "run")? is .Some(n) {
+            cfg.summary_max_bytes = n
+        }
+        if get_duration_ms(t, "grace", "run")? is .Some(d) {
+            cfg.grace_ms = d
+        }
+        if get_duration_ms(t, "mcp_soft_deadline", "run")? is .Some(d) {
+            cfg.mcp_soft_deadline_ms = d
+        }
+        if get_string(t, "flaky", "run")? is .Some(f) {
+            cfg.flaky_pass = parse_flaky(f, "run.flaky")?
+        }
+        if get_bool(t, "sweep_orphans", "run")? is .Some(b) {
+            cfg.sweep_orphans = b
+        }
+        if get_u64(t, "max_active_runs", "run")? is .Some(n) {
+            cfg.max_active_runs = n
+        }
+    }
+
+    if entry_get(top, "select") is .Some(v) {
+        let t = as_table(v, "select")?
+        check_keys(t, ["always_full_globs", "max_changed_ratio"], "select")?
+        if get_strings(t, "always_full_globs", "select")? is .Some(list) {
+            cfg.always_full_globs = list
+        }
+        if get_float(t, "max_changed_ratio", "select")? is .Some(f) {
+            cfg.max_changed_ratio = f
+        }
+    }
+
+    if entry_get(top, "retention") is .Some(v) {
+        let t = as_table(v, "retention")?
+        check_keys(t, ["max_runs", "max_raw", "results_runs"], "retention")?
+        if get_u64(t, "max_runs", "retention")? is .Some(n) {
+            cfg.retention_max_runs = n
+        }
+        if get_size(t, "max_raw", "retention")? is .Some(sz) {
+            cfg.retention_max_raw = sz
+        }
+        if get_u64(t, "results_runs", "retention")? is .Some(n) {
+            cfg.retention_results_runs = n
+        }
+    }
+
+    if entry_get(top, "redact") is .Some(v) {
+        let t = as_table(v, "redact")?
+        check_keys(t, ["extra_patterns", "env_allowlist"], "redact")?
+        if get_strings(t, "extra_patterns", "redact")? is .Some(list) {
+            cfg.redact_extra_patterns = list
+        }
+        if get_strings(t, "env_allowlist", "redact")? is .Some(list) {
+            if !trusted {
+                return .Err(ConfigError.with_code(
+                    "config_untrusted",
+                    "redact.env_allowlist is not allowed in repo fasttest.toml",
+                ))
+            }
+            cfg.redact_env_allowlist = list
+        }
+    }
+
+    if entry_get(top, "runner") is .Some(v) {
+        let t = as_table(v, "runner")?
+        for e in t {
+            if is_x_key(e.key) {
+                continue
+            }
+            let rt = as_table(e.value, "runner.${e.key}")?
+            check_keys(rt, ["args"], "runner.${e.key}")?
+            if get_strings(rt, "args", "runner.${e.key}")? is .Some(args) {
+                if !trusted {
+                    return .Err(ConfigError.with_code(
+                        "config_untrusted",
+                        "runner.${e.key}.args is not allowed in repo fasttest.toml",
+                    ))
+                }
+                cfg.runner_args.insert(e.key.clone(), move args)
+            }
+        }
+    }
+
+    suite_names.sort()
+    .Ok(suite_names)
+}
+
+fn env_duration_ms(env: std.Map<str, str>, key: str) -> Result<Option<u64>, ConfigError> {
+    let .Some(v) = env.lookup(key) else { return .Ok(.None) }
+    match parse_duration_ms(v) {
+        .Some(ms) => .Ok(.Some(ms))
+        .None => .Err(ConfigError.invalid("env $key bad duration \"$v\""))
+    }
+}
+
+fn env_size(env: std.Map<str, str>, key: str) -> Result<Option<u64>, ConfigError> {
+    let .Some(v) = env.lookup(key) else { return .Ok(.None) }
+    match parse_size(v) {
+        .Some(sz) => .Ok(.Some(sz))
+        .None => .Err(ConfigError.invalid("env $key bad size \"$v\""))
+    }
+}
+
+fn env_u64(env: std.Map<str, str>, key: str) -> Result<Option<u64>, ConfigError> {
+    let .Some(v) = env.lookup(key) else { return .Ok(.None) }
+    let t = v.trim()
+    if !all_ascii_digits(t) {
+        return .Err(ConfigError.invalid("env $key bad integer \"$v\""))
+    }
+    let parsed = try {
+        std.num.parse_u64(t)?
+    } catch {
+        _ => return .Err(ConfigError.invalid("env $key bad integer \"$v\""))
+    }
+    .Ok(.Some(parsed))
+}
+
+/// Apply `FASTTEST_<SECTION>_<KEY>` env overrides onto `cfg`.
+pub fn apply_env(mut cfg: Config, env: std.Map<str, str>) -> Result<(), ConfigError> {
+    if env.lookup("FASTTEST_PROJECT_DEFAULT_RUNNER") is .Some(v) {
+        cfg.default_runner = .Some(v)
+    }
+    if env_list(env, "FASTTEST_PROJECT_VENDORED") is .Some(list) {
+        cfg.vendored = list
+    }
+    if env_duration_ms(env, "FASTTEST_RUN_TIMEOUT")? is .Some(ms) {
+        cfg.timeout_ms = ms
+    }
+    if env_size(env, "FASTTEST_RUN_MAX_RAW_BYTES")? is .Some(sz) {
+        cfg.max_raw_bytes = sz
+    }
+    if env_u64(env, "FASTTEST_RUN_SUMMARY_MAX_BYTES")? is .Some(n) {
+        cfg.summary_max_bytes = n
+    }
+    if env_duration_ms(env, "FASTTEST_RUN_GRACE")? is .Some(ms) {
+        cfg.grace_ms = ms
+    }
+    if env_duration_ms(env, "FASTTEST_RUN_MCP_SOFT_DEADLINE")? is .Some(ms) {
+        cfg.mcp_soft_deadline_ms = ms
+    }
+    if env.lookup("FASTTEST_RUN_FLAKY") is .Some(v) {
+        cfg.flaky_pass = parse_flaky(v, "FASTTEST_RUN_FLAKY")?
+    }
+    if env.lookup("FASTTEST_RUN_SWEEP_ORPHANS") is .Some(v) {
+        let t = v.trim()
+        if t == "true" || t == "1" {
+            cfg.sweep_orphans = true
+        } else if t == "false" || t == "0" {
+            cfg.sweep_orphans = false
+        } else {
+            return .Err(ConfigError.invalid("env FASTTEST_RUN_SWEEP_ORPHANS bad boolean \"$v\""))
+        }
+    }
+    if env_u64(env, "FASTTEST_RUN_MAX_ACTIVE_RUNS")? is .Some(n) {
+        cfg.max_active_runs = n
+    }
+    if env_list(env, "FASTTEST_SELECT_ALWAYS_FULL_GLOBS") is .Some(list) {
+        cfg.always_full_globs = list
+    }
+    if env.lookup("FASTTEST_SELECT_MAX_CHANGED_RATIO") is .Some(v) {
+        let t = v.trim()
+        let parsed = try {
+            std.num.parse_f64(t)?
+        } catch {
+            _ => return .Err(ConfigError.invalid("env FASTTEST_SELECT_MAX_CHANGED_RATIO bad number \"$v\""))
+        }
+        cfg.max_changed_ratio = parsed
+    }
+    if env_u64(env, "FASTTEST_RETENTION_MAX_RUNS")? is .Some(n) {
+        cfg.retention_max_runs = n
+    }
+    if env_size(env, "FASTTEST_RETENTION_MAX_RAW")? is .Some(sz) {
+        cfg.retention_max_raw = sz
+    }
+    if env_u64(env, "FASTTEST_RETENTION_RESULTS_RUNS")? is .Some(n) {
+        cfg.retention_results_runs = n
+    }
+    if env_list(env, "FASTTEST_REDACT_EXTRA_PATTERNS") is .Some(list) {
+        cfg.redact_extra_patterns = list
+    }
+    if env_list(env, "FASTTEST_REDACT_ENV_ALLOWLIST") is .Some(list) {
+        cfg.redact_env_allowlist = list
+    }
+
+    // Env may override argv/args of suites/runners the file defines,
+    // never create new ones (CONTRACTS §4).
+    let env_keys: Vec<str> = []
+    for k in env.keys_view() {
+        env_keys.push(k.clone())
+    }
+    let suite_keys: Vec<str> = []
+    for k in cfg.suites.keys_view() {
+        suite_keys.push(k.clone())
+    }
+    let runner_keys: Vec<str> = []
+    for k in cfg.runner_args.keys_view() {
+        runner_keys.push(k.clone())
+    }
+
+    for key in env_keys {
+        if strip_prefix_str(key, "FASTTEST_SUITES_") is .Some(rest) {
+            if strip_suffix_str(rest, "_ARGV") is .Some(name) {
+                let known = false
+                for s in suite_keys {
+                    if env_segment(s) == name {
+                        known = true
+                        break
+                    }
+                }
+                if !known {
+                    return .Err(ConfigError.invalid("env $key names undefined suite (env never creates suites)"))
+                }
+            }
+        }
+        if strip_prefix_str(key, "FASTTEST_RUNNER_") is .Some(rest) {
+            if strip_suffix_str(rest, "_ARGS") is .Some(name) {
+                let known = false
+                for r in runner_keys {
+                    if env_segment(r) == name {
+                        known = true
+                        break
+                    }
+                }
+                if !known {
+                    return .Err(ConfigError.invalid("env $key names undefined runner (env never creates runners)"))
+                }
+            }
+        }
+    }
+
+    for name in suite_keys {
+        let key = "FASTTEST_SUITES_${env_segment(name)}_ARGV"
+        if env_list(env, key) is .Some(list) {
+            cfg.suites.insert(name.clone(), move list)
+        }
+    }
+    for name in runner_keys {
+        let key = "FASTTEST_RUNNER_${env_segment(name)}_ARGS"
+        if env_list(env, key) is .Some(list) {
+            cfg.runner_args.insert(name.clone(), move list)
+        }
+    }
+    .Ok(())
+}
+
+/// Apply CLI overrides (highest precedence).
+pub fn apply_cli(mut cfg: Config, cli: CliOverrides) {
+    if cli.timeout_ms is .Some(ms) {
+        cfg.timeout_ms = ms
+    }
+    if cli.summary_max_bytes is .Some(n) {
+        cfg.summary_max_bytes = n
+    }
+    if cli.max_raw_bytes is .Some(sz) {
+        cfg.max_raw_bytes = sz
+    }
+    if cli.flaky_pass is .Some(f) {
+        cfg.flaky_pass = f
+    }
+    if cli.sweep_orphans {
+        cfg.sweep_orphans = true
+    }
+    if cli.sidecar.is_some() {
+        cfg.sidecar = cli.sidecar.clone()
+    }
+}
+
+fn apply_file_path(mut cfg: Config, path: str, trusted: bool) -> Result<Vec<str>, ConfigError> needs { fasttest_store.StoreFfi } {
+    let .Some(text) = fasttest_store.layout.read_file_text(path) else {
+        return .Err(ConfigError.invalid("reading $path: unreadable"))
+    }
+    apply_file_toml(mut cfg, text, trusted)
+}
+
+/// Load the effective config for `root`: user-global trusted layer
+/// (when present), then `<root>/fasttest.toml` (untrusted), then
+/// `env` overrides, then `cli` overrides.
+pub fn load(
+    root: str,
+    cli: CliOverrides,
+    env: [(str, str)],
+) -> Result<Config, ConfigError> needs { fasttest_store.StoreFfi, std.sys.Env } {
+    let cfg = Config.default()
+    cfg.root = root.clone()
+    let env_map: std.Map<str, str> = std.Map.new()
+    for pair in env {
+        env_map.insert(pair.0.clone(), pair.1.clone())
+    }
+    if user_global_config_path() is .Some(global) {
+        if is_file(global) {
+            let _ = apply_file_path(mut cfg, global, true)?
+        }
+    }
+    let path = fasttest_store.layout.path_join(root, "fasttest.toml")
+    if is_file(path) {
+        cfg.config_path = .Some(path.clone())
+        cfg.repo_suites = apply_file_path(mut cfg, path, false)?
+    }
+    apply_env(mut cfg, env_map)?
+    apply_cli(mut cfg, cli)
+    .Ok(cfg)
+}
+
+/// SHA-256 hex digest of a UTF-8 string (trust records, ADR-012).
+pub fn sha256_hex_str(s: str) -> str needs { fasttest_store.StoreFfi } {
+    fasttest_store.layout.sha256_hex(s)
+}
+
+/// SHA-256 hex digest of bytes (trust records, ADR-012).
+pub fn sha256_hex(bytes: [u8]) -> str needs { fasttest_store.StoreFfi } {
+    let buf = fasttest_store.alloc_zero_vec(64u64)
+    let _ = fasttest_store.StoreFfi.ft_fs_sha256_hex(bytes, mut buf.items.slice_mut(0u64, 64u64))
+    try { std.text.from_utf8(buf)? } catch { std.Malformed { .. } => "" }
+}
+
+/// Trust record location: `<state_dir>/trust.json`.
+pub fn trust_path(state_dir: str) -> str {
+    fasttest_store.layout.path_join(state_dir, "trust.json")
+}
+
+/// Record trust for `config_path` (its current sha256). Returns the digest.
+pub fn record_trust(state_dir: str, config_path: str) -> Result<str, ConfigError> needs { fasttest_store.StoreFfi } {
+    let .Some(text) = fasttest_store.layout.read_file_text(config_path) else {
+        return .Err(ConfigError.invalid("reading $config_path: unreadable"))
+    }
+    let digest = sha256_hex_str(text)
+    let esc_cfg = fasttest_store.layout.json_escape(config_path)
+    let body = "{\"config\":\"$esc_cfg\",\"sha256\":\"$digest\"}"
+    try {
+        fasttest_store.layout.write_file_0600_atomic(trust_path(state_dir), body)?
+    } catch {
+        _ => return .Err(ConfigError.invalid("writing trust record: failed"))
+    }
+    .Ok(digest)
+}
+
+/// Remove any trust record.
+pub fn revoke_trust(state_dir: str) needs { fasttest_store.StoreFfi } {
+    try { fasttest_store.layout.rm_rf(trust_path(state_dir))? } catch { _ => () }
+}
+
+/// Trust state of `config_path` under `state_dir`.
+@derive(Copy, Eq)
+pub enum TrustStatus {
+    /// Recorded digest matches the current file.
+    Trusted
+    /// No record, or the file no longer matches it.
+    Untrusted
+    /// No config file exists to trust.
+    Missing
+}
+
+pub fn TrustStatus.is_trusted(s: TrustStatus) -> bool {
+    match s {
+        .Trusted => true
+        _ => false
+    }
+}
+
+/// Check trust without creating anything.
+pub fn trust_status(state_dir: str, config_path: str) -> TrustStatus needs { fasttest_store.StoreFfi } {
+    if !is_file(config_path) {
+        return .Missing
+    }
+    let .Some(text) = fasttest_store.layout.read_file_text(trust_path(state_dir)) else {
+        return .Untrusted
+    }
+    let bytes = std.bytes.of_str(text)
+    let cursor = std.json.Cursor.new(bytes.view_of())
+    let recorded = try {
+        cursor.field("sha256")?.as_str()?
+    } catch {
+        _ => return .Untrusted
+    }
+    let record_path = try {
+        cursor.field("config")?.as_str()?
+    } catch {
+        _ => return .Untrusted
+    }
+    if record_path != config_path {
+        return .Untrusted
+    }
+    let .Some(cfg_text) = fasttest_store.layout.read_file_text(config_path) else {
+        return .Missing
+    }
+    if sha256_hex_str(cfg_text) == recorded {
+        .Trusted
+    } else {
+        .Untrusted
+    }
+}

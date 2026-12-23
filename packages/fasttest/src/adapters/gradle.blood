@@ -1,0 +1,117 @@
+namespace fasttest.adapters
+
+fn gradle_binary_in(root: str) -> str needs { fasttest_exec.ExecFfi } {
+    let wrapper = join_path(root, "gradlew")
+    if fs_is_file(wrapper) {
+        wrapper
+    } else {
+        "gradle"
+    }
+}
+
+pub fn gradle_detect(argv: [str], _m: ManifestSnapshot) -> Option<Detection> {
+    if argv.len == 0u64 {
+        return .None
+    }
+    let prog = program_name(argv[0u64])
+    if prog == "gradle" || prog == "gradlew" {
+        return .Some(Detection {
+            kind: .Exact,
+            framework: .Gradle,
+            invocation: .Test,
+            subcommand: "test",
+            args_from: 1u64,
+            prefix: [argv[0u64].clone()],
+        })
+    }
+    .None
+}
+
+pub fn gradle_plan(
+    d: Detection,
+    req: PlanReq,
+    _run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> needs { fasttest_exec.ExecFfi } {
+    if d.kind == .Wrapper {
+        return .Err(.Message {
+            message: "wrapper invocations are planned by the caller without injection",
+        })
+    }
+    let argv: Vec<str> = [gradle_binary_in(req.root)]
+    if !has_flag(req.user_args, "--console") {
+        argv.push("--console=plain")
+    }
+    if !str_in(req.user_args, "test") {
+        argv.push("test")
+    }
+    for a in req.selector_args {
+        argv.push(a.clone())
+    }
+    for a in req.user_args {
+        argv.push(a.clone())
+    }
+    let s = make_spec(move argv, req)
+    s.artifact_globs = [fasttest_exec.ArtifactGlob {
+        pattern: "**/build/test-results/**/TEST-*.xml",
+    }]
+    .Ok(s)
+}
+
+pub fn gradle_rerun(
+    base: fasttest_exec.CommandSpec,
+    ids: [fasttest_core.model.TestId],
+    _run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> needs { fasttest_exec.ExecFfi } {
+    if ids.len == 0u64 {
+        return .Err(.Message { message: "no ids to rerun" })
+    }
+    let filters: Vec<str> = []
+    for id in ids {
+        let class = if id.suite.is_empty() { "" } else { id.suite[0u64].clone() }
+        if !is_valid_jvm_ident(class) {
+            return .Err(.RejectedId {
+                id: "gradle rerun needs a stored classname, got \"$class\"",
+            })
+        }
+        let method = match strip_suffix_str(id.name, "()") {
+            .Some(m) => m
+            .None => id.name.clone()
+        }
+        let filter = if is_valid_jvm_method(method) {
+            "$class.$method"
+        } else {
+            class.clone()
+        }
+        if !str_in(filters, filter) {
+            filters.push(filter)
+        }
+    }
+    let argv: Vec<str> = [gradle_binary_in(base.cwd), "--console=plain", "test"]
+    for f in filters {
+        argv.push("--tests")
+        argv.push(f.clone())
+    }
+    let s = base.clone()
+    s.argv = move argv
+    s.artifacts = []
+    s.artifact_globs = [fasttest_exec.ArtifactGlob {
+        pattern: "**/build/test-results/**/TEST-*.xml",
+    }]
+    .Ok(s)
+}
+
+pub fn gradle_allowed_flags() -> Vec<FlagRule> {
+    [
+        flag("--tests", true),
+        flag("-x", true),
+        flag("--exclude-task", true),
+        flag("--offline", false),
+        flag("--continue", false),
+        flag("--parallel", false),
+        flag("--max-workers", true),
+    ]
+}
+
+pub fn gradle_output_flags() -> Vec<str> {
+    []
+}

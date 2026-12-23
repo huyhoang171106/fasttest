@@ -1,0 +1,199 @@
+namespace fasttest.adapters
+
+/// Escape regex metacharacters for a vitest/jest/playwright pattern.
+pub fn regex_escape(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let bytes: [u8] = s
+    for i in 0..bytes.len {
+        let b = bytes[i]
+        if b == 40u8 || b == 41u8 || b == 91u8 || b == 93u8 || b == 123u8 || b == 125u8 || b == 46u8 || b == 42u8 || b == 43u8 || b == 63u8 || b == 94u8 || b == 36u8 || b == 124u8 || b == 92u8 {
+            out.push_byte(92u8)
+        }
+        out.push_byte(b)
+    }
+    try { out.to_str()? } catch { _ => s.clone() }
+}
+
+/// `-t` pattern for one test: escaped suite and name parts joined by
+/// a separator group that matches both " > " (vitest 5) and " " (vitest 3/jest).
+pub fn full_name_pattern(suite: [str], name: str) -> str {
+    let parts: Vec<str> = []
+    for s in suite {
+        parts.push(regex_escape(s))
+    }
+    parts.push(regex_escape(name))
+    std.text.join(parts, "(?: > | )")
+}
+
+pub fn vitest_detect(argv: [str], _m: ManifestSnapshot) -> Option<Detection> {
+    if argv.len == 0u64 {
+        return .None
+    }
+    let prog = program_name(argv[0u64])
+    if prog == "vitest" {
+        let args_from = if argv.len > 1u64 && argv[1u64] == "run" { 2u64 } else { 1u64 }
+        return .Some(Detection {
+            kind: .Exact,
+            framework: .Vitest,
+            invocation: .Test,
+            subcommand: "run",
+            args_from,
+            prefix: [argv[0u64].clone()],
+        })
+    }
+    if prog == "npx" && argv.len > 1u64 && argv[1u64] == "vitest" {
+        let args_from = if argv.len > 2u64 && argv[2u64] == "run" { 3u64 } else { 2u64 }
+        return .Some(Detection {
+            kind: .Exact,
+            framework: .Vitest,
+            invocation: .Test,
+            subcommand: "run",
+            args_from,
+            prefix: [argv[0u64].clone(), argv[1u64].clone()],
+        })
+    }
+    if wrapper_token_index(argv, "vitest").is_some() {
+        return .Some(Detection {
+            kind: .Wrapper,
+            framework: .Vitest,
+            invocation: .Test,
+            subcommand: "run",
+            args_from: argv.len,
+            prefix: clone_strs(argv),
+        })
+    }
+    .None
+}
+
+pub fn vitest_plan(
+    d: Detection,
+    req: PlanReq,
+    run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> needs { fasttest_exec.ExecFfi } {
+    if d.kind == .Wrapper {
+        return .Err(.Message {
+            message: "wrapper invocations are planned by the caller without injection",
+        })
+    }
+    let json_run = join_path(run_dir, "vitest.json")
+    let binary = find_bin(req.root, "vitest")
+    let related = !req.selector_args.is_empty()
+    let argv: Vec<str> = [binary, if related { "related" } else { "run" }]
+    if related {
+        for a in req.selector_args {
+            argv.push(a.clone())
+        }
+    }
+    let artifacts: Vec<fasttest_exec.ArtifactSpec> = []
+
+    let user_reporter = has_flag(req.user_args, "--reporter")
+    let user_output = flag_value(req.user_args, "--outputFile", "")
+    if !user_reporter {
+        argv.push("--reporter=default")
+    }
+    if user_output.is_none() {
+        if !user_reporter {
+            argv.push("--reporter=json")
+        }
+        argv.push("--outputFile=$json_run")
+        artifacts.push(fasttest_exec.ArtifactSpec {
+            source: json_run,
+            name: "vitest.json",
+        })
+    } else if user_output is .Some(out) {
+        if is_inside_root(req.root, out) {
+            artifacts.push(fasttest_exec.ArtifactSpec {
+                source: resolve_inside_root(req.root, out),
+                name: "vitest.json",
+            })
+        }
+    }
+    // Never watch: drop user --watch/-w tokens.
+    for a in req.user_args {
+        if a != "--watch" && a != "-w" && !a.starts_with("--watch=") {
+            argv.push(a.clone())
+        }
+    }
+    let s = make_spec(move argv, req)
+    s.artifacts = move artifacts
+    .Ok(s)
+}
+
+pub fn vitest_rerun(
+    base: fasttest_exec.CommandSpec,
+    ids: [fasttest_core.model.TestId],
+    run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> needs { fasttest_exec.ExecFfi } {
+    if ids.len == 0u64 {
+        return .Err(.Message { message: "no ids to rerun" })
+    }
+    let files: Vec<str> = []
+    let patterns: Vec<str> = []
+    for id in ids {
+        if id.file.is_empty() {
+            return .Err(.RejectedId {
+                id: "vitest rerun needs the test file from the stored id",
+            })
+        }
+        validate_rerun_segment(id.file, false)?
+        if id.file.contains("\n") {
+            return .Err(.RejectedId { id: id.file.clone() })
+        }
+        let full = std.text.join(id.suite, " > ")
+        if !full.is_empty() {
+            full.push(" > ")
+        }
+        full.push(id.name)
+        if full.contains("\n") || full.contains("\r") {
+            return .Err(.RejectedId { id: full })
+        }
+        validate_rerun_segment(full, false)?
+        if !str_in(files, id.file) {
+            files.push(id.file.clone())
+        }
+        patterns.push(full_name_pattern(id.suite, id.name))
+    }
+    let binary = find_bin(base.cwd, "vitest")
+    let json_run = join_path(run_dir, "vitest.json")
+    let argv: Vec<str> = [
+        binary,
+        "run",
+        "--reporter=default",
+        "--reporter=json",
+        "--outputFile=$json_run",
+    ]
+    if !patterns.is_empty() {
+        argv.push("-t")
+        argv.push(std.text.join(patterns, "|"))
+    }
+    argv.push("--")
+    for f in files {
+        argv.push(f.clone())
+    }
+    let s = base.clone()
+    s.argv = move argv
+    s.artifacts = [fasttest_exec.ArtifactSpec {
+        source: json_run,
+        name: "vitest.json",
+    }]
+    .Ok(s)
+}
+
+pub fn vitest_allowed_flags() -> Vec<FlagRule> {
+    [
+        flag("-t", true),
+        flag("--testNamePattern", true),
+        flag("--testTimeout", true),
+        flag("--hookTimeout", true),
+        flag("--dir", true),
+        flag("--project", true),
+        flag("-u", false),
+        flag("--update", false),
+        flag("--pool", true),
+        flag("--maxWorkers", true),
+    ]
+}
+
+pub fn vitest_output_flags() -> Vec<str> {
+    ["--reporter", "--outputFile"]
+}

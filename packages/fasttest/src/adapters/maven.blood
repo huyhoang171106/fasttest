@@ -1,0 +1,191 @@
+namespace fasttest.adapters
+
+fn maven_phases() -> Vec<str> {
+    ["test", "verify", "install", "package", "compile", "test-compile"]
+}
+
+fn maven_has_phase_or_goal(args: [str]) -> bool {
+    for a in args {
+        if str_in(maven_phases(), a) || (a.contains(":") && !a.starts_with("-")) {
+            return true
+        }
+    }
+    false
+}
+
+fn maven_binary(root: str) -> str needs { fasttest_exec.ExecFfi } {
+    let wrapper = join_path(root, "mvnw")
+    if fs_is_file(wrapper) {
+        wrapper
+    } else {
+        "mvn"
+    }
+}
+
+fn is_valid_jvm_ident(s: str) -> bool {
+    if s.is_empty() || s.starts_with("-") {
+        return false
+    }
+    let bytes: [u8] = s
+    for i in 0..bytes.len {
+        let b = bytes[i]
+        if !is_ascii_alnum(b) && b != 46u8 && b != 95u8 && b != 36u8 {
+            return false
+        }
+    }
+    true
+}
+
+fn is_valid_jvm_method(s: str) -> bool {
+    if s.is_empty() || s.starts_with("-") {
+        return false
+    }
+    let bytes: [u8] = s
+    for i in 0..bytes.len {
+        let b = bytes[i]
+        if !is_ascii_alnum(b) && b != 95u8 && b != 36u8 {
+            return false
+        }
+    }
+    true
+}
+
+fn maven_method_prefix(name: str) -> str {
+    let bytes: [u8] = name
+    for i in 0..bytes.len {
+        let b = bytes[i]
+        if b == 40u8 || b == 91u8 {
+            let v: view str = name[0..i]
+            return v.clone().trim()
+        }
+    }
+    name.trim()
+}
+
+pub fn maven_detect(argv: [str], _m: ManifestSnapshot) -> Option<Detection> {
+    if argv.len == 0u64 {
+        return .None
+    }
+    let prog = program_name(argv[0u64])
+    if prog == "mvn" || prog == "mvnw" || prog == "mvn.cmd" {
+        return .Some(Detection {
+            kind: .Exact,
+            framework: .Maven,
+            invocation: .Test,
+            subcommand: "test",
+            args_from: 1u64,
+            prefix: [argv[0u64].clone()],
+        })
+    }
+    .None
+}
+
+pub fn maven_plan(
+    d: Detection,
+    req: PlanReq,
+    _run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> needs { fasttest_exec.ExecFfi } {
+    if d.kind == .Wrapper {
+        return .Err(.Message {
+            message: "wrapper invocations are planned by the caller without injection",
+        })
+    }
+    let argv: Vec<str> = [maven_binary(req.root)]
+    if !has_any_flag(req.user_args, ["-B", "--batch-mode"]) {
+        argv.push("--batch-mode")
+    }
+    if !maven_has_phase_or_goal(req.user_args) {
+        argv.push("test")
+    }
+    for a in req.selector_args {
+        argv.push(a.clone())
+    }
+    for a in req.user_args {
+        argv.push(a.clone())
+    }
+    let globs: Vec<fasttest_exec.ArtifactGlob> = [
+        fasttest_exec.ArtifactGlob { pattern: "**/target/surefire-reports/TEST-*.xml" },
+        fasttest_exec.ArtifactGlob { pattern: "**/target/failsafe-reports/TEST-*.xml" },
+    ]
+    for arg in req.user_args {
+        let keys: [str] = ["-Dsurefire.reportsDirectory=", "-Dfailsafe.reportsDirectory="]
+        for key in keys {
+            if strip_prefix_str(arg, key) is .Some(value) {
+                let placeholder = "$"
+                placeholder.push("{")
+                if !value.contains(placeholder) && is_inside_root(req.root, value) {
+                    let dir = if value.starts_with("/") {
+                        let root_prefix = if req.root.ends_with("/") { req.root.clone() } else { "${req.root}/" }
+                        match strip_prefix_str(value, root_prefix) {
+                            .Some(rel) => rel
+                            .None => value
+                        }
+                    } else {
+                        value
+                    }
+                    globs.push(fasttest_exec.ArtifactGlob {
+                        pattern: "$dir/TEST-*.xml",
+                    })
+                }
+            }
+        }
+    }
+    let s = make_spec(move argv, req)
+    s.artifact_globs = move globs
+    .Ok(s)
+}
+
+pub fn maven_rerun(
+    base: fasttest_exec.CommandSpec,
+    ids: [fasttest_core.model.TestId],
+    _run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> needs { fasttest_exec.ExecFfi } {
+    if ids.len == 0u64 {
+        return .Err(.Message { message: "no ids to rerun" })
+    }
+    let selectors: Vec<str> = []
+    for id in ids {
+        let class = if id.suite.is_empty() { "" } else { id.suite[0u64].clone() }
+        if !is_valid_jvm_ident(class) {
+            return .Err(.RejectedId {
+                id: "maven rerun needs a stored classname, got $class",
+            })
+        }
+        let method = maven_method_prefix(id.name)
+        if !is_valid_jvm_method(method) {
+            return .Err(.RejectedId { id: id.name.clone() })
+        }
+        let sel = "$class#$method"
+        if !str_in(selectors, sel) {
+            selectors.push(sel)
+        }
+    }
+    let argv: Vec<str> = [
+        maven_binary(base.cwd),
+        "--batch-mode",
+        "test",
+        "-Dtest=${std.text.join(selectors, ",")}",
+    ]
+    let s = base.clone()
+    s.argv = move argv
+    s.artifacts = []
+    s.artifact_globs = [fasttest_exec.ArtifactGlob {
+        pattern: "**/target/surefire-reports/TEST-*.xml",
+    }]
+    .Ok(s)
+}
+
+pub fn maven_allowed_flags() -> Vec<FlagRule> {
+    [
+        flag("-pl", true),
+        flag("--projects", true),
+        flag("-am", false),
+        flag("-o", false),
+        flag("-T", true),
+        flag("--offline", false),
+    ]
+}
+
+pub fn maven_output_flags() -> Vec<str> {
+    ["-Dsurefire.reportsDirectory", "-Dsurefire.includes"]
+}
