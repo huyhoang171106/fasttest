@@ -1,0 +1,442 @@
+namespace fasttest.adapters
+
+fn addopts_files() -> Vec<str> {
+    ["pyproject.toml", "pytest.ini", "tox.ini", "setup.cfg"]
+}
+
+/// Concatenated `addopts`-bearing config text under `root`.
+pub fn pytest_addopts_text(root: str) -> str needs { fasttest_exec.ExecFfi } {
+    let out = ""
+    for name in addopts_files() {
+        let p = join_path(root, name)
+        if fasttest_exec.read_file_str(p, 262144u64) is .Some(text) {
+            out.push(text)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+/// Lexically normalize an absolute or relative path (`.`/`..` resolution
+/// without touching the filesystem).
+pub fn normalize_abs(path: str) -> str {
+    let abs = path.starts_with("/")
+    let parts = path.split("/")
+    let stack: Vec<str> = []
+    for p in parts {
+        if p.is_empty() || p == "." {
+            continue
+        }
+        if p == ".." {
+            if !stack.is_empty() {
+                let _ = try { stack.pop()? } catch { _ => "" }
+            }
+        } else {
+            stack.push(p.clone())
+        }
+    }
+    let joined = std.text.join(stack, "/")
+    if abs {
+        "/$joined"
+    } else {
+        joined
+    }
+}
+
+/// Resolve `path` (relative paths against `root`) and report the
+/// normalized absolute result.
+pub fn resolve_inside_root(root: str, path: str) -> str {
+    let combined = if path.starts_with("/") {
+        path.clone()
+    } else {
+        join_path(root, path)
+    }
+    normalize_abs(combined)
+}
+
+/// Whether `path` resolves inside `root` (T2 confinement).
+pub fn is_inside_root(root: str, path: str) -> bool {
+    let resolved = resolve_inside_root(root, path)
+    let root_norm = normalize_abs(root)
+    if resolved == root_norm {
+        return true
+    }
+    let prefix = if root_norm.ends_with("/") {
+        root_norm.clone()
+    } else {
+        "$root_norm/"
+    }
+    resolved.starts_with(prefix)
+}
+
+/// Whether user args set ini option `key` via `-o key=…`,
+/// `--override-ini key=…`, or joined forms.
+pub fn has_ini_override(args: [str], key: str) -> bool {
+    let needle = "$key="
+    let i = 0u64
+    while i < args.len {
+        let s = args[i]
+        if s == "-o" || s == "--override-ini" {
+            if i + 1u64 < args.len && args[i + 1u64].starts_with(needle) {
+                return true
+            }
+        }
+        if strip_prefix_str(s, "--override-ini=") is .Some(v) {
+            if v.starts_with(needle) {
+                return true
+            }
+        }
+        if strip_prefix_str(s, "-o=") is .Some(v) {
+            if v.starts_with(needle) {
+                return true
+            }
+        }
+        if s.len() > 2u64 {
+            if strip_prefix_str(s, "-o") is .Some(v) {
+                if v.starts_with(needle) {
+                    return true
+                }
+            }
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+fn append_pythonpath_root(
+    mut s: fasttest_exec.CommandSpec,
+    root: str,
+) needs { std.sys.Env } {
+    for k in s.env.remove {
+        if k == "PYTHONPATH" {
+            return
+        }
+    }
+    let found_idx: Option<u64> = .None
+    for i in 0..s.env.set.len() {
+        if s.env.set[i].0 == "PYTHONPATH" {
+            found_idx = .Some(i)
+            break
+        }
+    }
+    let existing = match found_idx {
+        .Some(i) => s.env.set[i].1.clone()
+        .None => match std.sys.Env.var("PYTHONPATH") {
+            .Some(v) => v
+            .None => ""
+        }
+    }
+    for part in existing.split(":") {
+        if part == root {
+            return
+        }
+    }
+    let joined = if existing.is_empty() {
+        root.clone()
+    } else {
+        "$existing:$root"
+    }
+    match found_idx {
+        .Some(i) => {
+            s.env.set[i].1 = joined
+        }
+        .None => {
+            s.env.set.push(("PYTHONPATH", joined))
+        }
+    }
+}
+
+fn is_python_short_flag(tok: str) -> bool {
+    if tok == "-I" || tok == "-E" || tok == "-s" || tok == "-S" || tok == "-B" || tok == "-u" || tok == "-x" {
+        return true
+    }
+    if tok.starts_with("-") && !tok.starts_with("--") && tok.len() > 1u64 {
+        let bytes: [u8] = tok
+        for i in 1..bytes.len {
+            let b = bytes[i]
+            if b != 73u8 && b != 69u8 && b != 115u8 && b != 83u8 && b != 66u8 && b != 117u8 {
+                return false
+            }
+        }
+        return true
+    }
+    false
+}
+
+/// Length of a `python[3] [-I|-E|-s|…] -m pytest` launcher prefix in `argv`.
+pub fn python_pytest_prefix_len(argv: [str]) -> Option<u64> {
+    if argv.len == 0u64 {
+        return .None
+    }
+    let prog = program_name(argv[0u64])
+    if prog != "python" && prog != "python3" {
+        return .None
+    }
+    let i = 1u64
+    while i < argv.len {
+        if is_python_short_flag(argv[i]) {
+            i = i + 1u64
+            continue
+        }
+        break
+    }
+    if i + 1u64 < argv.len && argv[i] == "-m" && argv[i + 1u64] == "pytest" {
+        .Some(i + 2u64)
+    } else {
+        .None
+    }
+}
+
+fn pytest_default_launcher(root: str) -> Vec<str> needs { fasttest_exec.ExecFfi } {
+    for rel in [".venv/bin/python", "venv/bin/python"] {
+        let venv = join_path(root, rel)
+        if fs_is_file(venv) {
+            return [venv, "-m", "pytest"]
+        }
+    }
+    ["pytest"]
+}
+
+fn summary_flag_present(args: [str]) -> bool {
+    for a in args {
+        if a == "-rfE" || a == "-rfExX" {
+            return true
+        }
+    }
+    false
+}
+
+pub fn pytest_detect(argv: [str], _m: ManifestSnapshot) -> Option<Detection> {
+    if argv.len == 0u64 {
+        return .None
+    }
+    let prog = program_name(argv[0u64])
+    if prog == "pytest" || prog == "py.test" {
+        return .Some(Detection {
+            kind: .Exact,
+            framework: .Pytest,
+            invocation: .Test,
+            subcommand: "",
+            args_from: 1u64,
+            prefix: [argv[0u64].clone()],
+        })
+    }
+    if python_pytest_prefix_len(argv) is .Some(n) {
+        let prefix: Vec<str> = []
+        for i in 0..n {
+            prefix.push(argv[i].clone())
+        }
+        return .Some(Detection {
+            kind: .Exact,
+            framework: .Pytest,
+            invocation: .Test,
+            subcommand: "",
+            args_from: n,
+            prefix,
+        })
+    }
+    if prog == "uv" && argv.len > 2u64 && argv[1u64] == "run" && argv[2u64] == "pytest" {
+        return .Some(Detection {
+            kind: .Exact,
+            framework: .Pytest,
+            invocation: .Test,
+            subcommand: "",
+            args_from: 3u64,
+            prefix: [argv[0u64].clone(), argv[1u64].clone(), argv[2u64].clone()],
+        })
+    }
+    if wrapper_token_index(argv, "pytest").is_some() {
+        return .Some(Detection {
+            kind: .Wrapper,
+            framework: .Pytest,
+            invocation: .Test,
+            subcommand: "",
+            args_from: argv.len,
+            prefix: clone_strs(argv),
+        })
+    }
+    .None
+}
+
+fn pytest_plan_wrapper(
+    d: Detection,
+    req: PlanReq,
+    run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> needs { fasttest_exec.ExecFfi, std.sys.Env } {
+    let argv = if !d.prefix.is_empty() {
+        clone_strs(d.prefix)
+    } else {
+        clone_strs(req.user_args)
+    }
+    if argv.is_empty() {
+        return .Err(.Message { message: "wrapper argv is empty" })
+    }
+    let existing = match std.sys.Env.var("PYTEST_ADDOPTS") {
+        .Some(v) => v
+        .None => ""
+    }
+    let addopts = pytest_addopts_text(req.root)
+    let junit_run = join_path(run_dir, "junit.xml")
+    let parts: Vec<str> = []
+    let artifacts: Vec<fasttest_exec.ArtifactSpec> = []
+    if !existing.contains("--junitxml") && !addopts.contains("--junitxml") {
+        parts.push("--junitxml=$junit_run")
+        artifacts.push(fasttest_exec.ArtifactSpec {
+            source: junit_run,
+            name: "junit.xml",
+        })
+    }
+    if !existing.contains("junit_family") && !addopts.contains("junit_family") {
+        parts.push("-o junit_family=xunit1")
+    }
+    if !existing.contains("-rfE") && !addopts.contains("-rfE") && !addopts.contains("-rA") {
+        parts.push("-rfExX")
+    }
+    let added = std.text.join(parts, " ")
+    let joined = if existing.is_empty() {
+        added.trim()
+    } else if added.is_empty() {
+        existing.trim()
+    } else {
+        "$existing $added".trim()
+    }
+    let root = req.root.clone()
+    let s = make_spec(move argv, req)
+    s.env.set.push(("PYTEST_ADDOPTS", joined))
+    append_pythonpath_root(mut s, root)
+    s.artifacts = move artifacts
+    .Ok(s)
+}
+
+pub fn pytest_plan(
+    d: Detection,
+    req: PlanReq,
+    run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> needs { fasttest_exec.ExecFfi, std.sys.Env } {
+    if d.kind == .Wrapper {
+        return pytest_plan_wrapper(d, req, run_dir)
+    }
+    let root = req.root.clone()
+    let addopts = pytest_addopts_text(root)
+    let junit_run = join_path(run_dir, "junit.xml")
+    let argv = if d.prefix.is_empty() {
+        pytest_default_launcher(root)
+    } else {
+        clone_strs(d.prefix)
+    }
+    let artifacts: Vec<fasttest_exec.ArtifactSpec> = []
+
+    let user_xml = flag_value(req.user_args, "--junitxml", "")
+    let config_xml = addopts.contains("--junitxml")
+    if user_xml.is_none() && !config_xml {
+        argv.push("--junitxml=$junit_run")
+        artifacts.push(fasttest_exec.ArtifactSpec {
+            source: junit_run,
+            name: "junit.xml",
+        })
+    } else if user_xml is .Some(xml) {
+        let resolved = resolve_inside_root(root, xml)
+        if is_inside_root(root, xml) {
+            artifacts.push(fasttest_exec.ArtifactSpec {
+                source: resolved,
+                name: "junit.xml",
+            })
+        }
+    }
+    if !has_ini_override(req.user_args, "junit_family") && !addopts.contains("junit_family") {
+        argv.push("-o")
+        argv.push("junit_family=xunit1")
+    }
+    if !summary_flag_present(req.user_args) && !addopts.contains("-rfE") && !addopts.contains("-rA") {
+        argv.push("-rfExX")
+    }
+    if !has_ini_override(req.user_args, "faulthandler_timeout") && !addopts.contains("faulthandler_timeout") {
+        let inner_ms = if req.timeout_ms > 15000u64 { req.timeout_ms - 15000u64 } else { 0u64 }
+        let inner_secs = inner_ms / 1000u64
+        if inner_secs > 0u64 {
+            argv.push("-o")
+            argv.push("faulthandler_timeout=$inner_secs")
+        }
+    }
+    for a in req.user_args {
+        argv.push(a.clone())
+    }
+    let s = make_spec(move argv, req)
+    append_pythonpath_root(mut s, root)
+    s.artifacts = move artifacts
+    .Ok(s)
+}
+
+pub fn pytest_rerun(
+    base: fasttest_exec.CommandSpec,
+    ids: [fasttest_core.model.TestId],
+    run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> needs { fasttest_exec.ExecFfi, std.sys.Env } {
+    if ids.len == 0u64 {
+        return .Err(.Message { message: "no ids to rerun" })
+    }
+    let nodeids: Vec<str> = []
+    for id in ids {
+        let nodeid = if id.file.is_empty() && id.name.contains("::") {
+            id.name.clone()
+        } else {
+            fasttest_core.adapters.pytest.nodeid_of(id)
+        }
+        if nodeid.contains("\n") || nodeid.contains("\r") {
+            return .Err(.RejectedId { id: nodeid })
+        }
+        validate_rerun_segment(nodeid, false)?
+        nodeids.push(nodeid)
+    }
+    let argv: Vec<str> = []
+    let seen_pytest = false
+    for a in base.argv {
+        argv.push(a.clone())
+        if program_name(a) == "pytest" {
+            seen_pytest = true
+            break
+        }
+    }
+    if !seen_pytest {
+        argv = pytest_default_launcher(base.cwd)
+    }
+    let junit_run = join_path(run_dir, "junit.xml")
+    argv.push("--junitxml=$junit_run")
+    argv.push("-o")
+    argv.push("junit_family=xunit1")
+    argv.push("-rfExX")
+    argv.push("--")
+    for n in nodeids {
+        argv.push(n.clone())
+    }
+    let s = base.clone()
+    s.argv = move argv
+    s.env = fasttest_exec.EnvDelta.default()
+    let cwd = s.cwd.clone()
+    append_pythonpath_root(mut s, cwd)
+    s.artifacts = [fasttest_exec.ArtifactSpec {
+        source: junit_run,
+        name: "junit.xml",
+    }]
+    .Ok(s)
+}
+
+pub fn pytest_allowed_flags() -> Vec<FlagRule> {
+    [
+        flag("-k", true),
+        flag("-m", true),
+        flag("-x", false),
+        flag("--maxfail", true),
+        flag("-q", false),
+        flag("-v", false),
+        flag("--tb", true),
+        flag("--durations", true),
+        flag("--disable-warnings", false),
+        flag("--strict-markers", false),
+        flag("--setup-show", false),
+    ]
+}
+
+pub fn pytest_output_flags() -> Vec<str> {
+    ["--junitxml", "-o", "--override-ini"]
+}

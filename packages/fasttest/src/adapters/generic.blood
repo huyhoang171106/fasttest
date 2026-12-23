@@ -1,0 +1,45 @@
+namespace fasttest.adapters
+
+pub fn generic_detect(argv: [str], _m: ManifestSnapshot) -> Option<Detection> {
+    if argv.len == 0u64 {
+        return .None
+    }
+    .Some(Detection {
+        kind: .Exact,
+        framework: .Generic,
+        invocation: .Build,
+        subcommand: "wrap",
+        args_from: 1u64,
+        prefix: [argv[0u64].clone()],
+    })
+}
+
+pub fn generic_plan(
+    _d: Detection,
+    req: PlanReq,
+    _run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> {
+    if req.user_args.is_empty() {
+        return .Err(.Message { message: "wrap needs a command argv" })
+    }
+    let argv = clone_strs(req.user_args)
+    .Ok(make_spec(move argv, req))
+}
+
+pub fn generic_rerun(
+    _base: fasttest_exec.CommandSpec,
+    _ids: [fasttest_core.model.TestId],
+    _run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> {
+    .Err(.Message {
+        message: "wrap runs have no addressable test ids to rerun",
+    })
+}
+
+pub fn generic_allowed_flags() -> Vec<FlagRule> {
+    []
+}
+
+pub fn generic_output_flags() -> Vec<str> {
+    []
+}

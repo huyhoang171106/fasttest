@@ -1,0 +1,553 @@
+namespace fasttest.adapters
+
+/// Minimal manifest snapshot the detectors need.
+pub struct ManifestSnapshot {
+    pub root: str
+}
+
+/// How the invocation was recognized (ADR-005 injection tiers).
+@derive(Copy, Eq)
+pub enum DetectionKind {
+    /// Direct runner argv (`cargo test …`, `igl test …`). Tier 1/2
+    /// injection is allowed.
+    Exact
+    /// A script/wrapper invoking the runner deeper in argv. Never
+    /// rewritten; parsers fall back to text (Tier 3).
+    Wrapper
+}
+
+/// A successful detection.
+@derive(Eq)
+pub struct Detection {
+    pub kind: DetectionKind
+    pub framework: fasttest_core.model.Framework
+    pub invocation: fasttest_core.model.InvocationKind
+    /// Runner subcommand tail: `test`, `build`, `check`, `clippy`,
+    /// or `run` (nextest).
+    pub subcommand: str
+    /// Index in argv just past the subcommand (user args start here).
+    pub args_from: u64
+    /// Program tokens before the subcommand.
+    pub prefix: Vec<str>
+}
+
+/// What `plan` needs beyond the detection.
+pub struct PlanReq {
+    /// Repo root (the child runs here).
+    pub root: str
+    /// Args after the subcommand, as the user supplied them.
+    pub user_args: Vec<str>
+    pub timeout_ms: u64
+    pub max_raw_bytes: u64
+    /// Selection-injected selector args (ADR-009).
+    pub selector_args: Vec<str>
+}
+
+/// Error returned while planning a command or rerun.
+@derive(Eq)
+pub enum PlanError {
+    /// A rerun id can never be passed safely (VAL-ADAPT1-015, T11).
+    RejectedId { id: str }
+    /// I/O failure while writing generated tool-config, etc.
+    Io { message: str }
+    /// Generic planning failure (e.g. wrapper, empty ids, unsupported rerun).
+    Message { message: str }
+}
+
+pub fn PlanError.display(e: PlanError) -> str {
+    match e {
+        .RejectedId { id } => "rerun id cannot be passed safely: $id"
+        .Io { message } => "io error planning command: $message"
+        .Message { message } => message.clone()
+    }
+}
+
+/// One MCP-allowlisted flag (ADR-012).
+@derive(Eq)
+pub struct FlagRule {
+    pub name: str
+    pub takes_value: bool
+}
+
+pub fn flag(name: str, takes_value: bool) -> FlagRule {
+    FlagRule { name: name.clone(), takes_value }
+}
+
+/// Static adapter registry ordering (Generic last so specific runners
+/// win auto-detection; Clippy after Cargo so `cargo clippy` detects
+/// as Cargo, while `--runner clippy` selects Clippy directly).
+pub fn registry_frameworks() -> Vec<fasttest_core.model.Framework> {
+    [
+        .Cargo,
+        .Nextest,
+        .Igl,
+        .Pytest,
+        .Vitest,
+        .Jest,
+        .GoTest,
+        .Tsc,
+        .Eslint,
+        .Ruff,
+        .Clippy,
+        .Maven,
+        .Gradle,
+        .Dotnet,
+        .Playwright,
+        .Generic,
+    ]
+}
+
+/// Dispatch `detect` for a specific framework adapter.
+pub fn detect_with(
+    fw: fasttest_core.model.Framework,
+    argv: [str],
+    m: ManifestSnapshot,
+) -> Option<Detection> {
+    match fw {
+        .Cargo => cargo_detect(argv, m)
+        .Nextest => nextest_detect(argv, m)
+        .Igl => igl_detect(argv, m)
+        .Pytest => pytest_detect(argv, m)
+        .Vitest => vitest_detect(argv, m)
+        .Jest => jest_detect(argv, m)
+        .GoTest => go_detect(argv, m)
+        .Tsc => tsc_detect(argv, m)
+        .Eslint => eslint_detect(argv, m)
+        .Ruff => ruff_detect(argv, m)
+        .Clippy => clippy_detect(argv, m)
+        .Maven => maven_detect(argv, m)
+        .Gradle => gradle_detect(argv, m)
+        .Dotnet => dotnet_detect(argv, m)
+        .Playwright => playwright_detect(argv, m)
+        .Generic => generic_detect(argv, m)
+        .Junit => .None
+    }
+}
+
+/// Find the first Exact detection across the registry (Generic last).
+pub fn detect_any(argv: [str], m: ManifestSnapshot) -> Option<Detection> {
+    for fw in registry_frameworks() {
+        if fw == .Generic {
+            continue
+        }
+        if detect_with(fw, argv, m) is .Some(d) {
+            if d.kind == .Exact {
+                return .Some(d)
+            }
+        }
+    }
+    if argv.len > 0u64 {
+        return generic_detect(argv, m)
+    }
+    .None
+}
+
+/// Dispatch `plan` for a detection's framework.
+pub fn plan_with(
+    d: Detection,
+    req: PlanReq,
+    run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> needs { fasttest_exec.ExecFfi, std.sys.Env } {
+    match d.framework {
+        .Cargo => cargo_plan(d, req, run_dir)
+        .Nextest => nextest_plan(d, req, run_dir)
+        .Igl => igl_plan(d, req, run_dir)
+        .Pytest => pytest_plan(d, req, run_dir)
+        .Vitest => vitest_plan(d, req, run_dir)
+        .Jest => jest_plan(d, req, run_dir)
+        .GoTest => go_plan(d, req, run_dir)
+        .Tsc => tsc_plan(d, req, run_dir)
+        .Eslint => eslint_plan(d, req, run_dir)
+        .Ruff => ruff_plan(d, req, run_dir)
+        .Clippy => clippy_plan(d, req, run_dir)
+        .Maven => maven_plan(d, req, run_dir)
+        .Gradle => gradle_plan(d, req, run_dir)
+        .Dotnet => dotnet_plan(d, req, run_dir)
+        .Playwright => playwright_plan(d, req, run_dir)
+        .Generic => generic_plan(d, req, run_dir)
+        .Junit => .Err(.Message { message: "junit is parse-provenance only" })
+    }
+}
+
+/// Dispatch `rerun` for a framework.
+pub fn rerun_with(
+    fw: fasttest_core.model.Framework,
+    base: fasttest_exec.CommandSpec,
+    ids: [fasttest_core.model.TestId],
+    run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> needs { fasttest_exec.ExecFfi, std.sys.Env } {
+    match fw {
+        .Cargo => cargo_rerun(base, ids, run_dir)
+        .Nextest => nextest_rerun(base, ids, run_dir)
+        .Igl => igl_rerun(base, ids, run_dir)
+        .Pytest => pytest_rerun(base, ids, run_dir)
+        .Vitest => vitest_rerun(base, ids, run_dir)
+        .Jest => jest_rerun(base, ids, run_dir)
+        .GoTest => go_rerun(base, ids, run_dir)
+        .Tsc => tsc_rerun(base, ids, run_dir)
+        .Eslint => eslint_rerun(base, ids, run_dir)
+        .Ruff => ruff_rerun(base, ids, run_dir)
+        .Clippy => clippy_rerun(base, ids, run_dir)
+        .Maven => maven_rerun(base, ids, run_dir)
+        .Gradle => gradle_rerun(base, ids, run_dir)
+        .Dotnet => dotnet_rerun(base, ids, run_dir)
+        .Playwright => playwright_rerun(base, ids, run_dir)
+        .Generic => generic_rerun(base, ids, run_dir)
+        .Junit => .Err(.Message { message: "junit is parse-provenance only" })
+    }
+}
+
+/// Flags the MCP surface may pass through (ADR-012 allowlist).
+/// Output flags are excluded: fasttest owns them (collision rule).
+pub fn allowed_flags_for(fw: fasttest_core.model.Framework) -> Vec<FlagRule> {
+    match fw {
+        .Cargo => cargo_allowed_flags()
+        .Nextest => nextest_allowed_flags()
+        .Igl => igl_allowed_flags()
+        .Pytest => pytest_allowed_flags()
+        .Vitest => vitest_allowed_flags()
+        .Jest => jest_allowed_flags()
+        .GoTest => go_allowed_flags()
+        .Tsc => tsc_allowed_flags()
+        .Eslint => eslint_allowed_flags()
+        .Ruff => ruff_allowed_flags()
+        .Clippy => clippy_allowed_flags()
+        .Maven => maven_allowed_flags()
+        .Gradle => gradle_allowed_flags()
+        .Dotnet => dotnet_allowed_flags()
+        .Playwright => playwright_allowed_flags()
+        .Generic => generic_allowed_flags()
+        .Junit => []
+    }
+}
+
+/// Flags whose presence in user args suppresses fasttest's own
+/// injection (ADR-005 collision rule).
+pub fn output_flags_for(fw: fasttest_core.model.Framework) -> Vec<str> {
+    match fw {
+        .Cargo => cargo_output_flags()
+        .Nextest => nextest_output_flags()
+        .Igl => igl_output_flags()
+        .Pytest => pytest_output_flags()
+        .Vitest => vitest_output_flags()
+        .Jest => jest_output_flags()
+        .GoTest => go_output_flags()
+        .Tsc => tsc_output_flags()
+        .Eslint => eslint_output_flags()
+        .Ruff => ruff_output_flags()
+        .Clippy => clippy_output_flags()
+        .Maven => maven_output_flags()
+        .Gradle => gradle_output_flags()
+        .Dotnet => dotnet_output_flags()
+        .Playwright => playwright_output_flags()
+        .Generic => generic_output_flags()
+        .Junit => []
+    }
+}
+
+/// ADR-005 injection tier for a detection: 1 argv rewrite (Exact),
+/// 2 env/tool-config (pytest Wrapper -> 2), 3 text fallback.
+pub fn injection_tier_for(d: Detection) -> u8 {
+    if d.framework == .Pytest && d.kind == .Wrapper {
+        return 2u8
+    }
+    match d.kind {
+        .Exact => 1u8
+        .Wrapper => 3u8
+    }
+}
+
+/// Dispatch raw streams to the pure parser for `fw` in fasttest_core.
+pub fn parse_for(
+    fw: fasttest_core.model.Framework,
+    stdout: [u8],
+    stderr: [u8],
+    ctx: fasttest_core.adapters.ParseCtx,
+) -> fasttest_core.adapters.ParseResult {
+    fasttest_core.adapters.parse_for_framework(fw, stdout, stderr, ctx)
+}
+
+/// Basename of argv[0].
+pub fn program_name(argv0: str) -> str {
+    let parts = argv0.split("/")
+    if parts.is_empty() {
+        return argv0.clone()
+    }
+    parts[parts.len() - 1u64].clone()
+}
+
+pub fn strip_prefix_str(s: str, pre: str) -> Option<str> {
+    if s.starts_with(pre) {
+        let v: view str = s[pre.len()..s.len()]
+        .Some(v.to_owned())
+    } else {
+        .None
+    }
+}
+
+pub fn strip_suffix_str(s: str, suf: str) -> Option<str> {
+    if s.ends_with(suf) {
+        let v: view str = s[0..(s.len() - suf.len())]
+        .Some(v.to_owned())
+    } else {
+        .None
+    }
+}
+
+pub fn str_in(xs: [str], target: str) -> bool {
+    for x in xs {
+        if x == target {
+            return true
+        }
+    }
+    false
+}
+
+/// Whether any user arg is (or assigns) `f`: `--flag`, `--flag=v`.
+pub fn has_flag(args: [str], f: str) -> bool {
+    for a in args {
+        if a == f {
+            return true
+        }
+        if strip_prefix_str(a, f) is .Some(rest) {
+            if rest.starts_with("=") {
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// Whether any of `flags` is present in user args.
+pub fn has_any_flag(args: [str], flags: [str]) -> bool {
+    for f in flags {
+        if has_flag(args, f) {
+            return true
+        }
+    }
+    false
+}
+
+/// Value of `--flag v` / `--flag=v` / `-f v` in args, if present.
+pub fn flag_value(args: [str], long: str, short: str) -> Option<str> {
+    let long_eq = "$long="
+    let i = 0u64
+    while i < args.len {
+        let s = args[i]
+        if s == long || (!short.is_empty() && s == short) {
+            if i + 1u64 < args.len {
+                return .Some(args[i + 1u64].clone())
+            }
+            return .None
+        }
+        if strip_prefix_str(s, long_eq) is .Some(v) {
+            return .Some(v)
+        }
+        if short.len() == 2u64 {
+            if strip_prefix_str(s, short) is .Some(v) {
+                if !v.is_empty() && !v.starts_with("=") {
+                    return .Some(v)
+                }
+                if strip_prefix_str(v, "=") is .Some(v2) {
+                    return .Some(v2)
+                }
+            }
+        }
+        i = i + 1u64
+    }
+    .None
+}
+
+fn is_whitespace_byte(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8
+}
+
+/// Wrapper (Tier-3) detection: a script runner whose argv mentions
+/// `program` as a later token. Returns the token index.
+pub fn wrapper_token_index(argv: [str], program: str) -> Option<u64> {
+    if argv.len == 0u64 {
+        return .None
+    }
+    let first = program_name(argv[0u64])
+    if first != "make" && first != "npm" && first != "bash" && first != "sh" && first != "just" && first != "cargo-make" {
+        return .None
+    }
+    for i in 1..argv.len {
+        let s = argv[i]
+        if s == program {
+            return .Some(i)
+        }
+        // Check whitespace-delimited tokens inside `s`.
+        let bytes: [u8] = s
+        let start = 0u64
+        let j = 0u64
+        while j <= bytes.len {
+            let at_end = j == bytes.len
+            let is_ws = if at_end { true } else { is_whitespace_byte(bytes[j]) }
+            if is_ws {
+                if j > start {
+                    let tok: view str = s[start..j]
+                    if tok == program {
+                        return .Some(i)
+                    }
+                }
+                start = j + 1u64
+            }
+            j = j + 1u64
+        }
+    }
+    .None
+}
+
+/// Validate a rerun id for argv/filter passing (T11): ids are argv
+/// array elements only — never shell-interpolated — and a leading
+/// `-` is rejected outright when it cannot be placed after `--`.
+pub fn validate_rerun_segment(segment: str, allow_dash_after_dd: bool) -> Result<(), PlanError> {
+    if segment.is_empty() {
+        return .Err(.RejectedId { id: "empty id" })
+    }
+    if segment.starts_with("-") && !allow_dash_after_dd {
+        return .Err(.RejectedId { id: segment.clone() })
+    }
+    .Ok(())
+}
+
+/// The libtest filter name for a Rust test id.
+pub fn libtest_name(id: fasttest_core.model.TestId) -> str {
+    id.name.clone()
+}
+
+/// Whether an id is a doctest label (`path - item (line N)`).
+pub fn is_doctest_id(id: fasttest_core.model.TestId) -> bool {
+    fasttest_core.adapters.is_doctest_name(id.name)
+}
+
+/// The single crate suite shared by all ids, if any (`-p <crate>`).
+pub fn common_crate(ids: [fasttest_core.model.TestId]) -> Option<str> {
+    if ids.len == 0u64 {
+        return .None
+    }
+    let first_id = ids[0u64]
+    if first_id.suite.is_empty() {
+        return .None
+    }
+    let first = first_id.suite[0u64].clone()
+    for id in ids {
+        if id.suite.is_empty() || id.suite[0u64] != first {
+            return .None
+        }
+    }
+    .Some(first)
+}
+
+/// Build a `CommandSpec` skeleton with plan defaults.
+pub fn make_spec(move argv: Vec<str>, req: PlanReq) -> fasttest_exec.CommandSpec {
+    let s = fasttest_exec.CommandSpec.new(move argv, req.root)
+    s.wall_ms = req.timeout_ms
+    s.max_raw_bytes = req.max_raw_bytes
+    s
+}
+
+/// Helper copying a slice of str into an owned Vec<str>.
+pub fn clone_strs(xs: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in xs {
+        out.push(x.clone())
+    }
+    out
+}
+
+/// Path join helper (POSIX `/`).
+pub fn join_path(base: str, name: str) -> str {
+    if base.is_empty() {
+        return name.clone()
+    }
+    if name.starts_with("/") {
+        return name.clone()
+    }
+    if base.ends_with("/") {
+        "$base$name"
+    } else {
+        "$base/$name"
+    }
+}
+
+/// Parent directory helper (POSIX `/`).
+pub fn parent_path(p: str) -> str {
+    let len = p.len()
+    if len == 0u64 {
+        return ""
+    }
+    let bytes: [u8] = p
+    let end = len
+    while end > 1u64 && bytes[end - 1u64] == 47u8 {
+        end = end - 1u64
+    }
+    let idx = end
+    while idx > 0u64 {
+        if bytes[idx - 1u64] == 47u8 {
+            if idx == 1u64 {
+                return "/"
+            }
+            let v: view str = p[0..(idx - 1u64)]
+            return v.to_owned()
+        }
+        idx = idx - 1u64
+    }
+    ""
+}
+
+pub fn has_whitespace(s: str) -> bool {
+    let bytes: [u8] = s
+    for i in 0..bytes.len {
+        if is_whitespace_byte(bytes[i]) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn has_any_byte(s: str, chars: str) -> bool {
+    let sb: [u8] = s
+    let cb: [u8] = chars
+    for i in 0..sb.len {
+        let b = sb[i]
+        for j in 0..cb.len {
+            if b == cb[j] {
+                return true
+            }
+        }
+    }
+    false
+}
+
+pub fn is_ascii_alnum(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
+}
+
+/// Check if a file exists using ExecFfi.
+pub fn fs_is_file(path: str) -> bool needs { fasttest_exec.ExecFfi } {
+    let b = std.bytes.of_str(path)
+    fasttest_exec.ExecFfi.ft_exec_is_file(b.view_of()) != 0i64
+}
+
+/// Write UTF-8 text to a file (creating parent dirs) using ExecFfi.
+pub fn fs_write_text(path: str, content: str) -> Result<(), PlanError> needs { fasttest_exec.ExecFfi } {
+    let pb = std.bytes.of_str(path)
+    let db = std.bytes.of_str(content)
+    let rc = fasttest_exec.ExecFfi.ft_exec_write_file(pb.view_of(), db.view_of())
+    if rc != 0i64 {
+        return .Err(.Io { message: "failed to write $path (rc=$rc)" })
+    }
+    .Ok(())
+}
+
+/// Create directory tree using ExecFfi.
+pub fn fs_mkdir_all(dir: str) -> Result<(), PlanError> needs { fasttest_exec.ExecFfi } {
+    let db = std.bytes.of_str(dir)
+    let rc = fasttest_exec.ExecFfi.ft_exec_mkdir_all(db.view_of())
+    if rc != 0i64 {
+        return .Err(.Io { message: "failed to create dir $dir (rc=$rc)" })
+    }
+    .Ok(())
+}

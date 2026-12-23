@@ -1,0 +1,98 @@
+namespace fasttest.adapters
+
+fn igl_invocation_of(sub: str) -> fasttest_core.model.InvocationKind {
+    match sub {
+        "test" => .Test
+        "clippy" => .Lint
+        _ => .Build
+    }
+}
+
+fn is_igl_subcommand(sub: str) -> bool {
+    sub == "test" || sub == "build" || sub == "check" || sub == "clippy"
+}
+
+pub fn igl_detect(argv: [str], _m: ManifestSnapshot) -> Option<Detection> {
+    if argv.len == 0u64 {
+        return .None
+    }
+    let prog = program_name(argv[0u64])
+    if prog == "igl" {
+        if argv.len > 1u64 && is_igl_subcommand(argv[1u64]) {
+            let sub = argv[1u64].clone()
+            return .Some(Detection {
+                kind: .Exact,
+                framework: .Igl,
+                invocation: igl_invocation_of(sub),
+                subcommand: sub,
+                args_from: 2u64,
+                prefix: [argv[0u64].clone()],
+            })
+        }
+        return .None
+    }
+    if wrapper_token_index(argv, "igl").is_some() {
+        return .Some(Detection {
+            kind: .Wrapper,
+            framework: .Igl,
+            invocation: .Test,
+            subcommand: "test",
+            args_from: argv.len,
+            prefix: clone_strs(argv),
+        })
+    }
+    .None
+}
+
+pub fn igl_plan(
+    d: Detection,
+    req: PlanReq,
+    _run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> {
+    if d.kind == .Wrapper {
+        return .Err(.Message {
+            message: "wrapper invocations are planned by the caller without injection",
+        })
+    }
+    let argv: Vec<str> = ["igl", d.subcommand.clone()]
+    if !has_flag(req.user_args, "--message-format") {
+        argv.push("--message-format=json")
+    }
+    for a in req.selector_args {
+        argv.push(a.clone())
+    }
+    for a in req.user_args {
+        argv.push(a.clone())
+    }
+    .Ok(make_spec(move argv, req))
+}
+
+pub fn igl_rerun(
+    base: fasttest_exec.CommandSpec,
+    ids: [fasttest_core.model.TestId],
+    _run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> {
+    plan_cargo_rerun(["igl", "test"], base, ids, false)
+}
+
+pub fn igl_allowed_flags() -> Vec<FlagRule> {
+    [
+        flag("--package", true),
+        flag("-p", true),
+        flag("--workspace", false),
+        flag("--exclude", true),
+        flag("--doc", false),
+        flag("--no-doc", false),
+        flag("--no-fail-fast", false),
+        flag("--features", true),
+        flag("-F", true),
+        flag("--all-features", false),
+        flag("--no-default-features", false),
+        flag("--offline", false),
+        flag("--jobs", true),
+    ]
+}
+
+pub fn igl_output_flags() -> Vec<str> {
+    ["--message-format"]
+}

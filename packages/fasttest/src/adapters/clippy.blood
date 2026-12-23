@@ -1,0 +1,155 @@
+namespace fasttest.adapters
+
+fn cargo_clippy_flags() -> Vec<str> {
+    [
+        "--all-targets",
+        "--all-features",
+        "--no-default-features",
+        "--features",
+        "-p",
+        "--package",
+        "--lib",
+        "--bins",
+        "--tests",
+        "--benches",
+        "--target",
+        "--manifest-path",
+        "-j",
+        "--jobs",
+        "--locked",
+        "--frozen",
+        "--offline",
+        "-q",
+        "--quiet",
+        "--color",
+        "--message-format",
+        "--release",
+        "--profile",
+        "--workspace",
+        "--all",
+        "-r",
+    ]
+}
+
+fn is_cargo_clippy_flag(text: str) -> bool {
+    for f in cargo_clippy_flags() {
+        if text == f || text.starts_with("$f=") {
+            return true
+        }
+    }
+    false
+}
+
+fn is_cargo_clippy_value_flag(text: str) -> bool {
+    let vflags: [str] = [
+        "--features",
+        "-p",
+        "--package",
+        "--target",
+        "--manifest-path",
+        "-j",
+        "--jobs",
+        "--color",
+        "--message-format",
+        "--profile",
+    ]
+    str_in(vflags, text)
+}
+
+pub fn clippy_detect(argv: [str], _m: ManifestSnapshot) -> Option<Detection> {
+    if argv.len == 0u64 {
+        return .None
+    }
+    let prog = program_name(argv[0u64])
+    if prog == "cargo" && argv.len > 1u64 && argv[1u64] == "clippy" {
+        return .Some(Detection {
+            kind: .Exact,
+            framework: .Clippy,
+            invocation: .Lint,
+            subcommand: "clippy",
+            args_from: 2u64,
+            prefix: [argv[0u64].clone(), argv[1u64].clone()],
+        })
+    }
+    .None
+}
+
+pub fn clippy_plan(
+    d: Detection,
+    req: PlanReq,
+    _run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> {
+    if d.kind == .Wrapper {
+        return .Err(.Message {
+            message: "wrapper invocations are planned by the caller without injection",
+        })
+    }
+    let argv: Vec<str> = ["cargo", "clippy"]
+    if !has_flag(req.user_args, "--message-format") {
+        argv.push("--message-format=json")
+    }
+    for a in req.selector_args {
+        argv.push(a.clone())
+    }
+    let seen_sep = false
+    let i = 0u64
+    while i < req.user_args.len() {
+        let arg = req.user_args[i]
+        if arg == "--" {
+            seen_sep = true
+            i = i + 1u64
+            continue
+        }
+        if !seen_sep && !is_cargo_clippy_flag(arg) {
+            argv.push("--")
+            seen_sep = true
+        }
+        argv.push(arg.clone())
+        i = i + 1u64
+        if !seen_sep && is_cargo_clippy_value_flag(arg) && i < req.user_args.len() && req.user_args[i] != "--" {
+            argv.push(req.user_args[i].clone())
+            i = i + 1u64
+        }
+    }
+    let s = make_spec(move argv, req)
+    s.merge_streams = true
+    .Ok(s)
+}
+
+pub fn clippy_rerun(
+    base: fasttest_exec.CommandSpec,
+    ids: [fasttest_core.model.TestId],
+    _run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> {
+    let argv: Vec<str> = ["cargo", "clippy", "--message-format=json"]
+    if common_crate(ids) is .Some(krate) {
+        if krate.starts_with("-") || has_whitespace(krate) {
+            return .Err(.RejectedId { id: krate })
+        }
+        argv.push("-p")
+        argv.push(krate)
+    }
+    let s = base.clone()
+    s.argv = move argv
+    s.artifacts = []
+    s.artifact_globs = []
+    .Ok(s)
+}
+
+pub fn clippy_allowed_flags() -> Vec<FlagRule> {
+    [
+        flag("--all-targets", false),
+        flag("--all-features", false),
+        flag("--no-default-features", false),
+        flag("--features", true),
+        flag("-p", true),
+        flag("--package", true),
+        flag("--lib", false),
+        flag("--bins", false),
+        flag("--tests", false),
+    ]
+}
+
+pub fn clippy_output_flags() -> Vec<str> {
+    ["--message-format"]
+}

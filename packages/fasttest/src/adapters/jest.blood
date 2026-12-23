@@ -1,0 +1,147 @@
+namespace fasttest.adapters
+
+pub fn jest_detect(argv: [str], _m: ManifestSnapshot) -> Option<Detection> {
+    if argv.len == 0u64 {
+        return .None
+    }
+    let prog = program_name(argv[0u64])
+    if prog == "jest" {
+        return .Some(Detection {
+            kind: .Exact,
+            framework: .Jest,
+            invocation: .Test,
+            subcommand: "test",
+            args_from: 1u64,
+            prefix: [argv[0u64].clone()],
+        })
+    }
+    if prog == "npx" && argv.len > 1u64 && argv[1u64] == "jest" {
+        return .Some(Detection {
+            kind: .Exact,
+            framework: .Jest,
+            invocation: .Test,
+            subcommand: "test",
+            args_from: 2u64,
+            prefix: [argv[0u64].clone(), argv[1u64].clone()],
+        })
+    }
+    .None
+}
+
+pub fn jest_plan(
+    d: Detection,
+    req: PlanReq,
+    run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> needs { fasttest_exec.ExecFfi } {
+    if d.kind == .Wrapper {
+        return .Err(.Message {
+            message: "wrapper invocations are planned by the caller without injection",
+        })
+    }
+    let json_run = join_path(run_dir, "jest.json")
+    let binary = find_bin(req.root, "jest")
+    let argv: Vec<str> = [binary]
+    let artifacts: Vec<fasttest_exec.ArtifactSpec> = []
+
+    let user_output = flag_value(req.user_args, "--outputFile", "")
+    if user_output.is_none() {
+        if !has_flag(req.user_args, "--json") {
+            argv.push("--json")
+        }
+        argv.push("--outputFile=$json_run")
+        artifacts.push(fasttest_exec.ArtifactSpec {
+            source: json_run,
+            name: "jest.json",
+        })
+    } else if user_output is .Some(out) {
+        if is_inside_root(req.root, out) {
+            artifacts.push(fasttest_exec.ArtifactSpec {
+                source: resolve_inside_root(req.root, out),
+                name: "jest.json",
+            })
+        }
+    }
+    if !req.selector_args.is_empty() {
+        argv.push("--findRelatedTests")
+        for a in req.selector_args {
+            argv.push(a.clone())
+        }
+    }
+    for a in req.user_args {
+        argv.push(a.clone())
+    }
+    let s = make_spec(move argv, req)
+    s.artifacts = move artifacts
+    .Ok(s)
+}
+
+pub fn jest_rerun(
+    base: fasttest_exec.CommandSpec,
+    ids: [fasttest_core.model.TestId],
+    run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> needs { fasttest_exec.ExecFfi } {
+    if ids.len == 0u64 {
+        return .Err(.Message { message: "no ids to rerun" })
+    }
+    let files: Vec<str> = []
+    let patterns: Vec<str> = []
+    for id in ids {
+        if id.file.is_empty() {
+            return .Err(.RejectedId {
+                id: "jest rerun needs the test file from the stored id",
+            })
+        }
+        validate_rerun_segment(id.file, false)?
+        if id.file.contains("\n") {
+            return .Err(.RejectedId { id: id.file.clone() })
+        }
+        let full = std.text.join(id.suite, " > ")
+        if !full.is_empty() {
+            full.push(" > ")
+        }
+        full.push(id.name)
+        if full.contains("\n") || full.contains("\r") {
+            return .Err(.RejectedId { id: full })
+        }
+        validate_rerun_segment(full, false)?
+        if !str_in(files, id.file) {
+            files.push(id.file.clone())
+        }
+        patterns.push(full_name_pattern(id.suite, id.name))
+    }
+    let binary = find_bin(base.cwd, "jest")
+    let json_run = join_path(run_dir, "jest.json")
+    let argv: Vec<str> = [binary, "--json", "--outputFile=$json_run"]
+    if !patterns.is_empty() {
+        argv.push("-t")
+        argv.push(std.text.join(patterns, "|"))
+    }
+    argv.push("--")
+    for f in files {
+        argv.push(f.clone())
+    }
+    let s = base.clone()
+    s.argv = move argv
+    s.artifacts = [fasttest_exec.ArtifactSpec {
+        source: json_run,
+        name: "jest.json",
+    }]
+    .Ok(s)
+}
+
+pub fn jest_allowed_flags() -> Vec<FlagRule> {
+    [
+        flag("-t", true),
+        flag("--testNamePattern", true),
+        flag("--testTimeout", true),
+        flag("--runInBand", false),
+        flag("--maxWorkers", true),
+        flag("-u", false),
+        flag("--update", false),
+        flag("--ci", false),
+    ]
+}
+
+pub fn jest_output_flags() -> Vec<str> {
+    ["--json", "--outputFile", "--reporters"]
+}

@@ -1,0 +1,375 @@
+namespace fasttest.adapters
+
+fn make_adapt_tmpdir(tag: str) -> str needs { fasttest_exec.ExecFfi } {
+    let pid = fasttest_exec.ExecFfi.ft_exec_getpid()
+    let ns = fasttest_exec.ExecFfi.ft_exec_now_ns()
+    let dir = "/tmp/fasttest-blood-adapt-$tag-$pid-$ns"
+    let db = std.bytes.of_str(dir)
+    let _ = fasttest_exec.ExecFfi.ft_exec_remove_all(db.view_of())
+    let rc = fasttest_exec.ExecFfi.ft_exec_mkdir_all(db.view_of())
+    assert rc == 0i64
+    dir
+}
+
+fn clean_adapt_dir(dir: str) needs { fasttest_exec.ExecFfi } {
+    let db = std.bytes.of_str(dir)
+    let _ = fasttest_exec.ExecFfi.ft_exec_remove_all(db.view_of())
+}
+
+fn mk_req(root: str, args: [str]) -> PlanReq {
+    PlanReq {
+        root: root.clone(),
+        user_args: clone_strs(args),
+        timeout_ms: 60000u64,
+        max_raw_bytes: 1024u64,
+        selector_args: [],
+    }
+}
+
+fn rust_tid(name: str) -> fasttest_core.model.TestId {
+    fasttest_core.model.TestId {
+        ecosystem: .Rust,
+        file: "",
+        suite: ["probe"],
+        name: name.clone(),
+        params: "",
+    }
+}
+
+test "detect_all_16_runners_exact_and_wrapper" {
+    let m = ManifestSnapshot { root: "/tmp" }
+
+    // Cargo Exact & Wrapper
+    let .Some(d) = cargo_detect(["cargo", "test", "--lib"], m) else { assert false; return }
+    assert d.kind == .Exact && d.framework == .Cargo && d.invocation == .Test
+    let .Some(d) = cargo_detect(["bash", "-c", "cargo test"], m) else { assert false; return }
+    assert d.kind == .Wrapper && injection_tier_for(d) == 3u8
+    assert cargo_detect(["cargo", "publish"], m).is_none()
+    assert cargo_detect([], m).is_none()
+
+    // Nextest Exact & Wrapper
+    let .Some(d) = nextest_detect(["cargo", "nextest", "run"], m) else { assert false; return }
+    assert d.kind == .Exact && d.args_from == 3u64
+    let .Some(d) = nextest_detect(["nextest", "run"], m) else { assert false; return }
+    assert d.kind == .Exact && d.args_from == 2u64
+    let .Some(d) = nextest_detect(["make", "nextest"], m) else { assert false; return }
+    assert d.kind == .Wrapper
+
+    // Igl Exact & Wrapper
+    let .Some(d) = igl_detect(["igl", "clippy"], m) else { assert false; return }
+    assert d.kind == .Exact && d.invocation == .Lint
+    let .Some(d) = igl_detect(["sh", "-c", "igl test"], m) else { assert false; return }
+    assert d.kind == .Wrapper
+
+    // Pytest Exact & Wrapper (tier 2!)
+    let .Some(d) = pytest_detect(["pytest", "tests/"], m) else { assert false; return }
+    assert d.kind == .Exact && d.args_from == 1u64
+    let .Some(d) = pytest_detect(["python3", "-I", "-m", "pytest", "-q"], m) else { assert false; return }
+    assert d.kind == .Exact && d.args_from == 4u64
+    let .Some(d) = pytest_detect(["uv", "run", "pytest"], m) else { assert false; return }
+    assert d.kind == .Exact && d.args_from == 3u64
+    let .Some(d) = pytest_detect(["bash", "-c", "pytest -q"], m) else { assert false; return }
+    assert d.kind == .Wrapper && injection_tier_for(d) == 2u8
+
+    // Vitest Exact & Wrapper
+    let .Some(d) = vitest_detect(["vitest"], m) else { assert false; return }
+    assert d.kind == .Exact && d.args_from == 1u64
+    let .Some(d) = vitest_detect(["npx", "vitest", "run"], m) else { assert false; return }
+    assert d.kind == .Exact && d.args_from == 3u64
+    let .Some(d) = vitest_detect(["npm", "vitest"], m) else { assert false; return }
+    assert d.kind == .Wrapper
+
+    // Jest
+    let .Some(d) = jest_detect(["jest"], m) else { assert false; return }
+    assert d.kind == .Exact
+    let .Some(d) = jest_detect(["npx", "jest"], m) else { assert false; return }
+    assert d.kind == .Exact
+
+    // Go
+    let .Some(d) = go_detect(["go", "test"], m) else { assert false; return }
+    assert d.kind == .Exact && d.framework == .GoTest
+
+    // Tsc (never npx)
+    let .Some(d) = tsc_detect(["tsc", "-p", "."], m) else { assert false; return }
+    assert d.kind == .Exact && d.invocation == .Build
+    assert tsc_detect(["npx", "tsc"], m).is_none()
+    let .Some(d) = tsc_detect(["bash", "-c", "tsc"], m) else { assert false; return }
+    assert d.kind == .Wrapper
+
+    // Eslint
+    let .Some(d) = eslint_detect(["eslint"], m) else { assert false; return }
+    assert d.kind == .Exact && d.invocation == .Lint
+    let .Some(d) = eslint_detect(["npx", "eslint"], m) else { assert false; return }
+    assert d.kind == .Exact
+
+    // Ruff
+    let .Some(d) = ruff_detect(["ruff", "check"], m) else { assert false; return }
+    assert d.kind == .Exact && d.args_from == 2u64
+    let .Some(d) = ruff_detect(["ruff"], m) else { assert false; return }
+    assert d.kind == .Exact && d.args_from == 1u64
+    assert ruff_detect(["ruff", "format"], m).is_none()
+
+    // Clippy
+    let .Some(d) = clippy_detect(["cargo", "clippy"], m) else { assert false; return }
+    assert d.kind == .Exact && d.framework == .Clippy && d.invocation == .Lint
+
+    // Maven / Gradle / Dotnet / Playwright / Generic
+    assert maven_detect(["mvn", "test"], m).is_some()
+    assert maven_detect(["./mvnw"], m).is_some()
+    assert gradle_detect(["gradle"], m).is_some()
+    assert gradle_detect(["./gradlew"], m).is_some()
+    assert dotnet_detect(["dotnet", "test"], m).is_some()
+    assert playwright_detect(["playwright", "test"], m).is_some()
+    assert playwright_detect(["npx", "playwright", "test"], m).is_some()
+    let .Some(d) = generic_detect(["echo", "hi"], m) else { assert false; return }
+    assert d.framework == .Generic
+
+    // detect_any picks specific over Generic, and falls back to Generic
+    let .Some(d) = detect_any(["cargo", "clippy"], m) else { assert false; return }
+    assert d.framework == .Cargo
+    let .Some(d) = detect_any(["echo", "hi"], m) else { assert false; return }
+    assert d.framework == .Generic
+    assert registry_frameworks().len() == 16u64
+}
+
+test "output_flag_collisions_and_injection" {
+    provide { fasttest_exec.ExecFfi } { provide { std.sys.Host } {
+        let dir = make_adapt_tmpdir("collide")
+        let m = ManifestSnapshot { root: dir.clone() }
+
+        // Cargo: injects --message-format=json & merges test; collision suppresses.
+        let .Some(cd) = cargo_detect(["cargo", "test"], m) else { assert false; return }
+        let cs = match cargo_plan(cd.clone(), mk_req(dir.clone(), ["--lib"]), dir.clone()) {
+            .Ok(s) => s
+            .Err(_) => { assert false; return }
+        }
+        assert cs.merge_streams
+        assert str_in(cs.argv, "--message-format=json")
+        assert str_in(cs.argv, "--no-fail-fast")
+
+        let cs2 = match cargo_plan(cd, mk_req(dir, ["--message-format=short"]), dir) {
+            .Ok(s) => s
+            .Err(_) => { assert false; return }
+        }
+        assert !str_in(cs2.argv, "--message-format=json")
+
+        // Pytest: injects junitxml, respects user junitxml inside root, drops outside root.
+        let .Some(pd) = pytest_detect(["pytest"], m) else { assert false; return }
+        let ps = match pytest_plan(pd.clone(), mk_req(dir, ["--junitxml=reports/mine.xml"]), dir) {
+            .Ok(s) => s
+            .Err(_) => { assert false; return }
+        }
+        assert ps.artifacts.len() == 1u64
+        assert ps.artifacts[0u64].source == join_path(dir, "reports/mine.xml")
+
+        let ps_out = match pytest_plan(pd.clone(), mk_req(dir, ["--junitxml=../escape.xml"]), dir) {
+            .Ok(s) => s
+            .Err(_) => { assert false; return }
+        }
+        assert ps_out.artifacts.is_empty()
+
+        // Pytest wrapper: env-only PYTEST_ADDOPTS, argv untouched.
+        let .Some(pw) = pytest_detect(["bash", "-c", "pytest -q"], m) else { assert false; return }
+        let pws = match pytest_plan(pw, mk_req(dir, []), dir) {
+            .Ok(s) => s
+            .Err(_) => { assert false; return }
+        }
+        assert pws.argv.len() == 3u64 && pws.argv[0u64] == "bash"
+        let has_addopts = false
+        for kv in pws.env.set {
+            if kv.0 == "PYTEST_ADDOPTS" && kv.1.contains("junit_family=xunit1") {
+                has_addopts = true
+            }
+        }
+        assert has_addopts
+
+        // Vitest: drops --watch, respects --outputFile collision.
+        let .Some(vd) = vitest_detect(["vitest"], m) else { assert false; return }
+        let vs = match vitest_plan(vd, mk_req(dir, ["--watch", "--outputFile=../escape.json"]), dir) {
+            .Ok(s) => s
+            .Err(_) => { assert false; return }
+        }
+        assert !str_in(vs.argv, "--watch")
+        assert vs.artifacts.is_empty()
+
+        // Tsc: injects --pretty false, respects user --pretty.
+        let .Some(td) = tsc_detect(["tsc"], m) else { assert false; return }
+        let ts = match tsc_plan(td.clone(), mk_req(dir, []), dir) {
+            .Ok(s) => s
+            .Err(_) => { assert false; return }
+        }
+        assert str_in(ts.argv, "--pretty") && str_in(ts.argv, "false")
+        let ts2 = match tsc_plan(td, mk_req(dir, ["--pretty", "true"]), dir) {
+            .Ok(s) => s
+            .Err(_) => { assert false; return }
+        }
+        let pretty_count = 0u64
+        for a in ts2.argv {
+            if a == "--pretty" {
+                pretty_count = pretty_count + 1u64
+            }
+        }
+        assert pretty_count == 1u64
+
+        // Eslint: collision respects --format.
+        let .Some(ed) = eslint_detect(["eslint"], m) else { assert false; return }
+        let es = match eslint_plan(ed, mk_req(dir, ["--format", "stylish"]), dir) {
+            .Ok(s) => s
+            .Err(_) => { assert false; return }
+        }
+        assert !str_in(es.argv, "json")
+
+        // Dotnet: collision respects --logger.
+        let .Some(dd) = dotnet_detect(["dotnet", "test"], m) else { assert false; return }
+        let ds = match dotnet_plan(dd.clone(), mk_req(dir, []), dir) {
+            .Ok(s) => s
+            .Err(_) => { assert false; return }
+        }
+        assert ds.artifacts.len() == 1u64
+        let ds2 = match dotnet_plan(dd, mk_req(dir, ["--logger", "console"]), dir) {
+            .Ok(s) => s
+            .Err(_) => { assert false; return }
+        }
+        assert ds2.artifacts.is_empty()
+        assert ds2.artifact_globs.len() == 1u64
+
+        // Go: injects -json and selector packages.
+        let .Some(gd) = go_detect(["go", "test"], m) else { assert false; return }
+        let greq = mk_req(dir, [])
+        greq.selector_args = ["./a", "./b"]
+        let gs = match go_plan(gd, greq, dir) {
+            .Ok(s) => s
+            .Err(_) => { assert false; return }
+        }
+        assert gs.argv.len() == 5u64
+        assert gs.argv[2u64] == "-json"
+        assert gs.argv[3u64] == "./a"
+
+        // Generic pass-through.
+        let .Some(gend) = generic_detect(["sh", "-c", "echo hi"], m) else { assert false; return }
+        let gens = match generic_plan(gend, mk_req(dir, ["sh", "-c", "echo hi"]), dir) {
+            .Ok(s) => s
+            .Err(_) => { assert false; return }
+        }
+        assert gens.argv.len() == 3u64
+
+        clean_adapt_dir(dir)
+    } }
+}
+
+test "nextest_active_profile_and_rerun_regenerates_tool_config" {
+    provide { fasttest_exec.ExecFfi } { provide { std.sys.Host } {
+        assert nextest_active_profile_with([], .None) == "default"
+        assert nextest_active_profile_with(["-P", "ci"], .Some("envp")) == "ci"
+        assert nextest_active_profile_with([], .Some("envp")) == "envp"
+
+        let dir = make_adapt_tmpdir("nextest")
+        let m = ManifestSnapshot { root: dir.clone() }
+        let .Some(det) = nextest_detect(["cargo", "nextest", "run", "-P", "ci"], m) else { assert false; return }
+        let base = match nextest_plan(det, mk_req(dir, ["-P", "ci"]), dir) {
+            .Ok(s) => s
+            .Err(_) => { assert false; return }
+        }
+        assert base.artifacts.len() == 1u64
+        let cfg1 = join_path(dir, "nextest-tool-config.toml")
+        let .Some(body1) = fasttest_exec.read_file_str(cfg1, 4096u64) else { assert false; return }
+        assert body1.contains("[profile.ci.junit]")
+
+        let new_dir = join_path(dir, "rerun-run")
+        let rr = match nextest_rerun(base, [rust_tid("tests::a")], new_dir) {
+            .Ok(s) => s
+            .Err(_) => { assert false; return }
+        }
+        let cfg2 = join_path(new_dir, "nextest-tool-config.toml")
+        assert str_in(rr.argv, "fasttest:$cfg2")
+        assert !str_in(rr.argv, "fasttest:$cfg1")
+        assert rr.artifacts.len() == 1u64
+        assert rr.artifacts[0u64].source == join_path(new_dir, "junit.xml")
+        assert fs_is_file(cfg2)
+
+        // Collision: user tool-config suppresses injection.
+        let .Some(det2) = nextest_detect(["cargo", "nextest", "run"], m) else { assert false; return }
+        let col = match nextest_plan(det2, mk_req(dir, ["--tool-config-file", "mine:/tmp/x.toml"]), dir) {
+            .Ok(s) => s
+            .Err(_) => { assert false; return }
+        }
+        assert col.artifacts.is_empty()
+
+        clean_adapt_dir(dir)
+    } }
+}
+
+test "rerun_hostile_ids_rejected_t11" {
+    provide { fasttest_exec.ExecFfi } { provide { std.sys.Host } {
+        let dir = make_adapt_tmpdir("t11")
+        let base = fasttest_exec.CommandSpec.new(["cargo", "test"], dir)
+
+        // Cargo: leading-dash and empty ids rejected; mixed unit+doctest picks non-doctest.
+        assert cargo_rerun(base.clone(), [rust_tid("--config=/tmp/evil")], dir).is_err()
+        assert cargo_rerun(base.clone(), [rust_tid("-x")], dir).is_err()
+        assert cargo_rerun(base.clone(), [], dir).is_err()
+        let mixed_ids: [fasttest_core.model.TestId] = [
+            rust_tid("tests::test_eq"),
+            rust_tid("src/lib.rs - foo (line 10)"),
+        ]
+        let mr = match cargo_rerun(base.clone(), mixed_ids, dir) {
+            .Ok(s) => s
+            .Err(_) => { assert false; return }
+        }
+        assert str_in(mr.argv, "--lib") && str_in(mr.argv, "--tests") && !str_in(mr.argv, "--doc")
+
+        // Nextest: filter metacharacters and doctest ids rejected.
+        assert nextest_rerun(base.clone(), [rust_tid("tests::a) | test(=x")], dir).is_err()
+        assert nextest_rerun(base.clone(), [rust_tid("src/lib.rs - doc (line 5)")], dir).is_err()
+
+        // Go: dash-led test name rejected.
+        let bad_go = fasttest_core.model.TestId {
+            ecosystem: .Go,
+            file: "",
+            suite: ["ex/a"],
+            name: "-exec",
+            params: "",
+        }
+        assert go_rerun(base.clone(), [bad_go], dir).is_err()
+
+        // Maven: hostile classname rejected.
+        let bad_mvn = fasttest_core.model.TestId {
+            ecosystem: .Jvm,
+            file: "",
+            suite: ["-Dtest=evil"],
+            name: "x",
+            params: "",
+        }
+        assert maven_rerun(base.clone(), [bad_mvn], dir).is_err()
+
+        // Vitest: empty file and dash-led file rejected; pattern escapes metachars.
+        let bad_vt = fasttest_core.model.TestId {
+            ecosystem: .Js,
+            file: "-x",
+            suite: [],
+            name: "y",
+            params: "",
+        }
+        assert vitest_rerun(base.clone(), [bad_vt], dir).is_err()
+        assert full_name_pattern(["regressions (no freeze)"], "#646 set")
+            == "regressions \\(no freeze\\)(?: > | )#646 set"
+
+        // Tsc & Generic: rerun unsupported.
+        assert tsc_rerun(base.clone(), [rust_tid("a.ts")], dir).is_err()
+        assert generic_rerun(base, [], dir).is_err()
+
+        clean_adapt_dir(dir)
+    } }
+}
+
+test "allowed_flags_exclude_output_flags" {
+    for fw in registry_frameworks() {
+        let out_flags = output_flags_for(fw)
+        let allowed = allowed_flags_for(fw)
+        for f in out_flags {
+            for r in allowed {
+                assert r.name != f
+            }
+        }
+    }
+}

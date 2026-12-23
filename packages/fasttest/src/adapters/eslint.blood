@@ -1,0 +1,109 @@
+namespace fasttest.adapters
+
+pub fn eslint_detect(argv: [str], _m: ManifestSnapshot) -> Option<Detection> {
+    if argv.len == 0u64 {
+        return .None
+    }
+    let prog = program_name(argv[0u64])
+    if prog == "eslint" {
+        return .Some(Detection {
+            kind: .Exact,
+            framework: .Eslint,
+            invocation: .Lint,
+            subcommand: "lint",
+            args_from: 1u64,
+            prefix: [argv[0u64].clone()],
+        })
+    }
+    if prog == "npx" && argv.len > 1u64 && argv[1u64] == "eslint" {
+        return .Some(Detection {
+            kind: .Exact,
+            framework: .Eslint,
+            invocation: .Lint,
+            subcommand: "lint",
+            args_from: 2u64,
+            prefix: [argv[0u64].clone(), argv[1u64].clone()],
+        })
+    }
+    .None
+}
+
+pub fn eslint_plan(
+    d: Detection,
+    req: PlanReq,
+    _run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> needs { fasttest_exec.ExecFfi } {
+    if d.kind == .Wrapper {
+        return .Err(.Message {
+            message: "wrapper invocations are planned by the caller without injection",
+        })
+    }
+    let binary = find_bin(req.root, "eslint")
+    let argv: Vec<str> = [binary]
+    if !has_flag(req.user_args, "-f") && !has_flag(req.user_args, "--format") {
+        argv.push("-f")
+        argv.push("json")
+    }
+    let artifacts: Vec<fasttest_exec.ArtifactSpec> = []
+    if flag_value(req.user_args, "--output-file", "-o") is .Some(out) {
+        if is_inside_root(req.root, out) {
+            artifacts.push(fasttest_exec.ArtifactSpec {
+                source: resolve_inside_root(req.root, out),
+                name: "eslint.json",
+            })
+        }
+    }
+    for a in req.user_args {
+        argv.push(a.clone())
+    }
+    let s = make_spec(move argv, req)
+    s.artifacts = move artifacts
+    .Ok(s)
+}
+
+pub fn eslint_rerun(
+    base: fasttest_exec.CommandSpec,
+    ids: [fasttest_core.model.TestId],
+    _run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> needs { fasttest_exec.ExecFfi } {
+    if ids.len == 0u64 {
+        return .Err(.Message { message: "no ids to rerun" })
+    }
+    let files: Vec<str> = []
+    for id in ids {
+        if id.file.is_empty() {
+            return .Err(.RejectedId {
+                id: "eslint rerun needs the linted file from the stored diagnostic",
+            })
+        }
+        validate_rerun_segment(id.file, false)?
+        if id.file.contains("\n") {
+            return .Err(.RejectedId { id: id.file.clone() })
+        }
+        if !str_in(files, id.file) {
+            files.push(id.file.clone())
+        }
+    }
+    let binary = find_bin(base.cwd, "eslint")
+    let argv: Vec<str> = [binary, "-f", "json", "--"]
+    for f in files {
+        argv.push(f.clone())
+    }
+    let s = base.clone()
+    s.argv = move argv
+    s.artifacts = []
+    .Ok(s)
+}
+
+pub fn eslint_allowed_flags() -> Vec<FlagRule> {
+    [
+        flag("--quiet", false),
+        flag("--max-warnings", true),
+        flag("--report-unused-disable-directives", true),
+        flag("--no-error-on-unmatched-pattern", false),
+    ]
+}
+
+pub fn eslint_output_flags() -> Vec<str> {
+    ["-f", "--format", "-o", "--output-file"]
+}

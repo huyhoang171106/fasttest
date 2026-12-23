@@ -1,0 +1,105 @@
+namespace fasttest.adapters
+
+/// Search `node_modules/.bin/<name>` upward from `start`, then fall
+/// back to plain `<name>` (PATH resolution). Shared by tsc, vitest,
+/// jest, eslint, and playwright adapters.
+pub fn find_bin(start: str, name: str) -> str needs { fasttest_exec.ExecFfi } {
+    let cur = start.clone()
+    loop {
+        if cur.is_empty() {
+            break
+        }
+        let candidate = join_path(join_path(join_path(cur, "node_modules"), ".bin"), name)
+        if fs_is_file(candidate) {
+            return candidate
+        }
+        let p = parent_path(cur)
+        if p.is_empty() || p == cur {
+            break
+        }
+        cur = p
+    }
+    name.clone()
+}
+
+pub fn find_tsc_binary(start: str) -> str needs { fasttest_exec.ExecFfi } {
+    find_bin(start, "tsc")
+}
+
+pub fn tsc_detect(argv: [str], _m: ManifestSnapshot) -> Option<Detection> {
+    if argv.len == 0u64 {
+        return .None
+    }
+    let prog = program_name(argv[0u64])
+    if prog == "tsc" || prog == "tsc.cmd" {
+        return .Some(Detection {
+            kind: .Exact,
+            framework: .Tsc,
+            invocation: .Build,
+            subcommand: "",
+            args_from: 1u64,
+            prefix: [argv[0u64].clone()],
+        })
+    }
+    if wrapper_token_index(argv, "tsc").is_some() {
+        return .Some(Detection {
+            kind: .Wrapper,
+            framework: .Tsc,
+            invocation: .Build,
+            subcommand: "",
+            args_from: argv.len,
+            prefix: clone_strs(argv),
+        })
+    }
+    .None
+}
+
+pub fn tsc_plan(
+    d: Detection,
+    req: PlanReq,
+    _run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> needs { fasttest_exec.ExecFfi } {
+    if d.kind == .Wrapper {
+        return .Err(.Message {
+            message: "wrapper invocations are planned by the caller without injection",
+        })
+    }
+    let binary = find_tsc_binary(req.root)
+    let argv: Vec<str> = [binary]
+    if !has_flag(req.user_args, "--pretty") {
+        argv.push("--pretty")
+        argv.push("false")
+    }
+    for a in req.user_args {
+        argv.push(a.clone())
+    }
+    assert program_name(argv[0u64]) != "npx"
+    .Ok(make_spec(move argv, req))
+}
+
+pub fn tsc_rerun(
+    _base: fasttest_exec.CommandSpec,
+    _ids: [fasttest_core.model.TestId],
+    _run_dir: str,
+) -> Result<fasttest_exec.CommandSpec, PlanError> {
+    .Err(.Message {
+        message: "tsc has no per-diagnostic rerun; run the whole program",
+    })
+}
+
+pub fn tsc_allowed_flags() -> Vec<FlagRule> {
+    [
+        flag("-p", true),
+        flag("--project", true),
+        flag("--noEmit", false),
+        flag("--skipLibCheck", false),
+        flag("--strict", false),
+        flag("--target", true),
+        flag("--module", true),
+        flag("--lib", true),
+    ]
+}
+
+pub fn tsc_output_flags() -> Vec<str> {
+    ["--pretty", "--outDir", "--outFile", "--declarationDir"]
+}
