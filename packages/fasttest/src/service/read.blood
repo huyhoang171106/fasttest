@@ -1,0 +1,1750 @@
+namespace fasttest.service.read
+
+// Read-side service queries behind CONTRACTS §1 read and lifecycle commands:
+// failures, detail, raw, status, history, flaky, plan, trust, cancel, gc,
+// reindex, export_jsonl, doctor, rerun.
+
+fn with_patterns(cfg: fasttest.config.Config, patterns: Vec<str>) -> fasttest.config.Config {
+    let out = cfg.clone()
+    out.redact_extra_patterns = patterns.clone()
+    out
+}
+
+/// Configured patterns plus any recorded by the producing run (T3/VAL-SEC-003).
+pub fn patterns_for_run(
+    dir: str,
+    run_id: str,
+    cfg: fasttest.config.Config,
+) -> Vec<str> needs { fasttest_store.StoreFfi } {
+    let out = cfg.redact_extra_patterns.clone()
+    match fasttest_store.redact_secrets.read_run_secrets(dir, run_id) {
+        .Some(recorded) => {
+            for p in recorded.patterns {
+                if !fasttest.adapters.str_in(out.view_of(), p) {
+                    out.push(p.clone())
+                }
+            }
+        }
+        .None => {}
+    }
+    out
+}
+
+/// Union of every retained run's recorded patterns.
+pub fn patterns_for_dir(
+    dir: str,
+    cfg: fasttest.config.Config,
+) -> Vec<str> needs { fasttest_store.StoreFfi } {
+    let out = cfg.redact_extra_patterns.clone()
+    for meta in load_metas(dir) {
+        match fasttest_store.redact_secrets.read_run_secrets(dir, meta.run_id) {
+            .Some(recorded) => {
+                for p in recorded.patterns {
+                    if !fasttest.adapters.str_in(out.view_of(), p) {
+                        out.push(p.clone())
+                    }
+                }
+            }
+            .None => {}
+        }
+    }
+    out
+}
+
+/// Reader-env secrets plus values recorded by the producing run (T3).
+pub fn secrets_for_run(
+    dir: str,
+    run_id: str,
+    reader: [str],
+) -> Vec<str> needs { fasttest_store.StoreFfi } {
+    match fasttest_store.redact_secrets.read_run_secrets(dir, run_id) {
+        .Some(recorded) => fasttest.service.redact.merge(reader, recorded.secrets.view_of())
+        .None => fasttest.adapters.clone_strs(reader)
+    }
+}
+
+/// Union of every retained run's recorded secrets (history/flaky/export).
+pub fn secrets_for_dir(
+    dir: str,
+    reader: [str],
+) -> Vec<str> needs { fasttest_store.StoreFfi } {
+    let out = fasttest.adapters.clone_strs(reader)
+    for meta in load_metas(dir) {
+        match fasttest_store.redact_secrets.read_run_secrets(dir, meta.run_id) {
+            .Some(recorded) => {
+                out = fasttest.service.redact.merge(out.view_of(), recorded.secrets.view_of())
+            }
+            .None => {}
+        }
+    }
+    out
+}
+
+fn attach_recovery(mut result: fasttest.service.ReadResult, store: fasttest_store.store.Store) {
+    result.recovered_runs = fasttest.service.recovery_warning(store, mut result.warnings)
+}
+
+fn redact_text(text: str, cfg: fasttest.config.Config, secrets: [str]) -> str {
+    fasttest.service.redact.text(text, secrets, cfg.redact_extra_patterns.view_of())
+}
+
+fn redact_json(raw_json: str, cfg: fasttest.config.Config, secrets: [str]) -> str {
+    fasttest.service.redact.json_value(raw_json, secrets, cfg.redact_extra_patterns.view_of())
+}
+
+fn json_str(s: str) -> str {
+    fasttest.service.redact.json_escape(s)
+}
+
+fn opt_json_str(o: Option<str>) -> str {
+    match o {
+        .Some(s) => json_str(s)
+        .None => "null"
+    }
+}
+
+/// Resolve the state dir for `root` without creating it.
+pub fn resolve_dir(
+    root: str,
+    state_dir: Option<str>,
+) -> str needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let canonical = try {
+        fasttest_store.layout.realpath(root)?
+    } catch {
+        _ => fail fasttest.service.ServiceError.usage(
+            "root_not_found",
+            "root $root: cannot canonicalize",
+            "run from inside the repository or pass --root <dir>",
+        )
+    }
+    let resolved = fasttest.service.resolve_state_dir(canonical, state_dir)?
+    resolved.dir
+}
+
+fn open_reader_if_db(
+    dir: str,
+) -> Option<fasttest_store.store.Store> needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let db = fasttest_store.layout.path_join(dir, "state.db")
+    if !fasttest.select.fs_is_file(db) {
+        return .None
+    }
+    try {
+        .Some(fasttest_store.store.Store.open_reader(dir)?)
+    } catch {
+        e => fail fasttest.service.service_error_from_store(e)
+    }
+}
+
+fn require_store(
+    root: str,
+    state_dir: Option<str>,
+) -> (str, fasttest_store.store.Store) needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let dir = resolve_dir(root, state_dir)?
+    match open_reader_if_db(dir)? {
+        .Some(store) => (dir, store)
+        .None => fail fasttest.service.ServiceError.usage(
+            "run_not_found",
+            "no runs recorded for this workspace yet",
+            "fasttest run --json --runner <fw> records the first run",
+        )
+    }
+}
+
+fn resolve_run(
+    root: str,
+    state_dir: Option<str>,
+    reference: str,
+) -> (str, fasttest_store.store.Store, str) needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let (dir, store) = require_store(root, state_dir)?
+    let run_id = try {
+        fasttest_store.store.Store.resolve_run_ref(store, reference)?
+    } catch {
+        e => {
+            store.close()
+            fail fasttest.service.service_error_from_store(e)
+        }
+    }
+    (dir, store, run_id)
+}
+
+/// All parsed `meta.json` records under `dir`, oldest first.
+pub fn load_metas(dir: str) -> Vec<fasttest_store.meta.RunMeta> needs { fasttest_store.StoreFfi } {
+    let runs_dir = fasttest_store.layout.path_join(dir, "runs")
+    let names = fasttest_store.layout.list_dir_names(runs_dir)
+    let metas: Vec<fasttest_store.meta.RunMeta> = []
+    for name in names {
+        let meta_path = fasttest_store.layout.path_join(fasttest_store.layout.path_join(runs_dir, name), "meta.json")
+        match fasttest_store.layout.read_file_text(meta_path) {
+            .Some(text) => {
+                let _ = try {
+                    let m = fasttest_store.meta.RunMeta.from_json(text)?
+                    metas.push(m)
+                } catch {
+                    _ => {}
+                }
+            }
+            .None => {}
+        }
+    }
+    // Insertion sort by (started_at, run_id).
+    for i in 1u64..metas.len() {
+        let key = metas[i].clone()
+        let j = i
+        loop {
+            if j == 0u64 { break }
+            let prev = metas[j - 1u64]
+            let gt = prev.started_at > key.started_at || (prev.started_at == key.started_at && prev.run_id > key.run_id)
+            if !gt { break }
+            metas[j] = prev.clone()
+            j -= 1u64
+        }
+        metas[j] = key
+    }
+    metas
+}
+
+pub fn meta_phase_status(
+    meta: fasttest_store.meta.RunMeta,
+) -> (str, Option<fasttest_core.derive.RunStatus>) {
+    if meta.phase == "running" {
+        return ("running", .None)
+    }
+    if meta.phase == "abandoned" {
+        return ("abandoned", .None)
+    }
+    match meta.derive_input {
+        .Some(di_meta) => {
+            let st: Option<fasttest_core.derive.RunStatus> = try {
+                let di = fasttest_store.meta.DeriveInputMeta.to_core(di_meta)?
+                .Some(fasttest_core.derive.RunStatus.derive(di))
+            } catch {
+                _ => .None
+            }
+            ("done", st)
+        }
+        .None => ("done", Option.None<fasttest_core.derive.RunStatus>)
+    }
+}
+
+/// Whether `fp_stable` appears in any run started before `meta.run_id`.
+pub fn seen_before(
+    metas: [fasttest_store.meta.RunMeta],
+    meta: fasttest_store.meta.RunMeta,
+    fp_stable: str,
+) -> bool {
+    for other in metas {
+        if other.run_id != meta.run_id && other.started_at < meta.started_at {
+            for g in other.groups {
+                if g.fp_stable == fp_stable {
+                    return true
+                }
+            }
+        }
+    }
+    false
+}
+
+fn test_meta_to_core(t: fasttest_store.meta.TestIdMeta) -> fasttest_core.model.TestId {
+    let eco = fasttest_core.model.Ecosystem.parse(t.ecosystem) ?? .Other
+    fasttest_core.model.TestId {
+        ecosystem: eco,
+        file: t.file.clone(),
+        suite: t.suite.clone(),
+        name: t.name.clone(),
+        params: t.params.clone(),
+    }
+}
+
+fn test_meta_label(t: fasttest_store.meta.TestIdMeta) -> str {
+    fasttest.service.test_label(test_meta_to_core(t))
+}
+
+fn tail_chars(s: str, max_len: u64) -> str {
+    if s.len() <= max_len {
+        return s.clone()
+    }
+    if max_len <= 3u64 {
+        return ""
+    }
+    let b = std.bytes.of_str(s)
+    let start = b.len() - (max_len - 3u64)
+    loop {
+        if start >= b.len() { break }
+        if (b[start] & 0xc0u8) == 0x80u8 {
+            start += 1u64
+        } else {
+            break
+        }
+    }
+    "…${fasttest_core.adapters.sub_str(s, start, b.len())}"
+}
+
+fn headline_line(msg: str) -> str {
+    let b = std.bytes.of_str(msg)
+    let start = 0u64
+    for i in 0u64..=b.len() {
+        if i == b.len() || b[i] == 10u8 {
+            let line = fasttest_core.adapters.sub_str(msg, start, i).trim()
+            if !line.is_empty() {
+                return fasttest_core.distill.truncate_bytes(line, 300u64)
+            }
+            start = i + 1u64
+        }
+    }
+    ""
+}
+
+fn base64_encode(bytes: [u8]) -> str {
+    let table = std.bytes.of_str("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+    let out: Vec<u8> = []
+    let i = 0u64
+    let n = bytes.len()
+    loop {
+        if i >= n { break }
+        let b0 = bytes[i].to_u32()
+        let b1 = if i + 1u64 < n { bytes[i + 1u64].to_u32() } else { 0u32 }
+        let b2 = if i + 2u64 < n { bytes[i + 2u64].to_u32() } else { 0u32 }
+        let v = (b0 << 16u32) | (b1 << 8u32) | b2
+        out.push(table[((v >> 18u32) & 63u32).to_u64()])
+        out.push(table[((v >> 12u32) & 63u32).to_u64()])
+        if i + 1u64 < n {
+            out.push(table[((v >> 6u32) & 63u32).to_u64()])
+        } else {
+            out.push(61u8) // '='
+        }
+        if i + 2u64 < n {
+            out.push(table[(v & 63u32).to_u64()])
+        } else {
+            out.push(61u8) // '='
+        }
+        i += 3u64
+    }
+    try {
+        std.text.from_utf8(out)?
+    } catch {
+        std.Malformed { .. } => ""
+    }
+}
+
+/// `failures [<run>|last] [--page N]` (1-based pages).
+pub fn failures(
+    root: str,
+    state_dir: Option<str>,
+    reference: Option<str>,
+    page: u64,
+    cfg: fasttest.config.Config,
+    secrets: [str],
+) -> fasttest.service.ReadResult needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    if page == 0u64 {
+        fail fasttest.service.ServiceError.usage(
+            "usage",
+            "page numbering is 1-based",
+            "pass --page 1 for the first page",
+        )
+    }
+    let ref_s = match reference { .Some(r) => r, .None => "last" }
+    let (dir, store, run_id) = resolve_run(root, state_dir, ref_s)?
+    let merged_secrets = secrets_for_run(dir, run_id, secrets)
+    let cfg_owned = with_patterns(cfg, patterns_for_run(dir, run_id, cfg))
+    let meta_opt = try {
+        fasttest_store.store.Store.load_meta(store, run_id)?
+    } catch {
+        e => {
+            store.close()
+            fail fasttest.service.service_error_from_store(e)
+        }
+    }
+    let metas = load_metas(dir)
+    let views: Vec<str> = []
+    let refs: Vec<str> = []
+    let phase = "done"
+    let status: Option<fasttest_core.derive.RunStatus> = .None
+    let run_scope: Option<fasttest_core.model.Scope> = .None
+    match meta_opt {
+        .Some(meta) => {
+            let sorted = meta.groups.clone()
+            for i in 1u64..sorted.len() {
+                let key = sorted[i].clone()
+                let j = i
+                loop {
+                    if j == 0u64 || sorted[j - 1u64].rank <= key.rank { break }
+                    sorted[j] = sorted[j - 1u64].clone()
+                    j -= 1u64
+                }
+                sorted[j] = key
+            }
+            for g in sorted {
+                let tests_j = "["
+                let shown_t = 0u64
+                let total_t = 0u64
+                let is_flaky = false
+                let is_reg = false
+                for occ in meta.occurrences {
+                    if occ.fp_strict == g.fp_strict {
+                        match occ.r#test {
+                            .Some(t) => {
+                                total_t += 1u64
+                                if shown_t < 5u64 {
+                                    if shown_t > 0u64 { tests_j = "$tests_j," }
+                                    let lbl = redact_text(tail_chars(test_meta_label(t), 100u64), cfg_owned, merged_secrets.view_of())
+                                    tests_j = "$tests_j${json_str(lbl)}"
+                                    shown_t += 1u64
+                                }
+                                let tc = test_meta_to_core(t)
+                                let fl = try {
+                                    fasttest.service.history.is_flaky_test_at(store, tc.clone(), run_id)?
+                                } catch { _ => false }
+                                if fl { is_flaky = true }
+                                let rg = try {
+                                    fasttest.service.history.is_regression_test(store, root, run_id, tc)?
+                                } catch { _ => false }
+                                if rg { is_reg = true }
+                            }
+                            .None => {}
+                        }
+                    }
+                }
+                if total_t > shown_t {
+                    let hidden = total_t - shown_t
+                    tests_j = "$tests_j,\"+$hidden\""
+                }
+                tests_j = "$tests_j]"
+                let is_new = try {
+                    fasttest.service.history.is_new_group(store, run_id, g.fp_stable)?
+                } catch {
+                    _ => !seen_before(metas.view_of(), meta, g.fp_stable)
+                }
+                let ref_str = fasttest_store.ids.format_group_ref(run_id, g.fp_strict)
+                let et_j = match g.error_type {
+                    .Some(e) => json_str(redact_text(e, cfg_owned, merged_secrets.view_of()))
+                    .None => "null"
+                }
+                let msg_s = redact_text(headline_line(g.message), cfg_owned, merged_secrets.view_of())
+                let site_j = match (g.file, g.line) {
+                    (.Some(f), .Some(l)) => json_str(redact_text("$f:$l", cfg_owned, merged_secrets.view_of()))
+                    (.Some(f), .None) => json_str(redact_text(f, cfg_owned, merged_secrets.view_of()))
+                    _ => "null"
+                }
+                let new_s = if is_new { "true" } else { "false" }
+                let fl_s = if is_flaky { "true" } else { "false" }
+                let rg_s = if is_reg { "true" } else { "false" }
+                refs.push(ref_str.clone())
+                views.push("{\"ref\":${json_str(ref_str)},\"origin\":${json_str(g.origin)},\"kind\":${json_str(g.kind)},\"count\":${g.count},\"new\":$new_s,\"flaky\":$fl_s,\"regression\":$rg_s,\"error_type\":$et_j,\"message\":${json_str(msg_s)},\"site\":$site_j,\"tests\":$tests_j,\"snippet\":null,\"cluster_id\":${json_str(g.cluster)},\"cluster_size\":${g.cluster_size}}")
+            }
+            let ps = meta_phase_status(meta)
+            phase = ps.0
+            status = ps.1
+            let sk = fasttest_core.model.ScopeKind.parse(meta.scope_kind) ?? .Full
+            run_scope = .Some(match sk {
+                .Filtered => .Filtered
+                .Wrap => .Wrap
+                _ => fasttest_core.model.Scope.full_plain()
+            })
+        }
+        .None => {
+            let rows = try {
+                fasttest_store.store.Store.groups(store, run_id)?
+            } catch {
+                e => {
+                    store.close()
+                    fail fasttest.service.service_error_from_store(e)
+                }
+            }
+            for r in rows {
+                let is_new = try {
+                    fasttest.service.history.is_new_group(store, run_id, r.fp_stable)?
+                } catch { _ => true }
+                let ref_str = fasttest_store.ids.format_group_ref(run_id, r.fp_strict)
+                let et_j = match r.error_type {
+                    .Some(e) => json_str(redact_text(e, cfg_owned, merged_secrets.view_of()))
+                    .None => "null"
+                }
+                let msg_s = redact_text(fasttest_core.distill.truncate_bytes(r.message, 1024u64), cfg_owned, merged_secrets.view_of())
+                let site_j = match (r.file, r.line) {
+                    (.Some(f), .Some(l)) => json_str(redact_text("$f:$l", cfg_owned, merged_secrets.view_of()))
+                    (.Some(f), .None) => json_str(redact_text(f, cfg_owned, merged_secrets.view_of()))
+                    _ => "null"
+                }
+                let new_s = if is_new { "true" } else { "false" }
+                refs.push(ref_str.clone())
+                views.push("{\"ref\":${json_str(ref_str)},\"origin\":${json_str(r.origin)},\"kind\":${json_str(r.kind)},\"count\":${r.count},\"new\":$new_s,\"flaky\":false,\"regression\":false,\"error_type\":$et_j,\"message\":${json_str(msg_s)},\"site\":$site_j,\"tests\":[],\"snippet\":null,\"cluster_id\":${json_str(r.cluster)},\"cluster_size\":${r.cluster_size}}")
+            }
+        }
+    }
+    store.close()
+    let total = views.len()
+    let page_size = 16u64
+    let start = (page - 1u64) * page_size
+    let groups_j = "["
+    let shown = 0u64
+    let first_ref: Option<str> = .None
+    if start < total {
+        let end = if start + page_size < total { start + page_size } else { total }
+        for i in start..end {
+            if shown > 0u64 { groups_j = "$groups_j," }
+            if first_ref.is_none() && i < refs.len() {
+                first_ref = .Some(refs[i].clone())
+            }
+            groups_j = "$groups_j${views[i]}"
+            shown += 1u64
+        }
+    }
+    groups_j = "$groups_j]"
+    let trunc_g = if total > shown { total - shown } else { 0u64 }
+    let data = "{\"groups_total\":$total,\"groups_shown\":$shown,\"page\":$page,\"page_size\":$page_size,\"groups\":$groups_j,\"truncated\":{\"groups\":$trunc_g,\"tests\":0}}"
+    let next_j: Vec<str> = []
+    match first_ref {
+        .Some(rf) => next_j.push("{\"command\":\"detail\",\"args\":{\"ref\":${json_str(rf)}}}")
+        .None => {}
+    }
+    fasttest.service.ReadResult {
+        data_json: data,
+        run_id: .Some(run_id),
+        status,
+        phase,
+        warnings: [],
+        recovered_runs: [],
+        exit_code: 0u8,
+        payload_bytes: .None,
+        status_json_override: .None,
+        next_json: next_j,
+        scope: run_scope,
+    }
+}
+
+/// `detail <group_ref> [--offset N] [--limit N]` (limit <= 200, page <= 64 KiB).
+pub fn detail(
+    root: str,
+    state_dir: Option<str>,
+    group_ref: str,
+    offset: u64,
+    limit: u64,
+    cfg: fasttest.config.Config,
+    secrets: [str],
+) -> fasttest.service.ReadResult needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    if limit == 0u64 {
+        fail fasttest.service.ServiceError.usage(
+            "usage",
+            "limit must be at least 1",
+            "pass --limit 1..=200",
+        )
+    }
+    let lim = if limit > 200u64 { 200u64 } else { limit }
+    let (dir, store) = require_store(root, state_dir)?
+    let (run_id, fp_strict) = try {
+        fasttest_store.store.Store.resolve_group_ref(store, group_ref)?
+    } catch {
+        e => {
+            store.close()
+            fail fasttest.service.service_error_from_store(e)
+        }
+    }
+    let merged_secrets = secrets_for_run(dir, run_id, secrets)
+    let cfg_owned = with_patterns(cfg, patterns_for_run(dir, run_id, cfg))
+    let meta = match (try {
+        fasttest_store.store.Store.load_meta(store, run_id)?
+    } catch {
+        e => {
+            store.close()
+            fail fasttest.service.service_error_from_store(e)
+        }
+    }) {
+        .Some(m) => m
+        .None => {
+            store.close()
+            fail fasttest.service.ServiceError.coded(
+                "internal",
+                6u8,
+                "meta.json missing for run $run_id",
+                "fasttest doctor --json reports store health",
+            )
+        }
+    }
+    let group_opt: Option<fasttest_store.meta.MetaGroup> = .None
+    for g in meta.groups {
+        if g.fp_strict == fp_strict {
+            group_opt = .Some(g.clone())
+            break
+        }
+    }
+    let group = match group_opt {
+        .Some(g) => g
+        .None => {
+            store.close()
+            fail fasttest.service.ServiceError.usage(
+                "group_not_found",
+                "group not found: $group_ref",
+                "fasttest failures last --json lists group refs",
+            )
+        }
+    }
+    let occs: Vec<fasttest_store.meta.MetaOccurrence> = []
+    for o in meta.occurrences {
+        if o.fp_strict == fp_strict {
+            occs.push(o.clone())
+        }
+    }
+    for i in 1u64..occs.len() {
+        let key = occs[i].clone()
+        let j = i
+        loop {
+            if j == 0u64 || occs[j - 1u64].seq <= key.seq { break }
+            occs[j] = occs[j - 1u64].clone()
+            j -= 1u64
+        }
+        occs[j] = key
+    }
+    let total = occs.len()
+    let start = if offset < total { offset } else { total }
+    let occ_views: Vec<str> = []
+    let page_bytes = 0u64
+    let i = start
+    loop {
+        if i >= total || occ_views.len() >= lim { break }
+        let occ = occs[i]
+        let (test_j, params_j) = match occ.r#test {
+            .Some(t) => (
+                json_str(redact_text(test_meta_label(t), cfg_owned, merged_secrets.view_of())),
+                json_str(redact_text(t.params, cfg_owned, merged_secrets.view_of())),
+            )
+            .None => ("null", "null")
+        }
+        let span_j = match (occ.raw_stream, occ.raw_start, occ.raw_end) {
+            (.Some(st), .Some(rs), .Some(re)) => "{\"stream\":${json_str(st)},\"start\":$rs,\"end\":$re}"
+            _ => "null"
+        }
+        let frames_j = match occ.frames_json {
+            .Some(fj) => redact_json(fj, cfg_owned, merged_secrets.view_of())
+            .None => "[]"
+        }
+        let v = "{\"test\":$test_j,\"params\":$params_j,\"raw_span\":$span_j,\"frames\":$frames_j}"
+        if !occ_views.is_empty() && page_bytes + v.len() > 65536u64 {
+            break
+        }
+        page_bytes += v.len()
+        occ_views.push(v)
+        i += 1u64
+    }
+    let returned = occ_views.len()
+    let next_off_j = if start + returned < total { "${start + returned}" } else { "null" }
+    let occs_j = "["
+    for oi in 0u64..returned {
+        if oi > 0u64 { occs_j = "$occs_j," }
+        occs_j = "$occs_j${occ_views[oi]}"
+    }
+    occs_j = "$occs_j]"
+
+    let sibs_j = "["
+    let sf = true
+    for g in meta.groups {
+        if g.fp_strict != fp_strict && g.cluster == group.cluster {
+            if !sf { sibs_j = "$sibs_j," }
+            sf = false
+            sibs_j = "$sibs_j${json_str(fasttest_store.ids.format_group_ref(run_id, g.fp_strict))}"
+        }
+    }
+    sibs_j = "$sibs_j]"
+
+    let metas = load_metas(dir)
+    let first_seen: Option<str> = .None
+    let last_seen: Option<str> = .None
+    let seen_runs = 0u64
+    for m in metas {
+        let hit = false
+        for g in m.groups {
+            if g.fp_stable == group.fp_stable { hit = true; break }
+        }
+        if hit {
+            if first_seen.is_none() { first_seen = .Some(m.run_id.clone()) }
+            last_seen = .Some(m.run_id.clone())
+            seen_runs += 1u64
+        }
+    }
+    let is_new = try {
+        fasttest.service.history.is_new_group(store, run_id, group.fp_stable)?
+    } catch {
+        _ => !seen_before(metas.view_of(), meta, group.fp_stable)
+    }
+    let is_reg = false
+    for occ in occs {
+        match occ.r#test {
+            .Some(t) => {
+                let rg = try {
+                    fasttest.service.history.is_regression_test(store, root, run_id, test_meta_to_core(t))?
+                } catch { _ => false }
+                if rg { is_reg = true; break }
+            }
+            .None => {}
+        }
+    }
+    store.close()
+    let ps = meta_phase_status(meta)
+    let ref_s = fasttest_store.ids.format_group_ref(run_id, fp_strict)
+    let msg_s = redact_text(fasttest_core.distill.truncate_bytes(group.message, 4096u64), cfg_owned, merged_secrets.view_of())
+    let fp_in_j = redact_json(group.fp_inputs_json, cfg_owned, merged_secrets.view_of())
+    let sn_j = match group.snippet_json {
+        .Some(sj) => redact_json(sj, cfg_owned, merged_secrets.view_of())
+        .None => "null"
+    }
+    let hist_j = "{\"first_seen_run\":${opt_json_str(first_seen)},\"last_seen_run\":${opt_json_str(last_seen)},\"seen_runs\":$seen_runs,\"aggregated\":false}"
+    let data = "{\"ref\":${json_str(ref_s)},\"run_id\":${json_str(run_id)},\"offset\":$start,\"limit\":$lim,\"total\":$total,\"next_offset\":$next_off_j,\"occurrences\":$occs_j,\"new\":${if is_new { "true" } else { "false" }},\"cluster_id\":${json_str(group.cluster)},\"cluster_siblings\":$sibs_j,\"regression\":${if is_reg { "true" } else { "false" }},\"history\":$hist_j,\"message\":${json_str(msg_s)},\"snippet\":$sn_j,\"fingerprint_inputs\":$fp_in_j}"
+    fasttest.service.ReadResult {
+        data_json: data,
+        run_id: .Some(run_id),
+        status: ps.1,
+        phase: ps.0,
+        warnings: [],
+        recovered_runs: [],
+        exit_code: 0u8,
+        payload_bytes: .None,
+        status_json_override: .None,
+        next_json: [],
+        scope: .None,
+    }
+}
+
+/// `raw <run> --stream stdout|stderr [--offset N] [--len N] [--unredacted]`.
+pub fn raw(
+    root: str,
+    state_dir: Option<str>,
+    reference: str,
+    stream: str,
+    offset: u64,
+    len_opt: Option<u64>,
+    unredacted: bool,
+    cfg: fasttest.config.Config,
+    secrets: [str],
+) -> fasttest.service.ReadResult needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let requested = match len_opt { .Some(v) => v, .None => 65536u64 }
+    if requested > 65536u64 {
+        fail fasttest.service.ServiceError.usage(
+            "usage",
+            "len $requested exceeds the 65536 byte cap",
+            "page through the stream with --offset/--len",
+        )
+    }
+    if stream != "stdout" && stream != "stderr" {
+        fail fasttest.service.ServiceError.usage(
+            "usage",
+            "unknown stream \"$stream\"",
+            "--stream stdout|stderr",
+        )
+    }
+    let (dir, store, run_id) = resolve_run(root, state_dir, reference)?
+    let row_opt = try {
+        fasttest_store.store.Store.run_row(store, run_id)?
+    } catch {
+        e => {
+            store.close()
+            fail fasttest.service.service_error_from_store(e)
+        }
+    }
+    let row = match row_opt {
+        .Some(r) => r
+        .None => {
+            store.close()
+            fail fasttest.service.ServiceError.usage(
+                "run_not_found",
+                "run not found: $reference",
+                "fasttest status --json lists verified runs; `last` selects the most recent run",
+            )
+        }
+    }
+    let merged_secrets = secrets_for_run(dir, run_id, secrets)
+    let cfg_owned = with_patterns(cfg, patterns_for_run(dir, run_id, cfg))
+    if row.raw_pruned {
+        store.close()
+        fail fasttest.service.ServiceError.coded(
+            "raw_pruned",
+            3u8,
+            "raw output for run $run_id was pruned by retention",
+            "rerun to recapture raw output",
+        )
+    }
+    let path = fasttest_store.layout.path_join(fasttest_store.layout.path_join(fasttest_store.layout.path_join(dir, "runs"), run_id), stream)
+    let all = match fasttest_exec.read_file_bytes(path, 67108864u64) {
+        .Some(b) => b
+        .None => {
+            store.close()
+            fail fasttest.service.ServiceError.coded("io", 3u8, "reading $path failed", "")
+        }
+    }
+    let total = all.len()
+    let bytes: Vec<u8> = if unredacted {
+        let out: Vec<u8> = []
+        let end = if offset + requested < total { offset + requested } else { total }
+        if offset < total {
+            for i in offset..end { out.push(all[i]) }
+        }
+        out
+    } else {
+        fasttest_core.distill.redact_range(
+            all.view_of(),
+            offset,
+            requested,
+            merged_secrets.clone(),
+            cfg_owned.redact_extra_patterns.clone(),
+        )
+    }
+    let returned = bytes.len()
+    let content = try {
+        std.text.from_utf8(bytes.clone())?
+    } catch {
+        std.Malformed { .. } => ""
+    }
+    let b64 = base64_encode(bytes.view_of())
+    let trunc = if offset + returned < total { "true" } else { "false" }
+    let unr = if unredacted { "true" } else { "false" }
+    let data = "{\"stream\":${json_str(stream)},\"offset\":$offset,\"len\":$returned,\"total_bytes\":$total,\"truncated\":$trunc,\"unredacted\":$unr,\"content\":${json_str(content)},\"content_base64\":${json_str(b64)}}"
+    let meta_opt = try {
+        fasttest_store.store.Store.load_meta(store, run_id)?
+    } catch { _ => .None }
+    store.close()
+    let (phase, status) = match meta_opt {
+        .Some(m) => meta_phase_status(m)
+        .None => ("done", Option.None<fasttest_core.derive.RunStatus>)
+    }
+    fasttest.service.ReadResult {
+        data_json: data,
+        run_id: .Some(run_id),
+        status,
+        phase,
+        warnings: [],
+        recovered_runs: [],
+        exit_code: 0u8,
+        payload_bytes: .Some(bytes),
+        status_json_override: .None,
+        next_json: [],
+        scope: .None,
+    }
+}
+
+/// `status [--runner/--suite]`: exit 0 iff a verified run exists at the current tree hash.
+pub fn status(
+    root: str,
+    state_dir: Option<str>,
+    runner: Option<str>,
+    suite: Option<str>,
+    cfg: fasttest.config.Config,
+) -> fasttest.service.ReadResult needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let dir = resolve_dir(root, state_dir)?
+    let canonical = try {
+        fasttest_store.layout.realpath(root)?
+    } catch {
+        _ => root.clone()
+    }
+    let current = fasttest.service.tree_hash_of(canonical)
+    let metas = load_metas(dir)
+    let frameworks: Vec<str> = []
+    for m in metas {
+        if m.phase == "done" && !fasttest.adapters.str_in(frameworks.view_of(), m.framework) {
+            frameworks.push(m.framework.clone())
+        }
+    }
+    let scoped = runner.is_some() || suite.is_some()
+    let verified = false
+    let verified_run: Option<str> = .None
+    if scoped {
+        let best_ts = -1i64
+        for m in metas {
+            let match_r = match runner { .Some(want) => m.framework == want, .None => true }
+            let match_s = match suite { .Some(want) => m.scope_key == "suite:$want", .None => true }
+            let vh = m.phase == "done" && m.verified && m.tree_hash.is_some() && m.tree_hash == current
+            if match_r && match_s && vh && m.started_at >= best_ts {
+                best_ts = m.started_at
+                verified = true
+                verified_run = .Some(m.run_id.clone())
+            }
+        }
+    } else if !cfg.suites.is_empty() {
+        verified = true
+        for name in cfg.suites.keys() {
+            let found = false
+            let key = "suite:$name"
+            for m in metas {
+                if m.phase == "done" && m.verified && m.tree_hash.is_some() && m.tree_hash == current && m.scope_key == key {
+                    found = true
+                    break
+                }
+            }
+            if !found { verified = false; break }
+        }
+    } else if !frameworks.is_empty() {
+        verified = true
+        for fw in frameworks {
+            let found = false
+            for m in metas {
+                if m.phase == "done" && m.verified && m.tree_hash.is_some() && m.tree_hash == current && m.framework == fw {
+                    found = true
+                    break
+                }
+            }
+            if !found { verified = false; break }
+        }
+    }
+
+    let fw_j = "["
+    for i in 0u64..frameworks.len() {
+        if i > 0u64 { fw_j = "$fw_j," }
+        let fw = frameworks[i]
+        let run_opt: Option<str> = .None
+        let best_ts = -1i64
+        for m in metas {
+            if m.phase == "done" && m.verified && m.tree_hash.is_some() && m.tree_hash == current && m.framework == fw && m.started_at >= best_ts {
+                best_ts = m.started_at
+                run_opt = .Some(m.run_id.clone())
+            }
+        }
+        let v_s = if run_opt.is_some() { "true" } else { "false" }
+        fw_j = "$fw_j{\"framework\":${json_str(fw)},\"verified\":$v_s,\"run_id\":${opt_json_str(run_opt)}}"
+    }
+    fw_j = "$fw_j]"
+
+    let data = "{\"tree_hash\":${opt_json_str(current)},\"verified\":${if verified { "true" } else { "false" }},\"frameworks\":$fw_j"
+    if !cfg.suites.is_empty() {
+        let sj = "["
+        let sf = true
+        for name in cfg.suites.keys() {
+            if !sf { sj = "$sj," }
+            sf = false
+            let key = "suite:$name"
+            let run_opt: Option<str> = .None
+            let best_ts = -1i64
+            for m in metas {
+                if m.phase == "done" && m.verified && m.tree_hash.is_some() && m.tree_hash == current && m.scope_key == key && m.started_at >= best_ts {
+                    best_ts = m.started_at
+                    run_opt = .Some(m.run_id.clone())
+                }
+            }
+            let v_s = if run_opt.is_some() { "true" } else { "false" }
+            sj = "$sj{\"suite\":${json_str(name)},\"verified\":$v_s,\"run_id\":${opt_json_str(run_opt)}}"
+        }
+        data = "$data,\"suites\":$sj]"
+    }
+    data = "$data}"
+    let exit_code: u8 = if verified { 0u8 } else { 7u8 }
+    let status_ov = if verified {
+        "{\"phase\":\"done\",\"verdict\":\"passed\",\"scope\":{\"kind\":\"full\"},\"verified\":true,\"exit_code\":0}"
+    } else {
+        "{\"phase\":\"done\",\"scope\":{\"kind\":\"full\"},\"verified\":false,\"exit_code\":7}"
+    }
+    fasttest.service.ReadResult {
+        data_json: data,
+        run_id: verified_run,
+        status: .None,
+        phase: "done",
+        warnings: [],
+        recovered_runs: [],
+        exit_code,
+        payload_bytes: .None,
+        status_json_override: .Some(status_ov),
+        next_json: [],
+        scope: .None,
+    }
+}
+
+/// `history [--test <id>|--group <fp>] [--limit N]`: store-backed (ADR-011).
+pub fn history(
+    root: str,
+    state_dir: Option<str>,
+    r#test: Option<str>,
+    group: Option<str>,
+    limit: u64,
+    cfg: fasttest.config.Config,
+    secrets: [str],
+) -> fasttest.service.ReadResult needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let lim = if limit < 1u64 { 1u64 } else if limit > 200u64 { 200u64 } else { limit }
+    let dir = resolve_dir(root, state_dir)?
+    let store = match open_reader_if_db(dir)? {
+        .Some(s) => s
+        .None => return fasttest.service.ReadResult.new("{\"entries\":[],\"aggregated\":false,\"history_depth\":0}")
+    }
+    let history_depth = try {
+        fasttest_store.store.Store.history_depth(store)?
+    } catch { _ => 0i64 }
+    let merged_secrets = secrets_for_dir(dir, secrets)
+    let cfg_owned = with_patterns(cfg, patterns_for_dir(dir, cfg))
+    let entries_j = "["
+    let count = 0u64
+    match (r#test, group) {
+        (.Some(want), _) => {
+            let metas = load_metas(dir)
+            let i = metas.len()
+            loop {
+                if i == 0u64 || count >= lim { break }
+                i -= 1u64
+                let m = metas[i]
+                for tr in m.tests {
+                    if count >= lim { break }
+                    let lbl = redact_text(test_meta_label(tr.r#test), cfg_owned, merged_secrets.view_of())
+                    if lbl == want || lbl.contains(want) {
+                        if count > 0u64 { entries_j = "$entries_j," }
+                        let v_s = if m.verified { "true" } else { "false" }
+                        entries_j = "$entries_j{\"run_id\":${json_str(m.run_id)},\"started_at\":${m.started_at},\"test\":${json_str(lbl)},\"outcome\":${json_str(tr.outcome)},\"tree_hash\":${opt_json_str(m.tree_hash)},\"env_fp\":${json_str(m.env_fp)},\"git_head\":${opt_json_str(m.git_head)},\"verified\":$v_s,\"kind\":${json_str(m.kind)}}"
+                        count += 1u64
+                    }
+                }
+            }
+        }
+        (.None, .Some(want)) => {
+            let metas = load_metas(dir)
+            let i = metas.len()
+            loop {
+                if i == 0u64 || count >= lim { break }
+                i -= 1u64
+                let m = metas[i]
+                for g in m.groups {
+                    if count >= lim { break }
+                    if g.fp_stable.starts_with(want) || g.fp_strict.starts_with(want) {
+                        if count > 0u64 { entries_j = "$entries_j," }
+                        let rf = fasttest_store.ids.format_group_ref(m.run_id, g.fp_strict)
+                        let fp12 = fasttest_core.adapters.sub_str(g.fp_stable, 0u64, if g.fp_stable.len() < 12u64 { g.fp_stable.len() } else { 12u64 })
+                        entries_j = "$entries_j{\"run_id\":${json_str(m.run_id)},\"started_at\":${m.started_at},\"ref\":${json_str(rf)},\"fp_stable\":${json_str(fp12)},\"count\":${g.count},\"origin\":${json_str(g.origin)},\"kind\":${json_str(g.kind)}}"
+                        count += 1u64
+                    }
+                }
+            }
+        }
+        (.None, .None) => {
+            let rows = try {
+                fasttest_store.store.Store.recent_runs(store, lim.to_i64())?
+            } catch { _ => [] }
+            for r in rows {
+                if count > 0u64 { entries_j = "$entries_j," }
+                let ver_j = if r.verdict.is_some() {
+                    if r.verified { "true" } else { "false" }
+                } else {
+                    "null"
+                }
+                let ec_j = match r.exit_code { .Some(c) => "$c", .None => "null" }
+                entries_j = "$entries_j{\"run_id\":${json_str(r.id)},\"started_at\":${r.started_at},\"kind\":${json_str(r.kind)},\"framework\":${json_str(r.framework)},\"scope_key\":${json_str(r.scope_key)},\"verdict\":${opt_json_str(r.verdict)},\"verified\":$ver_j,\"exit_code\":$ec_j,\"tree_hash\":${opt_json_str(r.tree_hash)},\"env_fp\":${json_str(r.env_fp)},\"git_head\":${opt_json_str(r.git_head)}}"
+                count += 1u64
+            }
+        }
+    }
+    store.close()
+    entries_j = "$entries_j]"
+    fasttest.service.ReadResult.new("{\"entries\":$entries_j,\"aggregated\":false,\"history_depth\":$history_depth}")
+}
+
+/// `flaky`: tests passing the ADR-011 flaky detection rule.
+pub fn flaky(
+    root: str,
+    state_dir: Option<str>,
+    cfg: fasttest.config.Config,
+    secrets: [str],
+) -> fasttest.service.ReadResult needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let dir = resolve_dir(root, state_dir)?
+    let store = match open_reader_if_db(dir)? {
+        .Some(s) => s
+        .None => return fasttest.service.ReadResult.new("{\"flaky\":[],\"aggregated\":false,\"history_depth\":0}")
+    }
+    let history_depth = try {
+        fasttest_store.store.Store.history_depth(store)?
+    } catch { _ => 0i64 }
+    let merged_secrets = secrets_for_dir(dir, secrets)
+    let cfg_owned = with_patterns(cfg, patterns_for_dir(dir, cfg))
+    let metas = load_metas(dir)
+    let seen_keys: Vec<str> = []
+    let seen_meta: Vec<fasttest_store.meta.TestIdMeta> = []
+    for m in metas {
+        for tr in m.tests {
+            let lbl = test_meta_label(tr.r#test)
+            if !fasttest.adapters.str_in(seen_keys.view_of(), lbl) {
+                seen_keys.push(lbl)
+                seen_meta.push(tr.r#test.clone())
+            }
+        }
+    }
+    let flaky_j = "["
+    let count = 0u64
+    for i in 0u64..seen_meta.len() {
+        let tm = seen_meta[i]
+        let tid_opt = try {
+            fasttest_store.store.Store.test_id_of(store, tm.clone())?
+        } catch { _ => .None }
+        match tid_opt {
+            .Some(tid) => {
+                let stats_opt = try {
+                    Option.Some(fasttest_store.store.Store.flaky_stats_for(store, tid)?)
+                } catch { _ => .None }
+                match stats_opt {
+                    .Some(st) => {
+                        if st.is_flaky {
+                            if count > 0u64 { flaky_j = "$flaky_j," }
+                            let lbl = redact_text(seen_keys[i], cfg_owned, merged_secrets.view_of())
+                            flaky_j = "$flaky_j{\"test\":${json_str(lbl)},\"observations\":${st.eligible},\"passed\":${st.passed},\"failed\":${st.failed},\"flips\":${st.flips_window},\"window\":${st.window},\"flaky_score\":${st.flaky_score},\"flaky\":{\"flips\":${st.flips_window},\"window\":${st.window}}}"
+                            count += 1u64
+                        }
+                    }
+                    .None => {}
+                }
+            }
+            .None => {}
+        }
+    }
+    store.close()
+    flaky_j = "$flaky_j]"
+    fasttest.service.ReadResult.new("{\"flaky\":$flaky_j,\"aggregated\":false,\"history_depth\":$history_depth}")
+}
+
+/// `plan [--runner <fw>] [--base <run>] [--select=coverage]`: spawns nothing.
+pub fn plan(
+    root: str,
+    state_dir: Option<str>,
+    runner: Option<str>,
+    base: Option<str>,
+    select_coverage: bool,
+    cfg: fasttest.config.Config,
+) -> fasttest.service.ReadResult needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let canonical = try {
+        fasttest_store.layout.realpath(root)?
+    } catch {
+        _ => fail fasttest.service.ServiceError.usage(
+            "root_not_found",
+            "root $root: cannot canonicalize",
+            "run from inside the repository or pass --root <dir>",
+        )
+    }
+    match base {
+        .Some(b) => {
+            let (_, store, _) = resolve_run(root, state_dir, b)?
+            store.close()
+        }
+        .None => {}
+    }
+    let framework = match runner {
+        .Some(name) => match fasttest.service.framework_of_runner(name) {
+            .Some(fw) => fw
+            .None => fail fasttest.service.ServiceError.usage(
+                "runner_not_detected",
+                "runner \"$name\" is not a known runner",
+                "pass --runner cargo|nextest|igl|pytest|vitest|jest|go|tsc",
+            )
+        }
+        .None => fasttest.service.detect_framework_from_root(canonical, cfg)?
+    }
+    let dir = try {
+        resolve_dir(root, state_dir)?
+    } catch {
+        _ => fasttest_store.layout.path_join(canonical, ".fasttest")
+    }
+    let metas = load_metas(dir)
+    let input = fasttest.select.SelectionInput {
+        root: canonical.clone(),
+        framework,
+        user_args: [],
+        base_ref: base.clone(),
+        coverage_opt_in: select_coverage,
+        cfg: fasttest.select.SelectCfg {
+            always_full_globs: cfg.always_full_globs.clone(),
+            max_changed_ratio: cfg.max_changed_ratio,
+        },
+        extra_env: cfg.redact_env_allowlist.clone(),
+        tool: fasttest.select.tool_identity(canonical, framework),
+    }
+    let outcome = fasttest.select.compute_selection(input, metas.view_of())
+    let (selector_s, tier_j) = match outcome.selection {
+        .Full { .. } => ("full", "null")
+        .Subset { tier, .. } => match tier {
+            .Graph => ("graph", "\"graph\"")
+            .Native => ("native", "\"native\"")
+        }
+    }
+    let reasons = outcome.selection.reasons()
+    let selected = outcome.selection.selected()
+    let sel_args = outcome.selection.selector_args()
+    let rj = "["
+    for i in 0u64..reasons.len() {
+        if i > 0u64 { rj = "$rj," }
+        rj = "$rj${json_str(reasons[i])}"
+    }
+    rj = "$rj]"
+    let sj = "["
+    for i in 0u64..selected.len() {
+        if i > 0u64 { sj = "$sj," }
+        sj = "$sj${json_str(selected[i])}"
+    }
+    sj = "$sj]"
+    let saj = "["
+    for i in 0u64..sel_args.len() {
+        if i > 0u64 { saj = "$saj," }
+        saj = "$saj${json_str(sel_args[i])}"
+    }
+    saj = "$saj]"
+    let th_j = if outcome.snapshot.timed_out { "null" } else { json_str(outcome.snapshot.tree_hash) }
+    let ch_j = "["
+    for i in 0u64..outcome.changed.len() {
+        if i > 0u64 { ch_j = "$ch_j," }
+        let c = outcome.changed[i]
+        let ks = match c.kind {
+            .Added => "added"
+            .Modified => "modified"
+            .Deleted => "deleted"
+        }
+        ch_j = "$ch_j{\"path\":${json_str(c.path)},\"kind\":${json_str(ks)}}"
+    }
+    ch_j = "$ch_j]"
+    let fw_s = fasttest_core.model.Framework.as_str(framework)
+    let data = "{\"runner\":${opt_json_str(runner)},\"framework\":${json_str(fw_s)},\"base\":${opt_json_str(base)},\"baseline_run\":${opt_json_str(outcome.baseline_run)},\"spawns\":false,\"selector\":${json_str(selector_s)},\"tier\":$tier_j,\"reasons\":$rj,\"selected\":$sj,\"selector_args\":$saj,\"scope_key\":${json_str(outcome.scope_key)},\"tree_hash\":$th_j,\"changed_files\":${outcome.changed.len()},\"changed\":$ch_j}"
+    fasttest.service.ReadResult {
+        data_json: data,
+        run_id: .None,
+        status: .None,
+        phase: "done",
+        warnings: outcome.warnings,
+        recovered_runs: [],
+        exit_code: 0u8,
+        payload_bytes: .None,
+        status_json_override: .None,
+        next_json: [],
+        scope: .None,
+    }
+}
+
+/// `trust [--revoke]`: record/revoke sha256 trust of repo `fasttest.toml` (ADR-012).
+pub fn trust(
+    root: str,
+    state_dir: Option<str>,
+    revoke: bool,
+) -> fasttest.service.ReadResult needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let (canonical, store, prepared) = fasttest.service.open_writer_store(root, state_dir)?
+    let cfg_path = fasttest_store.layout.path_join(canonical, "fasttest.toml")
+    if revoke {
+        fasttest.config.revoke_trust(prepared.dir)
+        let res = fasttest.service.ReadResult.new("{\"trusted\":false,\"revoked\":true,\"config\":${json_str(cfg_path)}}")
+        attach_recovery(mut res, store)
+        store.close()
+        return res
+    }
+    if !fasttest.select.fs_is_file(cfg_path) {
+        store.close()
+        fail fasttest.service.ServiceError.usage(
+            "config_invalid",
+            "no fasttest.toml at $canonical",
+            "create fasttest.toml in the repository root first",
+        )
+    }
+    let digest = match fasttest.config.record_trust(prepared.dir, cfg_path) {
+        .Ok(d) => d
+        .Err(e) => {
+            store.close()
+            fail fasttest.service.ServiceError.usage("config_invalid", e.message, "")
+        }
+    }
+    let res = fasttest.service.ReadResult.new("{\"trusted\":true,\"revoked\":false,\"config\":${json_str(cfg_path)},\"sha256\":${json_str(digest)}}")
+    attach_recovery(mut res, store)
+    store.close()
+    res
+}
+
+/// Trust state for MCP gating: `true` iff recorded digest matches current file.
+pub fn is_trusted(
+    root: str,
+    state_dir: Option<str>,
+) -> bool needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } {
+    let dir = try { resolve_dir(root, state_dir)? } catch { _ => return false }
+    let canonical = try { fasttest_store.layout.realpath(root)? } catch { _ => return false }
+    let cfg_path = fasttest_store.layout.path_join(canonical, "fasttest.toml")
+    fasttest.config.TrustStatus.is_trusted(fasttest.config.trust_status(dir, cfg_path))
+}
+
+/// `cancel <run>`: signal a still-running run's supervisor (idempotent).
+pub fn cancel(
+    root: str,
+    state_dir: Option<str>,
+    reference: str,
+) -> fasttest.service.ReadResult needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let (_, store, run_id) = resolve_run(root, state_dir, reference)?
+    let row = match (try {
+        fasttest_store.store.Store.run_row(store, run_id)?
+    } catch {
+        e => {
+            store.close()
+            fail fasttest.service.service_error_from_store(e)
+        }
+    }) {
+        .Some(r) => r
+        .None => {
+            store.close()
+            fail fasttest.service.ServiceError.usage(
+                "run_not_found",
+                "run not found: $reference",
+                "fasttest status --json lists verified runs; `last` selects the most recent run",
+            )
+        }
+    }
+    store.close()
+    let cancelled = false
+    let warnings: Vec<str> = []
+    let reason_extra = ""
+    if row.status == "running" {
+        match row.supervisor_pid {
+            .Some(pid) => {
+                if pid > 0i64 {
+                    if fasttest.service.detached.signal_supervisor(pid.to_u32()) {
+                        cancelled = true
+                        warnings.push("orphans_killed")
+                    } else {
+                        reason_extra = ",\"reason\":\"supervisor_not_signalled\""
+                    }
+                }
+            }
+            .None => {}
+        }
+    }
+    let data = "{\"run_id\":${json_str(run_id)},\"phase\":${json_str(row.status)},\"cancelled\":${if cancelled { "true" } else { "false" }}$reason_extra}"
+    fasttest.service.ReadResult {
+        data_json: data,
+        run_id: .Some(run_id),
+        status: .None,
+        phase: "done",
+        warnings,
+        recovered_runs: [],
+        exit_code: 0u8,
+        payload_bytes: .None,
+        status_json_override: .None,
+        next_json: [],
+        scope: .None,
+    }
+}
+
+/// `gc`: retention pruning (ADR-011).
+pub fn gc(
+    root: str,
+    state_dir: Option<str>,
+    cfg: fasttest.config.Config,
+) -> fasttest.service.ReadResult needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let (_, store, prepared) = fasttest.service.open_writer_store(root, state_dir)?
+    let report = try {
+        fasttest_store.store.Store.run_gc(
+            store,
+            fasttest_store.history.RetentionConfig {
+                max_runs: cfg.retention_max_runs,
+                max_raw_bytes: cfg.retention_max_raw,
+                results_runs: cfg.retention_results_runs,
+            },
+            fasttest_store.layout.now_ms(),
+        )?
+    } catch {
+        e => {
+            store.close()
+            fail fasttest.service.service_error_from_store(e)
+        }
+    }
+    let metas = load_metas(prepared.dir)
+    let pids_j = "["
+    for i in 0u64..report.pruned_runs.len() {
+        if i > 0u64 { pids_j = "$pids_j," }
+        pids_j = "$pids_j${json_str(report.pruned_runs[i])}"
+    }
+    pids_j = "$pids_j]"
+    let peb = if report.pinned_exceeds_budget { "true" } else { "false" }
+    let data = "{\"runs\":${metas.len()},\"raw_bytes\":${report.raw_bytes_retained},\"leases_pruned\":${report.leases_pruned},\"pruned_runs\":${report.pruned_runs.len()},\"pruned_run_ids\":$pids_j,\"pruned_bytes\":${report.pruned_bytes},\"pinned_runs\":${report.pinned_runs},\"pinned_exceeds_budget\":$peb,\"folded_results\":${report.folded_results},\"trash_resumed\":${report.trash_resumed},\"retained_runs\":${report.runs_retained},\"retained_raw_bytes\":${report.raw_bytes_retained}}"
+    let res = fasttest.service.ReadResult.new(data)
+    if report.pinned_exceeds_budget {
+        res.warnings.push("retention_pinned_exceeds_budget")
+    }
+    attach_recovery(mut res, store)
+    store.close()
+    res
+}
+
+/// `reindex`: rebuild the DB from `runs/*/meta.json`.
+pub fn reindex(
+    root: str,
+    state_dir: Option<str>,
+) -> fasttest.service.ReadResult needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let (_, store, _) = fasttest.service.open_writer_store(root, state_dir)?
+    let report = try {
+        fasttest_store.store.Store.reindex(store)?
+    } catch {
+        e => {
+            store.close()
+            fail fasttest.service.service_error_from_store(e)
+        }
+    }
+    store.close()
+    let skipped_j = "["
+    for i in 0u64..report.skipped_metas.len() {
+        if i > 0u64 { skipped_j = "$skipped_j," }
+        skipped_j = "$skipped_j${json_str(report.skipped_metas[i])}"
+    }
+    skipped_j = "$skipped_j]"
+    let data = "{\"runs_indexed\":${report.runs_indexed},\"groups_indexed\":${report.groups_indexed},\"occurrences_indexed\":${report.occurrences_indexed},\"results_indexed\":${report.results_indexed},\"manifests_indexed\":${report.manifests_indexed},\"skipped_metas\":$skipped_j,\"corrupt_backup\":${opt_json_str(report.corrupt_backup)}}"
+    fasttest.service.ReadResult.new(data)
+}
+
+fn export_record_json(
+    meta: fasttest_store.meta.RunMeta,
+    cfg: fasttest.config.Config,
+    secrets: [str],
+) -> str {
+    let (_, st_opt) = meta_phase_status(meta)
+    let status_j = match st_opt {
+        .Some(s) => "{\"phase\":${json_str(meta.phase)},\"verdict\":${json_str(fasttest_core.model.Verdict.as_str(s.verdict()))},\"scope\":${meta.scope_json},\"verified\":${if s.verified() { "true" } else { "false" }},\"exit_code\":${s.exit_code()}}"
+        .None => "{\"phase\":${json_str(meta.phase)},\"verdict\":null,\"scope\":${meta.scope_json},\"verified\":false,\"exit_code\":null}"
+    }
+    let groups_j = "["
+    for i in 0u64..meta.groups.len() {
+        if i > 0u64 { groups_j = "$groups_j," }
+        let g = meta.groups[i]
+        let rf = fasttest_store.ids.format_group_ref(meta.run_id, g.fp_strict)
+        let site_j = match (g.file, g.line) {
+            (.Some(f), .Some(l)) => "{\"file\":${json_str(f)},\"line\":$l,\"col\":null,\"symbol\":${opt_json_str(g.symbol)}}"
+            _ => "null"
+        }
+        let tests_j = "["
+        let tf = true
+        for occ in meta.occurrences {
+            if occ.fp_strict == g.fp_strict {
+                match occ.r#test {
+                    .Some(t) => {
+                        if !tf { tests_j = "$tests_j," }
+                        tf = false
+                        tests_j = "$tests_j${json_str(test_meta_label(t))}"
+                    }
+                    .None => {}
+                }
+            }
+        }
+        tests_j = "$tests_j]"
+        let msg = fasttest_core.distill.truncate_bytes(g.message, 1024u64)
+        groups_j = "$groups_j{\"ref\":${json_str(rf)},\"fp_strict\":${json_str(g.fp_strict)},\"fp_stable\":${json_str(g.fp_stable)},\"rank\":${g.rank},\"origin\":${json_str(g.origin)},\"kind\":${json_str(g.kind)},\"count\":${g.count},\"error_type\":${opt_json_str(g.error_type)},\"message\":${json_str(msg)},\"site\":$site_j,\"tests\":$tests_j,\"cluster_size\":${g.cluster_size}}"
+    }
+    groups_j = "$groups_j]"
+    let tests_j = "["
+    for i in 0u64..meta.tests.len() {
+        if i > 0u64 { tests_j = "$tests_j," }
+        let tr = meta.tests[i]
+        let dur_j = match tr.duration_ms { .Some(d) => "$d", .None => "null" }
+        tests_j = "$tests_j{\"test\":${json_str(test_meta_label(tr.r#test))},\"attempt\":${tr.attempt},\"outcome\":${json_str(tr.outcome)},\"duration_ms\":$dur_j}"
+    }
+    tests_j = "$tests_j]"
+    let totals_j = match meta.totals {
+        .Some(t) => "{\"passed\":${t.passed},\"failed\":${t.failed},\"errored\":${t.errored},\"skipped\":${t.skipped},\"flaky\":${t.flaky},\"xfailed\":${t.xfailed},\"xpassed\":${t.xpassed},\"timeout\":${t.timeout},\"not_run\":${t.not_run},\"diagnostics_total\":${t.diagnostics_total}}"
+        .None => "null"
+    }
+    let argv_j = "["
+    for i in 0u64..meta.argv.len() {
+        if i > 0u64 { argv_j = "$argv_j," }
+        argv_j = "$argv_j${json_str(meta.argv[i])}"
+    }
+    argv_j = "$argv_j]"
+    let ended_j = match meta.ended_at { .Some(e) => "$e", .None => "null" }
+    let raw_bytes_j = match meta.raw_bytes { .Some(rb) => "$rb", .None => "null" }
+    let raw_extra = match meta.raw_limit {
+        .Some(lim) => ",\"raw\":{\"limit\":{\"reason\":${json_str(lim.reason)},\"cap_bytes\":${lim.cap_bytes},\"overshoot_bytes\":${lim.overshoot_bytes},\"truncated\":${if lim.truncated { "true" } else { "false" }},\"after_exit\":${if lim.after_exit { "true" } else { "false" }}}}"
+        .None => ""
+    }
+    let raw_rec = "{\"schema_version\":${fasttest_core.SCHEMA_VERSION},\"type\":\"run\",\"run_id\":${json_str(meta.run_id)},\"kind\":${json_str(meta.kind)},\"framework\":${json_str(meta.framework)},\"invocation\":${json_str(meta.invocation)},\"scope\":${meta.scope_json},\"status\":$status_j,\"totals\":$totals_j,\"tree_hash\":${opt_json_str(meta.tree_hash)},\"git_head\":${opt_json_str(meta.git_head)},\"started_at\":${meta.started_at},\"ended_at\":$ended_j,\"raw_bytes\":$raw_bytes_j,\"argv\":$argv_j,\"cwd\":${json_str(meta.cwd)},\"parent_run_id\":${opt_json_str(meta.parent_run_id)},\"tests\":$tests_j,\"groups\":$groups_j$raw_extra}"
+    redact_json(raw_rec, cfg, secrets)
+}
+
+/// `export [<run>|last]`: JSONL sink (VAL-ECO-001).
+pub fn export_jsonl(
+    root: str,
+    state_dir: Option<str>,
+    reference: Option<str>,
+    cfg: fasttest.config.Config,
+    secrets: [str],
+) -> fasttest.service.ReadResult needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let dir = resolve_dir(root, state_dir)?
+    let metas = load_metas(dir)
+    let selected: Vec<fasttest_store.meta.RunMeta> = match reference {
+        .None => metas
+        .Some("last") => {
+            if metas.is_empty() { [] } else { [metas[metas.len() - 1u64].clone()] }
+        }
+        .Some(rf) => {
+            if rf.len() < 6u64 {
+                fail fasttest.service.ServiceError.usage(
+                    "run_not_found",
+                    "run reference \"$rf\" is shorter than 6 chars",
+                    "pass a run prefix (>= 6 chars) or `last`",
+                )
+            }
+            let hits: Vec<fasttest_store.meta.RunMeta> = []
+            for m in metas {
+                if m.run_id.starts_with(rf) {
+                    hits.push(m.clone())
+                }
+            }
+            if hits.len() != 1u64 {
+                fail fasttest.service.ServiceError.usage(
+                    "run_not_found",
+                    "run reference \"$rf\" matches ${hits.len()} runs",
+                    "pass a unique run prefix (>= 6 chars) or `last`",
+                )
+            }
+            hits
+        }
+    }
+    let merged_secrets = secrets_for_dir(dir, secrets)
+    let cfg_owned = with_patterns(cfg, patterns_for_dir(dir, cfg))
+    let payload = ""
+    for m in selected {
+        payload = "$payload${export_record_json(m, cfg_owned, merged_secrets.view_of())}\n"
+    }
+    let payload_bytes = std.bytes.of_str(payload)
+    let data = "{\"format\":\"jsonl\",\"runs\":${selected.len()},\"records\":${selected.len()},\"bytes\":${payload_bytes.len()}}"
+    let rid: Option<str> = if selected.len() == 1u64 { .Some(selected[0u64].run_id.clone()) } else { .None }
+    fasttest.service.ReadResult {
+        data_json: data,
+        run_id: rid,
+        status: .None,
+        phase: "done",
+        warnings: [],
+        recovered_runs: [],
+        exit_code: 0u8,
+        payload_bytes: .Some(payload_bytes),
+        status_json_override: .None,
+        next_json: [],
+        scope: .None,
+    }
+}
+
+/// Honest per-platform supervision wording (ADR-019, VAL-ECO-006).
+pub fn platform_detail(os: str) -> str {
+    match os {
+        "linux" => "Linux: pidfd + subreaper orphan sweep available"
+        "macos" => "macOS: no subreaper and no cgroup (ADR-019); process-group supervision only, orphans reported as unknown"
+        "windows" => "Windows: unsupported (Job Objects not shipped, ADR-019/026); no pidfd, subreaper or cgroup guarantees apply"
+        other => "$other: best-effort supervision; Linux guarantees (pidfd, subreaper, cgroup) do not apply"
+    }
+}
+
+/// `doctor [--json]`: store health report.
+pub fn doctor(
+    root: str,
+    state_dir: Option<str>,
+) -> fasttest.service.ReadResult needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let dir = resolve_dir(root, state_dir)?
+    let checks: Vec<str> = []
+    let db_path = fasttest_store.layout.path_join(dir, "state.db")
+    let all_ok = true
+    let runs = load_metas(dir).len()
+    if fasttest.select.fs_is_file(db_path) {
+        let store_res = try {
+            Result.Ok<fasttest_store.store.Store, fasttest.service.ServiceError>(fasttest_store.store.Store.open_reader(dir)?)
+        } catch {
+            e => .Err(fasttest.service.service_error_from_store(e))
+        }
+        match store_res {
+            .Ok(store) => {
+                let integrity = try { fasttest_store.store.Store.check_integrity(store)? } catch { _ => false }
+                if !integrity { all_ok = false }
+                checks.push("{\"name\":\"store_integrity\",\"ok\":${if integrity { "true" } else { "false" }},\"detail\":${json_str(if integrity { "quick_check ok" } else { "quick_check failed" })}}")
+                let newer = fasttest_store.store.Store.newer_schema_version(store)
+                let schema_ok = newer.is_none()
+                if !schema_ok { all_ok = false }
+                let sd = match newer { .Some(v) => "database schema $v is newer than this binary", .None => "current" }
+                checks.push("{\"name\":\"schema_version\",\"ok\":${if schema_ok { "true" } else { "false" }},\"detail\":${json_str(sd)}}")
+                checks.push("{\"name\":\"schema_version_value\",\"ok\":true,\"detail\":\"${fasttest_core.SCHEMA_VERSION}\"}")
+                store.close()
+            }
+            .Err(e) => {
+                all_ok = false
+                checks.push("{\"name\":\"store_integrity\",\"ok\":false,\"detail\":${json_str(fasttest.service.ServiceError.message_of(e))}}")
+            }
+        }
+    } else {
+        all_ok = false
+        checks.push("{\"name\":\"store_integrity\",\"ok\":false,\"detail\":\"no state.db yet (no runs recorded)\"}")
+    }
+    checks.push("{\"name\":\"runs_indexed\",\"ok\":true,\"detail\":\"$runs run metas present\"}")
+    checks.push("{\"name\":\"platform\",\"ok\":true,\"detail\":${json_str(platform_detail("linux"))}}")
+    match fasttest_exec.cgroup_available() {
+        .Ok(()) => checks.push("{\"name\":\"cgroup_isolation\",\"ok\":true,\"detail\":\"systemd-run --user --scope available; --isolate=cgroup kills via cgroup.kill with MemoryMax/CPUQuota limits\"}")
+        .Err(reason) => checks.push("{\"name\":\"cgroup_isolation\",\"ok\":false,\"detail\":${json_str("unavailable: $reason; --isolate=cgroup fails with spawn_failed (exit 3), never runs unisolated silently")}}")
+    }
+    let checks_j = "["
+    for i in 0u64..checks.len() {
+        if i > 0u64 { checks_j = "$checks_j," }
+        checks_j = "$checks_j${checks[i]}"
+    }
+    checks_j = "$checks_j]"
+    let data = "{\"schema_version\":${fasttest_core.SCHEMA_VERSION},\"state_dir\":${json_str(dir)},\"checks\":$checks_j,\"runs\":$runs,\"healthy\":${if all_ok { "true" } else { "false" }}}"
+    fasttest.service.ReadResult {
+        data_json: data,
+        run_id: .None,
+        status: .None,
+        phase: "done",
+        warnings: [],
+        recovered_runs: [],
+        exit_code: if all_ok { 0u8 } else { 6u8 },
+        payload_bytes: .None,
+        status_json_override: .None,
+        next_json: [],
+        scope: .None,
+    }
+}
+
+/// `rerun [<run>|last]`: rebuild exact failed ids from stored run and re-execute only those.
+pub fn rerun(
+    req: fasttest.service.RerunRequest,
+) -> fasttest.service.RunOutcome needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi, std.sys.Env } fails { fasttest.service.ServiceError } {
+    let (canonical, store, prepared) = fasttest.service.open_writer_store(req.root, req.state_dir)?
+    let parent = try {
+        fasttest_store.store.Store.resolve_run_ref(store, req.reference)?
+    } catch {
+        e => {
+            store.close()
+            fail fasttest.service.service_error_from_store(e)
+        }
+    }
+    let meta = match (try {
+        fasttest_store.store.Store.load_meta(store, parent)?
+    } catch {
+        e => {
+            store.close()
+            fail fasttest.service.service_error_from_store(e)
+        }
+    }) {
+        .Some(m) => m
+        .None => {
+            store.close()
+            fail fasttest.service.ServiceError.coded(
+                "internal",
+                6u8,
+                "meta.json missing for run $parent",
+                "fasttest doctor --json reports store health",
+            )
+        }
+    }
+    let fw = match fasttest_core.model.Framework.parse(meta.framework) {
+        .Some(f) => f
+        .None => {
+            store.close()
+            fail fasttest.service.ServiceError.usage(
+                "runner_not_detected",
+                "no adapter registered for runner \"${meta.framework}\"",
+                "rerun needs a Tier-1 runner (cargo|nextest|igl|pytest|vitest|tsc)",
+            )
+        }
+    }
+    let ids: Vec<fasttest_core.model.TestId> = []
+    let seen_labels: Vec<str> = []
+    for record in meta.tests {
+        if record.outcome == "failed" || record.outcome == "errored" || record.outcome == "timeout" {
+            let tc = test_meta_to_core(record.r#test)
+            let lbl = fasttest.service.test_label(tc)
+            if !fasttest.adapters.str_in(seen_labels.view_of(), lbl) {
+                seen_labels.push(lbl)
+                ids.push(tc)
+            }
+        }
+    }
+    if ids.is_empty() {
+        store.close()
+        fail fasttest.service.ServiceError.usage(
+            "usage",
+            "run $parent has no failed tests to rerun",
+            "fasttest failures last --json shows the last run's failures",
+        )
+    }
+    let snap = fasttest.adapters.ManifestSnapshot { root: canonical.clone() }
+    let detection = match fasttest.adapters.detect_with(fw, meta.argv.view_of(), snap) {
+        .Some(d) => d
+        .None => {
+            store.close()
+            fail fasttest.service.ServiceError.coded(
+                "internal",
+                6u8,
+                "cannot reconstruct the ${meta.framework} invocation from stored argv",
+                "run the suite again with fasttest run",
+            )
+        }
+    }
+    let run_id = match req.predetermined_run_id {
+        .Some(id) => id.clone()
+        .None => fasttest_store.ids.new_run_id()
+    }
+    let run_dir = fasttest_store.layout.path_join(fasttest_store.layout.path_join(prepared.dir, "runs"), run_id)
+    try {
+        fasttest_store.layout.create_dir_all_0700(fasttest_store.layout.path_join(run_dir, "artifacts"))?
+    } catch {
+        e => {
+            store.close()
+            fail fasttest.service.service_error_from_store(e)
+        }
+    }
+    let tail: Vec<str> = []
+    let skip_n = if detection.args_from < meta.argv.len() { detection.args_from } else { meta.argv.len() }
+    for i in skip_n..meta.argv.len() {
+        tail.push(meta.argv[i].clone())
+    }
+    let plan_req = fasttest.adapters.PlanReq {
+        root: canonical.clone(),
+        user_args: tail,
+        timeout_ms: req.timeout_ms,
+        max_raw_bytes: req.max_raw_bytes,
+        selector_args: [],
+    }
+    let base_spec = match fasttest.adapters.plan_with(detection, plan_req, run_dir) {
+        .Ok(s) => s
+        .Err(e) => {
+            store.close()
+            fail fasttest.service.ServiceError.Plan(fasttest.adapters.PlanError.display(e))
+        }
+    }
+    let spec = match fasttest.adapters.rerun_with(fw, base_spec, ids.view_of(), run_dir) {
+        .Ok(s) => s
+        .Err(e) => {
+            store.close()
+            fail fasttest.service.ServiceError.Plan(fasttest.adapters.PlanError.display(e))
+        }
+    }
+    let extra_warnings: Vec<str> = []
+    let argv_bytes = 0u64
+    for a in spec.argv { argv_bytes += a.len() }
+    if argv_bytes > 131072u64 {
+        spec = base_spec
+        extra_warnings.push("selection_full_fallback")
+    }
+    let run_req = fasttest.service.RunRequest.new(fw, detection, canonical)
+    run_req.state_dir = req.state_dir.clone()
+    run_req.kind = "rerun"
+    run_req.scope = .Rerun { of: parent.clone() }
+    run_req.parent_run_id = .Some(parent.clone())
+    run_req.timeout_ms = req.timeout_ms
+    run_req.max_raw_bytes = req.max_raw_bytes
+    run_req.grace_ms = req.grace_ms
+    run_req.allow_unverified = req.allow_unverified
+    run_req.flaky_pass = req.flaky_pass
+    run_req.idle_timeout_ms = req.idle_timeout_ms
+    run_req.sweep_orphans = req.sweep_orphans
+    run_req.redact_patterns = req.redact_patterns.clone()
+    run_req.extra_env = req.extra_env.clone()
+    match fasttest_store.redact_secrets.read_run_secrets(prepared.dir, parent) {
+        .Some(recorded) => {
+            run_req.inherited_secrets = recorded.secrets.clone()
+            for p in recorded.patterns {
+                if !fasttest.adapters.str_in(run_req.redact_patterns.view_of(), p) {
+                    run_req.redact_patterns.push(p.clone())
+                }
+            }
+        }
+        .None => {}
+    }
+    run_req.extra_warnings = extra_warnings
+    match req.idle_timeout_ms {
+        .Some(ms) => { spec.idle_timeout_ms = ms }
+        .None => {}
+    }
+    if req.sweep_orphans { spec.sweep = .Always }
+    spec.grace = fasttest_exec.Grace.new(req.grace_ms)
+    let prof = fasttest.service.profile.Profiler.from_env()
+    let out = try {
+        fasttest.service.execute_core(run_req, store, prepared, canonical, run_dir, run_id, spec, mut prof)?
+    } catch {
+        e => {
+            store.close()
+            prof.flush()
+            fail e
+        }
+    }
+    store.close()
+    prof.flush()
+    out
+}

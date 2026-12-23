@@ -1,0 +1,1235 @@
+namespace fasttest.service.detached
+
+// Detached-run support for the MCP surface (ADR-002/004/012, CONTRACTS §3):
+// `__supervise` re-exec spawning, MCP allowlist/trust/run-limit gates, and
+// status reconstruction from stored meta (the long-poll read path).
+
+/// The exact 15 contracted MCP runner names (`generic` is CLI wrap only).
+pub fn mcp_runners() -> Vec<str> {
+    [
+        "cargo",
+        "nextest",
+        "igl",
+        "pytest",
+        "vitest",
+        "jest",
+        "go",
+        "tsc",
+        "eslint",
+        "ruff",
+        "clippy",
+        "maven",
+        "gradle",
+        "dotnet",
+        "playwright",
+    ]
+}
+
+fn j(s: str) -> str {
+    fasttest.service.redact.json_escape(s)
+}
+
+fn coded(code: str, exit: u8, msg: str, hint: str) -> fasttest.service.ServiceError {
+    fasttest.service.ServiceError.coded(code, exit, msg, hint)
+}
+
+fn not_allowed(msg: str) -> fasttest.service.ServiceError {
+    coded(
+        "command_not_allowed",
+        2u8,
+        msg,
+        "pass only allowlisted selection/filter/verbosity flags; see the adapter allowlist",
+    )
+}
+
+fn denylist_for(runner: str) -> Vec<str> {
+    match runner {
+        "pytest" => ["-p", "-o", "-c", "--rootdir", "--junitxml", "--override-ini", "--config"]
+        "vitest" | "jest" => ["--globalSetup", "--setupFiles", "--config", "--reporter", "--outputFile"]
+        "cargo" | "igl" | "clippy" => ["--config", "--message-format", "--tool-config"]
+        "nextest" => ["--config-file", "--tool-config-file", "--config"]
+        "go" => ["-exec", "-toolexec", "--exec", "--toolexec"]
+        "maven" => ["-s", "--settings"]
+        "gradle" => ["-I", "--init-script"]
+        "eslint" => ["--config", "-f", "--format", "-o", "--output-file"]
+        "ruff" => ["--config", "--output-format", "--output-file"]
+        "playwright" => ["--config", "--reporter"]
+        "dotnet" => ["--config", "--logger"]
+        "tsc" => ["--outDir", "--outFile", "--declarationDir", "--pretty"]
+        _ => []
+    }
+}
+
+fn normalize_lexical(path: str) -> str {
+    let is_abs = path.starts_with("/")
+    let parts: Vec<str> = []
+    let b = std.bytes.of_str(path)
+    let start = 0u64
+    for i in 0u64..=b.len() {
+        if i == b.len() || b[i] == 47u8 {
+            if i > start {
+                let seg = fasttest_core.adapters.sub_str(path, start, i)
+                if seg == "." {
+                    // skip
+                } else if seg == ".." {
+                    if !parts.is_empty() && parts[parts.len() - 1u64] != ".." {
+                        try {
+                            let _ = parts.pop()?
+                        } catch {
+                            std.NotFound => {}
+                        }
+                    } else if !is_abs {
+                        parts.push("..")
+                    }
+                } else {
+                    parts.push(seg)
+                }
+            }
+            start = i + 1u64
+        }
+    }
+    let out = if is_abs { "/" } else { "" }
+    for i in 0u64..parts.len() {
+        if i > 0u64 { out = "$out/" }
+        out = "$out${parts[i]}"
+    }
+    out
+}
+
+fn within(root: str, path: str) -> bool {
+    if path == root { return true }
+    let prefix = if root.ends_with("/") { root.clone() } else { "$root/" }
+    path.starts_with(prefix)
+}
+
+fn check_inside_root(root: str, value: str) -> () needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    if value.is_empty() || value == "-" {
+        return
+    }
+    let cand = if value.starts_with("/") {
+        value.clone()
+    } else {
+        fasttest.adapters.join_path(root, value)
+    }
+    let normalized = normalize_lexical(cand)
+    let canon_root = try {
+        fasttest_store.layout.realpath(root)?
+    } catch {
+        _ => root.clone()
+    }
+    let ancestor = normalized.clone()
+    let rest: Vec<str> = []
+    loop {
+        if fasttest.select.fs_exists(ancestor) {
+            break
+        }
+        let base = fasttest.select.basename(ancestor)
+        let parent = fasttest.adapters.parent_path(ancestor)
+        if base.is_empty() || parent == ancestor {
+            break
+        }
+        rest.push(base)
+        ancestor = if parent.is_empty() { "/" } else { parent }
+    }
+    let canon_ancestor = try {
+        fasttest_store.layout.realpath(ancestor)?
+    } catch {
+        _ => fail not_allowed("path \"$value\" is outside the workspace root")
+    }
+    let resolved = canon_ancestor
+    let ri = rest.len()
+    loop {
+        if ri == 0u64 { break }
+        ri -= 1u64
+        resolved = fasttest.adapters.join_path(resolved, rest[ri])
+    }
+    if !within(canon_root, resolved) {
+        fail not_allowed("path \"$value\" resolves outside the workspace root")
+    }
+}
+
+fn find_flag_rule(rules: [fasttest.adapters.FlagRule], name: str) -> Option<fasttest.adapters.FlagRule> {
+    for r in rules {
+        if r.name == name {
+            return .Some(r.clone())
+        }
+    }
+    .None
+}
+
+fn split_eq(tok: str) -> (str, Option<str>) {
+    let idx_opt: Option<u64> = try {
+        .Some(tok.find("=")?)
+    } catch {
+        std.NotFound { .. } => .None
+    }
+    match idx_opt {
+        .Some(i) => (
+            fasttest_core.adapters.sub_str(tok, 0u64, i),
+            .Some(fasttest_core.adapters.sub_str(tok, i + 1u64, tok.len())),
+        )
+        .None => (tok.clone(), .None)
+    }
+}
+
+/// Validate MCP `args` for `runner` against its denylist and allowlist (T1, ADR-012).
+pub fn validate_mcp_args(
+    runner: str,
+    framework_opt: Option<fasttest_core.model.Framework>,
+    args: [str],
+    root: str,
+) -> () needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let denied = denylist_for(runner)
+    let i = 0u64
+    loop {
+        if i >= args.len() { break }
+        let tok = args[i]
+        if tok == "--" {
+            for pi in (i + 1u64)..args.len() {
+                check_inside_root(root, args[pi])?
+            }
+            return
+        }
+        if !tok.starts_with("-") || tok == "-" {
+            check_inside_root(root, tok)?
+            i += 1u64
+            continue
+        }
+        let (name_part, inline) = split_eq(tok)
+        let is_long = name_part.starts_with("--")
+        let short_prefix = if !is_long && name_part.len() > 2u64 {
+            fasttest_core.adapters.sub_str(name_part, 0u64, 2u64)
+        } else {
+            name_part.clone()
+        }
+        if fasttest.adapters.str_in(denied.view_of(), name_part) {
+            fail not_allowed("flag $name_part is not allowed over MCP for runner $runner")
+        }
+        if fasttest.adapters.str_in(denied.view_of(), short_prefix) {
+            fail not_allowed("flag $short_prefix is not allowed over MCP for runner $runner")
+        }
+        if runner == "maven" && tok.starts_with("-D") {
+            fail not_allowed("flag -D is not allowed over MCP for runner $runner")
+        }
+        let fw = match framework_opt {
+            .Some(f) => f
+            .None => {
+                i += 1u64
+                continue
+            }
+        }
+        let rules = fasttest.adapters.allowed_flags_for(fw)
+        match find_flag_rule(rules.view_of(), name_part) {
+            .Some(rule) => {
+                if rule.takes_value {
+                    let val = match inline {
+                        .Some(v) => v
+                        .None => {
+                            if i + 1u64 >= args.len() {
+                                fail fasttest.service.ServiceError.usage(
+                                    "usage",
+                                    "flag $name_part needs a value",
+                                    "pass a value after the flag, or --flag=value",
+                                )
+                            }
+                            args[i + 1u64].clone()
+                        }
+                    }
+                    if name_part == "--dir" || (runner == "tsc" && (name_part == "-p" || name_part == "--project")) {
+                        check_inside_root(root, val)?
+                    }
+                    i += if inline.is_none() { 2u64 } else { 1u64 }
+                } else {
+                    i += 1u64
+                }
+                continue
+            }
+            .None => {}
+        }
+        if is_long || name_part.len() == 2u64 || inline.is_some() {
+            fail not_allowed("flag $name_part is not allowed over MCP for runner $runner")
+        }
+        match find_flag_rule(rules.view_of(), short_prefix) {
+            .Some(rule) => {
+                if rule.takes_value {
+                    i += 1u64
+                    continue
+                }
+                let ok = true
+                let nb = std.bytes.of_str(name_part)
+                for ci in 1u64..nb.len() {
+                    let ch_s = fasttest_core.adapters.sub_str(name_part, ci, ci + 1u64)
+                    let single = "-$ch_s"
+                    match find_flag_rule(rules.view_of(), single) {
+                        .Some(r) => if r.takes_value { ok = false; break }
+                        .None => { ok = false; break }
+                    }
+                }
+                if ok {
+                    i += 1u64
+                    continue
+                }
+                fail not_allowed("flag $short_prefix is not allowed over MCP for runner $runner")
+            }
+            .None => fail not_allowed("flag $short_prefix is not allowed over MCP for runner $runner")
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// SuperviseSpec JSON hand-off for `__supervise`
+
+@derive(std.Json)
+pub struct SuperviseSpec {
+    pub version: u32 = 1u32
+    pub run_id: str
+    pub kind: str
+    pub root: str
+    pub state_dir: Option<str> = .None
+    pub framework: str
+    pub detection_kind: str = "exact"
+    pub invocation: str = "test"
+    pub subcommand: str = ""
+    pub args_from: u64 = 0u64
+    pub prefix: Vec<str> = []
+    pub user_args: Vec<str> = []
+    pub timeout_s: u64 = 1800u64
+    pub max_raw_bytes: u64 = 67108864u64
+    pub verify: bool = false
+    pub scope_kind: str = "full"
+    pub scope_key: Option<str> = .None
+    pub grace_s: u64 = 2u64
+    pub flaky_pass: bool = false
+    pub sweep_orphans: bool = false
+    pub reference: Option<str> = .None
+    pub affected: bool = false
+    pub select_coverage: bool = false
+    pub base_ref: Option<str> = .None
+    pub always_full_globs: Vec<str> = []
+    pub max_changed_ratio: f64 = 0.30f64
+    pub extra_env: Vec<str> = []
+    pub redact_patterns: Vec<str> = []
+}
+
+/// A spawned detached run: its preallocated id and supervisor pid.
+pub struct SpawnedRun {
+    pub run_id: str
+    pub supervisor_pid: u32
+}
+
+/// Validated MCP `run_tests` parameters.
+pub struct McpRunParams {
+    pub suite: Option<str> = .None
+    pub runner: Option<str> = .None
+    pub affected: bool = false
+    pub verify: bool = false
+    pub base: Option<str> = .None
+    pub args: Vec<str> = []
+    pub timeout_s: Option<u64> = .None
+    pub max_bytes: Option<u64> = .None
+}
+
+/// Snapshot of a still-running run (CONTRACTS §2 running shape).
+pub struct RunningSnapshot {
+    pub run_id: str
+    pub kind: str
+    pub scope: fasttest_core.model.Scope
+    pub stdout_bytes: u64
+    pub stderr_bytes: u64
+    pub elapsed_ms: u64
+}
+
+/// Terminal/running view of one run for `get_run_status`.
+pub enum RunStatusView {
+    Running(RunningSnapshot)
+    Done {
+        envelope: str
+        kind: str
+        outcome: fasttest.service.RunOutcome
+    }
+    Abandoned {
+        run_id: str
+        kind: str
+        scope: fasttest_core.model.Scope
+        stdout_bytes: u64
+        stderr_bytes: u64
+        elapsed_ms: u64
+    }
+}
+
+fn scope_from_kind(kind: str) -> fasttest_core.model.Scope {
+    match kind {
+        "filtered" => .Filtered
+        "wrap" => .Wrap
+        "affected" => fasttest_core.model.Scope.affected("", [], [])
+        _ => fasttest_core.model.Scope.full_plain()
+    }
+}
+
+fn finish_spawn(
+    root: str,
+    state_dir: Option<str>,
+    spec: SuperviseSpec,
+) -> SpawnedRun needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let (_, prepared) = fasttest.service.prepare_state_dir(root, state_dir)?
+    let art_dir = fasttest_store.layout.path_join(fasttest_store.layout.path_join(fasttest_store.layout.path_join(prepared.dir, "runs"), spec.run_id), "artifacts")
+    try {
+        fasttest_store.layout.create_dir_all_0700(art_dir)?
+    } catch {
+        e => fail fasttest.service.service_error_from_store(e)
+    }
+    let spec_dir = fasttest_store.layout.path_join(prepared.dir, "supervise")
+    try {
+        fasttest_store.layout.create_dir_all_0700(spec_dir)?
+    } catch {
+        e => fail fasttest.service.service_error_from_store(e)
+    }
+    let spec_path = fasttest_store.layout.path_join(spec_dir, "${spec.run_id}.json")
+    try {
+        fasttest_store.layout.write_file_0600_atomic(spec_path, std.json.encode(spec))?
+    } catch {
+        e => fail fasttest.service.service_error_from_store(e)
+    }
+    let exe = fasttest_exec.read_file_str("/proc/self/exe", 4096u64) ?? "/proc/self/exe"
+    let argv: Vec<str> = [exe, "__supervise", spec_path]
+    let argv_b = fasttest.select.encode_nul_argv(argv.view_of())
+    let cwd_b = std.bytes.of_str(root)
+    let null_b = std.bytes.of_str("/dev/null")
+    let empty_b: Vec<u8> = []
+    let pid = fasttest_exec.ExecFfi.ft_exec_spawn(
+        argv_b.view_of(),
+        cwd_b.view_of(),
+        null_b.view_of(),
+        null_b.view_of(),
+        empty_b.view_of(),
+        empty_b.view_of(),
+        0i64,
+        0i64,
+        1i64,
+        0i64,
+    )
+    if pid < 0i64 {
+        fail coded("spawn_failed", 3u8, "spawning supervisor failed", "")
+    }
+    SpawnedRun {
+        run_id: spec.run_id.clone(),
+        supervisor_pid: pid.to_u32(),
+    }
+}
+
+/// Spawn a detached run for a prepared `RunRequest`.
+pub fn spawn_run(
+    req: fasttest.service.RunRequest,
+) -> SpawnedRun needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let run_id = match req.predetermined_run_id {
+        .Some(id) => id.clone()
+        .None => fasttest_store.ids.new_run_id()
+    }
+    let sk = match req.scope_kind() {
+        .Filtered => "filtered"
+        .Wrap => "wrap"
+        .Affected => "affected"
+        _ => "full"
+    }
+    let spec = SuperviseSpec {
+        version: 1u32,
+        run_id,
+        kind: req.kind.clone(),
+        root: req.root.clone(),
+        state_dir: req.state_dir.clone(),
+        framework: fasttest.service.runner_name_of(req.framework),
+        detection_kind: match req.detection.kind { .Exact => "exact", .Wrapper => "wrapper" },
+        invocation: fasttest_core.model.InvocationKind.as_str(req.detection.invocation),
+        subcommand: req.detection.subcommand.clone(),
+        args_from: req.detection.args_from,
+        prefix: req.detection.prefix.clone(),
+        user_args: req.user_args.clone(),
+        timeout_s: req.timeout_ms / 1000u64,
+        max_raw_bytes: req.max_raw_bytes,
+        verify: req.verify,
+        scope_kind: sk,
+        scope_key: req.scope_key.clone(),
+        grace_s: req.grace_ms / 1000u64,
+        flaky_pass: req.flaky_pass,
+        sweep_orphans: req.sweep_orphans,
+        reference: .None,
+        affected: req.affected,
+        select_coverage: req.select_coverage,
+        base_ref: req.base_ref.clone(),
+        always_full_globs: req.select_cfg.always_full_globs.clone(),
+        max_changed_ratio: req.select_cfg.max_changed_ratio,
+        extra_env: req.extra_env.clone(),
+        redact_patterns: req.redact_patterns.clone(),
+    }
+    finish_spawn(req.root, req.state_dir, spec)?
+}
+
+/// Spawn a detached rerun of `reference`'s failed tests.
+pub fn spawn_rerun(
+    root: str,
+    state_dir: Option<str>,
+    reference: str,
+    timeout_s: u64,
+    max_raw_bytes: u64,
+    grace_s: u64,
+    flaky_pass: bool,
+    sweep_orphans: bool,
+    redact_patterns: Vec<str>,
+    extra_env: Vec<str>,
+) -> SpawnedRun needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let run_id = fasttest_store.ids.new_run_id()
+    let spec = SuperviseSpec {
+        version: 1u32,
+        run_id,
+        kind: "rerun",
+        root: root.clone(),
+        state_dir: state_dir.clone(),
+        framework: "",
+        detection_kind: "exact",
+        invocation: "test",
+        subcommand: "",
+        args_from: 0u64,
+        prefix: [],
+        user_args: [],
+        timeout_s,
+        max_raw_bytes,
+        verify: false,
+        scope_kind: "rerun",
+        scope_key: .None,
+        grace_s,
+        flaky_pass,
+        sweep_orphans,
+        reference: .Some(reference.clone()),
+        affected: false,
+        select_coverage: false,
+        base_ref: .None,
+        always_full_globs: [],
+        max_changed_ratio: 0.30f64,
+        extra_env: extra_env.clone(),
+        redact_patterns: redact_patterns.clone(),
+    }
+    finish_spawn(root, state_dir, spec)?
+}
+
+/// `fasttest __supervise <spec.json>` entry (ADR-004). Returns exit code.
+pub fn supervise_main(spec_path: str) -> i32 needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi, std.sys.Env } {
+    match fasttest_exec.arm_early_cancel() {
+        .Ok(()) => {}
+        .Err(_) => return 6i32
+    }
+    let text = match fasttest_exec.read_file_str(spec_path, 4194304u64) {
+        .Some(t) => t
+        .None => return 6i32
+    }
+    let spec: SuperviseSpec = try {
+        std.json.decode(text)?
+    } catch {
+        _ => return 6i32
+    }
+    fasttest.select.fs_remove_file(spec_path)
+    if spec.version != 1u32 {
+        return 6i32
+    }
+    match fasttest_exec.prepare_supervisor_session() {
+        .Ok(()) => {}
+        .Err(_) => return 6i32
+    }
+    if spec.kind == "rerun" {
+        let rf = match spec.reference { .Some(r) => r, .None => "last" }
+        let rr = fasttest.service.RerunRequest {
+            root: spec.root.clone(),
+            state_dir: spec.state_dir.clone(),
+            reference: rf,
+            timeout_ms: spec.timeout_s * 1000u64,
+            max_raw_bytes: spec.max_raw_bytes,
+            grace_ms: spec.grace_s * 1000u64,
+            allow_unverified: false,
+            flaky_pass: spec.flaky_pass,
+            idle_timeout_ms: .None,
+            sweep_orphans: spec.sweep_orphans,
+            redact_patterns: spec.redact_patterns.clone(),
+            extra_env: spec.extra_env.clone(),
+            predetermined_run_id: .Some(spec.run_id.clone()),
+        }
+        return try {
+            let out = fasttest.service.read.rerun(rr)?
+            out.status.exit_code().to_i32()
+        } catch {
+            e => fasttest.service.ServiceError.exit_of(e).to_i32()
+        }
+    }
+    let fw = match fasttest.service.framework_of_runner(spec.framework) {
+        .Some(f) => f
+        .None => return 6i32
+    }
+    let inv = fasttest_core.model.InvocationKind.parse(spec.invocation) ?? .Test
+    let detection = fasttest.adapters.Detection {
+        kind: if spec.detection_kind == "wrapper" { .Wrapper } else { .Exact },
+        framework: fw,
+        invocation: inv,
+        subcommand: spec.subcommand.clone(),
+        args_from: spec.args_from,
+        prefix: spec.prefix.clone(),
+    }
+    let req = fasttest.service.RunRequest.new(fw, detection, spec.root)
+    req.state_dir = spec.state_dir.clone()
+    req.user_args = spec.user_args.clone()
+    req.timeout_ms = spec.timeout_s * 1000u64
+    req.max_raw_bytes = spec.max_raw_bytes
+    req.verify = spec.verify
+    req.kind = spec.kind.clone()
+    req.scope = scope_from_kind(spec.scope_kind)
+    req.scope_key = spec.scope_key.clone()
+    req.flaky_pass = spec.flaky_pass
+    req.sweep_orphans = spec.sweep_orphans
+    req.affected = spec.affected
+    req.select_coverage = spec.select_coverage
+    req.base_ref = spec.base_ref.clone()
+    req.select_cfg = fasttest.select.SelectCfg {
+        always_full_globs: spec.always_full_globs.clone(),
+        max_changed_ratio: spec.max_changed_ratio,
+    }
+    req.extra_env = spec.extra_env.clone()
+    req.redact_patterns = spec.redact_patterns.clone()
+    req.grace_ms = spec.grace_s * 1000u64
+    req.predetermined_run_id = .Some(spec.run_id.clone())
+    try {
+        let out = fasttest.service.run(req)?
+        out.status.exit_code().to_i32()
+    } catch {
+        e => fasttest.service.ServiceError.exit_of(e).to_i32()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// MCP request validation & preparation
+
+/// Resolve a `--base`-style run reference (must already exist).
+pub fn validate_base_ref(
+    root: str,
+    state_dir: Option<str>,
+    reference: str,
+) -> () needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let dir = fasttest.service.read.resolve_dir(root, state_dir)?
+    if !fasttest.select.fs_is_file(fasttest_store.layout.path_join(dir, "state.db")) {
+        fail fasttest.service.ServiceError.usage(
+            "run_not_found",
+            "base run \"$reference\" not found: no runs recorded yet",
+            "run a suite first, then pass its run id as base",
+        )
+    }
+    let store = try {
+        fasttest_store.store.Store.open_reader(dir)?
+    } catch {
+        e => fail fasttest.service.service_error_from_store(e)
+    }
+    try {
+        let _ = fasttest_store.store.Store.resolve_run_ref(store, reference)?
+    } catch {
+        e => {
+            store.close()
+            fail fasttest.service.service_error_from_store(e)
+        }
+    }
+    store.close()
+}
+
+fn suite_argv0_rejected(argv: [str]) -> bool {
+    if argv.len() == 0u64 {
+        return true
+    }
+    let prog = fasttest.adapters.program_name(argv[0u64])
+    if prog == "sh" || prog == "bash" || prog == "dash" || prog == "zsh" || prog == "fish"
+        || prog == "npx" || prog == "uv" || prog == "npm" || prog == "pnpm"
+        || prog == "yarn" || prog == "deno" || prog == "bunx"
+    {
+        return true
+    }
+    let second = if argv.len() > 1u64 { argv[1u64] } else { "" }
+    (prog == "go" && second == "run")
+        || (prog == "uv" && second == "run")
+        || (prog == "npm" && second == "exec")
+}
+
+/// Build the `RunRequest` for an MCP `run_tests` call, enforcing all CONTRACTS §3 gates.
+pub fn prepare_mcp_run(
+    root: str,
+    state_dir: Option<str>,
+    cfg: fasttest.config.Config,
+    params: McpRunParams,
+) -> fasttest.service.RunRequest needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    if params.suite.is_some() && params.runner.is_some() {
+        fail fasttest.service.ServiceError.usage(
+            "usage",
+            "run_tests accepts exactly one of suite or runner, not both",
+            "pass only suite, only runner, or neither for auto-detect",
+        )
+    }
+    if params.verify && (params.affected || !params.args.is_empty()) {
+        fail fasttest.service.ServiceError.usage(
+            "usage",
+            "verify cannot be combined with affected or args",
+            "drop affected/args, or run without verify",
+        )
+    }
+    if params.args.len() > 64u64 {
+        fail fasttest.service.ServiceError.usage(
+            "usage",
+            "args has ${params.args.len()} entries; the cap is 64",
+            "pass at most 64 runner args",
+        )
+    }
+    match params.timeout_s {
+        .Some(t) => if t < 1u64 || t > 86400u64 {
+            fail fasttest.service.ServiceError.usage(
+                "usage",
+                "timeout_s $t is outside 1..=86400",
+                "pass timeout_s within 1..=86400 seconds",
+            )
+        }
+        .None => {}
+    }
+    match params.max_bytes {
+        .Some(m) => if m < 1024u64 || m > 65536u64 {
+            fail fasttest.service.ServiceError.usage(
+                "usage",
+                "max_bytes $m is outside 1024..=65536",
+                "pass max_bytes within 1024..=65536",
+            )
+        }
+        .None => {}
+    }
+    match params.base {
+        .Some(b) => validate_base_ref(root, state_dir, b)?
+        .None => {}
+    }
+    match params.runner {
+        .Some(r) => if !fasttest.adapters.str_in(mcp_runners().view_of(), r) {
+            fail fasttest.service.ServiceError.usage(
+                "usage",
+                "runner \"$r\" is not in the MCP runner enum (generic is CLI-only)",
+                "pass one of the contracted MCP runner names",
+            )
+        }
+        .None => {}
+    }
+
+    let (fw, detection, user_args, scope, scope_key): (fasttest_core.model.Framework, fasttest.adapters.Detection, Vec<str>, fasttest_core.model.Scope, Option<str>) = match params.suite {
+        .Some(suite) => {
+            let argv = try {
+                cfg.suites.get(suite)?
+            } catch {
+                std.NotFound { .. } => fail fasttest.service.ServiceError.usage(
+                    "suite_not_found",
+                    "suite \"$suite\" is not defined in fasttest.toml",
+                    "define [suites.<name>] argv in fasttest.toml, or pass runner",
+                )
+            }
+            if fasttest.adapters.str_in(cfg.repo_suites.view_of(), suite) && !fasttest.service.read.is_trusted(root, state_dir) {
+                fail coded(
+                    "config_untrusted",
+                    2u8,
+                    "suite \"$suite\" comes from the repo fasttest.toml, which is not trusted",
+                    "a human must run `fasttest trust` for this repository first",
+                )
+            }
+            if suite_argv0_rejected(argv.view_of()) {
+                fail not_allowed("suite \"$suite\" argv[0] is a shell or package runner, never allowed over MCP")
+            }
+            let snap = fasttest.adapters.ManifestSnapshot { root: root.clone() }
+            let det = match fasttest.adapters.detect_any(argv.view_of(), snap) {
+                .Some(d) => d
+                .None => fail not_allowed("suite \"$suite\" does not invoke a registered runner")
+            }
+            if det.framework == .Generic {
+                fail not_allowed("suite \"$suite\" argv[0] is not a registered runner")
+            }
+            validate_mcp_args(fasttest.service.runner_name_of(det.framework), .Some(det.framework), params.args.view_of(), root)?
+            let merged: Vec<str> = []
+            let skip_n = if det.args_from < argv.len() { det.args_from } else { argv.len() }
+            for i in skip_n..argv.len() { merged.push(argv[i].clone()) }
+            for a in params.args { merged.push(a.clone()) }
+            (det.framework, det, merged, fasttest_core.model.Scope.full_plain(), .Some("suite:$suite"))
+        }
+        .None => {
+            let framework = match params.runner {
+                .Some(name) => match fasttest.service.framework_of_runner(name) {
+                    .Some(f) => f
+                    .None => {
+                        validate_mcp_args(name, .None, params.args.view_of(), root)?
+                        fail fasttest.service.ServiceError.usage(
+                            "runner_not_detected",
+                            "runner \"$name\" is not available in this build yet",
+                            "Tier-2 runners land in P4; pass a Tier-1 runner",
+                        )
+                    }
+                }
+                .None => match fasttest.service.infer_framework_from_args(params.args.view_of()) {
+                    .Some(f) => f
+                    .None => fasttest.service.detect_framework_from_root(root, cfg)?
+                }
+            }
+            let (det, effective) = fasttest.service.build_detection(framework, params.args.view_of())
+            let stripped = if params.args.len() > effective.len() { params.args.len() - effective.len() } else { 0u64 }
+            if stripped > 0u64 {
+                let has_path_or_exec = framework == .Pytest
+                for i in 0u64..stripped {
+                    let s = params.args[i]
+                    if s.contains("/") || s.contains("\\") || s == "uv" || s.starts_with("python") {
+                        has_path_or_exec = true
+                    }
+                }
+                if has_path_or_exec {
+                    fail fasttest.service.ServiceError.usage(
+                        "command_not_allowed",
+                        "runner prefix \"${params.args[0u64]}\" is not allowed in MCP args",
+                        "pass runner flags only; the runner binary is selected by the `runner` field",
+                    )
+                }
+            }
+            validate_mcp_args(fasttest.service.runner_name_of(framework), .Some(framework), effective.view_of(), root)?
+            let sc = if params.affected {
+                fasttest_core.model.Scope.affected("", [], [])
+            } else if fasttest.service.user_filtered(framework, effective.view_of()) {
+                fasttest_core.model.Scope.Filtered
+            } else {
+                fasttest_core.model.Scope.full_plain()
+            }
+            (framework, det, effective, sc, .None)
+        }
+    }
+
+    let req = fasttest.service.RunRequest.new(fw, detection, root)
+    req.state_dir = state_dir.clone()
+    req.user_args = user_args
+    req.timeout_ms = match params.timeout_s { .Some(t) => t * 1000u64, .None => cfg.timeout_ms }
+    req.max_raw_bytes = cfg.max_raw_bytes
+    req.verify = params.verify
+    req.kind = if params.verify { "verify" } else { "run" }
+    req.scope = scope
+    req.scope_key = scope_key
+    req.flaky_pass = cfg.flaky_pass
+    req.grace_ms = cfg.grace_ms
+    req.sweep_orphans = cfg.sweep_orphans
+    req.base_ref = params.base.clone()
+    req.affected = params.affected
+    req.select_cfg = fasttest.select.SelectCfg {
+        always_full_globs: cfg.always_full_globs.clone(),
+        max_changed_ratio: cfg.max_changed_ratio,
+    }
+    req.extra_env = cfg.redact_env_allowlist.clone()
+    req.redact_patterns = cfg.redact_extra_patterns.clone()
+    req.predetermined_run_id = .Some(fasttest_store.ids.new_run_id())
+    req
+}
+
+// ---------------------------------------------------------------------------
+// Liveness, signalling & status reconstruction
+
+/// Whether `pid` currently exists (Linux `/proc/<pid>/stat` probe).
+pub fn pid_alive(pid: i64) -> bool needs { fasttest_exec.ExecFfi } {
+    if pid <= 0i64 {
+        return false
+    }
+    let stat = match fasttest_exec.read_file_str("/proc/$pid/stat", 4096u64) {
+        .Some(s) => s
+        .None => return false
+    }
+    let b = std.bytes.of_str(stat)
+    let close = 0u64
+    let found = false
+    for i in 0u64..b.len() {
+        if b[i] == 41u8 { close = i; found = true }
+    }
+    if !found || close + 2u64 >= b.len() {
+        return false
+    }
+    let st = b[close + 2u64]
+    st == 82u8 || st == 83u8 || st == 68u8 || st == 84u8 || st == 73u8 // R, S, D, T, I
+}
+
+/// Active (running, supervisor-alive) runs in this workspace.
+pub fn active_runs(
+    root: str,
+    state_dir: Option<str>,
+) -> Vec<(str, i64)> needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } {
+    let dir = try {
+        fasttest.service.read.resolve_dir(root, state_dir)?
+    } catch {
+        _ => return []
+    }
+    let out: Vec<(str, i64)> = []
+    for m in fasttest.service.read.load_metas(dir) {
+        if m.phase == "running" {
+            let alive = match m.supervisor_pid {
+                .Some(p) => pid_alive(p)
+                .None => true
+            }
+            if alive {
+                let sp = match m.supervisor_pid { .Some(p) => p, .None => 0i64 }
+                out.push((m.run_id.clone(), sp))
+            }
+        }
+    }
+    out
+}
+
+fn done_still_finalizing(meta: fasttest_store.meta.RunMeta) -> bool needs { fasttest_exec.ExecFfi } {
+    let totals = match meta.totals { .Some(t) => t, .None => return false }
+    let want = totals.diagnostics_total
+    if want <= 0i64 {
+        return false
+    }
+    let grouped = 0i64
+    for g in meta.groups { grouped += g.count }
+    if grouped == want && meta.occurrences.len().to_i64() == want {
+        return false
+    }
+    match meta.supervisor_pid {
+        .Some(p) => pid_alive(p)
+        .None => false
+    }
+}
+
+/// Whether a run spawned by this server is still genuinely active.
+pub fn run_still_active(
+    root: str,
+    state_dir: Option<str>,
+    run_id: str,
+    supervisor_pid: u32,
+) -> bool needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } {
+    let dir = try {
+        fasttest.service.read.resolve_dir(root, state_dir)?
+    } catch {
+        _ => return supervisor_pid == 0u32 || pid_alive(supervisor_pid.to_i64())
+    }
+    for m in fasttest.service.read.load_metas(dir) {
+        if m.run_id == run_id {
+            if m.phase == "running" {
+                return match m.supervisor_pid {
+                    .Some(p) => pid_alive(p)
+                    .None => true
+                }
+            }
+            if m.phase == "done" {
+                return done_still_finalizing(m)
+            }
+            return false
+        }
+    }
+    supervisor_pid == 0u32 || pid_alive(supervisor_pid.to_i64())
+}
+
+/// Signal a supervisor process with SIGTERM (after waiting briefly for SigCgt).
+pub fn signal_supervisor(pid: u32) -> bool needs { fasttest_exec.ExecFfi } {
+    if pid == 0u32 {
+        return false
+    }
+    let rc = fasttest_exec.ExecFfi.ft_exec_kill_pid(pid.to_i64(), fasttest_exec.SIGTERM_NUM)
+    rc == 0i64
+}
+
+fn wal_initialized(db_path: str) -> bool needs { fasttest_exec.ExecFfi } {
+    let bytes = match fasttest_exec.read_file_bytes(db_path, 100u64) {
+        .Some(b) => b
+        .None => return false
+    }
+    if bytes.len() < 100u64 {
+        return false
+    }
+    let hdr = std.bytes.of_str("SQLite format 3")
+    for i in 0u64..15u64 {
+        if bytes[i] != hdr[i] { return false }
+    }
+    bytes[15u64] == 0u8 && bytes[18u64] == 2u8 && bytes[19u64] == 2u8
+}
+
+/// Synthetic running snapshot for a just-spawned run.
+pub fn synthetic_running(run_id: str, kind: str) -> RunningSnapshot {
+    RunningSnapshot {
+        run_id: run_id.clone(),
+        kind: kind.clone(),
+        scope: fasttest_core.model.Scope.full_plain(),
+        stdout_bytes: 0u64,
+        stderr_bytes: 0u64,
+        elapsed_ms: 0u64,
+    }
+}
+
+/// Running envelope (CONTRACTS §2 MCP running shape).
+pub fn running_envelope(command: str, snap: RunningSnapshot) -> str {
+    let sc = fasttest.service.scope_json_of(snap.scope)
+    "{\"schema_version\":${fasttest_core.SCHEMA_VERSION},\"command\":${j(command)},\"run_id\":${j(snap.run_id)},\"status\":{\"phase\":\"running\",\"scope\":$sc,\"verified\":false,\"exit_code\":0},\"data\":{\"run_id\":${j(snap.run_id)},\"done\":null,\"failed\":null,\"stdout_bytes\":${snap.stdout_bytes},\"stderr_bytes\":${snap.stderr_bytes},\"elapsed_ms\":${snap.elapsed_ms},\"approximate\":true},\"warnings\":[],\"next\":[]}"
+}
+
+/// Abandoned envelope (no verdict was ever derived).
+pub fn abandoned_envelope(command: str, view: RunStatusView) -> str {
+    match view {
+        .Abandoned { run_id, scope, stdout_bytes, stderr_bytes, elapsed_ms, .. } => {
+            let sc = fasttest.service.scope_json_of(scope)
+            "{\"schema_version\":${fasttest_core.SCHEMA_VERSION},\"command\":${j(command)},\"run_id\":${j(run_id)},\"status\":{\"phase\":\"abandoned\",\"scope\":$sc,\"verified\":false,\"exit_code\":3},\"data\":{\"run_id\":${j(run_id)},\"done\":null,\"failed\":null,\"stdout_bytes\":$stdout_bytes,\"stderr_bytes\":$stderr_bytes,\"elapsed_ms\":$elapsed_ms,\"approximate\":true},\"warnings\":[],\"next\":[]}"
+        }
+        _ => ""
+    }
+}
+
+fn outcome_from_meta(
+    dir: str,
+    meta: fasttest_store.meta.RunMeta,
+    derive_input: fasttest_core.derive.DeriveInput,
+) -> fasttest.service.RunOutcome needs { fasttest_exec.ExecFfi } {
+    let totals = match meta.totals {
+        .Some(t) => t
+        .None => fasttest_store.meta.Totals {
+            passed: 0i64, failed: 0i64, errored: 0i64, skipped: 0i64,
+            flaky: 0i64, xfailed: 0i64, xpassed: 0i64, timeout: 0i64,
+            not_run: 0i64, diagnostics_total: 0i64,
+        }
+    }
+    let run_dir = fasttest_store.layout.path_join(fasttest_store.layout.path_join(dir, "runs"), meta.run_id)
+    let duration_ms = match meta.ended_at {
+        .Some(e) => if e > meta.started_at { (e - meta.started_at).to_u64() } else { 0u64 }
+        .None => 0u64
+    }
+    let warnings: Vec<str> = []
+    if !meta.recovered_runs.is_empty() {
+        warnings.push("store_recovered")
+    }
+    match meta.raw_limit {
+        .Some(l) => if l.truncated { warnings.push("output_truncated") }
+        .None => {}
+    }
+    let fw = fasttest_core.model.Framework.parse(meta.framework) ?? .Generic
+    let inv = fasttest_core.model.InvocationKind.parse(meta.invocation) ?? .Test
+    let scope = scope_from_kind(meta.scope_kind)
+    let tt = fasttest_core.adapters.TestTotals {
+        passed: totals.passed.to_u32(),
+        failed: totals.failed.to_u32(),
+        errored: totals.errored.to_u32(),
+        skipped: totals.skipped.to_u32(),
+        flaky: totals.flaky.to_u32(),
+        xfailed: totals.xfailed.to_u32(),
+        xpassed: totals.xpassed.to_u32(),
+        timeout: totals.timeout.to_u32(),
+        not_run: totals.not_run.to_u32(),
+    }
+    let result = fasttest_core.adapters.ParseResult {
+        totals: tt,
+        outcomes: [],
+        diagnostics: [],
+        candidate_verdict: derive_input.candidate_verdict,
+        exit_agreement: derive_input.exit_agreement,
+        min_evidence: derive_input.min_evidence,
+        warnings: [],
+    }
+    fasttest.service.RunOutcome {
+        run_id: meta.run_id.clone(),
+        status: fasttest_core.derive.RunStatus.derive(derive_input),
+        result,
+        groups: [],
+        framework: fw,
+        invocation: inv,
+        argv: meta.argv.clone(),
+        duration_ms,
+        stdout_bytes: fasttest_exec.file_len_u64(fasttest_store.layout.path_join(run_dir, "stdout")),
+        stderr_bytes: fasttest_exec.file_len_u64(fasttest_store.layout.path_join(run_dir, "stderr")),
+        warnings,
+        recovered_runs: meta.recovered_runs.clone(),
+        scope,
+        tree_hash: meta.tree_hash.clone(),
+        strategy_phases_json: [],
+        raw_limit: meta.raw_limit.clone(),
+        run_dir: .Some(run_dir),
+    }
+}
+
+/// One status snapshot for `reference` (running, done envelope, or abandoned).
+pub fn run_status_snapshot(
+    root: str,
+    state_dir: Option<str>,
+    reference: str,
+    cfg: fasttest.config.Config,
+    secrets: [str],
+    summary_max: u64,
+) -> RunStatusView needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let dir = fasttest.service.read.resolve_dir(root, state_dir)?
+    let db_path = fasttest_store.layout.path_join(dir, "state.db")
+    if !wal_initialized(db_path) {
+        fail fasttest.service.ServiceError.usage(
+            "run_not_found",
+            "run not found: $reference",
+            "no runs recorded for this workspace yet",
+        )
+    }
+    let store = try {
+        fasttest_store.store.Store.open_reader(dir)?
+    } catch {
+        e => fail fasttest.service.service_error_from_store(e)
+    }
+    let run_id = try {
+        fasttest_store.store.Store.resolve_run_ref(store, reference)?
+    } catch {
+        e => {
+            store.close()
+            let err = fasttest.service.service_error_from_store(e)
+            if fasttest.service.ServiceError.message_of(err).contains("no such table") {
+                fail fasttest.service.ServiceError.usage(
+                    "run_not_found",
+                    "run not found: $reference",
+                    "fasttest status --json lists verified runs; `last` selects the most recent run",
+                )
+            }
+            fail err
+        }
+    }
+    let meta = match (try {
+        fasttest_store.store.Store.load_meta(store, run_id)?
+    } catch {
+        e => {
+            store.close()
+            fail fasttest.service.service_error_from_store(e)
+        }
+    }) {
+        .Some(m) => m
+        .None => {
+            store.close()
+            fail fasttest.service.ServiceError.usage(
+                "run_not_found",
+                "run not found: $reference",
+                "fasttest status --json lists verified runs; `last` selects the most recent run",
+            )
+        }
+    }
+    store.close()
+    let run_dir = fasttest_store.layout.path_join(fasttest_store.layout.path_join(dir, "runs"), run_id)
+    let now = fasttest_store.layout.now_ms()
+    let elapsed_ms = if now > meta.started_at { (now - meta.started_at).to_u64() } else { 0u64 }
+    let scope = scope_from_kind(meta.scope_kind)
+    let so = fasttest_exec.file_len_u64(fasttest_store.layout.path_join(run_dir, "stdout"))
+    let se = fasttest_exec.file_len_u64(fasttest_store.layout.path_join(run_dir, "stderr"))
+    if meta.phase == "running" {
+        let alive = match meta.supervisor_pid {
+            .Some(p) => pid_alive(p)
+            .None => true
+        }
+        if alive {
+            return .Running(RunningSnapshot {
+                run_id,
+                kind: meta.kind.clone(),
+                scope,
+                stdout_bytes: so,
+                stderr_bytes: se,
+                elapsed_ms,
+            })
+        } else {
+            return .Abandoned {
+                run_id,
+                kind: meta.kind.clone(),
+                scope,
+                stdout_bytes: so,
+                stderr_bytes: se,
+                elapsed_ms,
+            }
+        }
+    }
+    if meta.phase == "abandoned" {
+        return .Abandoned {
+            run_id,
+            kind: meta.kind.clone(),
+            scope,
+            stdout_bytes: so,
+            stderr_bytes: se,
+            elapsed_ms,
+        }
+    }
+    if done_still_finalizing(meta) {
+        return .Running(RunningSnapshot {
+            run_id,
+            kind: meta.kind.clone(),
+            scope,
+            stdout_bytes: so,
+            stderr_bytes: se,
+            elapsed_ms,
+        })
+    }
+    let di_meta = meta.derive_input ?? (fail fasttest.service.ServiceError.coded("internal", 6u8, "done meta missing derive_input", ""))
+    let di = try {
+        fasttest_store.meta.DeriveInputMeta.to_core(di_meta)?
+    } catch {
+        e => fail fasttest.service.service_error_from_store(e)
+    }
+    let outcome = outcome_from_meta(dir, meta, di)
+    let pats = fasttest.service.read.patterns_for_run(dir, run_id, cfg)
+    let secs = fasttest.service.read.secrets_for_run(dir, run_id, secrets)
+    let cap = if summary_max < 1024u64 { 1024u64 } else { summary_max }
+    let envelope = fasttest.service.render_json(outcome, root, cap, meta.kind, secs.view_of(), pats.view_of())
+    .Done {
+        envelope,
+        kind: meta.kind.clone(),
+        outcome,
+    }
+}
+
+/// Validate a rerun target before spawning: must exist and have failed/errored/timed-out tests.
+pub fn validate_rerun_target(
+    root: str,
+    state_dir: Option<str>,
+    reference: str,
+) -> str needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } fails { fasttest.service.ServiceError } {
+    let dir = fasttest.service.read.resolve_dir(root, state_dir)?
+    if !fasttest.select.fs_is_file(fasttest_store.layout.path_join(dir, "state.db")) {
+        fail fasttest.service.ServiceError.usage(
+            "run_not_found",
+            "run not found: $reference",
+            "no runs recorded for this workspace yet",
+        )
+    }
+    let store = try {
+        fasttest_store.store.Store.open_reader(dir)?
+    } catch {
+        e => fail fasttest.service.service_error_from_store(e)
+    }
+    let run_id = try {
+        fasttest_store.store.Store.resolve_run_ref(store, reference)?
+    } catch {
+        e => {
+            store.close()
+            fail fasttest.service.service_error_from_store(e)
+        }
+    }
+    let meta = match (try {
+        fasttest_store.store.Store.load_meta(store, run_id)?
+    } catch {
+        e => {
+            store.close()
+            fail fasttest.service.service_error_from_store(e)
+        }
+    }) {
+        .Some(m) => m
+        .None => {
+            store.close()
+            fail fasttest.service.ServiceError.coded(
+                "internal",
+                6u8,
+                "meta.json missing for run $run_id",
+                "fasttest doctor --json reports store health",
+            )
+        }
+    }
+    store.close()
+    let has_failed = false
+    for r in meta.tests {
+        if r.outcome == "failed" || r.outcome == "errored" || r.outcome == "timeout" {
+            has_failed = true
+            break
+        }
+    }
+    if !has_failed {
+        fail fasttest.service.ServiceError.usage(
+            "usage",
+            "run $run_id has no failed tests to rerun",
+            "fasttest failures last --json shows the last run's failures",
+        )
+    }
+    run_id
+}
