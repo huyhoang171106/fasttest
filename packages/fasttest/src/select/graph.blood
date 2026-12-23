@@ -1,0 +1,732 @@
+namespace fasttest.select
+
+// Pure-Blood dependency graph construction & framework selectors.
+// Zero external `cargo metadata` or `go list` spawns on the hot path.
+
+// ---------------------------------------------------------------------------
+// Generic graph reverse closure
+
+pub fn reverse_closure(
+    start: [str],
+    edges: std.Map<str, Vec<str>>,
+) -> Vec<str> {
+    let seen: std.Set<str> = std.Set.new()
+    let frontier: Vec<str> = []
+    for s in start {
+        if seen.insert(s.clone()) {
+            frontier.push(s.clone())
+        }
+    }
+    loop {
+        if frontier.is_empty() { break }
+        let cur = try { frontier.pop()? } catch { NotFound { .. } => break }
+        match edges.get_view(cur) {
+            .Some(users) => {
+                for u in users.view_of() {
+                    if seen.insert(u.clone()) {
+                        frontier.push(u.clone())
+                    }
+                }
+            }
+            .None => {}
+        }
+    }
+    let out: Vec<str> = []
+    for s in seen.items_view() {
+        out.push(s.clone())
+    }
+    out.sort()
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Cargo workspace parser & selector (pure Blood, 0 subprocess spawns)
+
+pub struct CargoPkg {
+    pub name: str
+    /// Root-relative manifest dir ("" for root package).
+    pub dir: str
+    pub proc_macro: bool
+    /// Names/paths of local workspace dependencies.
+    pub dep_names: Vec<str>
+    pub dep_paths: Vec<str>
+}
+
+pub struct ParsedCargoToml {
+    pub workspace_members: Vec<str>
+    pub pkg_name: str
+    pub proc_macro: bool
+    pub dep_names: Vec<str>
+    pub dep_paths: Vec<str>
+}
+
+fn strip_toml_comment(line: str) -> str {
+    let in_dq = false
+    let in_sq = false
+    let len = line.len()
+    loop (i: u64 = 0u64, dq: bool = in_dq, sq: bool = in_sq) {
+        if i >= len { break line.clone() }
+        let b = line.byte(i)
+        if b == 34u8 && !sq {
+            continue(i + 1u64, !dq, sq)
+        }
+        if b == 39u8 && !dq {
+            continue(i + 1u64, dq, !sq)
+        }
+        if b == 35u8 && !dq && !sq {
+            let sub: view str = line[0u64..i]
+            break sub.to_owned()
+        }
+        continue(i + 1u64, dq, sq)
+    }
+}
+
+fn unquote_toml_str(s: str) -> Option<str> {
+    let t = s.trim()
+    if t.len() >= 2u64 {
+        let first = t.byte(0u64)
+        let last = t.byte(t.len() - 1u64)
+        if (first == 34u8 && last == 34u8) || (first == 39u8 && last == 39u8) {
+            let sub: view str = t[1u64..t.len() - 1u64]
+            return .Some(sub.to_owned())
+        }
+    }
+    .None
+}
+
+fn extract_quoted_strings(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let len = s.len()
+    loop (i: u64 = 0u64) {
+        if i >= len { break }
+        let b = s.byte(i)
+        if b == 34u8 || b == 39u8 {
+            let q = b
+            let end = loop (j: u64 = i + 1u64) {
+                if j >= len { break len }
+                if s.byte(j) == q { break j }
+                continue(j + 1u64)
+            }
+            if end < len {
+                let sub: view str = s[i + 1u64..end]
+                out.push(sub.to_owned())
+                continue(end + 1u64)
+            }
+            break
+        }
+        continue(i + 1u64)
+    }
+    out
+}
+
+fn extract_inline_path(val: str) -> Option<str> {
+    let idx = try { val.find("path")? } catch { NotFound { .. } => return .None }
+    let tail: view str = val[idx + 4u64..val.len()]
+    let ts = tail.to_owned().trim()
+    if !ts.starts_with("=") { return .None }
+    let after: view str = ts[1u64..ts.len()]
+    let strs = extract_quoted_strings(after.to_owned())
+    if strs.is_empty() { .None } else { .Some(strs[0].clone()) }
+}
+
+fn is_dep_section(sec: str) -> bool {
+    sec == "dependencies"
+        || sec == "dev-dependencies"
+        || sec == "build-dependencies"
+        || sec.ends_with(".dependencies")
+        || sec.ends_with(".dev-dependencies")
+        || sec.ends_with(".build-dependencies")
+}
+
+/// Fast pure-Blood Cargo.toml parser for workspace discovery & dependency closure.
+pub fn parse_cargo_toml(content: str) -> ParsedCargoToml {
+    let workspace_members: Vec<str> = []
+    let pkg_name = ""
+    let proc_macro = false
+    let dep_names: Vec<str> = []
+    let dep_paths: Vec<str> = []
+
+    let section = ""
+    let in_members_array = false
+
+    for raw_line in content.lines() {
+        let line = strip_toml_comment(raw_line).trim()
+        if line.is_empty() { continue }
+
+        if in_members_array {
+            for m in extract_quoted_strings(line) {
+                push_unique_str(mut workspace_members, m)
+            }
+            if line.contains("]") {
+                in_members_array = false
+            }
+            continue
+        }
+
+        if line.starts_with("[") && line.ends_with("]") && line.len() >= 2u64 {
+            let inner: view str = line[1u64..line.len() - 1u64]
+            section = inner.to_owned().trim()
+            continue
+        }
+
+        let eq = try { line.find("=")? } catch { NotFound { .. } => continue }
+        let k_view: view str = line[0u64..eq]
+        let v_view: view str = line[eq + 1u64..line.len()]
+        let key = k_view.to_owned().trim()
+        let val = v_view.to_owned().trim()
+
+        if section == "workspace" && key == "members" {
+            for m in extract_quoted_strings(val) {
+                push_unique_str(mut workspace_members, m)
+            }
+            if val.contains("[") && !val.contains("]") {
+                in_members_array = true
+            }
+            continue
+        }
+
+        if section == "package" && key == "name" {
+            match unquote_toml_str(val) {
+                .Some(n) => pkg_name = n
+                .None => {}
+            }
+            continue
+        }
+
+        if section == "lib" && key == "proc-macro" {
+            if val == "true" {
+                proc_macro = true
+            }
+            continue
+        }
+
+        if is_dep_section(section) {
+            let dep_key = match unquote_toml_str(key) {
+                .Some(k) => k
+                .None => key.clone()
+            }
+            push_unique_str(mut dep_names, dep_key)
+            match extract_inline_path(val) {
+                .Some(p) => push_unique_str(mut dep_paths, p)
+                .None => {}
+            }
+            continue
+        }
+
+        if section.starts_with("dependencies.") || section.starts_with("dev-dependencies.") || section.starts_with("build-dependencies.") {
+            let dot = try { section.find(".")? } catch { NotFound { .. } => continue }
+            let dname_view: view str = section[dot + 1u64..section.len()]
+            push_unique_str(mut dep_names, dname_view.to_owned().trim())
+            if key == "path" {
+                match unquote_toml_str(val) {
+                    .Some(p) => push_unique_str(mut dep_paths, p)
+                    .None => {}
+                }
+            }
+        }
+    }
+
+    ParsedCargoToml {
+        workspace_members
+        pkg_name
+        proc_macro
+        dep_names
+        dep_paths
+    }
+}
+
+fn expand_member_globs(root: str, patterns: [str]) -> Vec<str> needs { fasttest_exec.ExecFfi } {
+    let out: Vec<str> = []
+    for pat in patterns {
+        if pat.contains("*") {
+            let prefix = dirname(pat)
+            let base_dir = if prefix.is_empty() { root.clone() } else { join_path(root, prefix) }
+            let .Some(entries) = fasttest_exec.list_dir_entries(base_dir) else { continue }
+            for name in entries {
+                if is_skip_dir(name) { continue }
+                let rel = if prefix.is_empty() { name.clone() } else { "$prefix/$name" }
+                if glob_match(pat, rel) && fs_is_file(join_path(join_path(root, rel), "Cargo.toml")) {
+                    push_unique_str(mut out, rel)
+                }
+            }
+        } else {
+            let clean = trim_trailing_slash(pat)
+            let normalized = if clean == "." { "" } else { clean }
+            if fs_is_file(join_path(join_path(root, normalized), "Cargo.toml")) {
+                push_unique_str(mut out, normalized)
+            }
+        }
+    }
+    sort_dedup_strs(mut out)
+}
+
+fn normalize_rel_dir(base_dir: str, rel_target: str) -> str {
+    let raw = if base_dir.is_empty() { rel_target.clone() } else { "$base_dir/$rel_target" }
+    let segs: Vec<str> = []
+    for seg in raw.split("/") {
+        if seg.is_empty() || seg == "." { continue }
+        if seg == ".." {
+            if !segs.is_empty() && segs[segs.len() - 1u64] != ".." {
+                let _ = try { segs.pop()? } catch { NotFound { .. } => "" }
+            }
+        } else {
+            segs.push(seg.clone())
+        }
+    }
+    std.text.join(segs, "/")
+}
+
+/// Build `(packages, reverse_edges_by_pkg_name)` directly from `Cargo.toml` files.
+pub fn cargo_graph(root: str) -> Result<(Vec<CargoPkg>, std.Map<str, Vec<str>>), str> needs { fasttest_exec.ExecFfi } {
+    let root_toml_path = join_path(root, "Cargo.toml")
+    let .Some(root_content) = fasttest_exec.read_file_str(root_toml_path, 524288u64) else {
+        return .Err("selector_failed:cargo_toml_missing")
+    }
+    let root_parsed = parse_cargo_toml(root_content)
+    let member_dirs = expand_member_globs(root, root_parsed.workspace_members.view_of())
+
+    let pkgs: Vec<CargoPkg> = []
+    if !root_parsed.pkg_name.is_empty() {
+        pkgs.push(CargoPkg {
+            name: root_parsed.pkg_name.clone()
+            dir: ""
+            proc_macro: root_parsed.proc_macro
+            dep_names: root_parsed.dep_names
+            dep_paths: root_parsed.dep_paths
+        })
+    }
+
+    for dir in member_dirs {
+        if dir.is_empty() { continue }
+        let mpath = join_path(join_path(root, dir), "Cargo.toml")
+        let .Some(mcontent) = fasttest_exec.read_file_str(mpath, 524288u64) else { continue }
+        let parsed = parse_cargo_toml(mcontent)
+        if parsed.pkg_name.is_empty() { continue }
+        pkgs.push(CargoPkg {
+            name: parsed.pkg_name
+            dir: dir.clone()
+            proc_macro: parsed.proc_macro
+            dep_names: parsed.dep_names
+            dep_paths: parsed.dep_paths
+        })
+    }
+
+    if pkgs.is_empty() {
+        return .Err("selector_failed:no_cargo_packages")
+    }
+
+    let name_by_dir: std.Map<str, str> = std.Map.new()
+    let known_names: std.Set<str> = std.Set.new()
+    for p in pkgs {
+        name_by_dir.insert(p.dir.clone(), p.name.clone())
+        known_names.insert(p.name.clone())
+    }
+
+    let rev_edges: std.Map<str, Vec<str>> = std.Map.new()
+    for p in pkgs {
+        let resolved_deps: Vec<str> = []
+        for dp in p.dep_paths {
+            let norm = normalize_rel_dir(p.dir, dp)
+            match name_by_dir.get_cloned(norm) {
+                .Some(dep_name) => push_unique_str(mut resolved_deps, dep_name)
+                .None => {}
+            }
+        }
+        for dn in p.dep_names {
+            if known_names.contains(dn) && dn != p.name {
+                push_unique_str(mut resolved_deps, dn.clone())
+            }
+        }
+        for dep in resolved_deps {
+            if dep == p.name { continue }
+            let users = match rev_edges.get_cloned(dep) {
+                .Some(existing) => existing
+                .None => []
+            }
+            push_unique_str(mut users, p.name.clone())
+            rev_edges.insert(dep.clone(), move users)
+        }
+    }
+
+    .Ok((pkgs, rev_edges))
+}
+
+/// Select affected Cargo packages via pure-Blood reverse dependency closure.
+pub fn cargo_select(
+    root: str,
+    changed_paths: [str],
+    previously_failed: [str],
+) -> Result<Selection, str> needs { fasttest_exec.ExecFfi } {
+    let (pkgs, edges) = cargo_graph(root)?
+    let changed_pkgs: Vec<str> = []
+    let unmapped: Vec<str> = []
+
+    for path in changed_paths {
+        let best_idx: Option<u64> = .None
+        let best_len: u64 = 0u64
+        for i in 0u64..pkgs.len() {
+            let p = pkgs[i]
+            let under = if p.dir.is_empty() {
+                (path.starts_with("src/") || path.starts_with("tests/") || path.starts_with("benches/")
+                    || (!path.contains("/") && path.ends_with(".rs")))
+            } else {
+                path == p.dir || path.starts_with("${p.dir}/")
+            }
+            if under && (best_idx.is_none() || p.dir.len() > best_len) {
+                best_idx = .Some(i)
+                best_len = p.dir.len()
+            }
+        }
+        match best_idx {
+            .Some(idx) => push_unique_str(mut changed_pkgs, pkgs[idx].name.clone())
+            .None => unmapped.push(path.clone())
+        }
+    }
+
+    if !unmapped.is_empty() {
+        let reasons: Vec<str> = []
+        for u in unmapped { reasons.push("unmapped_file:$u") }
+        return .Ok(Selection.Full { reasons })
+    }
+
+    let proc_reasons: Vec<str> = []
+    for p in pkgs {
+        if p.proc_macro && changed_pkgs.contains(p.name) {
+            proc_reasons.push("proc_macro_crate_changed:${p.name}")
+        }
+    }
+    if !proc_reasons.is_empty() {
+        return .Ok(Selection.Full { reasons: proc_reasons })
+    }
+
+    let closure = reverse_closure(changed_pkgs.view_of(), edges)
+    if closure.is_empty() {
+        return .Ok(Selection.Full { reasons: ["no_packages_selected"] })
+    }
+    let ordered = order_failed_first(closure.view_of(), previously_failed)
+    let selector_args: Vec<str> = []
+    for name in ordered {
+        selector_args.push("-p")
+        selector_args.push(name.clone())
+    }
+    selector_args.push("--no-fail-fast")
+
+    let joined = std.text.join(ordered, ",")
+    .Ok(Selection.Subset {
+        tier: .Graph
+        reasons: ["${changed_paths.len()} changed files mapped by cargo graph closure: $joined"]
+        selected: ordered
+        selector_args
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Go module graph parser & selector (pure Blood, 0 subprocess spawns)
+
+pub struct GoPkg {
+    pub import_path: str
+    pub dir_rel: str
+    pub deps: Vec<str>
+}
+
+pub fn parse_go_mod_module(content: str) -> Option<str> {
+    for raw_line in content.lines() {
+        let line = raw_line.trim()
+        if line.starts_with("module ") {
+            let rest: view str = line[7u64..line.len()]
+            let m = rest.to_owned().trim()
+            if !m.is_empty() {
+                return .Some(m)
+            }
+        }
+    }
+    .None
+}
+
+pub fn parse_go_imports(content: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let in_block = false
+    for raw_line in content.lines() {
+        let line = raw_line.trim()
+        if line.is_empty() || line.starts_with("//") { continue }
+        if in_block {
+            if line.starts_with(")") {
+                in_block = false
+                continue
+            }
+            let strs = extract_quoted_strings(line)
+            if !strs.is_empty() {
+                push_unique_str(mut out, strs[0].clone())
+            }
+            continue
+        }
+        if line.starts_with("import (") || line == "import(" {
+            in_block = true
+            if line.contains(")") {
+                in_block = false
+            }
+            continue
+        }
+        if line.starts_with("import ") {
+            let strs = extract_quoted_strings(line)
+            if !strs.is_empty() {
+                push_unique_str(mut out, strs[0].clone())
+            }
+            continue
+        }
+        // Stop scanning after non-import declarations
+        if line.starts_with("func ") || line.starts_with("type ") || line.starts_with("var ") || line.starts_with("const ") {
+            break
+        }
+    }
+    out
+}
+
+pub fn go_base_import(id: str) -> str {
+    let base = match (try { id.find(" [")? } catch { NotFound { .. } => id.len() }) {
+        idx => {
+            let sub: view str = id[0u64..idx]
+            sub.to_owned()
+        }
+    }
+    let no_tm = if base.ends_with(".testmain") {
+        let sub: view str = base[0u64..base.len() - 9u64]
+        sub.to_owned()
+    } else {
+        base
+    }
+    if no_tm.ends_with(".test") {
+        let sub: view str = no_tm[0u64..no_tm.len() - 5u64]
+        sub.to_owned()
+    } else {
+        no_tm
+    }
+}
+
+pub fn go_graph(root: str) -> Result<Vec<GoPkg>, str> needs { fasttest_exec.ExecFfi } {
+    let .Some(gomod) = fasttest_exec.read_file_str(join_path(root, "go.mod"), 262144u64) else {
+        return .Err("selector_failed:go_mod_missing")
+    }
+    let .Some(module_path) = parse_go_mod_module(gomod) else {
+        return .Err("selector_failed:go_mod_parse")
+    }
+    let files = walk_tree(root)
+    let imports_by_dir: std.Map<str, Vec<str>> = std.Map.new()
+    let pkg_dirs: std.Set<str> = std.Set.new()
+
+    for rel in files {
+        if extension(rel) != "go" { continue }
+        let dir = dirname(rel)
+        pkg_dirs.insert(dir.clone())
+        let .Some(src) = fasttest_exec.read_file_str(join_path(root, rel), 262144u64) else { continue }
+        let imps = parse_go_imports(src)
+        let cur = match imports_by_dir.get_cloned(dir) {
+            .Some(existing) => existing
+            .None => []
+        }
+        for imp in imps {
+            push_unique_str(mut cur, imp)
+        }
+        imports_by_dir.insert(dir, move cur)
+    }
+
+    let pkgs: Vec<GoPkg> = []
+    for dir in pkg_dirs.items_view() {
+        let import_path = if dir.is_empty() { module_path.clone() } else { "$module_path/$dir" }
+        let deps = match imports_by_dir.get_cloned(dir) {
+            .Some(d) => d
+            .None => []
+        }
+        pkgs.push(GoPkg {
+            import_path
+            dir_rel: dir.clone()
+            deps
+        })
+    }
+    .Ok(pkgs)
+}
+
+pub fn go_select(
+    root: str,
+    changed_paths: [str],
+    previously_failed: [str],
+) -> Result<Selection, str> needs { fasttest_exec.ExecFfi } {
+    let pkgs = go_graph(root)?
+    let dirs: std.Map<str, str> = std.Map.new()
+    let all_deps: std.Map<str, Vec<str>> = std.Map.new()
+    for p in pkgs {
+        let base = go_base_import(p.import_path)
+        if !dirs.contains(base) {
+            dirs.insert(base.clone(), p.dir_rel.clone())
+        }
+        let cur = match all_deps.get_cloned(base) {
+            .Some(existing) => existing
+            .None => []
+        }
+        for dep in p.deps {
+            let db = go_base_import(dep)
+            push_unique_str(mut cur, db)
+        }
+        all_deps.insert(base, move cur)
+    }
+
+    let pkg_names: Vec<str> = []
+    dirs.for_each(|k, _v| { pkg_names.push(k.clone()) })
+    pkg_names.sort()
+
+    let changed_pkgs: Vec<str> = []
+    let unmapped: Vec<str> = []
+    for path in changed_paths {
+        let best_imp: Option<str> = .None
+        let best_len: u64 = 0u64
+        for imp in pkg_names {
+            let .Some(dir_rel) = dirs.get_cloned(imp) else { continue }
+            let under = if dir_rel.is_empty() {
+                !path.contains("/") && path.ends_with(".go")
+            } else {
+                path == dir_rel || path.starts_with("$dir_rel/")
+            }
+            if under && (best_imp.is_none() || dir_rel.len() > best_len) {
+                best_imp = .Some(imp.clone())
+                best_len = dir_rel.len()
+            }
+        }
+        match best_imp {
+            .Some(imp) => push_unique_str(mut changed_pkgs, imp)
+            .None => unmapped.push(path.clone())
+        }
+    }
+
+    if !unmapped.is_empty() {
+        let reasons: Vec<str> = []
+        for u in unmapped { reasons.push("unmapped_file:$u") }
+        return .Ok(Selection.Full { reasons })
+    }
+
+    let edges: std.Map<str, Vec<str>> = std.Map.new()
+    for pkg in pkg_names {
+        let .Some(deps) = all_deps.get_cloned(pkg) else { continue }
+        for dep in deps {
+            if dirs.contains(dep) && dep != pkg {
+                let users = match edges.get_cloned(dep) {
+                    .Some(existing) => existing
+                    .None => []
+                }
+                push_unique_str(mut users, pkg.clone())
+                edges.insert(dep.clone(), move users)
+            }
+        }
+    }
+
+    let closure = reverse_closure(changed_pkgs.view_of(), edges)
+    if closure.is_empty() {
+        return .Ok(Selection.Full { reasons: ["no_packages_selected"] })
+    }
+    let ordered = order_failed_first(closure.view_of(), previously_failed)
+    let selector_args: Vec<str> = []
+    for id in ordered {
+        let dir = dirs.get_cloned(id) ?? ""
+        let arg = if dir.is_empty() { "." } else { "./$dir" }
+        push_unique_str(mut selector_args, arg)
+    }
+
+    let joined = std.text.join(ordered, ",")
+    .Ok(Selection.Subset {
+        tier: .Graph
+        reasons: ["${changed_paths.len()} changed files mapped by go graph closure: $joined"]
+        selected: ordered
+        selector_args
+    })
+}
+
+// ---------------------------------------------------------------------------
+// JS / TS native selector (Vitest / Jest)
+
+pub fn find_bin(root: str, name: str) -> str needs { fasttest_exec.ExecFfi } {
+    let local = join_path(join_path(join_path(root, "node_modules"), ".bin"), name)
+    if fs_is_file(local) {
+        return local
+    }
+    name.clone()
+}
+
+pub fn bin_available(root: str, name: str) -> bool needs { fasttest_exec.ExecFfi } {
+    let found = find_bin(root, name)
+    if found.starts_with("/") {
+        return fs_is_file(found)
+    }
+    let path_var = fasttest_exec.getenv_str("PATH") ?? (return false)
+    for dir in path_var.split(":") {
+        if dir.is_empty() { continue }
+        if fs_is_file(join_path(dir, name)) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn js_mappable(path: str) -> bool {
+    let base = basename(path)
+    let ext = extension(path)
+    ext == "ts" || ext == "tsx" || ext == "js" || ext == "jsx" || ext == "mjs"
+        || ext == "cjs" || ext == "mts" || ext == "cts" || ext == "vue" || ext == "svelte"
+        || base.contains(".test.")
+        || base.contains(".spec.")
+        || path.split("/").contains("__tests__")
+}
+
+pub fn select_for_framework(
+    root: str,
+    framework: fasttest_core.model.Framework,
+    changed_paths: [str],
+    previously_failed: [str],
+) -> Selection needs { fasttest_exec.ExecFfi } {
+    match framework {
+        .Pytest => Selection.Full { reasons: ["pytest_no_default_selector"] }
+        .Cargo | .Nextest | .Igl => {
+            match cargo_select(root, changed_paths, previously_failed) {
+                .Ok(sel) => sel
+                .Err(reason) => Selection.Full { reasons: [reason] }
+            }
+        }
+        .GoTest => {
+            match go_select(root, changed_paths, previously_failed) {
+                .Ok(sel) => sel
+                .Err(reason) => Selection.Full { reasons: [reason] }
+            }
+        }
+        .Vitest | .Jest => {
+            let bin = if framework == .Vitest { "vitest" } else { "jest" }
+            let label = if framework == .Vitest { "vitest related" } else { "jest --findRelatedTests" }
+            if !bin_available(root, bin) {
+                Selection.Full { reasons: ["native_selector_unavailable:$bin"] }
+            } else {
+                let unmapped: Vec<str> = []
+                for p in changed_paths {
+                    if !js_mappable(p) {
+                        unmapped.push(p.clone())
+                    }
+                }
+                if unmapped.is_empty() {
+                    let ordered = order_failed_first(changed_paths, previously_failed)
+                    let args: Vec<str> = []
+                    for x in ordered { args.push(x.clone()) }
+                    Selection.Subset {
+                        tier: .Native
+                        reasons: ["${changed_paths.len()} changed files mapped by $label"]
+                        selected: ordered
+                        selector_args: args
+                    }
+                } else {
+                    let reasons: Vec<str> = []
+                    for u in unmapped { reasons.push("unmapped_file:$u") }
+                    Selection.Full { reasons }
+                }
+            }
+        }
+        other => {
+            let fw = fasttest_core.model.Framework.as_str(other)
+            Selection.Full { reasons: ["unsupported_selector:$fw"] }
+        }
+    }
+}
