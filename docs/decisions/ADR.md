@@ -1034,3 +1034,26 @@ Status: accepted (2026-12-15)
 **Rejected.** Adding the rerun's selected test ids to the key. A cached rerun pass is never worth replaying: it is unverified and the agent's next step is a full run anyway.
 
 **Tests.** `cli_contract::rerun::rerun_pass_is_not_replayed_as_full_run` (fail, fix, `rerun` exits 7, then `run` must run both tests with a new run id). Before the fix, `run` returned the rerun's run id.
+
+
+---
+
+## ADR-039: Full Migration from Rust Workspace to Blood v0.0.19
+
+- **Status:** Accepted (2026-12-23)
+- **Context:** `fasttest` was originally implemented as a 4-crate Rust workspace (`crates/{fasttest-core,fasttest-exec,fasttest-store,fasttest}`). We migrated the entire codebase to Blood (`https://github.com/anomalyco/blood`, v0.0.19) to obtain a single-language algebraic-effect architecture, enforce pure-core capability isolation (`caps: []` in `packages/fasttest_core/package.blood`), shrink binary size, and cut verification wall-clock time while preserving 100% of public contracts (`CONTRACTS.md`, `schema_version = 2`).
+- **Decision:**
+  1. **Workspace layout:** Replaced `Cargo.toml`, `Cargo.lock`, and `crates/` with `workspace.blood`, `package.lock`, and `packages/{fasttest_core,fasttest_exec,fasttest_store,fasttest}`.
+  2. **Pure core enforcement:** `packages/fasttest_core/package.blood` declares `caps: []`, making I/O, FFI, and subprocess access a compile-time error in the distillation, fingerprinting (`fp1`), redaction, masking, and adapter-parsing core.
+  3. **Minimal C FFI shims:**
+     - `packages/fasttest_exec/csrc/exec_shim.c`: Linux process-group/pidfd/subreaper supervision, wall/idle timeout enforcement, and `pipe2` + `posix_spawnp` stdout capture (`ft_exec_capture_stdout`).
+     - `packages/fasttest_store/csrc/sqlite_shim.c`: thin C bridge to system `libsqlite3` preserving the WAL schema, prepared-statement bindings, and atomic run commit/recovery invariants.
+  4. **Public contract preservation:** `schema_version = 2`, all CLI flags and help goldens (`tests/contract/help-{main,run,verify}.txt`), exit-code precedence (`2>6>3>4>1>5>7>0`, ADR-008), V1 invariant (ADR-007), `fp1` fingerprinting (ADR-006), all 9 MCP stdio tools (`mcp_raw_client.py` 40/40 and `mcp_node_client.mjs` 40/40), config keys, and on-disk layout remain unchanged.
+  5. **Two latent Rust bugs resolved during parity diffing:**
+     - JUnit XML entity decoding now unescapes `&gt;` (the Rust parser missed `&gt;`).
+     - `tree_hash` / `compute_manifest` uses a single consistent SHA-256 over sorted manifest entries (ADR-009) instead of double-hashing or diverging from `git:HEAD`.
+  6. **Verification gate:** `scripts/verify.sh` enforces `trim-2` SHA-256 immutability, tracked `package.lock`, boundary self-test + check (`cli`/`mcp` -> `service` only; `fasttest_core` `caps: []`), `blood check`, `blood test --release`, `blood build --release`, exact byte-for-byte help golden diffs, and both raw + Node SDK MCP conformance suites.
+- **Consequences:**
+  - Unstripped release binary drops from 14.16 MB (Rust) to 4.20 MB (Blood, 3.37x smaller).
+  - Full `scripts/verify.sh` gate drops from ~182s (Rust) to <20s (Blood).
+  - `trim-2/` remains untouched and read-only.
