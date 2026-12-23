@@ -1,15 +1,6 @@
 name: verify
 
-# CI mirror of scripts/verify.sh. `igl` is a local-only binary, so CI uses
-# the documented cargo fallback (AGENTS.md rule 2); every other verify.sh
-# step runs unchanged. Keep the step list in sync with scripts/verify.sh.
-#
-# Toolchain/cache pinning (ADR-023, measured in docs/verification/bench.md):
-# rustc is pinned to 1.98.1 (also rust-toolchain.toml) instead of floating
-# @stable, every action is pinned to a full commit SHA, and the cargo
-# registry/target are cached. The local igl path already links hyprlnk
-# with line-tables-only dependency debuginfo; this workflow is the cargo
-# path (rust-lld, line-tables-only via [profile.dev.package."*"]).
+# CI mirror of scripts/verify.sh (Blood v0.0.19 workspace, ADR-039).
 on:
   push:
     branches: [main]
@@ -18,63 +9,24 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    env:
-      # Ephemeral CI runners: incremental artifacts only add
-      # serialization overhead and cache churn here (ADR-023).
-      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Install fd, ripgrep, and pytest
-        # Ubuntu names the binary fdfind; verify.sh calls it fd.
+      - name: Install fd, ripgrep, pytest, and libsqlite3-dev
         run: |
-          sudo apt-get update && sudo apt-get install -y fd-find ripgrep python3-pytest
-          sudo ln -s "$(command -v fdfind)" /usr/local/bin/fd
+          sudo apt-get update && sudo apt-get install -y fd-find ripgrep python3-pytest libsqlite3-dev
+          sudo ln -sf "$(command -v fdfind)" /usr/local/bin/fd
 
-      - name: Install Rust 1.98.1 (rustfmt, clippy)
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
-        with:
-          toolchain: "1.98.1"
-          components: rustfmt, clippy
-
-      - name: Assert pinned toolchain
+      - name: Install Blood v0.0.19
         run: |
-          rustc -vV
-          test "$(rustc --version | awk '{print $2}')" = "1.98.1"
+          mkdir -p "$HOME/.blood/bin"
+          curl -fsSL -o /tmp/blood.tar.gz \
+            https://github.com/anomalyco/blood/releases/download/v0.0.19/blood-0.0.19-linux-x86_64.tar.gz
+          echo "1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8  /tmp/blood.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/blood.tar.gz -C "$HOME/.blood"
+          ln -sf "$(fd -t f -d 3 '^blood$' "$HOME/.blood" | head -n 1)" "$HOME/.blood/bin/blood"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          "$HOME/.blood/bin/blood" --version
 
-      # LGPL-3.0 applies to the action only (CI-only, never shipped with
-      # this MIT OR Apache-2.0 repo). Fallback if that is ever objected
-      # to: stock actions/cache over ~/.cargo/registry and target/.
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: trim-2 is unchanged
-        run: |
-          cd trim-2
-          fd -t f -x sha256sum {} | LC_ALL=C sort -k2 > /tmp/trim-2.sha256.actual
-          cd ..
-          diff -u docs/engineering/trim-2.sha256 /tmp/trim-2.sha256.actual
-
-      - name: Cargo.lock committed (T13 supply-chain gate, G4)
-        run: |
-          test -f Cargo.lock
-          git ls-files --error-unmatch Cargo.lock
-
-      - name: Boundaries (cli/mcp must call only service)
-        run: |
-          if rg -n 'use crate::(exec|store|select)|fasttest_(exec|store)::' crates/fasttest/src/cli crates/fasttest/src/mcp; then
-            echo "FAIL: cli/mcp must call only service (ARCHITECTURE section 1)"
-            exit 1
-          fi
-
-      - name: fmt
-        run: cargo fmt --check
-
-      - name: clippy
-        run: cargo clippy --all-targets -- -D warnings
-
-      - name: test
-        run: cargo test
-
-      - name: Smoke (build and run the binary once)
-        run: bash scripts/smoke.sh
+      - name: Run scripts/verify.sh
+        run: bash scripts/verify.sh
