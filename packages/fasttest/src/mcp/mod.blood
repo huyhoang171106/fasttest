@@ -557,14 +557,16 @@ fn tool_rerun_failed(
         .Ok(()) => {}
         .Err(e) => return .Result(error_result("rerun", e))
     }
+    let timeout_s = if cfg.timeout_ms == 0u64 { 0u64 } else { (cfg.timeout_ms + 999u64) / 1000u64 }
+    let grace_s = if cfg.grace_ms == 0u64 { 0u64 } else { (cfg.grace_ms + 999u64) / 1000u64 }
     let spawned = try {
         fasttest.service.detached.spawn_rerun(
             state.root,
             state.state_dir,
             reference,
-            cfg.timeout_ms,
+            timeout_s,
             cfg.max_raw_bytes,
-            cfg.grace_ms,
+            grace_s,
             cfg.flaky_pass,
             cfg.sweep_orphans,
             cfg.redact_extra_patterns.clone(),
@@ -900,6 +902,109 @@ fn handle_cancelled(mut state: ServerState, params: std.json.Value) needs { fast
     }
 }
 
+enum McpLine {
+    Line(str)
+    TooLong
+    BadUtf8
+    Eof
+}
+
+struct McpStdinReader {
+    buf: Vec<u8> = []
+    pos: u64 = 0u64
+    eof: bool = false
+}
+
+fn read_mcp_line(mut r: McpStdinReader, max_bytes: u64) -> McpLine needs { std.sys.Stdio } {
+    let acc: Vec<u8> = []
+    let overflow = false
+    loop {
+        if r.pos < r.buf.len() {
+            let nl_idx: Option<u64> = .None
+            for i in r.pos..r.buf.len() {
+                if r.buf[i] == 10u8 {
+                    nl_idx = .Some(i)
+                    break
+                }
+            }
+            match nl_idx {
+                .Some(nl) => {
+                    if !overflow {
+                        let end = if nl > r.pos && r.buf[nl - 1u64] == 13u8 { nl - 1u64 } else { nl }
+                        let seg_len = end - r.pos
+                        if acc.len() + seg_len > max_bytes {
+                            overflow = true
+                        } else {
+                            for i in r.pos..end {
+                                acc.push(r.buf[i])
+                            }
+                        }
+                    }
+                    r.pos = nl + 1u64
+                    if overflow {
+                        return .TooLong
+                    }
+                    return try {
+                        .Line(std.text.from_utf8(acc)?)
+                    } catch {
+                        std.Malformed { .. } => .BadUtf8
+                    }
+                }
+                .None => {
+                    if !overflow {
+                        let seg_len = r.buf.len() - r.pos
+                        if acc.len() + seg_len > max_bytes {
+                            overflow = true
+                            acc = []
+                        } else {
+                            for i in r.pos..r.buf.len() {
+                                acc.push(r.buf[i])
+                            }
+                        }
+                    }
+                    r.pos = r.buf.len()
+                }
+            }
+        }
+        if r.eof {
+            if overflow {
+                return .TooLong
+            }
+            if acc.is_empty() {
+                return .Eof
+            }
+            if acc[acc.len() - 1u64] == 13u8 {
+                acc.truncate(acc.len() - 1u64)
+            }
+            return try {
+                .Line(std.text.from_utf8(acc)?)
+            } catch {
+                std.Malformed { .. } => .BadUtf8
+            }
+        }
+        let chunk = std.bytes.Bytes.with_capacity(65536u64)
+        let n_res: Option<u64> = try {
+            .Some(std.sys.Stdio.read_in(mut chunk)?)
+        } catch {
+            _ => .None
+        }
+        match n_res {
+            .Some(0u64) | .None => {
+                r.eof = true
+            }
+            .Some(_) => {
+                let s = chunk.view_of()
+                let raw: Vec<u8> = []
+                for i in 0u64..s.len() {
+                    raw.push(s[i])
+                }
+                r.buf = raw
+                r.pos = 0u64
+            }
+        }
+    }
+}
+
 /// MCP stdio server entry (`fasttest mcp`). Runs until stdin EOF.
 pub fn serve(
     root: str,
@@ -909,22 +1014,19 @@ pub fn serve(
         root: root.clone(),
         state_dir: state_dir.clone(),
     }
-    let reader = std.io.StdinLineReader.new(std.io.Options.bounded(MAX_FRAME_BYTES))
+    let reader = McpStdinReader {}
     loop {
-        let line_opt: Option<str> = try {
-            reader.next_line()?
-        } catch {
-            std.io.TooLong { .. } => {
+        let line = match read_mcp_line(mut reader, MAX_FRAME_BYTES) {
+            .Line(l) => l
+            .TooLong => {
                 write_line(frame_error(.Null, -32600i64, "frame exceeds the 4 MiB cap"))
                 continue
             }
-            _ => {
+            .BadUtf8 => {
                 write_line(frame_error(.Null, -32700i64, "parse error"))
                 continue
             }
-        }
-        let .Some(line) = line_opt else {
-            break
+            .Eof => break
         }
         let frame = match parse_jsonrpc_frame(line) {
             .Ok(f) => f

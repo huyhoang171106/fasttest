@@ -501,6 +501,7 @@ pub fn failures(
             run_scope = .Some(match sk {
                 .Filtered => .Filtered
                 .Wrap => .Wrap
+                .Rerun => .Rerun { of: meta.parent_run_id ?? "" }
                 _ => fasttest_core.model.Scope.full_plain()
             })
         }
@@ -898,11 +899,7 @@ pub fn raw(
         )
     }
     let returned = bytes.len()
-    let content = try {
-        std.text.from_utf8(bytes.clone())?
-    } catch {
-        std.Malformed { .. } => ""
-    }
+    let content = std.text.from_utf8_lossy(bytes.view_of())
     let b64 = base64_encode(bytes.view_of())
     let trunc = if offset + returned < total { "true" } else { "false" }
     let unr = if unredacted { "true" } else { "false" }

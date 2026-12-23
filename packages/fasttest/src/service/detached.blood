@@ -252,6 +252,10 @@ pub fn validate_mcp_args(
         match find_flag_rule(rules.view_of(), short_prefix) {
             .Some(rule) => {
                 if rule.takes_value {
+                    let attached_val = fasttest_core.adapters.sub_str(name_part, 2u64, name_part.len())
+                    if runner == "tsc" && short_prefix == "-p" {
+                        check_inside_root(root, attached_val)?
+                    }
                     i += 1u64
                     continue
                 }
@@ -1163,7 +1167,10 @@ fn outcome_from_meta(
     }
     let fw = fasttest_core.model.Framework.parse(meta.framework) ?? .Generic
     let inv = fasttest_core.model.InvocationKind.parse(meta.invocation) ?? .Test
-    let scope = scope_from_kind(meta.scope_kind)
+    let scope = match fasttest_core.model.ScopeKind.parse(meta.scope_kind) {
+        .Some(.Rerun) => fasttest_core.model.Scope.Rerun { of: (meta.parent_run_id ?? "").clone() }
+        _ => scope_from_kind(meta.scope_kind)
+    }
     let tt = fasttest_core.adapters.TestTotals {
         passed: totals.passed.to_u32(),
         failed: totals.failed.to_u32(),
@@ -1266,7 +1273,10 @@ pub fn run_status_snapshot(
     let run_dir = fasttest_store.layout.path_join(fasttest_store.layout.path_join(dir, "runs"), run_id)
     let now = fasttest_store.layout.now_ms()
     let elapsed_ms = if now > meta.started_at { (now - meta.started_at).to_u64() } else { 0u64 }
-    let scope = scope_from_kind(meta.scope_kind)
+    let scope = match fasttest_core.model.ScopeKind.parse(meta.scope_kind) {
+        .Some(.Rerun) => fasttest_core.model.Scope.Rerun { of: (meta.parent_run_id ?? "").clone() }
+        _ => scope_from_kind(meta.scope_kind)
+    }
     let so = fasttest_exec.file_len_u64(fasttest_store.layout.path_join(run_dir, "stdout"))
     let se = fasttest_exec.file_len_u64(fasttest_store.layout.path_join(run_dir, "stderr"))
     if meta.phase == "running" {

@@ -598,3 +598,54 @@ test "render_run_text_for_cli_and_mcp_enforces_budget_and_redacts" {
         assert mcp_txt.contains("run_tests")
     }
 }
+
+test "interrogate_regressions_redact_args_utf8_and_sidecar" {
+    provide { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } {
+        // #4: attached short flag path traversal is rejected by validate_mcp_args
+        let bad_args: Vec<str> = ["-p../../etc/passwd"]
+        let rejected = try {
+            fasttest.service.detached.validate_mcp_args("tsc", .Some(.Tsc), bad_args.view_of(), "/tmp")?
+            false
+        } catch {
+            _ => true
+        }
+        assert rejected
+
+        // #5: sub_str clamps mid-codepoint UTF-8 boundaries safely
+        let utf8_s = "a\u{00E9}b"
+        let clamped = fasttest_core.adapters.sub_str(utf8_s, 0u64, 2u64)
+        assert clamped == "a"
+
+        // #9: json_value decodes \b, \f, \uXXXX so escaped secrets are caught and redacted
+        let sec: Vec<str> = ["SECRET_VAL_999"]
+        let no_p: Vec<str> = []
+        let red_j = fasttest.service.redact.json_value("{\"k\":\"\\b\\f\\u0053ECRET_VAL_999\"}", sec.view_of(), no_p.view_of())
+        assert !red_j.contains("SECRET_VAL_999")
+        assert red_j.contains("[redacted]")
+
+        // #10: sidecar.invoke succeeds on exit-0 script returning {"ids":[...]}
+        let dir = mk_tmp_dir("sc_reg")
+        let sc = fasttest.adapters.join_path(dir, "sc.sh")
+        let script = "#!/bin/sh\nprintf '{\"ids\":[\"b\",\"a\"]}\\n'\n"
+        let script_b = std.bytes.of_str(script)
+        assert fasttest_exec.write_file_bytes(sc, script_b.view_of()) == 0i64
+        let chmod_argv: Vec<str> = ["/bin/chmod", "0755", sc.clone()]
+        let chmod_b = fasttest.select.encode_nul_argv(chmod_argv.view_of())
+        let cwd_b = std.bytes.of_str(dir)
+        let out_b = std.bytes.of_str(fasttest.adapters.join_path(dir, "ch.out"))
+        let err_b = std.bytes.of_str(fasttest.adapters.join_path(dir, "ch.err"))
+        let empty_b: Vec<u8> = []
+        let pid = fasttest_exec.ExecFfi.ft_exec_spawn(
+            chmod_b.view_of(), cwd_b.view_of(), out_b.view_of(), err_b.view_of(),
+            empty_b.view_of(), empty_b.view_of(), 0i64, 0i64, 1i64, 0i64,
+        )
+        assert pid > 0i64
+        let _ = fasttest_exec.ExecFfi.ft_exec_wait_blocking(pid)
+
+        let items: Vec<(str, str)> = [("a", "first"), ("b", "second")]
+        let res = fasttest.service.sidecar.invoke_and_validate(sc, items.view_of(), dir)
+        assert !res.warned
+        assert res.order == .Some([1u64, 0u64])
+        rm_tmp_dir(dir)
+    }
+}

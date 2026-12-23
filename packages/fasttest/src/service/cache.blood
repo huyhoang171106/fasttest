@@ -565,8 +565,10 @@ pub fn collect_ignored_inputs_with(
     let home = fasttest_exec.getenv_str("HOME")
     match framework {
         .Cargo | .Nextest | .Igl => {
+            let checked_cargo = false
             for e in manifest {
                 if e.path == "Cargo.toml" || e.path.ends_with("/Cargo.toml") {
+                    checked_cargo = true
                     let p = fasttest.adapters.join_path(root, e.path)
                     match fasttest_exec.read_file_str(p, 4194304u64) {
                         .Some(text) => {
@@ -576,6 +578,36 @@ pub fn collect_ignored_inputs_with(
                         }
                         .None => {}
                     }
+                }
+            }
+            if !checked_cargo {
+                let root_cargo = fasttest.adapters.join_path(root, "Cargo.toml")
+                match fasttest_exec.read_file_str(root_cargo, 4194304u64) {
+                    .Some(text) => {
+                        if cargo_path_dep_escapes("Cargo.toml", text) {
+                            return .None
+                        }
+                    }
+                    .None => {}
+                }
+                let git_argv: Vec<str> = ["git", "ls-files", "-z", "*Cargo.toml"]
+                match fasttest.select.run_capture_bytes(git_argv.view_of(), root, 1048576u64) {
+                    .Some((0i64, bytes)) => {
+                        for rel in fasttest.select.split_nul_bytes(bytes.view_of()) {
+                            if rel == "Cargo.toml" || rel.ends_with("/Cargo.toml") {
+                                let p = fasttest.adapters.join_path(root, rel)
+                                match fasttest_exec.read_file_str(p, 4194304u64) {
+                                    .Some(text) => {
+                                        if cargo_path_dep_escapes(rel, text) {
+                                            return .None
+                                        }
+                                    }
+                                    .None => {}
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
             let rustup: Option<str> = match fasttest_exec.getenv_str("RUSTUP_HOME") {

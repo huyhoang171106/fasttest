@@ -58,7 +58,7 @@ static int mkdir_p_cstr(const char *path) {
     for (char *p = tmp + 1; *p; p++) {
         if (*p == '/') {
             *p = '\0';
-            if (mkdir(tmp, 0755) < 0 && errno != EEXIST) {
+            if (mkdir(tmp, 0700) < 0 && errno != EEXIST) {
                 int err = errno;
                 free(tmp);
                 return -err;
@@ -66,7 +66,7 @@ static int mkdir_p_cstr(const char *path) {
             *p = '/';
         }
     }
-    if (mkdir(tmp, 0755) < 0 && errno != EEXIST) {
+    if (mkdir(tmp, 0700) < 0 && errno != EEXIST) {
         int err = errno;
         free(tmp);
         return -err;
@@ -1203,4 +1203,22 @@ int64_t ft_exec_capture_stdout(
     while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
     int code = WIFEXITED(st) ? WEXITSTATUS(st) : 255;
     return (((int64_t)(code & 0xff)) << 32) | (int64_t)(total & 0xffffffffu);
+}
+
+int64_t ft_exec_realpath(const uint8_t *path_ptr, size_t path_len, uint8_t *out_ptr, size_t out_len) {
+    char *p = (char *)malloc(path_len + 1);
+    if (!p) return -ENOMEM;
+    if (path_len > 0) memcpy(p, path_ptr, path_len);
+    p[path_len] = '\0';
+    char *resolved = realpath(p, NULL);
+    free(p);
+    if (!resolved) return -errno;
+    size_t rlen = strlen(resolved);
+    if (rlen > out_len) {
+        free(resolved);
+        return -ENOSPC;
+    }
+    memcpy(out_ptr, resolved, rlen);
+    free(resolved);
+    return (int64_t)rlen;
 }

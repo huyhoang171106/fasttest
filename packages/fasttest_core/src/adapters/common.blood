@@ -16,6 +16,12 @@ pub fn sub_str(s: str, start: u64, end: u64) -> str {
     let n = s.len()
     let a = if start > n { n } else { start }
     let b = if end > n { n } else { end }
+    while a < n && !s.is_char_boundary(a) {
+        a = a + 1u64
+    }
+    while b > a && !s.is_char_boundary(b) {
+        b = b - 1u64
+    }
     if a >= b { return "" }
     let out = std.bytes.Bytes.with_capacity(b - a)
     let sv: view str = s[a..b]

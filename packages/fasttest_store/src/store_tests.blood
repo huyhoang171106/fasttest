@@ -553,3 +553,24 @@ test "multi_connection_wal_concurrent_reads" {
         cleanup_dir(dir)
     }
 }
+
+test "open_writer_refuses_symlinked_db" {
+    provide { fasttest_store.StoreFfi } {
+        let dir = make_temp_dir("symdb")
+        let target = make_temp_dir("symdb_target")
+        let link_path = "$dir/state.db"
+        let target_db = "$target/outside.db"
+        fasttest_store.layout.create_symlink(target_db, link_path)?
+        let refused = try {
+            let s = fasttest_store.store.Store.open_writer(dir)?
+            fasttest_store.store.Store.close(move s)
+            false
+        } catch {
+            fasttest_store.StoreError.SymlinkRefused { .. } => true
+            _ => false
+        }
+        assert refused
+        cleanup_dir(dir)
+        cleanup_dir(target)
+    }
+}

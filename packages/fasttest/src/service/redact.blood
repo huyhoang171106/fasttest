@@ -15,8 +15,17 @@ fn clone_strs(xs: [str]) -> Vec<str> {
 pub fn process_env_pairs() -> Vec<(str, str)> needs { fasttest_exec.ExecFfi } {
     let cap = 32768u64
     let buf: Vec<u8> = []
-    std.Vec.resize_u8(mut buf, cap, 0u8)
-    let n = fasttest_exec.ExecFfi.ft_exec_environ_into(mut buf.slice_mut(0u64, cap))
+    let n = 0i64
+    loop {
+        buf = []
+        std.Vec.resize_u8(mut buf, cap, 0u8)
+        n = fasttest_exec.ExecFfi.ft_exec_environ_into(mut buf.slice_mut(0u64, cap))
+        if n == -28i64 && cap < 4194304u64 {
+            cap = cap * 2u64
+            continue
+        }
+        break
+    }
     let out: Vec<(str, str)> = []
     if n <= 0i64 {
         return out
@@ -238,6 +247,47 @@ pub fn json_escape(s: str) -> str {
     }
 }
 
+fn hex_digit_val(ch: u8) -> Option<u32> {
+    if ch >= 48u8 && ch <= 57u8 {
+        .Some((ch - 48u8).to_u32())
+    } else if ch >= 65u8 && ch <= 70u8 {
+        .Some((ch - 55u8).to_u32())
+    } else if ch >= 97u8 && ch <= 102u8 {
+        .Some((ch - 87u8).to_u32())
+    } else {
+        .None
+    }
+}
+
+fn parse_hex4(b: [u8], pos: u64) -> Option<u32> {
+    if pos + 4u64 > b.len() {
+        return .None
+    }
+    let d0 = match hex_digit_val(b[pos]) { .Some(v) => v, .None => return .None }
+    let d1 = match hex_digit_val(b[pos + 1u64]) { .Some(v) => v, .None => return .None }
+    let d2 = match hex_digit_val(b[pos + 2u64]) { .Some(v) => v, .None => return .None }
+    let d3 = match hex_digit_val(b[pos + 3u64]) { .Some(v) => v, .None => return .None }
+    .Some((d0 << 12u32) | (d1 << 8u32) | (d2 << 4u32) | d3)
+}
+
+fn push_utf8_cp(mut sb: Vec<u8>, cp: u32) {
+    if cp <= 0x7Fu32 {
+        sb.push(cp.to_u8())
+    } else if cp <= 0x7FFu32 {
+        sb.push((0xC0u32 | (cp >> 6u32)).to_u8())
+        sb.push((0x80u32 | (cp & 0x3Fu32)).to_u8())
+    } else if cp <= 0xFFFFu32 {
+        sb.push((0xE0u32 | (cp >> 12u32)).to_u8())
+        sb.push((0x80u32 | ((cp >> 6u32) & 0x3Fu32)).to_u8())
+        sb.push((0x80u32 | (cp & 0x3Fu32)).to_u8())
+    } else if cp <= 0x10FFFFu32 {
+        sb.push((0xF0u32 | (cp >> 18u32)).to_u8())
+        sb.push((0x80u32 | ((cp >> 12u32) & 0x3Fu32)).to_u8())
+        sb.push((0x80u32 | ((cp >> 6u32) & 0x3Fu32)).to_u8())
+        sb.push((0x80u32 | (cp & 0x3Fu32)).to_u8())
+    }
+}
+
 /// Recursively redact + sanitize every JSON string token (keys and values) in a JSON document.
 pub fn json_value(raw_json: str, secrets: [str], patterns: [str]) -> str {
     let b = std.bytes.of_str(raw_json)
@@ -256,10 +306,32 @@ pub fn json_value(raw_json: str, secrets: [str], patterns: [str]) -> str {
                     let esc = b[i + 1u64]
                     if esc == 34u8 { sb.push(34u8); i += 2u64 }
                     else if esc == 92u8 { sb.push(92u8); i += 2u64 }
+                    else if esc == 98u8 { sb.push(8u8); i += 2u64 }
+                    else if esc == 102u8 { sb.push(12u8); i += 2u64 }
                     else if esc == 110u8 { sb.push(10u8); i += 2u64 }
                     else if esc == 114u8 { sb.push(13u8); i += 2u64 }
                     else if esc == 116u8 { sb.push(9u8); i += 2u64 }
-                    else if esc == 47u8 { sb.push(47u8); i += 2u8.to_u64() }
+                    else if esc == 47u8 { sb.push(47u8); i += 2u64 }
+                    else if esc == 117u8 {
+                        match parse_hex4(b.view_of(), i + 2u64) {
+                            .Some(u1) => {
+                                i += 6u64
+                                if u1 >= 0xD800u32 && u1 <= 0xDBFFu32 && i + 6u64 <= n && b[i] == 92u8 && b[i + 1u64] == 117u8 {
+                                    match parse_hex4(b.view_of(), i + 2u64) {
+                                        .Some(u2) if u2 >= 0xDC00u32 && u2 <= 0xDFFFu32 => {
+                                            let cp = 0x10000u32 + (((u1 - 0xD800u32) << 10u32) | (u2 - 0xDC00u32))
+                                            push_utf8_cp(mut sb, cp)
+                                            i += 6u64
+                                        }
+                                        _ => push_utf8_cp(mut sb, 0xFFFDu32)
+                                    }
+                                } else {
+                                    push_utf8_cp(mut sb, u1)
+                                }
+                            }
+                            .None => { sb.push(ch); sb.push(esc); i += 2u64 }
+                        }
+                    }
                     else { sb.push(ch); sb.push(esc); i += 2u64 }
                 } else if ch == 34u8 {
                     i += 1u64

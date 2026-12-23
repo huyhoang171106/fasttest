@@ -40,13 +40,27 @@ pub fn snippet_for_site_cached(
     }
     if file != cached_file {
         cached_file = file.clone()
+        let canon_root = match fasttest_exec.realpath(root) {
+            .Some(r) => r
+            .None => {
+                cached_bytes = .None
+                return .None
+            }
+        }
         let joined = if file.starts_with("/") {
             file.clone()
         } else {
-            fasttest.adapters.join_path(root, file)
+            fasttest.adapters.join_path(canon_root, file)
+        }
+        let canon_target = match fasttest_exec.realpath(joined) {
+            .Some(t) => t
+            .None => {
+                cached_bytes = .None
+                return .None
+            }
         }
         let confined = try {
-            fasttest_core.distill.confine_path(root, joined)?
+            fasttest_core.distill.confine_path(canon_root, canon_target)?
         } catch {
             _ => {
                 cached_bytes = .None
