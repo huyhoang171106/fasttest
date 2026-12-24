@@ -292,9 +292,7 @@ CONTRACTS §2).
 
 MCP `structuredContent` is byte-identical to the CLI `--json` output, and a parity test enforces it.
 
-## 10. Optional intelligence (ADR-016)
-`LineSelector` and `RankHint` are opt-in external processes that receive redacted input.
-- They may reorder or select.
-- They may never drop, merge, or relabel groups, or change the verdict.
-
-`trim-2` is reachable only through a separately built Go sidecar, `tools/fasttest-trim/`.
+## 10. Optional intelligence (removed, ADR-041)
+The Go `RankHint` sidecar and vendored `trim-2/` GBDT scorer were removed in ADR-041.
+Group ranking is deterministic in `fasttest_core.distill.rank_groups`; reporter
+plugins (`--plugin`, ADR-017) remain the only opt-in extension point.

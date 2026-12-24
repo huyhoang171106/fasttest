@@ -1,14 +1,23 @@
 name: verify
 
-# CI mirror of scripts/verify.sh (Blood v0.0.19 workspace, ADR-039).
+# CI mirror of scripts/verify.sh (Blood v0.0.19 workspace, ADR-039/041).
+# Keep checks in scripts/verify.sh so local and CI run the exact same gate.
 on:
   push:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -27,9 +36,6 @@ jobs:
           ln -sf "$(fd -t f -d 3 '^blood$' "$HOME/.blood" | head -n 1)" "$HOME/.blood/bin/blood"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
           "$HOME/.blood/bin/blood" --version
-
-      - name: Fetch Blood packages
-        run: blood pkg fetch
 
       - name: Run scripts/verify.sh
         run: bash scripts/verify.sh

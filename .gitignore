@@ -12,7 +12,4 @@ Igel.lock.bin
 
 node_modules/
 
-# Built sidecar binary (tools/fasttest-trim, P9): build locally
-# with `go build`, never commit the binary.
-/tools/fasttest-trim/fasttest-trim
 __pycache__/

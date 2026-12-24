@@ -4,6 +4,17 @@ Contract changes are listed per release gate G4
 (`docs/verification/RELEASE_GATES.md`). `schema_version` is 1
 throughout so far; every change below is additive.
 
+## Unreleased — schema_version 3 (ADR-041)
+
+### Breaking contract changes
+- Removed `--rank-hint`, `[run] sidecar`, and the `sidecar_failed` warning code.
+- Removed the vendored Go `trim-2/` scorer and `tools/fasttest-trim/` sidecar; the repository is now pure Blood plus the two C FFI shims.
+- Bumped `schema_version` from 2 to 3 and updated all contract goldens.
+
+### Developer workflow
+- `scripts/verify.sh` is the single gate for local and GitHub Actions (`blood pkg fetch`, no-Go guard, check, test, build, help goldens, MCP conformance).
+- `scripts/install-hooks.sh` installs a local `pre-push` gate; `scripts/create-pr.sh` verifies locally before push and `gh pr create`.
+
 ## Unreleased (P9 ecosystem + final audit, ADR-026)
 
 ### Fixed

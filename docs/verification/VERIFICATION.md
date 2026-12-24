@@ -2,15 +2,29 @@
 
 This file supersedes `docs/engineering/VERIFY.md`.
 
-Before reporting any work done:
-1. Run `scripts/verify.sh`. It runs, in order:
-   1. the trim-2 sha256 guard
-   2. the boundary `rg` checks
-   3. `igl fmt --check`
-   4. `igl clippy --all-targets -- -D warnings`
-   5. `igl test`
+Before reporting any work done, or before pushing / opening a PR:
+1. Run `bash scripts/verify.sh`. It runs, in order:
+   1. the no-Go-vendored-source guard (ADR-041)
+   2. `blood pkg fetch`
+   3. `workspace.blood` and `package.lock` committed checks (T13 supply-chain gate, G4)
+   4. the boundary `rg` checks
+   5. `blood check`
+   6. `blood test --release`
+   7. `blood build fasttest.main --release -o .blood/release/fasttest`
+   8. `--help` contract goldens
+   9. MCP contract conformance (raw Python client + Node SDK client)
 2. Report the literal result. Name any skipped or failed step.
 3. Check the touched requirements in the matrix below.
+
+## Local / CI parity (ADR-041)
+
+`scripts/verify.sh` is the single verification gate. `.github/workflows/ci.yml`
+installs Blood and the system packages, then runs `bash scripts/verify.sh` with no
+extra checks, and `main` requires the `verify` status check (strict).
+
+To enforce the gate locally:
+- `scripts/install-hooks.sh` sets `core.hooksPath=.githooks`, so `.githooks/pre-push` runs `scripts/verify.sh` before every push.
+- `scripts/create-pr.sh` refuses a dirty tree or `main`, runs `scripts/verify.sh`, pushes the branch, and only then calls `gh pr create`. If the local gate fails, no push and no PR happen.
 
 | Requirement (hard constraint) | Mechanism | Evidence |
 |---|---|---|
@@ -20,7 +34,7 @@ Before reporting any work done:
 | Raw output recoverable | direct-to-file capture before parsing; `raw_pruned` error after retention | exec SIGKILL test; GC test |
 | Every failure traceable | all occurrences stored; `detail` pagination | 10k-occurrence fixture |
 | Bounded memory | line, message and frame caps; streaming parse | 100 MiB RSS test |
-| No ML or network on the critical path | dependency list; no HTTP crate in core/exec/store | `cargo tree` check in verify.sh (proposed; not yet in verify.sh, R4-F7) |
+| No ML or network on the critical path | pure Blood core + no Go sidecar (ADR-041); no HTTP crate in core/exec/store | verify.sh no-Go guard + dependency list |
 | No `unsafe` | `forbid` | lint |
 | Summary ≤ budget | exact serialization measure | proptest |
 | CLI and MCP agree | parity test | contract suite |

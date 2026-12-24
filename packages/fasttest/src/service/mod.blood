@@ -1671,49 +1671,6 @@ pub fn execute_core(
     prof.record_span("annotate_groups", t_annot)
     fasttest_core.distill.rank_groups(mut groups)
 
-    // Opt-in RankHint sidecar (ADR-016).
-    let sidecar_failed = false
-    match req.sidecar {
-        .Some(sidecar_path) => {
-            if !groups.is_empty() {
-                let env_s = fasttest.service.redact.env_secrets(req.extra_env.view_of())
-                let pats = req.redact_patterns.view_of()
-                let items: Vec<(str, str)> = []
-                for g in groups {
-                    let rep = g.group.representative
-                    let et = match rep.error_type { .Some(v) => v, .None => "" }
-                    let orig = fasttest_core.model.Origin.as_str(rep.origin)
-                    let txt = "$et $orig ${rep.message}"
-                    match rep.site {
-                        .Some(s) => { txt = "$txt ${s.file}:${s.line}" }
-                        .None => {}
-                    }
-                    for occ in g.occurrences {
-                        match occ.test_id {
-                            .Some(t) => { txt = "$txt ${test_label(t)}" }
-                            .None => {}
-                        }
-                    }
-                    items.push((g.group.fp_strict.clone(), fasttest.service.redact.text(txt, env_s.view_of(), pats)))
-                }
-                let res = fasttest.service.sidecar.invoke_and_validate(sidecar_path, items.view_of(), run_dir)
-                match res.order {
-                    .Some(perm) => {
-                        let reordered: Vec<fasttest_core.distill.AmbGroup> = []
-                        for idx in perm {
-                            if idx < groups.len() {
-                                reordered.push(groups[idx].clone())
-                            }
-                        }
-                        groups = reordered
-                    }
-                    .None => { sidecar_failed = true }
-                }
-            }
-        }
-        .None => {}
-    }
-
     // Write-time self-contained redaction (T3/ADR-027).
     let env_sec = fasttest.service.redact.env_secrets(req.extra_env.view_of())
     let run_secrets = fasttest.service.redact.merge(env_sec.view_of(), req.inherited_secrets.view_of())
@@ -1818,9 +1775,6 @@ pub fn execute_core(
         }
     }
     let rec = recovery_warning(store, mut warnings)
-    if sidecar_failed {
-        warnings.push("sidecar_failed")
-    }
     if plugin_failed_warn {
         warnings.push("plugin_failed")
     }

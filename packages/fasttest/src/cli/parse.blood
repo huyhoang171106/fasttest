@@ -58,8 +58,6 @@ pub struct Parsed {
     pub plugin: bool = false
     pub plugin_path: Option<str> = .None
     pub no_doctests: bool = false
-    /// `--rank-hint <path>`: RankHint sidecar (run/verify only).
-    pub rank_hint: Option<str> = .None
     /// `export --format <fmt>` (only `jsonl` is defined, P9).
     pub format: Option<str> = .None
     /// `export --out <file>`.
@@ -126,7 +124,6 @@ fn value_flags_all() -> Vec<str> {
         "--len",
         "--test",
         "--group",
-        "--rank-hint",
         "--format",
         "--out",
     ]
@@ -380,7 +377,6 @@ fn apply_value(mut parsed: Parsed, flag: str, value: str) -> Result<(), ParseErr
         "--stream" => parsed.stream = .Some(value.clone())
         "--test" => parsed.test_id = .Some(value.clone())
         "--group" => parsed.group = .Some(value.clone())
-        "--rank-hint" => parsed.rank_hint = .Some(value.clone())
         "--format" => {
             if value != "jsonl" {
                 return .Err(ParseError.new(

@@ -2,7 +2,7 @@ namespace fasttest.config
 
 /// One configuration failure (CLI maps it to exit 2 with `code`,
 /// `config_invalid` unless a more specific code applies, e.g.
-/// `config_untrusted` for a repo-file plugin/sidecar path, T1b).
+/// `config_untrusted` for a repo-file plugin path, T1b).
 pub struct ConfigError {
     pub code: str
     pub message: str
@@ -26,9 +26,6 @@ pub struct CliOverrides {
     pub flaky_pass: Option<bool> = .None
     /// `--sweep-orphans` seen on the command line.
     pub sweep_orphans: bool = false
-    /// `--rank-hint <path>` (ADR-016 sidecar; CLI or user-global
-    /// config only, never repo `fasttest.toml`, never MCP).
-    pub sidecar: Option<str> = .None
 }
 
 pub fn CliOverrides.default() -> CliOverrides {
@@ -38,7 +35,6 @@ pub fn CliOverrides.default() -> CliOverrides {
         max_raw_bytes: .None,
         flaky_pass: .None,
         sweep_orphans: false,
-        sidecar: .None,
     }
 }
 
@@ -80,11 +76,6 @@ pub struct Config {
     /// A repo `fasttest.toml` carrying the key is rejected with
     /// `config_untrusted`; there is no env mapping.
     pub plugin: Option<str>
-    /// `[run] sidecar` from the **user-global** config only
-    /// (CONTRACTS §4/T1b): RankHint sidecar path. A repo
-    /// `fasttest.toml` carrying the key is rejected with
-    /// `config_untrusted`; there is no env mapping.
-    pub sidecar: Option<str>
 }
 
 pub fn Config.default() -> Config {
@@ -112,7 +103,6 @@ pub fn Config.default() -> Config {
         redact_env_allowlist: [],
         runner_args: std.Map.new(),
         plugin: .None,
-        sidecar: .None,
     }
 }
 
@@ -550,7 +540,6 @@ fn apply_file(mut cfg: Config, doc: toml.Value, trusted: bool) -> Result<Vec<str
                 "sweep_orphans",
                 "max_active_runs",
                 "plugin",
-                "sidecar",
             ],
             "run",
         )?
@@ -568,26 +557,6 @@ fn apply_file(mut cfg: Config, doc: toml.Value, trusted: bool) -> Result<Vec<str
                 .Bool { v: false } => cfg.plugin = .None
                 .Str { v: s } => cfg.plugin = .Some(s.clone())
                 _ => return .Err(ConfigError.invalid("config run.plugin must be a boolean or a path string"))
-            }
-        }
-        // Sidecar paths are code-loading keys, like plugin (T1b, ADR-016).
-        if entry_get(t, "sidecar") is .Some(sv) {
-            if !trusted {
-                return .Err(ConfigError.with_code(
-                    "config_untrusted",
-                    "run.sidecar in repo fasttest.toml rejected (untrusted): move it to ~/.config/fasttest/config.toml or pass --rank-hint",
-                ))
-            }
-            match sv {
-                .Str { v: s } => {
-                    if !s.is_empty() {
-                        cfg.sidecar = .Some(s.clone())
-                    } else {
-                        return .Err(ConfigError.invalid("config run.sidecar must be a path string"))
-                    }
-                }
-                .Bool { v: false } => cfg.sidecar = .None
-                _ => return .Err(ConfigError.invalid("config run.sidecar must be a path string"))
             }
         }
         if get_duration_ms(t, "timeout", "run")? is .Some(d) {
@@ -856,9 +825,6 @@ pub fn apply_cli(mut cfg: Config, cli: CliOverrides) {
     }
     if cli.sweep_orphans {
         cfg.sweep_orphans = true
-    }
-    if cli.sidecar.is_some() {
-        cfg.sidecar = cli.sidecar.clone()
     }
 }
 

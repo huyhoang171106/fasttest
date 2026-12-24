@@ -1,6 +1,6 @@
 namespace fasttest.service
 
-// Slice 5a test suite: redact, excerpt, history, plugin, profile, sidecar, cache, render.
+// Slice 5a test suite: redact, excerpt, history, plugin, profile, cache, render.
 
 fn mk_test_id(file: str, suite: Vec<str>, name: str, params: str) -> fasttest_core.model.TestId {
     fasttest_core.model.TestId {
@@ -273,33 +273,6 @@ test "profile_records_span_and_emits_chrome_trace_json" {
     }
 }
 
-// --- Sidecar tests ---
-
-test "sidecar_validate_permutation_and_fallback_warning" {
-    let input_ids: Vec<str> = ["g1", "g2", "g3"]
-    let good_hint: Vec<str> = ["g3", "g1", "g2"]
-    let ok = fasttest.service.sidecar.validate_and_apply(input_ids.view_of(), good_hint.view_of())
-    assert !ok.warned
-    assert ok.order.is_some()
-
-    // Duplicate or missing id must fall back with sidecar_failed warning.
-    let bad_hint: Vec<str> = ["g1", "g1", "g2"]
-    let bad = fasttest.service.sidecar.validate_and_apply(input_ids.view_of(), bad_hint.view_of())
-    assert bad.warned
-    assert bad.warning_code == "sidecar_failed"
-    assert bad.order.is_none()
-
-    // Response parser handles both `ids` and `ranked_ids`.
-    let parsed = fasttest.service.sidecar.parse_response_ids("{\"ids\":[\"g2\",\"g1\"]}")
-    match parsed {
-        .Ok(xs) => {
-            assert xs.len() == 2u64
-            assert xs[0u64] == "g2"
-        }
-        .Err(_) => assert false
-    }
-}
-
 // --- Cache tests ---
 
 test "cache_key_determinism_and_env_sensitivity" {
@@ -382,7 +355,7 @@ test "render_json_matches_run_envelope_schema_v2_and_redacts" {
         rm_tmp_dir(dir)
 
         assert json.len() <= 4096u64
-        assert json.contains("\"schema_version\":2")
+        assert json.contains("\"schema_version\":3")
         assert json.contains("\"command\":\"run\"")
         assert json.contains("\"status\":{")
         assert json.contains("\"verdict\":\"failed\"")
@@ -399,7 +372,7 @@ test "render_json_matches_run_envelope_schema_v2_and_redacts" {
 test "render_error_and_read_envelopes_schema_v2" {
     let err = ServiceError.usage("run_not_found", "run not found: abc", "try fasttest status")
     let ej = render_error_envelope("status", err)
-    assert ej.contains("\"schema_version\":2")
+    assert ej.contains("\"schema_version\":3")
     assert ej.contains("\"command\":\"status\"")
     assert ej.contains("\"run_id\":null")
     assert ej.contains("\"error\":{")
@@ -419,7 +392,7 @@ test "render_error_and_read_envelopes_schema_v2" {
         scope: .None,
     }
     let rj = render_read_envelope("status", rr)
-    assert rj.contains("\"schema_version\":2")
+    assert rj.contains("\"schema_version\":3")
     assert rj.contains("\"status\":{\"phase\":\"done\",\"verified\":false,\"exit_code\":0}")
     assert rj.contains("\"data\":{\"runs\":[]}")
     assert rj.contains("\"code\":\"plugin_failed\"")
@@ -599,7 +572,7 @@ test "render_run_text_for_cli_and_mcp_enforces_budget_and_redacts" {
     }
 }
 
-test "interrogate_regressions_redact_args_utf8_and_sidecar" {
+test "interrogate_regressions_redact_args_utf8" {
     provide { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } {
         // #4: attached short flag path traversal is rejected by validate_mcp_args
         let bad_args: Vec<str> = ["-p../../etc/passwd"]
@@ -622,31 +595,6 @@ test "interrogate_regressions_redact_args_utf8_and_sidecar" {
         let red_j = fasttest.service.redact.json_value("{\"k\":\"\\b\\f\\u0053ECRET_VAL_999\"}", sec.view_of(), no_p.view_of())
         assert !red_j.contains("SECRET_VAL_999")
         assert red_j.contains("[redacted]")
-
-        // #10: sidecar.invoke succeeds on exit-0 script returning {"ids":[...]}
-        let dir = mk_tmp_dir("sc_reg")
-        let sc = fasttest.adapters.join_path(dir, "sc.sh")
-        let script = "#!/bin/sh\nprintf '{\"ids\":[\"b\",\"a\"]}\\n'\n"
-        let script_b = std.bytes.of_str(script)
-        assert fasttest_exec.write_file_bytes(sc, script_b.view_of()) == 0i64
-        let chmod_argv: Vec<str> = ["/bin/chmod", "0755", sc.clone()]
-        let chmod_b = fasttest.select.encode_nul_argv(chmod_argv.view_of())
-        let cwd_b = std.bytes.of_str(dir)
-        let out_b = std.bytes.of_str(fasttest.adapters.join_path(dir, "ch.out"))
-        let err_b = std.bytes.of_str(fasttest.adapters.join_path(dir, "ch.err"))
-        let empty_b: Vec<u8> = []
-        let pid = fasttest_exec.ExecFfi.ft_exec_spawn(
-            chmod_b.view_of(), cwd_b.view_of(), out_b.view_of(), err_b.view_of(),
-            empty_b.view_of(), empty_b.view_of(), 0i64, 0i64, 1i64, 0i64,
-        )
-        assert pid > 0i64
-        let _ = fasttest_exec.ExecFfi.ft_exec_wait_blocking(pid)
-
-        let items: Vec<(str, str)> = [("a", "first"), ("b", "second")]
-        let res = fasttest.service.sidecar.invoke_and_validate(sc, items.view_of(), dir)
-        assert !res.warned
-        assert res.order == .Some([1u64, 0u64])
-        rm_tmp_dir(dir)
     }
 }
 

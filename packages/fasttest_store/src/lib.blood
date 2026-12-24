@@ -311,7 +311,7 @@ pub fn sql_query_str(handle: i64, sql: str) -> Option<str> needs { StoreFfi } fa
 }
 
 test "store_scaffold_and_sqlite_strict" {
-    assert fasttest_core.SCHEMA_VERSION == 2u32
+    assert fasttest_core.SCHEMA_VERSION == 3u32
     assert CURRENT_USER_VERSION == 2u32
     let ver = provide { StoreFfi } { sqlite_version() }
     assert ver >= 3037000i64

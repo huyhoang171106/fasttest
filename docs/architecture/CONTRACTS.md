@@ -1,4 +1,4 @@
-# fasttest Public Contracts (schema_version 2)
+# fasttest Public Contracts (schema_version 3)
 
 This file is the single source of truth for every externally observable interface. Golden tests in `tests/contract/` assert every example here.
 
@@ -66,16 +66,6 @@ fasttest mcp
   pre-spawn with `spawn_failed` (exit 3) — never silently unisolated,
   never a false pass. On macOS it errors the same way and `doctor`
   states the limitation (ADR-019). `schema_version` unchanged.
-- **`--rank-hint <path>`** (`run`/`verify` only; never MCP) is the
-  opt-in RankHint sidecar (ADR-016/026): an external process
-  (JSON over stdio, 2 s timeout, 1 MiB output cap) receives
-  redacted group texts and may only reorder groups. Its ids are
-  post-validated as a permutation/subset of the input ids; any
-  violation falls back to deterministic order with a
-  `sidecar_failed` warning, verdict/groups/counts untouched.
-  Also settable via user-global `[run] sidecar` (§4); a repo
-  `fasttest.toml` key is rejected `config_untrusted`.
-  `schema_version` unchanged.
 - **`export`** (P9, ADR-026) is the JSONL sink: one
   self-contained, redacted, `schema_version`-stamped JSON object
   per run (see §2). Without a run reference every run is
@@ -105,7 +95,7 @@ fasttest mcp
 
 ### Envelope
 ```json
-{ "schema_version": 2, "command": "run", "run_id": "01JF8Z…",
+{ "schema_version": 3, "command": "run", "run_id": "01JF8Z…",
   "status": { "phase": "done", "verdict": "failed", "scope": {"kind":"affected","reasons":["…"]}, "verified": false, "exit_code": 1 },
   "data": { … }, "warnings": [ {"code":"orphans_killed","count":2} ], "next": [{"command":"failures","args":{}}] }
 ```
@@ -117,7 +107,7 @@ plus `args`; raw strings are forbidden (R4-C5/G7, ADR-012/022).
 Error envelope (every response carries the envelope fields; `run_id` and
 `status` are `null` and `next` is `[]` when not applicable, R4-C9/G8):
 ```json
-{ "schema_version": 2, "command": "detail", "run_id": null, "status": null, "next": [],
+{ "schema_version": 3, "command": "detail", "run_id": null, "status": null, "next": [],
   "error": { "code": "group_not_found", "message": "…", "hint": "fasttest failures last" } }
 ```
 
@@ -132,7 +122,7 @@ Warning codes:
 - `store_recovered`, `orphans_killed`, `orphans_remaining`, `orphans_unknown`
 - `output_truncated`, `tree_hash_timeout`, `baseline_missing`, `retention_pinned_exceeds_budget`
 - `fingerprint_collision`, `snippet_changed`, `selection_full_fallback`
-- `doctests_not_run`, `plugin_failed`, `sidecar_failed`, `low_disk`, `state_in_repo`
+- `doctests_not_run`, `plugin_failed`, `low_disk`, `state_in_repo`
 - `cgroup_capture_failed` (additive, ADR-025 follow-up: `--isolate=cgroup` requested but the scope cgroup path was never captured, so `cgroup.kill` handling was unavailable for that run; verdict/exit unchanged)
 
 `store_recovered` additionally carries the exact `count` of runs recovery marked `abandoned` on that open, a bounded first-N sample in `ids` (at most 5 by default, further shrunk down to 0 if needed to stay within `summary_max_bytes`), and `truncated` (the number of omitted ids) whenever `count > ids.len()` (`{"code":"store_recovered","count":1,"ids":["01J…"]}`, or `{"code":"store_recovered","count":145,"ids":["01J…",…],"truncated":140}`; ADR-028).
@@ -140,7 +130,7 @@ Warning codes:
 ### `run` / `verify` / `rerun` (default budget 4096 bytes, measured exactly)
 ```json
 {
-  "schema_version": 2, "command": "run", "run_id": "01JF8Z3K…",
+  "schema_version": 3, "command": "run", "run_id": "01JF8Z3K…",
   "status": { "phase": "done", "verdict": "failed", "scope": {"kind":"affected","tier":"native",
               "reasons":["2 changed files mapped by vitest related"]}, "verified": false, "exit_code": 1 },
   "data": {
@@ -319,7 +309,7 @@ args = []
 ```
 
 - **Unknown keys** are an error, except keys prefixed `x_`.
-- **Trust.** A repo file is untrusted for MCP suite execution until `fasttest trust`. Sidecar and plugin paths are accepted only from user-global config `~/.config/fasttest/config.toml` or CLI flags.
+- **Trust.** A repo file is untrusted for MCP suite execution until `fasttest trust`. Plugin paths are accepted only from user-global config `~/.config/fasttest/config.toml` or CLI flags.
 - **Env mapping** is `FASTTEST_<SECTION>_<KEY>`, for example `FASTTEST_RUN_TIMEOUT` and `FASTTEST_RETENTION_MAX_RUNS`. Nested tables flatten by joining every path segment with `_` and uppercasing: `[suites.unit]` key `argv` is `FASTTEST_SUITES_UNIT_ARGV`, `[runner.pytest]` key `args` is `FASTTEST_RUNNER_PYTEST_ARGS` (R4-G14). Env vars never create a new `[suites.*]` or `[runner.*]` entry: naming an undefined suite/runner via env is a config error, not a new suite.
 - **CLI-only flags** (no `fasttest.toml` key, no env mapping, absent from `[run]`): `--idle-timeout`, `--isolate`, `--allow-empty`, `--explain`, `--plugin` (R4-G15).
 - **Precedence:** CLI > env > file > default.

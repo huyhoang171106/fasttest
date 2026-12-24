@@ -153,16 +153,3 @@ test "budget_levels_and_conservation" {
     assert out.truncated.groups == 0u64
     assert out.truncated.tests == 4u64
 }
-
-test "rank_hint_validation_and_reordering" {
-    let ids: Vec<str> = ["a", "b", "c", "d"]
-    let .Some(perm) = apply_rank_hint(ids, ids, ["c", "a", "b", "d"]) else { assert false; return }
-    assert perm == ["c", "a", "b", "d"]
-
-    let .Some(sub) = apply_rank_hint(ids, ids, ["d", "b"]) else { assert false; return }
-    assert sub == ["d", "b", "a", "c"]
-
-    assert validate_rank_hint(ids, ["a", "zzz"]).is_none()
-    assert validate_rank_hint(ids, ["a", "a"]).is_none()
-    assert validate_rank_hint(ids, []).is_none()
-}

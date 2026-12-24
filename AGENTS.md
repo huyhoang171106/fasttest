@@ -14,8 +14,8 @@ The words MUST and MUST NOT mark mandatory rules. SHOULD marks a recommendation.
 
 ## Mandatory rules
 1. Read the code you change and every caller of a function whose signature you change. Use `rg -n` and `fd`; never use `grep` or `find`.
-2. Use `blood` (v0.0.19+, `PATH="/home/hoang/.blood/bin:$PATH" TMPDIR=/tmp`) for Blood builds and tests: `blood check`, `blood test --release`, `blood build fasttest.main --release -o .blood/release/fasttest`. Never commit `.blood/` build artifacts.
-3. MUST NOT modify anything under `trim-2/`. It is vendored third-party Go code from `JuliusBrussee/caveman`. It is reachable only through the optional sidecar (ADR-016).
+2. Use `blood` (v0.0.19+) for Blood builds and tests: `blood pkg fetch`, `blood check`, `blood test --release`, `blood build fasttest.main --release -o .blood/release/fasttest`. `scripts/verify.sh` finds Blood on `PATH` or at `/home/hoang/.blood/bin/blood`. Never commit `.blood/` build artifacts.
+3. MUST NOT reintroduce vendored Go code or a `RankHint` sidecar (ADR-041). The repository is pure Blood plus the two C FFI shims.
 4. MUST NOT read, print, copy or commit `openkodo.txt`, `.env` or any other credential file.
 5. Change only what the task needs. No unrelated refactors, renames or reformatting.
 6. MUST NOT change a public contract without doing three things in the same change: bump `schema_version`, update the goldens, and add an ADR. Public contracts are the CLI flags, exit codes, JSON schema, MCP tools, config keys and on-disk layout, as defined in `CONTRACTS.md`.
