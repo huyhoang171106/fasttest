@@ -189,8 +189,6 @@ test "global_and_runtime_flags" {
         "--flaky",
         "pass",
         "--isolate=cgroup",
-        "--rank-hint",
-        "/tmp/hint",
         "--sweep-orphans",
         "--allow-empty",
         "--allow-unverified",
@@ -212,7 +210,6 @@ test "global_and_runtime_flags" {
     assert p.max_raw_bytes == .Some(16u64 * 1024u64 * 1024u64)
     assert p.flaky_pass == .Some(true)
     assert p.isolate_cgroup
-    assert p.rank_hint == .Some("/tmp/hint")
     assert p.sweep_orphans
     assert p.allow_empty
     assert p.allow_unverified

@@ -32,11 +32,11 @@
 | Collision rehash with a domain separator | Makes ids depend on insertion order | A2 L-H4 |
 | MCP resource templates for raw output | Duplicate tool surface and redaction logic | A2 B-M4 |
 | Shipping first release at `schema_version: 2` | No v1 clients exist | A2 B-H1 |
-| Porting trim-2 to Rust | About 6k lines of permanent drift for an optional feature | ADR-016 |
+| ~~Porting trim-2 to Rust~~ | Resolved: `trim-2` and the RankHint sidecar were removed entirely | ADR-041 (supersedes ADR-016) |
 | An LLM summarizer on the critical path | Not deterministic; forbidden by the mission | Mission |
 | Own distributed executor or remote cache | Duplicates nextest, xdist and Bazel; weakens verification | ADR-018 |
 | In-repo `.fasttest/` by default (lead R1; reversed in R3) | Unredacted logs leak into `docker build .` contexts and tarballs, `git clean -fdx` wipes history, watchers see writes. XDG state is the default; in-repo is an opt-in and the sandbox fallback. | A2 L-H6 |
 | zstd compression of old raw files (A R1) | Adds a dependency. Retention caps already bound disk use. Revisit if `bench.md` shows retention pressure. | A Q4 |
-| Rust port of the trim-2 scorer (A R1) | Ported only if the sidecar benchmark proves value. The sidecar comes first. | A D9 |
+| ~~Rust port of the trim-2 scorer (A R1)~~ | Resolved: removed with the Go sidecar in ADR-041 | ADR-041 (supersedes A D9) |
 | `chunks.idx` cross-stream index (A R1) | Needs pipes. Merged streams for cargo test solve the only case shown to need ordering (ADR-021). | A §6.3 |
 | Integer `RunId` with AUTOINCREMENT | Fragile on rebuild; ULID is simpler | B A5 |

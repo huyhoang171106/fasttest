@@ -296,7 +296,6 @@ fn build_run_request(
         .None => .None
     }
     req.grace_ms = cfg.grace_ms
-    req.sidecar = cfg.sidecar.clone()
     req.redact_patterns = cfg.redact_extra_patterns.clone()
     req.base_ref = parsed.base.clone()
     req.affected = parsed.affected && command == "run"
@@ -361,14 +360,13 @@ fn render_explain_json(
     let sk_s = fasttest_core.model.ScopeKind.as_str(explained.scope_kind)
     let req_sk_s = fasttest_core.model.ScopeKind.as_str(req.scope_kind())
     let idle_json = match explained.idle_timeout_s { .Some(s) => "$s", .None => "null" }
-    let rank_hint_json = match cfg.sidecar { .Some(p) => json_str(p), .None => "null" }
     let sel_scope_json = match explained.selection_scope_json { .Some(s) => s, .None => "null" }
     let strat_field = if has_strategy {
         ",\"strategy\":{\"phases\":[\"rerun\",\"affected\",\"full\"],\"final_scope\":\"full\"}"
     } else {
         ""
     }
-    "{\"schema_version\":${fasttest_core.SCHEMA_VERSION},\"command\":${json_str(command)},\"run_id\":null,\"status\":{\"phase\":\"done\",\"scope\":{\"kind\":${json_str(req_sk_s)}},\"verified\":false,\"exit_code\":0},\"data\":{\"explains\":true,\"framework\":${json_str(fw_s)},\"detection\":${json_str(det_s)},\"tier\":${explained.tier},\"scope_kind\":${json_str(sk_s)},\"timeout_s\":${explained.timeout_s},\"idle_timeout_s\":$idle_json,\"max_raw_bytes\":${explained.max_raw_bytes},\"summary_max_bytes\":${cfg.summary_max_bytes},\"argv\":$argv_json,\"rank_hint\":$rank_hint_json,\"selector_args\":$sel_args_json,\"selection_scope\":$sel_scope_json,\"env\":$env_json,\"artifacts\":$art_json$strat_field},\"warnings\":[],\"next\":[]}"
+    "{\"schema_version\":${fasttest_core.SCHEMA_VERSION},\"command\":${json_str(command)},\"run_id\":null,\"status\":{\"phase\":\"done\",\"scope\":{\"kind\":${json_str(req_sk_s)}},\"verified\":false,\"exit_code\":0},\"data\":{\"explains\":true,\"framework\":${json_str(fw_s)},\"detection\":${json_str(det_s)},\"tier\":${explained.tier},\"scope_kind\":${json_str(sk_s)},\"timeout_s\":${explained.timeout_s},\"idle_timeout_s\":$idle_json,\"max_raw_bytes\":${explained.max_raw_bytes},\"summary_max_bytes\":${cfg.summary_max_bytes},\"argv\":$argv_json,\"selector_args\":$sel_args_json,\"selection_scope\":$sel_scope_json,\"env\":$env_json,\"artifacts\":$art_json$strat_field},\"warnings\":[],\"next\":[]}"
 }
 
 fn dispatch_run_family(
@@ -575,7 +573,6 @@ pub fn main_entry(args: [str]) -> u8 needs { std.sys.Env, std.sys.Stdio, fasttes
         max_raw_bytes: parsed.max_raw_bytes,
         flaky_pass: parsed.flaky_pass,
         sweep_orphans: parsed.sweep_orphans,
-        sidecar: parsed.rank_hint.clone(),
     }
     let cfg = match fasttest.service.load_config(root, cli_overrides) {
         .Ok(c) => c

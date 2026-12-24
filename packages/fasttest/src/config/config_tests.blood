@@ -115,17 +115,11 @@ test "unknown_keys_error_x_keys_allowed" {
     }
 }
 
-test "plugin_and_sidecar_untrusted_repo_rejected" {
+test "plugin_untrusted_repo_rejected" {
     provide { fasttest_store.StoreFfi } {
     provide { std.sys.Host } {
         let dir = make_cfg_tmpdir("untrusted")
         write_cfg_file(dir, "fasttest.toml", "[run]\nplugin = \"/tmp/x.py\"\n")
-        match load(dir, CliOverrides.default(), []) {
-            .Err(e) => assert e.code == "config_untrusted"
-            .Ok(_) => assert false
-        }
-
-        write_cfg_file(dir, "fasttest.toml", "[run]\nsidecar = \"/tmp/fasttest-trim\"\n")
         match load(dir, CliOverrides.default(), []) {
             .Err(e) => assert e.code == "config_untrusted"
             .Ok(_) => assert false
@@ -143,20 +137,12 @@ test "plugin_and_sidecar_untrusted_repo_rejected" {
             .Ok(_) => assert false
         }
 
-        // Trusted user-global layer allows plugin & sidecar.
+        // Trusted user-global layer allows plugin.
         let cfg = Config.default()
         assert apply_file_toml(mut cfg, "[run]\nplugin = true\n", true).is_ok()
         assert cfg.plugin == .Some("")
         assert apply_file_toml(mut cfg, "[run]\nplugin = \"/tmp/p.py\"\n", true).is_ok()
         assert cfg.plugin == .Some("/tmp/p.py")
-        assert apply_file_toml(mut cfg, "[run]\nsidecar = \"/tmp/fasttest-trim\"\n", true).is_ok()
-        assert cfg.sidecar == .Some("/tmp/fasttest-trim")
-
-        let cli = CliOverrides.default()
-        cli.sidecar = .Some("/tmp/other-trim")
-        apply_cli(mut cfg, cli)
-        assert cfg.sidecar == .Some("/tmp/other-trim")
-
         try { fasttest_store.layout.rm_rf(dir)? } catch { _ => () }
     }
     }

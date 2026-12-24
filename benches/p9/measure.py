@@ -10,16 +10,13 @@ Measures, on 3 local repos:
 For each: raw bytes vs summary envelope bytes (+ cl100k_base
 tokens), and at 100 failures bare-vs-wrapped wall time (N timed
 runs, median+p90) and peak RSS (/usr/bin/time -v, one run).
-Plus: pytest --affected fallback timing, RankHint sidecar
-invocation overhead (direct + through fasttest), and the
-hermetic-cache spike inputs (identical-repeat cost vs plan
-overhead). Full-vs-affected for cargo/vitest is measured by
+Plus: pytest --affected fallback timing and the hermetic-cache
+spike inputs (identical-repeat cost vs plan overhead).
+Full-vs-affected for cargo/vitest is measured by
 benches/selection/run-bench.sh (recorded alongside in bench.md).
 
-Env: FASTTEST_BIN (default <repo>/.igel/target/debug/fasttest),
-FASTTEST_TRIM_BIN (built tools/fasttest-trim binary; sidecar
-rows skipped when absent), BENCH_N_TIMED (default 3),
-BENCH_KEEP_WORK=1 to keep the temp dir.
+Env: FASTTEST_BIN (default <repo>/.blood/release/fasttest),
+BENCH_N_TIMED (default 3), BENCH_KEEP_WORK=1 to keep the temp dir.
 """
 import json
 import os
@@ -32,8 +29,7 @@ import tempfile
 import time
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-BIN = os.environ.get("FASTTEST_BIN") or str(REPO / ".igel/target/debug/fasttest")
-TRIM = os.environ.get("FASTTEST_TRIM_BIN", "")
+BIN = os.environ.get("FASTTEST_BIN") or str(REPO / ".blood/release/fasttest")
 N_TIMED = int(os.environ.get("BENCH_N_TIMED", "3"))
 
 
@@ -266,42 +262,10 @@ def vitest_repo(work):
     print(f"P9ROW repo=vitest mode=wrapped100 peak_rss_kib={rss}", flush=True)
 
 
-# ---------------------------------------------------------------- sidecar
-def sidecar_rows(pyproj, pystate):
-    if not TRIM or not os.path.exists(TRIM):
-        print("P9ROW sidecar=skipped reason=no FASTTEST_TRIM_BIN binary", flush=True)
-        return
-    items = [
-        {"id": f"fp{i:062d}", "text": f"failure {i} login database network timeout"}
-        for i in range(100)
-    ]
-    req = json.dumps({"schema_version": 1, "items": items}).encode()
-
-    def once():
-        start = time.monotonic()
-        p = subprocess.run([TRIM], input=req, capture_output=True, check=False)
-        dt = time.monotonic() - start
-        assert p.returncode == 0, p.stderr[:200]
-        return dt
-
-    vals = [once() for _ in range(3)] + [once() for _ in range(20)]
-    med, p90 = stats(vals[3:])
-    print(
-        f"P9ROW sidecar direct100 median_s={med:.4f} p90_s={p90:.4f} n=20 "
-        f"raw=[{', '.join(f'{v:.4f}' for v in vals[3:])}]",
-        flush=True,
-    )
-    timed_series(
-        "pytest",
-        "wrapped100_rankhint",
-        lambda: wrapped(pyproj, pystate, "pytest", ["--rank-hint", TRIM])[0],
-    )
-
-
 def main():
-    print(f"P9ROW header bin={BIN} trim={TRIM or 'none'} n_timed={N_TIMED}", flush=True)
+    print(f"P9ROW header bin={BIN} n_timed={N_TIMED}", flush=True)
     for cmd in (["uname", "-srpo"], ["cargo", "--version"], ["pytest", "--version"],
-                ["node", "--version"], ["go", "version"]):
+                ["node", "--version"]):
         p = subprocess.run(cmd, capture_output=True, text=True)
         print(f"P9ROW version {' '.join(cmd)} = {p.stdout.strip()}", flush=True)
     p = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"],
@@ -314,9 +278,8 @@ def main():
     print(f"P9ROW work={work}", flush=True)
     try:
         cargo_self(work)
-        pyproj, pystate = pytest_repo(work)
+        pytest_repo(work)
         vitest_repo(work)
-        sidecar_rows(pyproj, pystate)
     finally:
         if os.environ.get("BENCH_KEEP_WORK") == "1":
             print(f"P9ROW kept_work={work}", flush=True)

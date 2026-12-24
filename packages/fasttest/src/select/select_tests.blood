@@ -61,7 +61,7 @@ fn make_meta(
     move manifests: Vec<fasttest_store.meta.ManifestEntry>,
 ) -> fasttest_store.meta.RunMeta {
     fasttest_store.meta.RunMeta {
-        schema_version: 2u32
+        schema_version: 3u32
         run_id: run_id.clone()
         scope_key: scope_key.clone()
         parent_run_id: .None

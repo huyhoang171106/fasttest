@@ -11,7 +11,6 @@ Applies to coding agents implementing fasttest.
 7. **Done** means the phase acceptance criteria in `docs/roadmap/ROADMAP.md` are met and the release gates in `docs/verification/RELEASE_GATES.md` hold for that phase.
 
 **Forbidden:**
-- editing `trim-2/`
 - reading `openkodo.txt` or `.env`
 - publishing unmeasured numbers
 - weakening V1 or the exit codes to make a test pass

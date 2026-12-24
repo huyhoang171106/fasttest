@@ -1,6 +1,6 @@
 namespace fasttest.service
 
-// JSON envelope rendering (schema_version: 2, ADR-015) and CLI/MCP text rendering.
+// JSON envelope rendering (schema_version: 3, ADR-015/041) and CLI/MCP text rendering.
 // Derived strings are redacted (T3) and sanitized (ADR-022) before budgeting.
 
 pub const STORE_RECOVERED_MAX_IDS: u64 = 5u64
@@ -457,7 +457,7 @@ fn render_minimal(
     s
 }
 
-/// Render the CONTRACTS §2 `schema_version: 2` run envelope as JSON text (<= `summary_max`).
+/// Render the CONTRACTS §2 `schema_version: 3` run envelope as JSON text (<= `summary_max`).
 pub fn render_json(
     outcome: RunOutcome,
     root: str,

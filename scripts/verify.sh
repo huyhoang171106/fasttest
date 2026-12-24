@@ -1,20 +1,30 @@
 #!/usr/bin/env bash
-# Repository verification gate (Blood workspace). See docs/verification/VERIFICATION.md.
+# Repository verification gate (Blood workspace). GitHub Actions mirrors this
+# script verbatim; run it locally before pushing or opening a PR (ADR-041).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-export PATH="/home/hoang/.blood/bin:$PATH"
+if ! command -v blood >/dev/null 2>&1; then
+  if [[ -x /home/hoang/.blood/bin/blood ]]; then
+    export PATH="/home/hoang/.blood/bin:$PATH"
+  else
+    echo "FAIL: blood not found on PATH or /home/hoang/.blood/bin/blood" >&2
+    exit 1
+  fi
+fi
 export TMPDIR="${TMPDIR:-/tmp}"
 if [[ ! -d "$TMPDIR" ]]; then
   export TMPDIR="/tmp"
 fi
 
-echo "== trim-2 is unchanged"
-# LC_ALL=C: byte order must not depend on the host locale (en_US collates
-# LICENSE-go after go.mod; C collates it first). The checksum file is
-# stored in LC_ALL=C order.
-(cd trim-2 && fd -t f -x sha256sum {} | LC_ALL=C sort -k2) | diff -u docs/engineering/trim-2.sha256 - \
-  || { echo "FAIL: trim-2/ was modified"; exit 1; }
+echo "== no vendored Go sources (ADR-041)"
+if git ls-files '*.go' | rg -q .; then
+  echo "FAIL: Go source files present; ADR-041 removed trim-2 and the RankHint sidecar" >&2
+  exit 1
+fi
+
+echo "== blood pkg fetch"
+blood pkg fetch
 
 if [[ ! -f workspace.blood ]]; then
   echo "FAIL: workspace.blood missing"; exit 1

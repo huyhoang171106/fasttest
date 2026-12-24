@@ -185,7 +185,6 @@ pub struct RunRequest {
     pub tool_identity: Option<str> = .None
     pub select_cfg: fasttest.select.SelectCfg = fasttest.select.SelectCfg.default()
     pub extra_env: Vec<str> = []
-    pub sidecar: Option<str> = .None
     pub redact_patterns: Vec<str> = []
     pub inherited_secrets: Vec<str> = []
     pub extra_warnings: Vec<str> = []
