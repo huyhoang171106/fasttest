@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Local gate: never push unverified code, so remote CI cannot fail on checks
+# that scripts/verify.sh already runs. Install via scripts/install-hooks.sh.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+echo "== pre-push: scripts/verify.sh (local mirror of GitHub Actions verify)"
+bash scripts/verify.sh

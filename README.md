@@ -122,7 +122,7 @@ fasttest verify                   # full scope, no plugins, exits 0 only when ve
 | **Selection** | `--affected [--base <run>]`, `--strategy failed-first`, and `fasttest plan` (a dry run that starts nothing) |
 | **History** | SQLite WAL store: `fasttest history`, `fasttest flaky`, `fasttest gc` |
 | **Supervision** | `rustix` with no `unsafe`, `--timeout`, `--idle-timeout`, `--sweep-orphans`, optional Linux `cgroup` isolation (`--isolate cgroup`) |
-| **Extensions** | Reporter plugins (`--plugin`, opt-in), JSONL export (`fasttest export`), optional Go `RankHint` sidecar (`tools/fasttest-trim/`) |
+| **Extensions** | Reporter plugins (`--plugin`, opt-in), JSONL export (`fasttest export`) |
 
 ---
 
@@ -196,19 +196,28 @@ With 1 short failure the JSON envelope can be larger than the raw output (pytest
 
 ## Build from source
 
-Requires Rust, `igl` (or `cargo`), `fd` and `rg`.
+Requires Blood v0.0.19+, `fd`, `rg`, `python3`, `node`, and `libsqlite3-dev`.
 
 ```sh
-scripts/verify.sh   # format, clippy, tests
-scripts/smoke.sh    # build and run --help
+bash scripts/verify.sh      # no-Go guard, pkg fetch, check, test, build, goldens, MCP conformance
 ```
 
+### Local verification and PR gate
+
+`scripts/verify.sh` is the single gate for both local and GitHub Actions (`verify`). Branch protection requires `verify` on `main`.
+
+```sh
+scripts/install-hooks.sh    # pre-push hook runs scripts/verify.sh
+scripts/create-pr.sh        # refuses dirty tree/main, runs verify, pushes, then gh pr create
 ```
-crates/fasttest-core/    pure domain core, no I/O
-crates/fasttest-exec/    process supervisor (rustix, no unsafe)
-crates/fasttest-store/   SQLite WAL store
-crates/fasttest/         CLI and MCP binary
-tools/fasttest-trim/     optional RankHint Go sidecar
+
+If the local gate fails, `create-pr.sh` pushes nothing and opens no PR.
+
+```
+packages/fasttest_core/    pure domain core, no I/O
+packages/fasttest_exec/    process supervisor + C FFI shim
+packages/fasttest_store/   SQLite WAL store + C FFI shim
+packages/fasttest/         CLI and MCP binary
 ```
 
 [PLAN.md](PLAN.md) is the authoritative plan. [docs/](docs/) has the architecture, the ADRs and the public contracts.
