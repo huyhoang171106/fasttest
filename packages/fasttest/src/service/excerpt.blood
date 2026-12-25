@@ -4,7 +4,7 @@ namespace fasttest.service.excerpt
 // JSON envelopes, groups and fingerprints are unchanged.
 
 const READ_TAIL: u64 = 1048576u64
-const LINE_CAP: u64 = 240u64
+const LINE_CAP: u64 = 8192u64
 const TAIL_LINES: u64 = 8u64
 const BEFORE: u64 = 2u64
 const AFTER: u64 = 8u64
@@ -25,10 +25,14 @@ fn read_tail(path: str) -> str needs { fasttest_exec.ExecFfi } {
         return ""
     }
     buf.truncate(n.to_u64())
-    try {
-        std.text.from_utf8(buf)?
-    } catch {
-        std.Malformed { .. } => ""
+    let text = std.text.from_utf8_lossy(buf.view_of())
+    if start == 0u64 {
+        return text
+    }
+    let nl: Option<u64> = try { .Some(text.find("\n")?) } catch { std.NotFound { .. } => .None }
+    match nl {
+        .Some(i) => fasttest_core.adapters.sub_str(text, i + 1u64, text.len()),
+        .None => "",
     }
 }
 
@@ -257,22 +261,7 @@ pub fn normalize_for_dedup(l: str) -> str {
 }
 
 fn cap_line(l: str) -> str {
-    if l.len() <= LINE_CAP {
-        return l.clone()
-    }
-    let b = std.bytes.of_str(l)
-    let end = LINE_CAP
-    loop {
-        if end == 0u64 { break }
-        // Step back over UTF-8 continuation bytes (10xxxxxx).
-        if (b[end] & 0xc0u8) == 0x80u8 {
-            end -= 1u64
-        } else {
-            break
-        }
-    }
-    let prefix = fasttest_core.adapters.sub_str(l, 0u64, end)
-    "$prefix…"
+    fasttest_core.distill.truncate_utf8_ellipsis(l, LINE_CAP)
 }
 
 fn json_str_field(line: str, key: str) -> Option<str> {
@@ -350,7 +339,7 @@ pub fn go_json_output(line: str) -> Option<str> {
 
 fn is_dup(l: str, shown: str) -> bool {
     let t = normalize_for_dedup(l)
-    t.len() >= 12u64 && shown.contains(t)
+    t.len() >= 12u64 && (shown.contains("$t\n") || shown.ends_with(t))
 }
 
 fn split_lines(text: str) -> Vec<str> {
@@ -394,7 +383,15 @@ pub fn select(lines: [str], shown: str, budget: u64, small: bool) -> Vec<str> {
             let l = lines[i]
             if is_dup(l, shown) { continue }
             let cost = l.len() + indent + 1u64
-            if used + cost > budget { break }
+            if used + cost > budget {
+                if budget - used >= 40u64 {
+                    let avail = budget - used - indent - 1u64
+                    let cut = fasttest_core.distill.truncate_bytes(l, avail)
+                    used += cut.len() + indent + 1u64
+                    out.push(cut)
+                }
+                break
+            }
             used += cost
             out.push(l.clone())
         }
@@ -428,18 +425,7 @@ pub fn select(lines: [str], shown: str, budget: u64, small: bool) -> Vec<str> {
         keep.push(false)
     }
     let used = 0u64
-    // Keep tail lines first.
-    let tail_start = if n > TAIL_LINES { n - TAIL_LINES } else { 0u64 }
-    for i in tail_start..n {
-        if !keep[i] && !is_dup(lines[i], shown) {
-            let cost = lines[i].len() + indent + 1u64
-            if used + cost <= budget {
-                keep[i] = true
-                used += cost
-            }
-        }
-    }
-    // Collect marker anchors and sort descending by (score, index).
+    // Collect marker anchors and sort descending by score, then ascending by index.
     let anchors: Vec<(u32, u64)> = []
     for i in 0u64..n {
         let s = score(lines[i])
@@ -447,40 +433,42 @@ pub fn select(lines: [str], shown: str, budget: u64, small: bool) -> Vec<str> {
             anchors.push((s, i))
         }
     }
-    // Insertion sort descending by score, then descending by index.
+    // Insertion sort descending by score, then ascending by index.
     for i in 1u64..anchors.len() {
         let key = anchors[i]
         let j = i
         loop {
             if j == 0u64 { break }
             let prev = anchors[j - 1u64]
-            let prev_less = prev.0 < key.0 || (prev.0 == key.0 && prev.1 < key.1)
+            let prev_less = prev.0 < key.0 || (prev.0 == key.0 && prev.1 > key.1)
             if !prev_less { break }
             anchors[j] = prev
             j -= 1u64
         }
         anchors[j] = key
     }
+    // Exact byte accounting (B7): "    …\n" (8 bytes) is emitted at each 0->1 gap.
+    let gap_bytes = indent + 4u64 // 4 spaces + 3-byte '…' + '\n'
+    let has_any = false
+    let budget_i64 = budget.to_i64()
+    let used_i64 = 0i64
     for a in anchors {
         let idx = a.1
         let lo = if idx > BEFORE { idx - BEFORE } else { 0u64 }
         let hi = if idx + AFTER + 1u64 < n { idx + AFTER + 1u64 } else { n }
+        let _ = try_keep_line(idx, lines, shown, indent, gap_bytes, budget_i64, mut keep, mut used_i64, mut has_any)
         for i in lo..hi {
-            if !keep[i] && !is_dup(lines[i], shown) {
-                let cost = lines[i].len() + indent + 1u64
-                if used + cost > budget {
-                    if i == idx {
-                        break
-                    }
-                    break
-                }
-                keep[i] = true
-                used += cost
-            }
+            if i == idx { continue }
+            let _ = try_keep_line(i, lines, shown, indent, gap_bytes, budget_i64, mut keep, mut used_i64, mut has_any)
         }
-        if used + 40u64 > budget {
+        if used_i64 + 40i64 > budget_i64 {
             break
         }
+    }
+    // Reserve tail lines after anchors with leftover budget.
+    let tail_start = if n > TAIL_LINES { n - TAIL_LINES } else { 0u64 }
+    for i in tail_start..n {
+        let _ = try_keep_line(i, lines, shown, indent, gap_bytes, budget_i64, mut keep, mut used_i64, mut has_any)
     }
     // Extend backwards from tail with leftover budget.
     let ri = n
@@ -488,10 +476,9 @@ pub fn select(lines: [str], shown: str, budget: u64, small: bool) -> Vec<str> {
         if ri == 0u64 { break }
         ri -= 1u64
         if !keep[ri] && !is_dup(lines[ri], shown) {
-            let cost = lines[ri].len() + indent + 1u64
-            if used + cost > budget { break }
-            keep[ri] = true
-            used += cost
+            if !try_keep_line(ri, lines, shown, indent, gap_bytes, budget_i64, mut keep, mut used_i64, mut has_any) {
+                break
+            }
         }
     }
     let out: Vec<str> = []
@@ -507,6 +494,45 @@ pub fn select(lines: [str], shown: str, budget: u64, small: bool) -> Vec<str> {
         last_idx = i
     }
     out
+}
+
+fn try_keep_line(
+    idx_k: u64,
+    lines: [str],
+    shown: str,
+    indent: u64,
+    gap_bytes: u64,
+    budget_i64: i64,
+    mut keep: Vec<bool>,
+    mut used_i64: i64,
+    mut has_any: bool,
+) -> bool {
+    let n = lines.len()
+    if keep[idx_k] || is_dup(lines[idx_k], shown) {
+        return false
+    }
+    let line_cost = (lines[idx_k].len() + indent + 1u64).to_i64()
+    let delta = if !has_any {
+        line_cost
+    } else {
+        let left_on = idx_k > 0u64 && keep[idx_k - 1u64]
+        let right_on = idx_k + 1u64 < n && keep[idx_k + 1u64]
+        if left_on && right_on {
+            line_cost - gap_bytes.to_i64()
+        } else if !left_on && !right_on {
+            line_cost + gap_bytes.to_i64()
+        } else {
+            line_cost
+        }
+    }
+    if used_i64 + delta <= budget_i64 {
+        keep[idx_k] = true
+        used_i64 += delta
+        has_any = true
+        true
+    } else {
+        false
+    }
 }
 
 /// Raw lines from `<run_dir>/{stdout,stderr}` worth showing, in output order

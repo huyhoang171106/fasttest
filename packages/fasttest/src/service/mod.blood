@@ -829,13 +829,72 @@ fn map_exec_error(e: fasttest_exec.ExecError, program: str) -> ServiceError {
     }
 }
 
+fn is_degradable_store_err(e: fasttest_store.StoreError) -> bool {
+    match e {
+        .Io { .. } | .ReadOnly => true
+        .Sqlite { code, message } => {
+            let base = code % 256i64
+            base == 8i64 || base == 10i64 || base == 13i64 || base == 14i64
+                || message.contains("readonly")
+                || message.contains("disk")
+        }
+        _ => false
+    }
+}
+
+struct ExecParseOut {
+    result: fasttest_core.adapters.ParseResult
+    plugin_loaded: bool
+    raw_limit: Option<fasttest_store.meta.RawLimit>
+    stdout_sha256: str
+    stderr_sha256: str
+    exit_was_signal: bool
+}
+
+fn compute_integrity_state(
+    status: fasttest_core.derive.RunStatus,
+    result: fasttest_core.adapters.ParseResult,
+    exit_was_signal: bool,
+    tests_run: u32,
+    invocation: fasttest_core.model.InvocationKind,
+) -> fasttest_core.derive.IntegrityState {
+    let has_crash_diag = false
+    let has_parse_error = false
+    let is_unparsed = false
+    for d in result.diagnostics {
+        if d.kind == .Crash || d.origin == .Crash {
+            has_crash_diag = true
+        }
+        if d.error_type == .Some("UNPARSED") {
+            is_unparsed = true
+        } else if d.origin == .Harness && d.kind == .ParseError {
+            has_parse_error = true
+        }
+    }
+    let fatal_stderr = fasttest.adapters.str_in(result.warnings.view_of(), "fatal_stderr")
+    if fasttest.adapters.str_in(result.warnings.view_of(), "unparsed_output") {
+        is_unparsed = true
+    }
+    fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status,
+        has_crash_diag,
+        has_parse_error,
+        incomplete: result.incomplete,
+        fatal_stderr,
+        is_unparsed,
+        exit_was_signal,
+        tests_run,
+        invocation,
+    })
+}
+
 fn execute_and_parse_inner(
     framework: fasttest_core.model.Framework,
     spec: fasttest_exec.CommandSpec,
     run_dir: str,
     root: str,
     invocation: fasttest_core.model.InvocationKind,
-) -> (fasttest_core.adapters.ParseResult, bool, Option<fasttest_store.meta.RawLimit>) needs { fasttest_exec.ExecFfi } fails { ServiceError } {
+) -> ExecParseOut needs { fasttest_exec.ExecFfi } fails { ServiceError } {
     let token = fasttest_exec.CancelToken.new()
     let outcome_res = fasttest_exec.execute(spec, run_dir, token)
     token.release()
@@ -864,14 +923,19 @@ fn execute_and_parse_inner(
     }
 
     let plugin_loaded = fasttest_core.adapters.plugin_loaded_from_artifacts(artifacts.view_of())
-    let ctx = fasttest_core.adapters.ParseCtx.new(exit_info(outcome.exit), invocation)
+    let exit = exit_info(outcome.exit)
+    let exit_was_signal = outcome.exit is .Signal(_)
+    let ctx = fasttest_core.adapters.ParseCtx.new(exit, invocation)
     ctx.artifacts = artifacts
     ctx.root = root.clone()
 
     let stdout_bytes = fasttest_exec.read_file_bytes(outcome.stdout.path, 67108864u64) ?? []
     let stderr_bytes = fasttest_exec.read_file_bytes(outcome.stderr.path, 67108864u64) ?? []
+    let stdout_sha256 = fasttest_core.distill.sha256_hex_bytes(stdout_bytes.view_of())
+    let stderr_sha256 = fasttest_core.distill.sha256_hex_bytes(stderr_bytes.view_of())
     let tail = fasttest_core.adapters.failure_tail(stdout_bytes.view_of(), stderr_bytes.view_of(), 8192u64)
     let result = fasttest.adapters.parse_for(framework, stdout_bytes.view_of(), stderr_bytes.view_of(), ctx)
+    fasttest_core.adapters.apply_fatal_stderr_check(mut result, stdout_bytes.view_of(), stderr_bytes.view_of(), exit)
     fasttest_core.adapters.synthesize_contradictions(mut result, tail)
 
     if outcome.orphans == .Unknown {
@@ -904,7 +968,14 @@ fn execute_and_parse_inner(
     } else {
         .None
     }
-    (result, plugin_loaded, raw_limit)
+    ExecParseOut {
+        result,
+        plugin_loaded,
+        raw_limit,
+        stdout_sha256,
+        stderr_sha256,
+        exit_was_signal,
+    }
 }
 
 fn cache_eligible(req: RunRequest) -> bool {
@@ -1033,13 +1104,14 @@ fn try_hermetic_cache_hit(
         min_evidence: .Structured,
         warnings: [],
     }
+    let cache_tests_run = ev.passed + ev.xfailed
     let status = fasttest_core.derive.RunStatus.derive(fasttest_core.derive.DeriveInput {
         scope_kind: req.scope_kind(),
         candidate_verdict: .Passed,
         min_evidence: .Structured,
         exit_agreement: .Agrees,
         invocation: req.detection.invocation,
-        tests_run: ev.passed + ev.skipped + ev.xfailed,
+        tests_run: cache_tests_run,
         error_diagnostics: 0u32,
         doctests_complete: true,
         plugin_loaded: false,
@@ -1048,6 +1120,7 @@ fn try_hermetic_cache_hit(
         allow_empty: req.allow_empty,
         scoped_pass: req.scoped_pass(),
     })
+    let integrity_state = compute_integrity_state(status, result, false, cache_tests_run, req.detection.invocation)
     .Some(RunOutcome {
         run_id: hit.run_id,
         status,
@@ -1066,6 +1139,10 @@ fn try_hermetic_cache_hit(
         strategy_phases_json: [],
         raw_limit: .None,
         run_dir: .None,
+        stdout_sha256: .None,
+        stderr_sha256: .None,
+        raw_retained: false,
+        integrity_state,
     })
 }
 
@@ -1115,6 +1192,147 @@ fn apply_selection(
     (req, outcome)
 }
 
+/// Execute a run without a writable state directory (disk-full / read-only fallback).
+/// Always emits warning `store_unavailable`, sets `raw_retained = false` and `run_dir = .None`,
+/// and derives status with `min_evidence = .Heuristic` so passing runs are never `verified: true`
+/// and never exit 0.
+fn run_single_degraded(
+    req: RunRequest,
+    canonical: str,
+    state_in_repo_warning: bool,
+    mut prof: fasttest.service.profile.Profiler,
+) -> RunOutcome needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi, std.sys.Env } fails { ServiceError } {
+    let started_ns = fasttest_exec.ExecFfi.ft_exec_now_ns()
+    let run_id = match req.predetermined_run_id {
+        .Some(id) => id.clone()
+        .None => fasttest_store.ids.new_run_id()
+    }
+    let pid = fasttest_exec.ExecFfi.ft_exec_getpid()
+    let scratch_dir = "/tmp/fasttest-degraded-$pid-$run_id"
+    let scratch_art = fasttest_store.layout.path_join(scratch_dir, "artifacts")
+    let _ = fasttest_exec.ExecFfi.ft_exec_mkdir_all(std.bytes.of_str(scratch_art).view_of())
+
+    let plan_req = fasttest.adapters.PlanReq {
+        root: canonical.clone(),
+        user_args: req.user_args.clone(),
+        timeout_ms: req.timeout_ms,
+        max_raw_bytes: req.max_raw_bytes,
+        selector_args: req.selector_args.clone(),
+    }
+    let spec = match fasttest.adapters.plan_with(req.detection, plan_req, scratch_dir) {
+        .Ok(s) => apply_spec_overrides(move s, req)
+        .Err(e) => {
+            let _ = fasttest_exec.ExecFfi.ft_exec_remove_all(std.bytes.of_str(scratch_dir).view_of())
+            fail ServiceError.Plan(fasttest.adapters.PlanError.display(e))
+        }
+    }
+
+    let spec_argv = spec.argv.clone()
+    let framework = req.framework
+    let exec_out = try {
+        execute_and_parse_inner(
+            framework,
+            spec,
+            scratch_dir,
+            canonical,
+            req.detection.invocation,
+        )?
+    } catch {
+        e => {
+            let _ = fasttest_exec.ExecFfi.ft_exec_remove_all(std.bytes.of_str(scratch_dir).view_of())
+            fail e
+        }
+    }
+    let result = exec_out.result
+    let stdout_bytes = fasttest_exec.file_len_u64(fasttest_store.layout.path_join(scratch_dir, "stdout"))
+    let stderr_bytes = fasttest_exec.file_len_u64(fasttest_store.layout.path_join(scratch_dir, "stderr"))
+    let _ = fasttest_exec.ExecFfi.ft_exec_remove_all(std.bytes.of_str(scratch_dir).view_of())
+
+    let fallback_scope = fasttest_core.model.Framework.as_str(framework)
+    let groups = fasttest_core.distill.group_diagnostics(
+        result.diagnostics.clone(),
+        .Some(canonical.clone()),
+        fallback_scope,
+    )
+    fasttest_core.distill.rank_groups(mut groups)
+    let env_sec = fasttest.service.redact.env_secrets(req.extra_env.view_of())
+    let run_secrets = fasttest.service.redact.merge(env_sec.view_of(), req.inherited_secrets.view_of())
+    let run_pats = req.redact_patterns.view_of()
+    let redacted_groups: Vec<fasttest_core.distill.AmbGroup> = []
+    for g in groups {
+        redacted_groups.push(redact_amb_group(g, run_secrets.view_of(), run_pats))
+    }
+
+    let doctests_complete = req.no_doctests || result.doctests_complete
+    let candidate_verdict = fasttest_core.adapters.candidate_with_flaky(
+        result.candidate_verdict,
+        result.totals,
+        req.detection.invocation,
+    )
+    let tests_run = result.totals.executed()
+    let error_diags = result.error_diagnostics()
+    let degraded_input = fasttest_core.derive.DeriveInput {
+        scope_kind: req.scope_kind(),
+        candidate_verdict,
+        min_evidence: .Heuristic,
+        exit_agreement: result.exit_agreement,
+        invocation: req.detection.invocation,
+        tests_run,
+        error_diagnostics: error_diags,
+        doctests_complete,
+        plugin_loaded: exec_out.plugin_loaded,
+        allow_unverified: false,
+        flaky_pass: req.flaky_pass,
+        allow_empty: req.allow_empty,
+        scoped_pass: false,
+    }
+    let status = fasttest_core.derive.RunStatus.derive(degraded_input)
+
+    let ended_ns = fasttest_exec.ExecFfi.ft_exec_now_ns()
+    let duration_ms = if ended_ns > started_ns {
+        ((ended_ns - started_ns) / 1000000i64).to_u64()
+    } else {
+        0u64
+    }
+    let warnings: Vec<str> = req.extra_warnings.clone()
+    for w in result.warnings {
+        if !fasttest.adapters.str_in(warnings.view_of(), w) {
+            warnings.push(w.clone())
+        }
+    }
+    if state_in_repo_warning && !fasttest.adapters.str_in(warnings.view_of(), "state_in_repo") {
+        warnings.push("state_in_repo")
+    }
+    if !fasttest.adapters.str_in(warnings.view_of(), "store_unavailable") {
+        warnings.push("store_unavailable")
+    }
+    let integrity_state = compute_integrity_state(status, result, exec_out.exit_was_signal, tests_run, req.detection.invocation)
+
+    RunOutcome {
+        run_id,
+        status,
+        result,
+        groups: redacted_groups,
+        framework,
+        invocation: req.detection.invocation,
+        argv: spec_argv,
+        duration_ms,
+        stdout_bytes,
+        stderr_bytes,
+        warnings,
+        recovered_runs: [],
+        scope: req.scope.clone(),
+        tree_hash: .None,
+        strategy_phases_json: [],
+        raw_limit: exec_out.raw_limit,
+        run_dir: .None,
+        stdout_sha256: .Some(exec_out.stdout_sha256),
+        stderr_sha256: .Some(exec_out.stderr_sha256),
+        raw_retained: false,
+        integrity_state,
+    }
+}
+
 fn run_single(req: RunRequest) -> RunOutcome needs { fasttest_exec.ExecFfi, fasttest_store.StoreFfi, std.sys.Env } fails { ServiceError } {
     let prof = fasttest.service.profile.Profiler.from_env()
     match try_hermetic_cache_hit(req, mut prof) {
@@ -1125,8 +1343,39 @@ fn run_single(req: RunRequest) -> RunOutcome needs { fasttest_exec.ExecFfi, fast
         .None => {}
     }
     let t_open = prof.start()
-    let (canonical, store, prepared) = open_writer_store(req.root, req.state_dir)?
+    let canonical = try {
+        fasttest_store.layout.realpath(req.root)?
+    } catch {
+        _ => fail ServiceError.Io("root ${req.root}: cannot canonicalize")
+    }
+    let resolved = resolve_state_dir(canonical, req.state_dir)?
+    let store_opt: Option<(fasttest_store.store.Store, fasttest_store.layout.PreparedStateDir)> = try {
+        fasttest_store.layout.ensure_layout(resolved.clone())?
+        let prepared = fasttest_store.layout.PreparedStateDir {
+            dir: resolved.dir.clone(),
+            in_repo: resolved.in_repo,
+            state_in_repo_warning: resolved.in_repo,
+        }
+        let store = fasttest_store.store.Store.open_writer(prepared.dir)?
+        .Some((store, prepared))
+    } catch {
+        e => {
+            if req.base_ref.is_none() && is_degradable_store_err(e) {
+                .None
+            } else {
+                fail service_error_from_store(e)
+            }
+        }
+    }
     prof.record_span("open_writer_store", t_open)
+    let (store, prepared) = match store_opt {
+        .Some(pair) => pair
+        .None => {
+            let out = run_single_degraded(req, canonical, resolved.in_repo, mut prof)?
+            prof.flush()
+            return out
+        }
+    }
 
     match req.base_ref {
         .Some(b) => {
@@ -1171,13 +1420,23 @@ fn run_single(req: RunRequest) -> RunOutcome needs { fasttest_exec.ExecFfi, fast
     }
     let run_dir = fasttest_store.layout.path_join(fasttest_store.layout.path_join(prepared.dir, "runs"), run_id)
     let art_dir = fasttest_store.layout.path_join(run_dir, "artifacts")
-    try {
+    let art_err: Option<fasttest_store.StoreError> = try {
         fasttest_store.layout.create_dir_all_0700(art_dir)?
+        .None
     } catch {
-        e => {
+        e => .Some(e)
+    }
+    match art_err {
+        .Some(e) => {
             store.close()
+            if owned.base_ref.is_none() && is_degradable_store_err(e) {
+                let out = run_single_degraded(owned, canonical, prepared.state_in_repo_warning, mut prof)?
+                prof.flush()
+                return out
+            }
             fail service_error_from_store(e)
         }
+        .None => {}
     }
 
     let plan_req = fasttest.adapters.PlanReq {
@@ -1375,7 +1634,9 @@ fn diag_to_store_meta(
         line: line_opt,
         symbol: sym_opt,
         count: g.group.count.to_i64(),
-        evidence_json: "{}",
+        // Persist the real per-field evidence (ADR-042). This used to be a
+        // hardcoded "{}", so every later read downgraded groups to heuristic.
+        evidence_json: "{\"outcome\":\"${fasttest_core.model.Evidence.as_str(rep.evidence.outcome)}\",\"message\":\"${fasttest_core.model.Evidence.as_str(rep.evidence.message)}\",\"frames\":\"${fasttest_core.model.Evidence.as_str(rep.evidence.frames)}\",\"location\":\"${fasttest_core.model.Evidence.as_str(rep.evidence.location)}\"}",
         rank,
         fp_inputs_json: fp_inputs_json.clone(),
         snippet_json: snippet_json.clone(),
@@ -1427,6 +1688,7 @@ fn redact_amb_group(
         is_new: g.is_new,
         is_flaky: g.is_flaky,
         is_regression: g.is_regression,
+        message_overflow: g.message_overflow,
         first_seen: g.first_seen,
     }
 }
@@ -1480,6 +1742,9 @@ pub fn execute_core(
     let env_fp = fasttest.select.env_fingerprint(tool, req.extra_env.view_of())
     let git_head = fasttest.select.git_head_fast(root)
 
+    let store_degraded = false
+    let raw_retained = true
+
     let t_begin = prof.start()
     try {
         let _ = fasttest_store.store.Store.begin_run_with_id(store, run_id, fasttest_store.store.NewRun {
@@ -1501,30 +1766,50 @@ pub fn execute_core(
             started_at: .None,
         })?
     } catch {
-        e => fail service_error_from_store(e)
+        e => {
+            if is_degradable_store_err(e) {
+                store_degraded = true
+                raw_retained = false
+            } else {
+                fail service_error_from_store(e)
+            }
+        }
     }
     prof.record_span("begin_run", t_begin)
 
     let manifest_entries: Vec<fasttest_store.meta.ManifestEntry> = []
-    if !snapshot.timed_out && !snapshot.incomplete {
+    if !store_degraded && !snapshot.timed_out && !snapshot.incomplete {
         for e in snapshot.entries.values() {
             manifest_entries.push(e.clone())
         }
         try {
             fasttest_store.store.Store.record_manifest(store, run_id, manifest_entries.view_of())?
         } catch {
-            e => fail service_error_from_store(e)
+            e => {
+                if is_degradable_store_err(e) {
+                    store_degraded = true
+                    raw_retained = false
+                } else {
+                    fail service_error_from_store(e)
+                }
+            }
         }
     }
 
     let t_exec = prof.start()
-    let (result, plugin_loaded, raw_limit) = execute_and_parse_inner(
+    let exec_out = execute_and_parse_inner(
         framework,
         effective_spec,
         run_dir,
         root,
         req.detection.invocation,
     )?
+    let result = exec_out.result
+    let plugin_loaded = exec_out.plugin_loaded
+    let raw_limit = exec_out.raw_limit
+    let stdout_sha256 = exec_out.stdout_sha256
+    let stderr_sha256 = exec_out.stderr_sha256
+    let exit_was_signal = exec_out.exit_was_signal
     prof.record_span("execute_and_parse", t_exec)
 
     // Retry once without plugin on import/load failure (VAL-PLUGIN-005).
@@ -1534,16 +1819,19 @@ pub fn execute_core(
                 let raw = "${fasttest.service.plugin.raw_head_tail(fasttest_store.layout.path_join(run_dir, "stdout"), 262144u64)}\n${fasttest.service.plugin.raw_head_tail(fasttest_store.layout.path_join(run_dir, "stderr"), 262144u64)}"
                 if fasttest.service.plugin.failure_signature(framework, files, raw) {
                     fasttest.service.plugin.clean_run_outputs(run_dir)
-                    let (r2, loaded2, limit2) = execute_and_parse_inner(
+                    let exec_out2 = execute_and_parse_inner(
                         framework,
                         spec,
                         run_dir,
                         root,
                         req.detection.invocation,
                     )?
-                    result = r2
-                    plugin_loaded = loaded2
-                    raw_limit = limit2
+                    result = exec_out2.result
+                    plugin_loaded = exec_out2.plugin_loaded
+                    raw_limit = exec_out2.raw_limit
+                    stdout_sha256 = exec_out2.stdout_sha256
+                    stderr_sha256 = exec_out2.stderr_sha256
+                    exit_was_signal = exec_out2.exit_was_signal
                     plugin_failed_warn = true
                 }
             }
@@ -1560,7 +1848,7 @@ pub fn execute_core(
             e => fail service_error_from_store(e)
         }
         let dspec = fasttest.adapters.nextest_doctest_command(root, req.timeout_ms, req.max_raw_bytes)
-        let (dresult, _, dlimit) = execute_and_parse_inner(
+        let dexec = execute_and_parse_inner(
             .Cargo,
             dspec,
             phase_dir,
@@ -1568,9 +1856,9 @@ pub fn execute_core(
             req.detection.invocation,
         )?
         if raw_limit.is_none() {
-            raw_limit = dlimit
+            raw_limit = dexec.raw_limit
         }
-        result = fasttest_core.adapters.merge_doctest_results(move result, move dresult)
+        result = fasttest_core.adapters.merge_doctest_results(move result, move dexec.result)
     }
 
     let t_group = prof.start()
@@ -1595,22 +1883,15 @@ pub fn execute_core(
         })
     }
 
-    let doctests_complete = if req.no_doctests { true } else { true }
+    let doctests_complete = req.no_doctests || result.doctests_complete
     let allow_eligible = req.scope_kind() == .Full || req.scope_kind() == .Affected || req.scope_kind() == .Rerun
     let candidate_verdict = fasttest_core.adapters.candidate_with_flaky(
         result.candidate_verdict,
         result.totals,
         req.detection.invocation,
     )
-    let tests_run = result.totals.passed + result.totals.failed + result.totals.errored
-        + result.totals.skipped + result.totals.xfailed + result.totals.xpassed
-        + result.totals.timeout + result.totals.flaky
-    let error_diags = 0u32
-    for d in result.diagnostics {
-        if d.kind == .CompileError || d.kind == .TypeError || d.kind == .CollectionError || d.kind == .SuiteError || d.kind == .Crash {
-            error_diags += 1u32
-        }
-    }
+    let tests_run = result.totals.executed()
+    let error_diags = result.error_diagnostics()
     let derive_input = fasttest_core.derive.DeriveInput {
         scope_kind: req.scope_kind(),
         candidate_verdict,
@@ -1642,31 +1923,62 @@ pub fn execute_core(
     let stderr_bytes = fasttest_exec.file_len_u64(fasttest_store.layout.path_join(run_dir, "stderr"))
     let raw_bytes = (stdout_bytes + stderr_bytes).to_i64()
 
+    let degraded_input = fasttest_core.derive.DeriveInput {
+        min_evidence: .Heuristic,
+        allow_unverified: false,
+        scoped_pass: false,
+        ..derive_input
+    }
+
     // Complete run in a single transaction (records results + flips status to done).
+    // Degrade gracefully on disk-full / read-only / permission / sqlite store errors.
     let t_complete = prof.start()
-    let status = try {
-        fasttest_store.store.Store.complete_run(store, run_id, fasttest_store.store.Completion {
-            derive_input,
-            totals: .Some(totals),
-            ended_at: .None,
-            raw_bytes: .Some(raw_bytes),
-            raw_limit: raw_limit.clone(),
-            tests: records,
-            groups: [],
-            occurrences: [],
-            manifests: [],
-        })?
-    } catch {
-        e => fail service_error_from_store(e)
+    let status = if store_degraded {
+        fasttest_core.derive.RunStatus.derive(degraded_input)
+    } else {
+        try {
+            fasttest_store.store.Store.complete_run(store, run_id, fasttest_store.store.Completion {
+                derive_input,
+                totals: .Some(totals),
+                ended_at: .None,
+                raw_bytes: .Some(raw_bytes),
+                raw_limit: raw_limit.clone(),
+                tests: records,
+                groups: [],
+                occurrences: [],
+                manifests: [],
+            })?
+        } catch {
+            e => {
+                if is_degradable_store_err(e) {
+                    store_degraded = true
+                    raw_retained = false
+                    fasttest_core.derive.RunStatus.derive(degraded_input)
+                } else {
+                    fail service_error_from_store(e)
+                }
+            }
+        }
     }
     prof.record_span("complete_run", t_complete)
 
     // History annotation (ADR-011) against the now-done run.
     let t_annot = prof.start()
-    groups = try {
-        fasttest.service.history.annotate_groups(store, root, run_id, move groups)?
-    } catch {
-        e => fail service_error_from_store(e)
+    if !store_degraded {
+        let groups_backup = groups.clone()
+        groups = try {
+            fasttest.service.history.annotate_groups(store, root, run_id, move groups)?
+        } catch {
+            e => {
+                if is_degradable_store_err(e) {
+                    store_degraded = true
+                    raw_retained = false
+                    groups_backup
+                } else {
+                    fail service_error_from_store(e)
+                }
+            }
+        }
     }
     prof.record_span("annotate_groups", t_annot)
     fasttest_core.distill.rank_groups(mut groups)
@@ -1675,13 +1987,22 @@ pub fn execute_core(
     let env_sec = fasttest.service.redact.env_secrets(req.extra_env.view_of())
     let run_secrets = fasttest.service.redact.merge(env_sec.view_of(), req.inherited_secrets.view_of())
     let run_pats = req.redact_patterns.view_of()
-    try {
-        fasttest_store.redact_secrets.write_run_secrets(prepared.dir, run_id, fasttest_store.redact_secrets.RunSecrets {
-            secrets: run_secrets.clone(),
-            patterns: req.redact_patterns.clone(),
-        })?
-    } catch {
-        e => fail service_error_from_store(e)
+    if !store_degraded {
+        try {
+            fasttest_store.redact_secrets.write_run_secrets(prepared.dir, run_id, fasttest_store.redact_secrets.RunSecrets {
+                secrets: run_secrets.clone(),
+                patterns: req.redact_patterns.clone(),
+            })?
+        } catch {
+            e => {
+                if is_degradable_store_err(e) {
+                    store_degraded = true
+                    raw_retained = false
+                } else {
+                    fail service_error_from_store(e)
+                }
+            }
+        }
     }
 
     let group_records: Vec<fasttest_store.meta.MetaGroup> = []
@@ -1719,7 +2040,7 @@ pub fn execute_core(
                 let sf_red = fasttest.service.redact.text(fp_out.inputs.site_file, run_secrets.view_of(), run_pats)
                 let mm_red = fasttest.service.redact.text(fp_out.inputs.masked_message, run_secrets.view_of(), run_pats)
                 let dc_red = fasttest.service.redact.text(fp_out.inputs.discriminant, run_secrets.view_of(), run_pats)
-                "{\"origin\":${j(orig_s)},\"kind\":${j(kind_s)},\"error_type\":$et_j,\"site_file\":${j(sf_red)},\"site_line\":${fp_out.inputs.site_line},\"site_col\":$sc_j,\"site_symbol\":$ss_j,\"masked_message\":${j(mm_red)},\"discriminant\":${j(dc_red)},\"message_overflow_bytes\":${fp_out.inputs.message_overflow_bytes}}"
+                "{\"origin\":${j(orig_s)},\"kind\":${j(kind_s)},\"error_type\":$et_j,\"site_file\":${j(sf_red)},\"site_line\":${fp_out.inputs.site_line},\"site_col\":$sc_j,\"site_symbol\":$ss_j,\"masked_message\":${j(mm_red)},\"discriminant\":${j(dc_red)},\"message_overflow_bytes\":${g.message_overflow}}"
             }
             .None => "null"
         }
@@ -1749,15 +2070,24 @@ pub fn execute_core(
     }
 
     let t_rec_grp = prof.start()
-    try {
-        if !group_records.is_empty() {
-            fasttest_store.store.Store.record_groups(store, run_id, group_records.view_of())?
+    if !store_degraded {
+        try {
+            if !group_records.is_empty() {
+                fasttest_store.store.Store.record_groups(store, run_id, group_records.view_of())?
+            }
+            if !occ_records.is_empty() {
+                fasttest_store.store.Store.record_occurrences(store, run_id, occ_records.view_of())?
+            }
+        } catch {
+            e => {
+                if is_degradable_store_err(e) {
+                    store_degraded = true
+                    raw_retained = false
+                } else {
+                    fail service_error_from_store(e)
+                }
+            }
         }
-        if !occ_records.is_empty() {
-            fasttest_store.store.Store.record_occurrences(store, run_id, occ_records.view_of())?
-        }
-    } catch {
-        e => fail service_error_from_store(e)
     }
     prof.record_span("record_groups_occurrences", t_rec_grp)
 
@@ -1781,9 +2111,16 @@ pub fn execute_core(
     if prepared.state_in_repo_warning {
         warnings.push("state_in_repo")
     }
+    if store_degraded {
+        if !fasttest.adapters.str_in(warnings.view_of(), "store_unavailable") {
+            warnings.push("store_unavailable")
+        }
+        status = fasttest_core.derive.RunStatus.derive(degraded_input)
+    }
 
     // Write hermetic cache entry on clean pass (ADR-034).
-    if status.verdict() == .Passed
+    if !store_degraded
+        && status.verdict() == .Passed
         && !snapshot.timed_out
         && !snapshot.incomplete
         && fasttest.service.cache.enabled(req.no_cache)
@@ -1835,6 +2172,8 @@ pub fn execute_core(
         }
     }
 
+    let integrity_state = compute_integrity_state(status, result, exit_was_signal, tests_run, req.detection.invocation)
+
     RunOutcome {
         run_id: run_id.clone(),
         status,
@@ -1852,7 +2191,11 @@ pub fn execute_core(
         tree_hash,
         strategy_phases_json: [],
         raw_limit,
-        run_dir: .Some(run_dir.clone()),
+        run_dir: if raw_retained { .Some(run_dir.clone()) } else { .None },
+        stdout_sha256: .Some(stdout_sha256),
+        stderr_sha256: .Some(stderr_sha256),
+        raw_retained,
+        integrity_state,
     }
 }
 
@@ -1968,4 +2311,34 @@ pub fn explain(req: RunRequest) -> str needs { fasttest_exec.ExecFfi, fasttest_s
         .None => {}
     }
     "$out\n"
+}
+
+test "compute_integrity_state_unparsed_fallback_is_unparsed_not_malformed" {
+    let parsed = fasttest_core.adapters.parse_generic(
+        std.bytes.of_str("some custom runner printed failure line without structured format\n"),
+        std.bytes.of_str(""),
+        fasttest_core.adapters.ParseCtx {
+            exit: .Code(0i32)
+            invocation: .Test
+            root: "/tmp/repo"
+        },
+    )
+    assert parsed.candidate_verdict == .Unparsed
+    let st = fasttest_core.derive.RunStatus.derive(fasttest_core.derive.DeriveInput {
+        scope_kind: .Wrap
+        candidate_verdict: parsed.candidate_verdict
+        min_evidence: parsed.min_evidence
+        exit_agreement: parsed.exit_agreement
+        invocation: .Test
+        tests_run: 0u32
+        error_diagnostics: parsed.error_diagnostics()
+        doctests_complete: true
+        plugin_loaded: false
+        allow_unverified: false
+        flaky_pass: false
+    })
+    assert st.verdict() == .Unparsed
+    assert st.exit_code() == 5u8
+    let ist = compute_integrity_state(st, parsed, false, 0u32, .Test)
+    assert ist == .Unparsed
 }

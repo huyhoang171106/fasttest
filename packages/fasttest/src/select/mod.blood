@@ -428,6 +428,7 @@ pub struct GitStatusV2 {
     pub dirty_paths: Vec<str>
     pub deleted_paths: Vec<str>
     pub ignored_paths: Vec<str>
+    pub has_submodule: bool
 }
 
 pub fn parse_git_status_v2_z(bytes: [u8]) -> GitStatusV2 {
@@ -436,6 +437,7 @@ pub fn parse_git_status_v2_z(bytes: [u8]) -> GitStatusV2 {
     let dirty: Vec<str> = []
     let deleted: Vec<str> = []
     let ignored: Vec<str> = []
+    let has_submodule = false
     let n = tokens.len()
     loop (i: u64 = 0u64) {
         if i >= n { break }
@@ -469,6 +471,10 @@ pub fn parse_git_status_v2_z(bytes: [u8]) -> GitStatusV2 {
         }
         if tok.starts_with("1 ") {
             // 1 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <path>
+            let sub_fields = tok.split(" ")
+            if sub_fields.len() > 2u64 && sub_fields[2].starts_with("S") {
+                has_submodule = true
+            }
             let path = extract_nth_space_tail(tok, 8u64)
             if !path.is_empty() && !is_skipped_rel(path) {
                 let x = if tok.len() > 2u64 { tok.byte(2u64) } else { 46u8 }
@@ -483,6 +489,10 @@ pub fn parse_git_status_v2_z(bytes: [u8]) -> GitStatusV2 {
         }
         if tok.starts_with("2 ") {
             // 2 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <X><score> <path>\0<origPath>
+            let sub_fields = tok.split(" ")
+            if sub_fields.len() > 2u64 && sub_fields[2].starts_with("S") {
+                has_submodule = true
+            }
             let path = extract_nth_space_tail(tok, 9u64)
             if !path.is_empty() && !is_skipped_rel(path) {
                 dirty.push(path)
@@ -498,6 +508,10 @@ pub fn parse_git_status_v2_z(bytes: [u8]) -> GitStatusV2 {
         }
         if tok.starts_with("u ") {
             // u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>
+            let sub_fields = tok.split(" ")
+            if sub_fields.len() > 2u64 && sub_fields[2].starts_with("S") {
+                has_submodule = true
+            }
             let path = extract_nth_space_tail(tok, 10u64)
             if !path.is_empty() && !is_skipped_rel(path) {
                 dirty.push(path)
@@ -511,6 +525,7 @@ pub fn parse_git_status_v2_z(bytes: [u8]) -> GitStatusV2 {
         dirty_paths: sort_dedup_strs(mut dirty)
         deleted_paths: sort_dedup_strs(mut deleted)
         ignored_paths: sort_dedup_strs(mut ignored)
+        has_submodule
     }
 }
 
@@ -549,13 +564,24 @@ pub fn git_status_v2(root: str) -> Option<GitStatusV2> needs { fasttest_exec.Exe
 
 /// Walk a directory tree recursively in Blood, skipping `SKIP_DIRS`.
 pub fn walk_tree(root: str) -> Vec<str> needs { fasttest_exec.ExecFfi } {
+    let (files, _incomplete) = walk_tree_status(root)
+    files
+}
+
+/// Like `walk_tree`, but reports whether any directory could not be listed
+/// (its subtree would otherwise be silently omitted).
+pub fn walk_tree_status(root: str) -> (Vec<str>, bool) needs { fasttest_exec.ExecFfi } {
     let out: Vec<str> = []
     let stack: Vec<str> = [""]
+    let incomplete = false
     loop {
         if stack.is_empty() { break }
         let rel_dir = try { stack.pop()? } catch { NotFound { .. } => break }
         let abs_dir = if rel_dir.is_empty() { root.clone() } else { join_path(root, rel_dir) }
-        let .Some(entries) = fasttest_exec.list_dir_entries(abs_dir) else { continue }
+        let .Some(entries) = fasttest_exec.list_dir_entries(abs_dir) else {
+            incomplete = true
+            continue
+        }
         for name in entries {
             if is_skip_dir(name) { continue }
             let rel = if rel_dir.is_empty() { name.clone() } else { "$rel_dir/$name" }
@@ -567,7 +593,7 @@ pub fn walk_tree(root: str) -> Vec<str> needs { fasttest_exec.ExecFfi } {
             }
         }
     }
-    sort_dedup_strs(mut out)
+    (sort_dedup_strs(mut out), incomplete)
 }
 
 // ---------------------------------------------------------------------------
@@ -582,11 +608,52 @@ pub struct TreeSnapshot {
     pub incomplete: bool
 }
 
+/// True when `git ls-files -v` cannot be trusted as a clean bill: spawns
+/// failing, or any entry tagged lowercase (assume-unchanged) or `S`
+/// (skip-worktree). Those files are invisible to `git status`, so the fast
+/// hash would silently miss their edits.
+pub fn git_ls_files_suspicious(root: str) -> bool needs { fasttest_exec.ExecFfi } {
+    let .Some((code, bytes)) = run_capture_bytes(
+        ["git", "-C", root.clone(), "ls-files", "-v"],
+        root,
+        16777216u64,
+    ) else {
+        return true
+    }
+    if code != 0i64 { return true }
+    let n = bytes.len()
+    loop (i: u64 = 0u64) {
+        if i >= n { break false }
+        if i == 0u64 || bytes[i - 1u64] == 10u8 {
+            let tag = bytes[i]
+            if (tag >= 97u8 && tag <= 122u8) || tag == 83u8 {
+                break true
+            }
+        }
+        continue(i + 1u64)
+    }
+}
+
+/// Manifest hash fallback for trees the fast git-status hash cannot model
+/// (submodules, dirty directories, skip-worktree/assume-unchanged bits).
+/// Ignored paths are left for the caller to recompute (`None`).
+pub fn tree_hash_manifest_fallback(root: str) -> Option<(str, Option<Vec<str>>)> needs { fasttest_exec.ExecFfi } {
+    let snap = compute_manifest(root, TREE_HASH_BUDGET_MS)
+    if snap.timed_out || snap.incomplete {
+        .None
+    } else {
+        .Some((snap.tree_hash, .None))
+    }
+}
+
 /// Compute a fast `tree_hash` AND ignored paths for `root` using at most ONE `git status` spawn.
 pub fn tree_hash_and_ignored_fast(root: str) -> Option<(str, Option<Vec<str>>)> needs { fasttest_exec.ExecFfi } {
     let deadline_ns = now_ns() + (TREE_HASH_BUDGET_MS.to_i64() * 1000000i64)
     match git_status_v2(root) {
         .Some(st) => {
+            if st.has_submodule || git_ls_files_suspicious(root) {
+                return tree_hash_manifest_fallback(root)
+            }
             let acc = std.bytes.Bytes.new()
             acc.push_str("git:")
             acc.push_str(st.head_oid)
@@ -605,7 +672,11 @@ pub fn tree_hash_and_ignored_fast(root: str) -> Option<(str, Option<Vec<str>>)> 
                     acc.push_byte(10u8)
                     continue
                 }
-                if fs_is_dir(abs) { continue }
+                if fs_is_dir(abs) {
+                    // Dirty directories (e.g. submodules) are not modeled by
+                    // hashing the listed paths: fail closed to the manifest.
+                    return tree_hash_manifest_fallback(root)
+                }
                 let .Some(digest) = hash_file_with_deadline(abs, deadline_ns) else {
                     return .None
                 }
@@ -621,7 +692,8 @@ pub fn tree_hash_and_ignored_fast(root: str) -> Option<(str, Option<Vec<str>>)> 
             .Some((sha256_hex_bytes(acc.view_of()), .Some(st.ignored_paths)))
         }
         .None => {
-            let files = walk_tree(root)
+            let (files, walk_incomplete) = walk_tree_status(root)
+            if walk_incomplete { return .None }
             let acc = std.bytes.Bytes.new()
             for rel in files {
                 if now_ns() >= deadline_ns { return .None }
@@ -1352,6 +1424,9 @@ pub struct ContentFlags {
     pub include_targets: std.Set<str>
     pub embed_directive_files: std.Set<str>
     pub embed_targets: std.Set<str>
+    /// An `#[path]` attribute or an unresolvable `include!(...)` was seen:
+    /// the mapped dependency is not knowable from the file list, so select Full.
+    pub opaque_include: bool
 }
 
 pub fn ContentFlags.empty() -> ContentFlags {
@@ -1359,6 +1434,7 @@ pub fn ContentFlags.empty() -> ContentFlags {
         include_targets: std.Set.new()
         embed_directive_files: std.Set.new()
         embed_targets: std.Set.new()
+        opaque_include: false
     }
 }
 
@@ -1472,6 +1548,55 @@ pub fn include_targets_in(content: str, includer: str) -> Vec<str> {
     out
 }
 
+/// True when `content` contains an `include!`/`include_str!`/`include_bytes!`
+/// whose target is not a plain resolvable string literal (e.g. `concat!`).
+pub fn has_opaque_include(content: str, includer: str) -> bool {
+    let len = content.len()
+    loop (pos: u64 = 0u64) {
+        if pos >= len { break false }
+        let found = try { content.find_from("include", pos)? } catch { NotFound { .. } => break false }
+        let after_kw = found + 7u64
+        if after_kw > len { break false }
+        let tail: view str = content[after_kw..len]
+        let tail_s = tail.to_owned()
+        let advance = if tail_s.starts_with("_str!") {
+            5u64
+        } else if tail_s.starts_with("_bytes!") {
+            7u64
+        } else if tail_s.starts_with("!") {
+            1u64
+        } else {
+            continue(after_kw)
+        }
+        let rest_start = after_kw + advance
+        let rest: view str = content[rest_start..len]
+        let rest_trim = rest.to_owned().trim()
+        if rest_trim.starts_with("(") {
+            let inside: view str = rest_trim[1u64..rest_trim.len()]
+            match parse_include_literal(inside.to_owned()) {
+                .Some(target) => {
+                    match resolve_include_target(includer, target) {
+                        .Some(resolved) => {
+                            if resolved == ".." || resolved.starts_with("../") {
+                                break true
+                            }
+                        }
+                        .None => {
+                            break true
+                        }
+                    }
+                }
+                .None => {
+                    break true
+                }
+            }
+        } else {
+            break true
+        }
+        continue(rest_start)
+    }
+}
+
 pub fn classify_triggers(
     framework: fasttest_core.model.Framework,
     changes: [Change],
@@ -1482,6 +1607,9 @@ pub fn classify_triggers(
     let reasons: Vec<str> = []
     let renames = rename_pairs(changes)
     let changed_sources: u64 = 0u64
+    if flags.opaque_include {
+        push_unique_str(mut reasons, "opaque_include")
+    }
 
     for change in changes {
         let path = change.path
@@ -1571,8 +1699,14 @@ pub fn content_flags_for(
         if change.kind == .Deleted { continue }
         let ext = extension(change.path)
         if ext != "rs" && ext != "go" { continue }
-        let .Some(content) = fasttest_exec.read_file_str(join_path(root, change.path), 524288u64) else { continue }
+        let .Some(content) = fasttest_exec.read_file_str(join_path(root, change.path), 524288u64) else {
+            flags.opaque_include = true
+            continue
+        }
         if ext == "rs" {
+            if content.contains("#[path") || has_opaque_include(content, change.path) {
+                flags.opaque_include = true
+            }
             if content.contains("include!(") || content.contains("include_str!(") || content.contains("include_bytes!(") {
                 flags.include_targets.insert(change.path.clone())
             }
@@ -1593,7 +1727,13 @@ pub fn content_flags_for(
                 break
             }
             scanned = scanned + 1u64
-            let .Some(content) = fasttest_exec.read_file_str(join_path(root, path), 524288u64) else { continue }
+            let .Some(content) = fasttest_exec.read_file_str(join_path(root, path), 524288u64) else {
+                flags.opaque_include = true
+                continue
+            }
+            if content.contains("#[path") || has_opaque_include(content.clone(), path.clone()) {
+                flags.opaque_include = true
+            }
             if !content.contains("include") { continue }
             for t in include_targets_in(content, path) {
                 targets.insert(t.clone())
@@ -1618,7 +1758,10 @@ pub fn content_flags_for(
                 break
             }
             scanned = scanned + 1u64
-            let .Some(content) = fasttest_exec.read_file_str(join_path(root, path), 262144u64) else { continue }
+            let .Some(content) = fasttest_exec.read_file_str(join_path(root, path), 262144u64) else {
+                flags.opaque_include = true
+                continue
+            }
             if !content.contains("//go:embed") { continue }
             let dir = dirname(path)
             for line in content.lines() {
@@ -1762,7 +1905,7 @@ fn resolve_baseline(
 // ---------------------------------------------------------------------------
 // Top-level compute_selection / plan
 
-fn finish_selection(
+pub fn finish_selection(
     move sel: Selection,
     coverage_opt_in: bool,
     move changed: Vec<Change>,
@@ -1780,13 +1923,12 @@ fn finish_selection(
                 Selection.Full { reasons: r }
             }
             .Subset { tier, reasons, selected, selector_args } => {
+                // Defensive (ADR-024/ADR-042): a coverage request must never
+                // leave finish_selection as a plain Subset.
                 let r: Vec<str> = []
                 for x in reasons { r.push(x.clone()) }
-                let s: Vec<str> = []
-                for x in selected { s.push(x.clone()) }
-                let a: Vec<str> = []
-                for x in selector_args { a.push(x.clone()) }
-                Selection.Subset { tier, reasons: r, selected: s, selector_args: a }
+                push_unique_str(mut r, COVERAGE_DEFERRED_REASON)
+                Selection.Full { reasons: r }
             }
         }
     } else {

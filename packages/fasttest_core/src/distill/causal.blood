@@ -1,0 +1,529 @@
+namespace fasttest_core.distill
+
+/// Causal role of a failure group within its causal cluster (vNext).
+@derive(Copy, Eq, Hash)
+pub enum CausalRole {
+    RootCause
+    Cascading
+    Standalone
+    UnclusteredAnomaly
+}
+
+pub fn CausalRole.as_str(r: CausalRole) -> str {
+    match r {
+        .RootCause => "root_cause"
+        .Cascading => "cascading"
+        .Standalone => "standalone"
+        .UnclusteredAnomaly => "unclustered_anomaly"
+    }
+}
+
+/// Pure signature used to cluster cascading failures together.
+@derive(Eq)
+pub struct CausalSignature {
+    pub origin_bucket: u8
+    pub anchor_frame: str
+    pub site_bucket: str
+    pub norm_headline: str
+}
+
+/// One cluster of causally related `AmbGroup` indices (presentation/ordering only;
+/// never merges `fp_strict` groups).
+@derive(Eq)
+pub struct CausalCluster {
+    pub causal_id: str
+    pub root_idx: u64
+    pub member_indices: Vec<u64>
+    pub total_occurrences: u32
+    pub is_unclustered: bool
+}
+
+/// Per-group causal metadata indexed identically to the input `groups` slice.
+@derive(Eq)
+pub struct GroupCausalMeta {
+    pub causal_id: str
+    pub role: CausalRole
+    pub cluster_members: u32
+    pub cascade_rank: u32
+}
+
+/// Deterministic causal clustering plan consumed identically by JSON and Text renderers.
+@derive(Eq)
+pub struct CausalPlan {
+    pub clusters: Vec<CausalCluster>
+    pub meta: Vec<GroupCausalMeta>
+    pub render_order: Vec<u64>
+    pub root_cause_clusters: u64
+    pub unclustered_anomalies: u64
+}
+
+/// Single shared predicate deciding whether a group's raw log is required for diagnosis.
+pub fn group_needs_raw_fields(
+    message_empty: bool,
+    min_evidence: fasttest_core.model.Evidence,
+    message_overflow: u64,
+    has_site: bool,
+    site_line: u32,
+) -> bool {
+    if message_empty {
+        return true
+    }
+    if !min_evidence.at_least_parsed() {
+        return true
+    }
+    if message_overflow > 0u64 {
+        return true
+    }
+    if !has_site {
+        return true
+    }
+    site_line == 0u32
+}
+
+priv fn causal_ascii_lower(s: str) -> str {
+    let n = s.len()
+    let needs = false
+    let i: u64 = 0u64
+    while i < n {
+        let b = s.byte(i)
+        if b >= 'A' && b <= 'Z' {
+            needs = true
+            break
+        }
+        i = i + 1u64
+    }
+    if !needs {
+        return s.clone()
+    }
+    let out = std.bytes.Bytes.with_capacity(n)
+    let j: u64 = 0u64
+    while j < n {
+        let b = s.byte(j)
+        if b >= 'A' && b <= 'Z' {
+            out.push_byte(b + 32u8)
+        } else {
+            out.push_byte(b)
+        }
+        j = j + 1u64
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn causal_trim_leading_ws(s: str) -> str {
+    let n = s.len()
+    let i: u64 = 0u64
+    while i < n {
+        let b = s.byte(i)
+        if b == ' ' || b == '\t' || b == '\r' {
+            i = i + 1u64
+        } else {
+            break
+        }
+    }
+    let sl: view str = s[i..n]
+    sl.to_owned()
+}
+
+priv fn causal_char_count(s: str) -> u64 {
+    let n = s.len()
+    let cnt: u64 = 0u64
+    let i: u64 = 0u64
+    while i < n {
+        if (s.byte(i) & 0xc0u8) != 0x80u8 {
+            cnt = cnt + 1u64
+        }
+        i = i + 1u64
+    }
+    cnt
+}
+
+priv fn causal_headline(msg: str) -> str {
+    let lines = msg.lines()
+    let i: u64 = 0u64
+    while i < lines.len() {
+        let ts = causal_trim_leading_ws(lines[i])
+        if ts.starts_with("E   ") {
+            let rest_v: view str = ts[4u64..ts.len()]
+            let rest = rest_v.to_owned().trim()
+            if !rest.is_empty() && !rest.starts_with("+") {
+                return truncate_bytes(rest, 240u64)
+            }
+        }
+        i = i + 1u64
+    }
+    let first = ""
+    let second = ""
+    let found_first = false
+    let j: u64 = 0u64
+    while j < lines.len() {
+        let t = lines[j].trim()
+        if t.is_empty() {
+            j = j + 1u64
+            continue
+        }
+        if !found_first {
+            first = t
+            found_first = true
+        } else {
+            second = t
+            break
+        }
+        j = j + 1u64
+    }
+    if first.starts_with("thread '") && first.contains("panicked at ") && !second.is_empty() {
+        let rest_v: view str = first[8u64..first.len()]
+        let rest = rest_v.to_owned()
+        let q_opt: Option<u64> = try { .Some(rest.find("'")?) } catch { std.NotFound { .. } => .None }
+        let combined = match q_opt {
+            .Some(q) => {
+                let tn: view str = rest[0u64..q]
+                "${tn}: $second"
+            }
+            .None => "$first $second"
+        }
+        return truncate_bytes(combined, 240u64)
+    }
+    truncate_bytes(first, 240u64)
+}
+
+priv fn causal_is_thrown_error(headline: str, error_type: Option<str>) -> bool {
+    if causal_char_count(headline) < 32u64 {
+        return false
+    }
+    match error_type {
+        .Some(et) => {
+            if causal_ascii_lower(et).contains("assert") {
+                return false
+            }
+        }
+        .None => {}
+    }
+    let lower = causal_ascii_lower(headline)
+    let stripped = if lower.starts_with("error: ") {
+        let rv: view str = lower[7u64..lower.len()]
+        rv.to_owned()
+    } else {
+        lower.clone()
+    }
+    !lower.contains("assertion")
+        && !lower.contains("expect(")
+        && !lower.contains("expected ")
+        && !lower.contains("expected:")
+        && !lower.contains("not equal")
+        && !stripped.starts_with("assert")
+        && !stripped.starts_with("expected")
+}
+
+priv fn same_file_anchor(anchor: str, site_file: str) -> bool {
+    if site_file.is_empty() {
+        return false
+    }
+    anchor == site_file || anchor.starts_with("${site_file}:")
+}
+
+priv fn normalize_anchor_for_file(anchor: str, site_file: str) -> str {
+    if same_file_anchor(anchor, site_file) {
+        site_file.clone()
+    } else {
+        anchor.clone()
+    }
+}
+
+priv fn innermost_upstream_user_frame(frames: [fasttest_core.model.Frame], site_file: str) -> str {
+    let i = frames.len()
+    while i > 0u64 {
+        let idx = i - 1u64
+        let f = frames[idx]
+        if f.origin == .User && !f.file.is_empty() && f.file != site_file {
+            if f.line > 0u32 {
+                return "${f.file}:${f.line}"
+            }
+            return f.file.clone()
+        }
+        i = idx
+    }
+    ""
+}
+
+/// Compute the causal clustering signature for one group.
+/// Returns `(signature, is_unclustered)`.
+pub fn causal_signature(
+    g: AmbGroup,
+    root_prefix: Option<str>,
+    external_anchor: Option<str>,
+) -> (CausalSignature, bool) {
+    let rep = g.group.representative
+    let origin_bucket = origin_rank(rep.origin)
+    let headline = causal_headline(rep.message)
+    let norm_headline = if headline.is_empty() {
+        ""
+    } else {
+        truncate_bytes(mask_message(headline, .Literals, root_prefix).trim(), 200u64)
+    }
+    let site_file = match rep.site {
+        .Some(s) if s.line > 0u32 => s.file.clone()
+        _ => ""
+    }
+    let is_thrown = !norm_headline.is_empty()
+        && (rep.kind == .TestFailure || rep.kind == .CollectionError)
+        && causal_is_thrown_error(headline, rep.error_type)
+    if is_thrown {
+        return (
+            CausalSignature {
+                origin_bucket
+                anchor_frame: "*"
+                site_bucket: "*"
+                norm_headline
+            },
+            false,
+        )
+    }
+    let anchor_frame = match external_anchor {
+        .Some(ea) if !ea.is_empty() => normalize_anchor_for_file(ea, site_file)
+        _ => {
+            let up = innermost_upstream_user_frame(rep.frames.view_of(), site_file)
+            if !up.is_empty() {
+                up
+            } else {
+                site_file.clone()
+            }
+        }
+    }
+    let site_bucket = site_file.clone()
+    let is_unclustered = norm_headline.is_empty() || (site_bucket.is_empty() && anchor_frame.is_empty())
+    (
+        CausalSignature {
+            origin_bucket
+            anchor_frame
+            site_bucket
+            norm_headline
+        },
+        is_unclustered,
+    )
+}
+
+priv fn causal_sig_key(sig: CausalSignature) -> str {
+    let buf = std.bytes.Bytes.new()
+    buf.push_str("c1")
+    buf.push_byte(0u8)
+    buf.push_u64(sig.origin_bucket.to_u64())
+    buf.push_byte(0u8)
+    buf.push_str(sig.anchor_frame)
+    buf.push_byte(0u8)
+    buf.push_str(sig.site_bucket)
+    buf.push_byte(0u8)
+    buf.push_str(sig.norm_headline)
+    std.text.from_utf8_lossy(buf.view_of())
+}
+
+priv fn causal_id_from_key(key: str) -> str {
+    let full = sha256_hex_bytes(std.bytes.of_str(key).view_of())
+    let s: view str = full[0u64..12u64]
+    s.to_owned()
+}
+
+/// Rank ordering between two groups:
+/// origin (asc), regression (true first), new (true first), flaky (false first),
+/// evidence (desc), count (desc), first_seen (asc).
+priv fn compare_group_priority(a: AmbGroup, a_count: u32, b: AmbGroup, b_count: u32) -> std.Ordering {
+    let oa = origin_rank(a.group.representative.origin).to_u64()
+    let ob = origin_rank(b.group.representative.origin).to_u64()
+    let ea = group_evidence_rank(a.clone())
+    let eb = group_evidence_rank(b.clone())
+    if oa != ob {
+        if oa < ob { .Less } else { .Greater }
+    } else if bool_rank(a.is_regression) != bool_rank(b.is_regression) {
+        if a.is_regression { .Less } else { .Greater }
+    } else if bool_rank(a.is_new) != bool_rank(b.is_new) {
+        if a.is_new { .Less } else { .Greater }
+    } else if bool_rank(a.is_flaky) != bool_rank(b.is_flaky) {
+        if a.is_flaky { .Greater } else { .Less }
+    } else if ea != eb {
+        if ea > eb { .Less } else { .Greater }
+    } else if a_count != b_count {
+        if a_count > b_count { .Less } else { .Greater }
+    } else if a.first_seen < b.first_seen {
+        .Less
+    } else if a.first_seen > b.first_seen {
+        .Greater
+    } else {
+        .Equal
+    }
+}
+
+/// Build a deterministic `CausalPlan` over `groups`.
+/// Wave A (one representative per distinct causal cluster: `RootCause`,
+/// `Standalone`, `UnclusteredAnomaly`) is strictly ordered before Wave B
+/// (`Cascading` siblings).
+pub fn build_causal_plan(
+    groups: [AmbGroup],
+    root_prefix: Option<str>,
+    external_anchors: [Option<str>],
+) -> CausalPlan {
+    let n = groups.len()
+    let clusters: Vec<CausalCluster> = []
+    let cluster_map: std.Map<str, u64> = std.Map.new()
+    let unclustered_anomalies: u64 = 0u64
+    let root_cause_clusters: u64 = 0u64
+
+    let i: u64 = 0u64
+    while i < n {
+        let ext: Option<str> = if i < external_anchors.len() {
+            external_anchors[i].clone()
+        } else {
+            .None
+        }
+        let (sig, is_unclustered) = causal_signature(groups[i], root_prefix, ext)
+        let occ_cnt = groups[i].group.count
+        if is_unclustered {
+            let ukey = "${causal_sig_key(sig)}\0u\0${groups[i].group.fp_strict}\0$i"
+            let cid = causal_id_from_key(ukey)
+            clusters.push(CausalCluster {
+                causal_id: cid
+                root_idx: i
+                member_indices: [i]
+                total_occurrences: occ_cnt
+                is_unclustered: true
+            })
+            unclustered_anomalies = unclustered_anomalies + 1u64
+        } else {
+            let key = causal_sig_key(sig)
+            match cluster_map.get_cloned(key) {
+                .Some(ci) => {
+                    let cl = clusters[ci].clone()
+                    let mems = cl.member_indices
+                    mems.push(i)
+                    try {
+                        let _ = std.Vec.replace(mut clusters, ci, CausalCluster {
+                            member_indices: mems
+                            total_occurrences: cl.total_occurrences + occ_cnt
+                            ..cl
+                        })?
+                    } catch { std.NotFound => {} }
+                }
+                .None => {
+                    let ci = clusters.len()
+                    let cid = causal_id_from_key(key)
+                    cluster_map.insert(key, ci)
+                    clusters.push(CausalCluster {
+                        causal_id: cid
+                        root_idx: i
+                        member_indices: [i]
+                        total_occurrences: occ_cnt
+                        is_unclustered: false
+                    })
+                    root_cause_clusters = root_cause_clusters + 1u64
+                }
+            }
+        }
+        i = i + 1u64
+    }
+
+    // Initialize default meta vector of length `n`.
+    let meta: Vec<GroupCausalMeta> = []
+    let mi: u64 = 0u64
+    while mi < n {
+        meta.push(GroupCausalMeta {
+            causal_id: ""
+            role: .Standalone
+            cluster_members: 1u32
+            cascade_rank: 0u32
+        })
+        mi = mi + 1u64
+    }
+
+    // Sort members inside each cluster by priority to pick root_idx, assign roles.
+    let wave_a_cluster_indices: Vec<u64> = []
+    let wave_b_indices: Vec<u64> = []
+    let ci: u64 = 0u64
+    while ci < clusters.len() {
+        let cl = clusters[ci].clone()
+        let mems = cl.member_indices
+        if mems.len() > 1u64 {
+            mems.sort_by { (ia: u64, ib: u64) -> std.Ordering =>
+                compare_group_priority(groups[ia], groups[ia].group.count, groups[ib], groups[ib].group.count)
+            }
+        }
+        let root_idx = mems[0u64]
+        let mlen_u32 = mems.len().to_u32()
+        let cl_id = cl.causal_id.clone()
+        let cl_unclustered = cl.is_unclustered
+        try {
+            let _ = std.Vec.replace(mut clusters, ci, CausalCluster {
+                root_idx
+                member_indices: mems.clone()
+                ..cl
+            })?
+        } catch { std.NotFound => {} }
+
+        let k: u64 = 0u64
+        while k < mems.len() {
+            let gi = mems[k]
+            let role: CausalRole = if cl_unclustered {
+                .UnclusteredAnomaly
+            } else if mems.len() == 1u64 {
+                .Standalone
+            } else if k == 0u64 {
+                .RootCause
+            } else {
+                .Cascading
+            }
+            let crank = k.to_u32()
+            try {
+                let _ = std.Vec.replace(mut meta, gi, GroupCausalMeta {
+                    causal_id: cl_id.clone()
+                    role
+                    cluster_members: mlen_u32
+                    cascade_rank: crank
+                })?
+            } catch { std.NotFound => {} }
+            if k > 0u64 {
+                wave_b_indices.push(gi)
+            }
+            k = k + 1u64
+        }
+        wave_a_cluster_indices.push(ci)
+        ci = ci + 1u64
+    }
+
+    // Sort Wave A clusters by origin, prioritizing located RootCause/Standalone clusters
+    // ahead of UnclusteredAnomaly items of the same origin, then standard group priority.
+    wave_a_cluster_indices.sort_by { (ca: u64, cb: u64) -> std.Ordering =>
+        let ra = clusters[ca].root_idx
+        let rb = clusters[cb].root_idx
+        let oa = origin_rank(groups[ra].group.representative.origin).to_u64()
+        let ob = origin_rank(groups[rb].group.representative.origin).to_u64()
+        if oa != ob {
+            if oa < ob { .Less } else { .Greater }
+        } else if clusters[ca].is_unclustered != clusters[cb].is_unclustered {
+            if !clusters[ca].is_unclustered { .Less } else { .Greater }
+        } else {
+            compare_group_priority(groups[ra], clusters[ca].total_occurrences, groups[rb], clusters[cb].total_occurrences)
+        }
+    }
+
+    // Sort Wave B cascading siblings by individual group priority.
+    wave_b_indices.sort_by { (ia: u64, ib: u64) -> std.Ordering =>
+        compare_group_priority(groups[ia], groups[ia].group.count, groups[ib], groups[ib].group.count)
+    }
+
+    let render_order: Vec<u64> = []
+    let wa: u64 = 0u64
+    while wa < wave_a_cluster_indices.len() {
+        render_order.push(clusters[wave_a_cluster_indices[wa]].root_idx)
+        wa = wa + 1u64
+    }
+    let wb: u64 = 0u64
+    while wb < wave_b_indices.len() {
+        render_order.push(wave_b_indices[wb])
+        wb = wb + 1u64
+    }
+
+    CausalPlan {
+        clusters
+        meta
+        render_order
+        root_cause_clusters
+        unclustered_anomalies
+    }
+}

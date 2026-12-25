@@ -131,7 +131,7 @@ test "engine_real_run_lifecycle_and_reads" {
         assert(fasttest.select.fs_is_file("$state/state.db"))
 
         let rendered = render_json(out.clone(), root, 8000u64, "run", ["secret_tok_98765"], [])
-        assert(eng_contains(rendered, "\"schema_version\":3"))
+        assert(eng_contains(rendered, "\"schema_version\":4"))
         assert(!eng_contains(rendered, "secret_tok_98765"))
 
         let cfg = fasttest.config.Config.default()
@@ -298,7 +298,7 @@ test "engine_detached_envelopes_and_prepare_mcp_run" {
         // Synthetic running & envelopes
         let snap = fasttest.service.detached.synthetic_running("01ARZ3NDEKTSV4RRFFQ69G5FAV", "run")
         let renv = fasttest.service.detached.running_envelope("run", snap)
-        assert(eng_contains(renv, "\"schema_version\":3"))
+        assert(eng_contains(renv, "\"schema_version\":4"))
         assert(eng_contains(renv, "\"phase\":\"running\""))
 
         let ab_view = fasttest.service.detached.RunStatusView.Abandoned {

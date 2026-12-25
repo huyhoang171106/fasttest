@@ -132,6 +132,24 @@ pub fn read_file_bytes(path: str, max_bytes: u64) -> Option<Vec<u8>> needs { Exe
     }
 }
 
+/// Helper: read up to `len` bytes starting at `offset` (one pread, no prefix read).
+pub fn read_file_range(path: str, offset: u64, len: u64) -> Option<Vec<u8>> needs { ExecFfi } {
+    if len == 0u64 {
+        let empty: Vec<u8> = []
+        return .Some(empty)
+    }
+    let pb = std.bytes.of_str(path)
+    let buf: Vec<u8> = []
+    std.Vec.resize_u8(mut buf, len, 0u8)
+    let n = ExecFfi.ft_exec_read_file_at(pb.view_of(), offset.to_i64(), mut buf.slice_mut(0u64, len))
+    if n < 0i64 {
+        .None
+    } else {
+        buf.truncate(n.to_u64())
+        .Some(buf)
+    }
+}
+
 /// Helper: read a file as UTF-8 string (up to max_bytes).
 pub fn read_file_str(path: str, max_bytes: u64) -> Option<str> needs { ExecFfi } {
     let .Some(bytes) = read_file_bytes(path, max_bytes) else { return .None }

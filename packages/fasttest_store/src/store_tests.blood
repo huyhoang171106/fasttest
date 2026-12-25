@@ -574,3 +574,174 @@ test "open_writer_refuses_symlinked_db" {
         cleanup_dir(target)
     }
 }
+
+// --- Regression tests: extended group-ref fingerprints (12..64 hex) ---
+
+test "group_ref_parse_accepts_extended_fingerprints" {
+    let fp16 = "abcdef0123456789"
+    let ok16 = fasttest_store.ids.parse_group_ref("01ARZ3:$fp16")?
+    assert ok16.fp12 == fp16
+
+    let fp64 = make_hex_fp(3u64, "abcdef")
+    assert fp64.len() == 64u64
+    let ok64 = fasttest_store.ids.parse_group_ref("01ARZ3:$fp64")?
+    assert ok64.fp12 == fp64
+
+    let bad11 = try {
+        let _ = fasttest_store.ids.parse_group_ref("01ARZ3:abcdef01234")?
+        false
+    } catch {
+        fasttest_store.StoreError.InvalidGroupRef { .. } => true
+        _ => false
+    }
+    assert bad11
+
+    let bad65 = try {
+        let _ = fasttest_store.ids.parse_group_ref("01ARZ3:${fp64}a")?
+        false
+    } catch {
+        fasttest_store.StoreError.InvalidGroupRef { .. } => true
+        _ => false
+    }
+    assert bad65
+
+    let bad_hex = try {
+        let _ = fasttest_store.ids.parse_group_ref("01ARZ3:abcdef0123456g78")?
+        false
+    } catch {
+        fasttest_store.StoreError.InvalidGroupRef { .. } => true
+        _ => false
+    }
+    assert bad_hex
+}
+
+test "group_ref_unique_format_extends_on_collision" {
+    let run = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+    let tail = ""
+    for _ in 0u64..48u64 {
+        tail = "${tail}0"
+    }
+    // Share the first 12 chars; differ at chars 13-16.
+    let fpa = "abcdef012345aaaa$tail"
+    let fpb = "abcdef012345bbbb$tail"
+    assert fpa.len() == 64u64
+    assert fpb.len() == 64u64
+
+    let all: Vec<str> = [fpa.clone(), fpb.clone()]
+    let ra = fasttest_store.ids.format_group_ref_unique(run, fpa, all.view_of())
+    let rb = fasttest_store.ids.format_group_ref_unique(run, fpb, all.view_of())
+    assert ra != rb
+    assert ra.len() == 29u64 // 12 run prefix + ':' + 16 extended fp chars
+    assert rb.len() == 29u64
+    let pa = fasttest_store.ids.parse_group_ref(ra)?
+    assert pa.fp12 == "abcdef012345aaaa"
+    let pb = fasttest_store.ids.parse_group_ref(rb)?
+    assert pb.fp12 == "abcdef012345bbbb"
+
+    // Non-colliding fingerprint keeps the 12-char form.
+    let one: Vec<str> = [fpa.clone()]
+    let r1 = fasttest_store.ids.format_group_ref_unique(run, fpa, one.view_of())
+    assert r1.len() == 25u64 // 12 run prefix + ':' + 12 fp chars
+    let p1 = fasttest_store.ids.parse_group_ref(r1)?
+    assert p1.fp12 == "abcdef012345"
+}
+
+test "resolve_group_ref_extended_unique_and_run_prefix_case_retry" {
+    provide { fasttest_store.StoreFfi } {
+        let dir = make_temp_dir("grefx")
+        let s = fasttest_store.store.Store.open_writer(dir)?
+        let run_id = s.begin_run(base_new_run("sk-gref", .None, 1000i64))?
+
+        let tail = ""
+        for _ in 0u64..48u64 {
+            tail = "${tail}0"
+        }
+        let fpa = "abcdef012345aaaa$tail"
+        let fpb = "abcdef012345bbbb$tail"
+        let tid = fasttest_store.meta.TestIdMeta {
+            ecosystem: "rust"
+            file: "src/lib.rs"
+            suite: ["core"]
+            name: "alpha"
+            params: ""
+        }
+        let _ = s.complete_run(run_id, fasttest_store.store.Completion {
+            derive_input: failed_input()
+            ended_at: .Some(1100i64)
+            raw_bytes: .Some(512i64)
+            tests: [fasttest_store.meta.ResultRecord { r#test: tid.clone(), attempt: 0i64, outcome: "failed", duration_ms: .Some(33i64) }]
+            groups: [
+                fasttest_store.meta.MetaGroup {
+                    fp_strict: fpa.clone()
+                    fp_stable: make_hex_fp(10u64, "aa")
+                    cluster: "cx-a"
+                    origin: "test"
+                    kind: "test_failure"
+                    error_type: .Some("AssertionError")
+                    message: "assertion failed alpha"
+                    file: .Some("src/lib.rs")
+                    line: .Some(1i64)
+                    symbol: .Some("fn_a")
+                    count: 1i64
+                    evidence_json: "{}"
+                    rank: 1i64
+                    fp_inputs_json: "{}"
+                    cluster_size: 1i64
+                },
+                fasttest_store.meta.MetaGroup {
+                    fp_strict: fpb.clone()
+                    fp_stable: make_hex_fp(11u64, "aa")
+                    cluster: "cx-b"
+                    origin: "test"
+                    kind: "test_failure"
+                    error_type: .Some("AssertionError")
+                    message: "assertion failed beta"
+                    file: .Some("src/lib.rs")
+                    line: .Some(2i64)
+                    symbol: .Some("fn_b")
+                    count: 1i64
+                    evidence_json: "{}"
+                    rank: 2i64
+                    fp_inputs_json: "{}"
+                    cluster_size: 1i64
+                },
+            ]
+            occurrences: [
+                fasttest_store.meta.MetaOccurrence { fp_strict: fpa.clone(), seq: 0i64, r#test: .Some(tid.clone()) },
+                fasttest_store.meta.MetaOccurrence { fp_strict: fpb.clone(), seq: 0i64, r#test: .Some(tid.clone()) },
+            ]
+            manifests: []
+        })?
+
+        // The 12-char ref is ambiguous between the colliding fingerprints.
+        let amb_ref = fasttest_store.ids.format_group_ref(run_id, fpa)
+        let ambiguous = try {
+            let _ = s.resolve_group_ref(amb_ref)?
+            false
+        } catch {
+            fasttest_store.StoreError.AmbiguousGroupRef { .. } => true
+            _ => false
+        }
+        assert ambiguous
+
+        // Extended unique refs bind the actual fp length and resolve unambiguously.
+        let all: Vec<str> = [fpa.clone(), fpb.clone()]
+        let ra = fasttest_store.ids.format_group_ref_unique(run_id, fpa, all.view_of())
+        let res_a = s.resolve_group_ref(ra)?
+        assert res_a.0 == run_id
+        assert res_a.1 == fpa
+        let rb = fasttest_store.ids.format_group_ref_unique(run_id, fpb, all.view_of())
+        let res_b = s.resolve_group_ref(rb)?
+        assert res_b.0 == run_id
+        assert res_b.1 == fpb
+
+        // A lowercase run prefix retries ASCII-uppercased when the exact match is empty.
+        let pref = fasttest_core.adapters.sub_str(run_id, 0u64, 12u64)
+        let pref_lower = fasttest_store.ids.to_ascii_lower(pref)
+        assert pref_lower != pref
+        assert s.resolve_run_ref(pref_lower)? == run_id
+
+        fasttest_store.store.Store.close(move s)
+        cleanup_dir(dir)
+    }
+}

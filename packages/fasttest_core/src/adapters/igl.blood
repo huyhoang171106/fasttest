@@ -190,7 +190,7 @@ pub fn parse_igl(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
                         site: pd.site
                         frames: pd.frames
                         raw_span: .None
-                        evidence: structured_evidence()
+                        evidence: fasttest_core.adapters.parse_helpers.scanned_location_evidence()
                     })
                 }
             }

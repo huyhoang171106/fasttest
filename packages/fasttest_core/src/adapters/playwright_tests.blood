@@ -80,6 +80,25 @@ test "playwright_unicode" {
     assert r.diagnostics[0u64].message.contains("café")
 }
 
+test "playwright_text_stack_and_skipped_lines_not_failed" {
+    let out = "Running 2 tests using 1 worker\n\n  ✘  1 a.spec.ts:10:25 › fails thing\n\n  1) a.spec.ts:10:25 › fails thing\n    Error: expect(received).toBe(expected)\n    at /t/a.spec.ts:10:25\n\n  1 failed\n    a.spec.ts:10:25 › fails thing\n  1 skipped\n    a.spec.ts:20:1 › skipped thing\n    at /t/a.spec.ts:20:1\n"
+    let r = parse(std.bytes.of_str(out).view_of(), std.bytes.of_str("").view_of(), ctx([], .Code(1)))
+    assert r.totals.failed == 1u32
+    assert r.totals.passed == 0u32
+    assert r.outcomes.len() == 1u64
+    assert r.diagnostics.len() == 1u64
+    for o in r.outcomes {
+        assert o.test_id.name != "skipped thing"
+    }
+}
+
+test "playwright_text_failed_list_invents_failed_outcome" {
+    let out = "  2 failed\n    a.spec.ts:10:25 › fails one\n    b.spec.ts:3:1 › fails two\n  1 passed (10ms)\n"
+    let r = parse(std.bytes.of_str(out).view_of(), std.bytes.of_str("").view_of(), ctx([], .Code(1)))
+    assert r.totals.failed == 2u32
+    assert r.diagnostics.len() == 2u64
+}
+
 test "playwright_timeout_partial" {
     let out = "\nRunning 2 tests using 1 worker\n\n[1/2] probe.spec.js:2:1 › quick\n[2/2] probe.spec.js:3:1 › hangs\n"
     let r = parse(std.bytes.of_str(out).view_of(), std.bytes.of_str("").view_of(), ctx([], .TimedOut))

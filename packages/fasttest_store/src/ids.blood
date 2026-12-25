@@ -60,6 +60,21 @@ pub fn to_ascii_lower(s: str) -> str {
     try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
 }
 
+pub fn to_ascii_upper(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    loop (i: u64 = 0u64) {
+        if i >= s.len() { break }
+        let b = s.byte(i)
+        if b >= 97u8 && b <= 122u8 {
+            out.push_byte(b - 32u8)
+        } else {
+            out.push_byte(b)
+        }
+        continue(i + 1u64)
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
 /// Mint a fresh 26-char Crockford Base32 ULID (48-bit ms timestamp + 80-bit random).
 pub fn new_run_id() -> str needs { fasttest_store.StoreFfi } {
     let ms_i64 = fasttest_store.StoreFfi.ft_fs_now_ms()
@@ -156,13 +171,59 @@ pub fn format_group_ref(run_id: str, fp_strict: str) -> str {
     "${rpart}:${fpart}"
 }
 
-/// Parse `<run_prefix>=6>:<fp_strict 12hex>`.
+/// Format a group ref, extending the fingerprint past 12 chars (16, 24, 32,
+/// then full) when another distinct fingerprint in `all_fps` shares the
+/// prefix, so every listed ref resolves unambiguously.
+pub fn format_group_ref_unique(run_id: str, fp_strict: str, all_fps: [str]) -> str {
+    let fp_lower = to_ascii_lower(fp_strict)
+    let cand = FP12_LEN
+    loop {
+        let plen = if cand < fp_lower.len() { cand } else { fp_lower.len() }
+        let collides = false
+        for other in all_fps {
+            let other_lower = to_ascii_lower(other)
+            if other_lower == fp_lower { continue }
+            if other_lower.len() < plen { continue }
+            let same = true
+            loop (i: u64 = 0u64) {
+                if i >= plen { break }
+                if other_lower.byte(i) != fp_lower.byte(i) {
+                    same = false
+                    break
+                }
+                continue(i + 1u64)
+            }
+            if same {
+                collides = true
+                break
+            }
+        }
+        if !collides || plen >= fp_lower.len() {
+            let rlen = if run_id.len() < GROUP_REF_RUN_PREFIX { run_id.len() } else { GROUP_REF_RUN_PREFIX }
+            let rpart: view str = run_id[0u64..rlen]
+            let fpart: view str = fp_strict[0u64..plen]
+            return "${rpart}:${fpart}"
+        }
+        cand = if cand == 12u64 {
+            16u64
+        } else if cand == 16u64 {
+            24u64
+        } else if cand == 24u64 {
+            32u64
+        } else {
+            fp_lower.len()
+        }
+        continue
+    }
+}
+
+/// Parse `<run_prefix>=6>:<fp_strict 12..64hex>`.
 pub fn parse_group_ref(reference: str) -> GroupRef fails { fasttest_store.StoreError } {
     let colon_pos = try { reference.find(":")? } catch {
         NotFound { .. } => {
             fail fasttest_store.StoreError.InvalidGroupRef {
                 reference: reference.clone()
-                reason: "expected <run_prefix>:<fp12>"
+                reason: "expected <run_prefix>:<fp12..64>"
             }
         }
     }
@@ -187,18 +248,18 @@ pub fn parse_group_ref(reference: str) -> GroupRef fails { fasttest_store.StoreE
             reason: "run prefix must be at least 6 characters"
         }
     }
-    if fp.len() != FP12_LEN {
+    if fp.len() < FP12_LEN || fp.len() > 64u64 {
         fail fasttest_store.StoreError.InvalidGroupRef {
             reference: reference.clone()
-            reason: "fingerprint part must be exactly 12 hex chars"
+            reason: "fingerprint part must be 12..64 hex chars"
         }
     }
     loop (i: u64 = 0u64) {
-        if i >= FP12_LEN { break }
+        if i >= fp.len() { break }
         if !is_ascii_hex(fp.byte(i)) {
             fail fasttest_store.StoreError.InvalidGroupRef {
                 reference: reference.clone()
-                reason: "fingerprint part must be exactly 12 hex chars"
+                reason: "fingerprint part must be 12..64 hex chars"
             }
         }
         continue(i + 1u64)

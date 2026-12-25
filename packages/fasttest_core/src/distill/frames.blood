@@ -9,14 +9,35 @@ priv fn trim_end_slash_frames(s: str) -> str {
     slice.to_owned()
 }
 
+priv fn has_dotted_prefix(f: str, pfx: str) -> bool {
+    f.starts_with(pfx) || f.contains("/$pfx")
+}
+
 priv fn has_dependency_marker(f: str) -> bool {
     f.contains("node_modules")
+        || f.contains(".pnpm")
+        || f.contains(".yarn/")
         || f.contains("site-packages")
+        || f.contains("lib/python3.")
+        || f.contains(".venv/")
         || f.contains(".cargo/registry")
+        || f.contains("/.rustup/")
         || f.contains("go/pkg/mod")
+        || f.contains("/usr/local/go/src/")
         || f.contains("/rustc/")
         || f.contains("<frozen")
         || f.contains("/usr/lib")
+        || f.contains(".m2/repository")
+        || f.contains(".gradle/caches")
+        || f.contains(".nuget/packages")
+        || has_dotted_prefix(f, "org.junit.")
+        || has_dotted_prefix(f, "org.springframework.")
+        || has_dotted_prefix(f, "jdk.internal.")
+        || has_dotted_prefix(f, "java.")
+        || has_dotted_prefix(f, "javax.")
+        || has_dotted_prefix(f, "jakarta.")
+        || has_dotted_prefix(f, "System.")
+        || has_dotted_prefix(f, "Microsoft.")
 }
 
 priv fn strip_prefix_str(s: str, prefix: str) -> Option<str> {

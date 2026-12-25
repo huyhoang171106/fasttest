@@ -61,7 +61,7 @@ fn make_meta(
     move manifests: Vec<fasttest_store.meta.ManifestEntry>,
 ) -> fasttest_store.meta.RunMeta {
     fasttest_store.meta.RunMeta {
-        schema_version: 3u32
+        schema_version: 4u32
         run_id: run_id.clone()
         scope_key: scope_key.clone()
         parent_run_id: .None
@@ -560,5 +560,227 @@ test "perf_real_fixtures_latency" {
         assert cargo_us < 10000i64
         assert hash_us < 30000i64
         assert vitest_us < 20000i64
+    }
+}
+
+test "graph_fails_closed_on_unparseable_cargo_member_and_unreadable_go_file" {
+    provide { fasttest_exec.ExecFfi } {
+        let root = make_temp_dir("graphfailcargo")
+        write_text("$root/Cargo.toml", "[workspace]\nmembers = [\"good\", \"bad\"]\n")
+        write_text("$root/good/Cargo.toml", "[package]\nname = \"good\"\nversion = \"0.1.0\"\n")
+        write_text("$root/good/src/lib.rs", "pub fn x() {}\n")
+        write_text("$root/bad/Cargo.toml", "[package]\nversion = \"0.1.0\"\n")
+        match fasttest.select.cargo_graph(root) {
+            .Err(msg) => assert msg.starts_with("selector_failed:cargo_member_unparseable")
+            .Ok(_) => assert false
+        }
+        cleanup_dir(root)
+
+        let g = make_temp_dir("graphfailgo")
+        write_text("$g/go.mod", "module example.com/x\n\ngo 1.22\n")
+        write_text("$g/a.go", "package x\n")
+        let bad = std.bytes.Bytes.new()
+        bad.push_byte(255u8)
+        let _ = fasttest_exec.write_file_bytes("$g/bad.go", bad.view_of())
+        match fasttest.select.go_graph(g) {
+            .Err(msg) => assert msg.starts_with("selector_failed:go_file_unreadable")
+            .Ok(_) => assert false
+        }
+        cleanup_dir(g)
+    }
+}
+
+test "go_graph_one_line_import_and_nested_module" {
+    provide { fasttest_exec.ExecFfi } {
+        let imps = fasttest.select.parse_go_imports("package x\nimport (\"example.com/x/pkg\")\n")
+        assert imps.contains("example.com/x/pkg")
+
+        let root = make_temp_dir("gonested")
+        write_text("$root/go.mod", "module example.com/root\n\ngo 1.22\n")
+        write_text("$root/root.go", "package root\n")
+        write_text("$root/nested/go.mod", "module example.com/nested\n\ngo 1.22\n")
+        write_text("$root/nested/sub/sub.go", "package sub\n\nfunc S() {}\n")
+        match fasttest.select.go_graph(root) {
+            .Ok(pkgs) => {
+                let found = false
+                for p in pkgs {
+                    if p.dir_rel == "nested/sub" {
+                        assert p.import_path == "example.com/nested/sub"
+                        found = true
+                    }
+                }
+                assert found
+            }
+            .Err(_) => assert false
+        }
+        cleanup_dir(root)
+    }
+}
+
+test "cargo_graph_deep_glob_alias_shared_path_and_escape" {
+    provide { fasttest_exec.ExecFfi } {
+        let root = make_temp_dir("cargographx")
+        write_text("$root/Cargo.toml", "[workspace]\nmembers = [\"crates/**\", \"serde\"]\n\n[workspace.dependencies]\nmyserde = { package = \"serde\", path = \"serde\" }\n")
+        write_text("$root/serde/Cargo.toml", "[package]\nname = \"serde\"\nversion = \"0.1.0\"\n")
+        write_text("$root/serde/src/lib.rs", "pub fn s() {}\n")
+        write_text("$root/shared/Cargo.toml", "[package]\nname = \"shared\"\nversion = \"0.1.0\"\n")
+        write_text("$root/shared/src/lib.rs", "pub fn sh() {}\n")
+        write_text("$root/crates/level/app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\nmyserde = { workspace = true }\nshared = { path = \"../../../shared\" }\n")
+        write_text("$root/crates/level/app/src/lib.rs", "pub fn a() {}\n")
+
+        match fasttest.select.cargo_graph(root) {
+            .Ok(pkgs) => {
+                let names: Vec<str> = []
+                for p in pkgs.0 {
+                    names.push(p.name.clone())
+                }
+                assert names.contains("app")
+                assert names.contains("serde")
+                assert names.contains("shared")
+            }
+            .Err(_) => assert false
+        }
+
+        // Shared non-workspace path dep is discovered and maps to its dependents.
+        match fasttest.select.cargo_select(root, ["shared/src/lib.rs"], []) {
+            .Ok(.Subset { selected, .. }) => {
+                assert selected.contains("shared")
+                assert selected.contains("app")
+            }
+            _ => assert false
+        }
+        // Workspace package alias resolves to the real package name.
+        match fasttest.select.cargo_select(root, ["serde/src/lib.rs"], []) {
+            .Ok(.Subset { selected, .. }) => assert selected.contains("app")
+            _ => assert false
+        }
+        cleanup_dir(root)
+
+        let esc = make_temp_dir("cargoescape")
+        write_text("$esc/Cargo.toml", "[workspace]\nmembers = [\"a\"]\n")
+        write_text("$esc/a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\n\n[dependencies]\nshared = { path = \"../../shared\" }\n")
+        match fasttest.select.cargo_graph(esc) {
+            .Err(msg) => assert msg.starts_with("selector_failed:path_dep_escapes_root")
+            .Ok(_) => assert false
+        }
+        cleanup_dir(esc)
+    }
+}
+
+test "tree_hash_fast_falls_back_on_skip_worktree_and_detects_submodule" {
+    provide { fasttest_exec.ExecFfi } {
+        let b = std.bytes.Bytes.new()
+        b.push_str("1 .M S..U 160000 160000 160000 abcdef12 abcdef34 sub")
+        b.push_byte(0u8)
+        let st = fasttest.select.parse_git_status_v2_z(b.view_of())
+        assert st.has_submodule
+
+        let repo = make_temp_dir("skiphash")
+        write_text("$repo/a.txt", "one\n")
+        assert run_git(repo, ["init", "-q"])
+        let _ = run_git(repo, ["config", "user.email", "test@fasttest.local"])
+        let _ = run_git(repo, ["config", "user.name", "fasttest"])
+        let _ = run_git(repo, ["add", "."])
+        assert run_git(repo, ["commit", "-q", "-m", "init"])
+        let h1 = fasttest.select.tree_hash_fast(repo)
+        assert h1.is_some()
+        assert !fasttest.select.git_ls_files_suspicious(repo)
+        assert run_git(repo, ["update-index", "--skip-worktree", "a.txt"])
+        write_text("$repo/a.txt", "two\n")
+        assert fasttest.select.git_ls_files_suspicious(repo)
+        let h2 = fasttest.select.tree_hash_fast(repo)
+        let m2 = fasttest.select.tree_hash(repo)
+        assert h2.is_some()
+        assert h1 != h2
+        assert h2 == m2
+        cleanup_dir(repo)
+    }
+}
+
+test "selection_fails_closed_on_path_attr_and_opaque_include" {
+    provide { fasttest_exec.ExecFfi } {
+        let root = make_temp_dir("opaque1")
+        write_text("$root/src/lib.rs", "#[path = \"gen.rs\"]\nmod gen;\n")
+        let snap = fasttest.select.compute_manifest(root, fasttest.select.TREE_HASH_BUDGET_MS)
+        let changed: Vec<fasttest.select.Change> = [make_change("src/lib.rs", .Modified)]
+        let flags = fasttest.select.content_flags_for(root, .Cargo, changed.view_of(), snap)
+        assert flags.opaque_include
+        let reasons = fasttest.select.classify_triggers(.Cargo, changed.view_of(), 100u64, test_cfg(), flags)
+        assert reasons.contains("opaque_include")
+        cleanup_dir(root)
+
+        let root2 = make_temp_dir("opaque2")
+        write_text("$root2/src/lib.rs", "include!(concat!(env!(\"OUT_DIR\"), \"/gen.rs\"));\n")
+        let snap2 = fasttest.select.compute_manifest(root2, fasttest.select.TREE_HASH_BUDGET_MS)
+        let empty: Vec<fasttest.select.Change> = []
+        let flags2 = fasttest.select.content_flags_for(root2, .Cargo, empty.view_of(), snap2)
+        assert flags2.opaque_include
+        let reasons2 = fasttest.select.classify_triggers(.Cargo, empty.view_of(), 100u64, test_cfg(), flags2)
+        assert reasons2.contains("opaque_include")
+        cleanup_dir(root2)
+    }
+}
+
+test "finish_selection_coverage_never_returns_subset" {
+    provide { fasttest_exec.ExecFfi } {
+        let snap = fasttest.select.compute_manifest("benches/selection/fixtures/cargo-ws", fasttest.select.TREE_HASH_BUDGET_MS)
+        let sub = fasttest.select.Selection.Subset {
+            tier: .Graph
+            reasons: ["mapped"]
+            selected: ["app"]
+            selector_args: ["-p", "app"]
+        }
+        let out = fasttest.select.finish_selection(sub, true, [], .None, [], snap, "key")
+        assert out.selection.is_full()
+        assert out.selection.reasons().contains(fasttest.select.COVERAGE_DEFERRED_REASON)
+    }
+}
+
+test "cache_tree_stat_fingerprint_and_pytest_site_packages" {
+    provide { fasttest_exec.ExecFfi } {
+        let dir = make_temp_dir("treestat")
+        write_text("$dir/a/x.py", "one\n")
+        write_text("$dir/a/y.py", "two\n")
+        let h1 = fasttest.service.cache.hash_tree_stat(dir, fasttest.service.cache.DEP_TREE_CAP)
+        assert h1.is_some()
+        assert fasttest.service.cache.hash_tree_stat(dir, 1u64).is_none()
+        write_text("$dir/a/x.py", "one changed longer\n")
+        let h2 = fasttest.service.cache.hash_tree_stat(dir, fasttest.service.cache.DEP_TREE_CAP)
+        assert h1 != h2
+        cleanup_dir(dir)
+
+        let root = make_temp_dir("sitepkg")
+        write_text("$root/.venv/lib/python3.12/site-packages/demo/mod.py", "one\n")
+        let .Some(ign1) = fasttest.service.cache.collect_ignored_inputs_with(root, .Pytest, [], .Some([])) else {
+            assert false
+            return
+        }
+        write_text("$root/.venv/lib/python3.12/site-packages/demo/mod.py", "two changed longer\n")
+        let .Some(ign2) = fasttest.service.cache.collect_ignored_inputs_with(root, .Pytest, [], .Some([])) else {
+            assert false
+            return
+        }
+        let fp1 = ""
+        for kv in ign1 {
+            if kv.0.starts_with("tree:") { fp1 = kv.1.clone() }
+        }
+        let fp2 = ""
+        for kv in ign2 {
+            if kv.0.starts_with("tree:") { fp2 = kv.1.clone() }
+        }
+        assert fp1.len() == 64u64
+        assert fp2.len() == 64u64
+        assert fp1 != fp2
+        cleanup_dir(root)
+    }
+}
+
+test "cache_cargo_git_ls_files_failure_fails_closed" {
+    provide { fasttest_exec.ExecFfi } {
+        let dir = make_temp_dir("cacherepo")
+        write_text("$dir/README.md", "x\n")
+        let r = fasttest.service.cache.collect_ignored_inputs_with(dir, .Cargo, [], .Some([]))
+        assert r.is_none()
+        cleanup_dir(dir)
     }
 }

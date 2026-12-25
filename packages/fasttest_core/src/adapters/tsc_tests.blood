@@ -86,3 +86,36 @@ test "tsc_timeout_partial" {
     assert r.diagnostics.is_empty()
     assert r.candidate_verdict == .Timeout
 }
+
+test "tsc_ansi_pretty_and_both_streams_merged" {
+    let ansi_out = "\x1b[31msrc/p.ts:3:9 - error TS2322: bad type\x1b[0m\n"
+    let err_out = "src/e.ts(1,2): error TS1005: ';' expected.\n"
+    let r = run_tsc(ansi_out, err_out, .Code(2))
+    assert r.diagnostics.len() == 2u64
+    assert r.diagnostics[0u64].error_type == .Some("TS2322")
+    match r.diagnostics[0u64].site {
+        .Some(s) => {
+            assert s.file == "src/p.ts"
+            assert s.line == 3u32
+            assert s.col == .Some(9u32)
+        }
+        .None => assert false
+    }
+    assert r.diagnostics[1u64].error_type == .Some("TS1005")
+    match r.diagnostics[1u64].site {
+        .Some(s) => {
+            assert s.file == "src/e.ts"
+            assert s.line == 1u32
+            assert s.col == .Some(2u32)
+        }
+        .None => assert false
+    }
+    match r.diagnostics[0u64].raw_span {
+        .Some(rs) => assert rs.stream == .Stdout
+        .None => assert false
+    }
+    match r.diagnostics[1u64].raw_span {
+        .Some(rs) => assert rs.stream == .Stderr
+        .None => assert false
+    }
+}

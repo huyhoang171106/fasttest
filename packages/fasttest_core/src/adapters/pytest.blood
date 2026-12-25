@@ -418,9 +418,13 @@ fn parse_plugin_records(
     }
 
     if !sessionfinish && exit == .Code(0i32) {
-        match collected {
-            .Some(c) if c > order.len() => incomplete = true
-            _ => {}
+        if order.len() > 0u64 {
+            incomplete = true
+        } else {
+            match collected {
+                .Some(c) if c > order.len() => incomplete = true
+                _ => {}
+            }
         }
     }
 

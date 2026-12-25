@@ -12,49 +12,58 @@ priv fn go_test_id(pkg: str, name: str) -> fasttest_core.model.TestId {
     }
 }
 
+priv fn go_bytes_eq_at(hay: [u8], pos: u64, needle: [u8]) -> bool {
+    let nn = needle.len()
+    if pos + nn > hay.len() { return false }
+    let j: u64 = 0u64
+    while j < nn {
+        if hay[pos + j] != needle[j] { return false }
+        j = j + 1u64
+    }
+    true
+}
+
 priv fn go_starts_with(s: str, prefix: str) -> bool {
-    if s.len() < prefix.len() { return false }
-    sub_str(s, 0u64, prefix.len()) == prefix
+    go_bytes_eq_at(std.bytes.of_str(s), 0u64, std.bytes.of_str(prefix))
 }
 
 priv fn go_ends_with(s: str, suffix: str) -> bool {
-    if s.len() < suffix.len() { return false }
-    sub_str(s, s.len() - suffix.len(), s.len()) == suffix
+    let sb = std.bytes.of_str(s)
+    let pb = std.bytes.of_str(suffix)
+    if sb.len() < pb.len() { return false }
+    go_bytes_eq_at(sb, sb.len() - pb.len(), pb)
 }
 
 priv fn go_contains(haystack: str, needle: str) -> bool {
-    if needle.len() == 0u64 { return true }
-    if haystack.len() < needle.len() { return false }
-    let n = needle.len()
-    let limit = haystack.len() - n
-    let i: u64 = 0u64
-    while i <= limit {
-        if sub_str(haystack, i, i + n) == needle { return true }
-        i = i + 1u64
-    }
-    false
+    go_find_str(haystack, needle) is .Some(_)
 }
 
 priv fn go_find_str(haystack: str, needle: str) -> Option<u64> {
-    if needle.len() == 0u64 { return .Some(0u64) }
-    if haystack.len() < needle.len() { return .None }
-    let n = needle.len()
-    let limit = haystack.len() - n
+    let hb = std.bytes.of_str(haystack)
+    let nb = std.bytes.of_str(needle)
+    let nn = nb.len()
+    if nn == 0u64 { return .Some(0u64) }
+    if hb.len() < nn { return .None }
+    let first = nb[0u64]
+    let limit = hb.len() - nn
     let i: u64 = 0u64
     while i <= limit {
-        if sub_str(haystack, i, i + n) == needle { return .Some(i) }
+        if hb[i] == first && go_bytes_eq_at(hb, i, nb) { return .Some(i) }
         i = i + 1u64
     }
     .None
 }
 
 priv fn go_rfind_str(haystack: str, needle: str) -> Option<u64> {
-    if needle.len() == 0u64 { return .Some(haystack.len()) }
-    if haystack.len() < needle.len() { return .None }
-    let n = needle.len()
-    let i = haystack.len() - n
+    let hb = std.bytes.of_str(haystack)
+    let nb = std.bytes.of_str(needle)
+    let nn = nb.len()
+    if nn == 0u64 { return .Some(hb.len()) }
+    if hb.len() < nn { return .None }
+    let first = nb[0u64]
+    let i = hb.len() - nn
     while true {
-        if sub_str(haystack, i, i + n) == needle { return .Some(i) }
+        if hb[i] == first && go_bytes_eq_at(hb, i, nb) { return .Some(i) }
         if i == 0u64 { break }
         i = i - 1u64
     }
@@ -342,13 +351,13 @@ priv fn go_flush_text(
         outcome
         duration_ms: .None
     })
-    if outcome == .Failed {
+    if outcome == .Failed || outcome == .Errored {
         let is_panic = go_contains(raw, "panic:")
         let site = find_go_site(raw, root)
         let msg = if go_trim(raw).len() == 0u64 { go_concat(name, " failed") } else { raw }
         diagnostics.push(fasttest_core.model.Diagnostic {
             origin: if is_panic { .Crash } else { .Test }
-            kind: if is_panic { .Crash } else { .TestFailure }
+            kind: if is_panic { .Crash } else if outcome == .Errored { .TestError } else { .TestFailure }
             test_id: .Some(go_test_id("", name))
             error_type: .Some(name.clone())
             message: cap_message(msg)
@@ -364,8 +373,14 @@ pub fn parse_go(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
     let incomplete = stdout.len() > MAX_STREAM_BYTES || stderr.len() > MAX_STREAM_BYTES
     let warnings: Vec<str> = []
     let saw_event = false
+    let emitted_json_parse_err = false
+
+    let records: Vec<TestOutcomeRecord> = []
+    let diagnostics: Vec<fasttest_core.model.Diagnostic> = []
+    let fallback_evidence: fasttest_core.model.Evidence = .Structured
 
     let outcomes: std.Map<str, GoOutcomeVal> = std.Map.new()
+    let flaky_keys: std.Set<str> = std.Set.new()
     let outputs: std.Map<str, str> = std.Map.new()
     let pkg_outputs: std.Map<str, str> = std.Map.new()
     let pkg_failed: std.Set<str> = std.Set.new()
@@ -378,6 +393,21 @@ pub fn parse_go(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
         }
         if !json_object_is_valid(line) {
             incomplete = true
+            push_warning(mut warnings, "parse_error")
+            if !emitted_json_parse_err {
+                emitted_json_parse_err = true
+                diagnostics.push(fasttest_core.model.Diagnostic {
+                    origin: .Harness
+                    kind: .ParseError
+                    test_id: .None
+                    error_type: .Some("go_json_parse_error")
+                    message: cap_message(line)
+                    site: .None
+                    frames: []
+                    raw_span: .Some(stdout_span(rl.start, rl.end))
+                    evidence: parsed_evidence()
+                })
+            }
             continue
         }
         saw_event = true
@@ -421,6 +451,11 @@ pub fn parse_go(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
                     .None
                 }
                 let k = go_key(pkg, name)
+                if outcomes.lookup(k) is .Some(prev) {
+                    if (prev.outcome == .Failed || prev.outcome == .Errored) && outcome == .Passed {
+                        let _ = flaky_keys.insert(k.clone())
+                    }
+                }
                 outcomes.insert(move k, GoOutcomeVal { pkg, name, outcome, duration_ms })
             }
         } else if action == "fail" {
@@ -433,10 +468,6 @@ pub fn parse_go(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
             }
         }
     }
-
-    let records: Vec<TestOutcomeRecord> = []
-    let diagnostics: Vec<fasttest_core.model.Diagnostic> = []
-    let fallback_evidence: fasttest_core.model.Evidence = .Structured
 
     if saw_event {
         let keys: Vec<str> = []
@@ -527,7 +558,7 @@ pub fn parse_go(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
                     site
                     frames
                     raw_span: .None
-                    evidence: structured_evidence()
+                    evidence: fasttest_core.adapters.parse_helpers.scanned_location_evidence()
                 })
             } else {
                 let msg_buf = std.bytes.Bytes.new()
@@ -554,13 +585,25 @@ pub fn parse_go(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
                     site: find_go_site(raw, ctx.root)
                     frames: []
                     raw_span: .None
-                    evidence: structured_evidence()
+                    evidence: fasttest_core.adapters.parse_helpers.scanned_location_evidence()
                 })
             }
         }
 
         for pkg in pkg_failed.items_view() {
-            if pkg_seen_test.contains(pkg) { continue }
+            let seen_test = pkg_seen_test.contains(pkg)
+            if seen_test {
+                let explained = false
+                for d in diagnostics {
+                    if d.test_id is .Some(tid) {
+                        for s in tid.suite {
+                            if s == pkg { explained = true; break }
+                        }
+                    }
+                    if explained { break }
+                }
+                if explained { continue }
+            }
             let raw = if pkg_outputs.lookup(pkg) is .Some(s) { s } else { "" }
             let lines = go_split_lines(raw)
             let start = if lines.len() > 40u64 { lines.len() - 40u64 } else { 0u64 }
@@ -573,7 +616,11 @@ pub fn parse_go(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
             }
             let tail = try { buf.to_str()? } catch { std.Malformed { .. } => "" }
             let msg = if tail.len() == 0u64 {
-                go_concat(go_concat("package ", pkg), " failed before any test ran")
+                if seen_test {
+                    go_concat(go_concat("package ", pkg), " failed")
+                } else {
+                    go_concat(go_concat("package ", pkg), " failed before any test ran")
+                }
             } else {
                 tail
             }
@@ -586,14 +633,15 @@ pub fn parse_go(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
                 site: find_go_site(raw, ctx.root)
                 frames: []
                 raw_span: .None
-                evidence: structured_evidence()
+                evidence: fasttest_core.adapters.parse_helpers.scanned_location_evidence()
             })
         }
     } else {
         fallback_evidence = .Parsed
         push_warning(mut warnings, "text_fallback")
+        let started: Vec<str> = []
+        let bufs: std.Map<str, Vec<str>> = std.Map.new()
         let current: Option<str> = .None
-        let buf: Vec<str> = []
         let all_lines = split_lines_lossy(stdout)
         for rl in split_lines_lossy(stderr) {
             all_lines.push(rl.clone())
@@ -602,32 +650,70 @@ pub fn parse_go(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
             let t = go_trim(rl.text)
             if go_starts_with(t, "=== RUN") {
                 let name = go_trim(sub_str(t, 7u64, t.len()))
-                go_flush_text(current, buf, .Passed, ctx.root, mut records, mut diagnostics)
-                buf = []
-                current = .Some(name)
-                continue
-            }
-            if parse_go_text_result(t) is .Some(res) {
-                if current is .Some(cur) {
-                    if cur == res.name {
-                        go_flush_text(current, buf, res.outcome, ctx.root, mut records, mut diagnostics)
-                        buf = []
-                        current = .None
+                if name.len() > 0u64 {
+                    let known = false
+                    for n in started {
+                        if n == name { known = true; break }
                     }
+                    if !known {
+                        started.push(name.clone())
+                        bufs.insert(name.clone(), [])
+                    }
+                    current = .Some(name)
                 }
                 continue
             }
-            if current is .Some(_) {
-                buf.push(rl.text.clone())
+            if parse_go_text_result(t) is .Some(res) {
+                let idx_opt: Option<u64> = .None
+                let si: u64 = 0u64
+                while si < started.len() {
+                    if started[si] == res.name { idx_opt = .Some(si); break }
+                    si = si + 1u64
+                }
+                if idx_opt is .Some(idx) {
+                    let buf = if bufs.lookup(res.name) is .Some(b) { b } else { [] }
+                    go_flush_text(.Some(res.name.clone()), buf, res.outcome, ctx.root, mut records, mut diagnostics)
+                    bufs.insert(res.name.clone(), [])
+                    let remaining: Vec<str> = []
+                    let ri: u64 = 0u64
+                    while ri < started.len() {
+                        if ri != idx { remaining.push(started[ri].clone()) }
+                        ri = ri + 1u64
+                    }
+                    started = remaining
+                    current = if started.len() > 0u64 { .Some(started[started.len() - 1u64].clone()) } else { .None }
+                }
+                continue
+            }
+            if current is .Some(cur) {
+                let line_buf = if bufs.lookup(cur) is .Some(b) { b } else { [] }
+                line_buf.push(rl.text.clone())
+                bufs.insert(cur.clone(), move line_buf)
             }
         }
-        go_flush_text(current, buf, .Passed, ctx.root, mut records, mut diagnostics)
+        for name in started {
+            let buf = if bufs.lookup(name) is .Some(b) { b } else { [] }
+            go_flush_text(.Some(name.clone()), buf, .Errored, ctx.root, mut records, mut diagnostics)
+            incomplete = true
+        }
     }
 
     let totals = totals_from_outcomes(records)
+    let flaky_count: u32 = 0u32
+    for fk in flaky_keys.items_view() {
+        if outcomes.lookup(fk) is .Some(v) {
+            if v.outcome == .Passed {
+                flaky_count = flaky_count + 1u32
+            }
+        }
+    }
+    totals.flaky = flaky_count
     let err_diags: u32 = 0u32
     for d in diagnostics {
-        if d.origin is .Build | .Lint | .Collection {
+        if d.origin is .Build | .Lint | .Collection
+            || d.kind is .Crash | .CompileError | .TypeError | .CollectionError | .SuiteError
+            || (d.origin == .Harness && d.kind == .ParseError)
+        {
             err_diags = err_diags + 1u32
         }
     }
@@ -656,6 +742,6 @@ pub fn parse_go(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
     if !saw_event {
         result.min_evidence = fasttest_core.model.Evidence.min(result.min_evidence, .Parsed)
     }
-    synthesize_contradictions(mut result, stderr_tail(stderr, 8192u64))
+    synthesize_contradictions(mut result, failure_tail(stdout, stderr, 8192u64))
     result
 }

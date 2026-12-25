@@ -230,6 +230,10 @@ pub struct RunOutcome {
     pub strategy_phases_json: Vec<str> = []
     pub raw_limit: Option<fasttest_store.meta.RawLimit> = .None
     pub run_dir: Option<str> = .None
+    pub stdout_sha256: Option<str> = .None
+    pub stderr_sha256: Option<str> = .None
+    pub raw_retained: bool = true
+    pub integrity_state: fasttest_core.derive.IntegrityState = .Pass
 }
 
 /// Result of a read/lifecycle query, ready for envelope rendering.

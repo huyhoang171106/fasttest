@@ -66,3 +66,21 @@ test "clippy_counts_warnings_and_promotes_errors" {
     assert r.diagnostics[0u64].origin == .Lint
     assert r.diagnostics[0u64].kind == .LintError
 }
+
+test "cargo_measured_bench_not_counted_as_passed" {
+    let stdout = "     Running benches/bench.rs (target/debug/deps/bench-abc)\n\nrunning 2 tests\ntest tests::passes_one ... ok\ntest bench_big ... measured\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 1 measured; 0 filtered out; finished in 0.01s\n"
+    let stderr = "     Running unittests src/lib.rs (target/debug/deps/probe-abc)\n"
+    let r = parse_cargo(std.bytes.of_str(stdout).view_of(), std.bytes.of_str(stderr).view_of(), ParseCtx.new(.Code(0i32), .Test))
+    assert r.totals.passed == 1u32
+    assert r.totals.executed() == 1u32
+    assert !r.incomplete
+}
+
+test "cargo_summary_failed_without_per_test_marks_incomplete" {
+    let stdout = "     Running unittests src/lib.rs (target/debug/deps/probe-abc)\n\nrunning 2 tests\ntest tests::passes_one ... ok\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n"
+    let stderr = "     Running unittests src/lib.rs (target/debug/deps/probe-abc)\n"
+    let r = parse_cargo(std.bytes.of_str(stdout).view_of(), std.bytes.of_str(stderr).view_of(), ParseCtx.new(.Code(101i32), .Test))
+    assert r.totals.failed == 0u32
+    assert r.totals.passed == 1u32
+    assert r.incomplete
+}

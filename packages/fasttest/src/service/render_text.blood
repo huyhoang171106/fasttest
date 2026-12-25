@@ -177,23 +177,6 @@ pub fn tail_truncate_chars(s: str, max_chars: u64) -> str {
     "…${fasttest_core.adapters.sub_str(s, start, b.len())}"
 }
 
-pub fn truncate_utf8_bytes(s: str, max_bytes: u64) -> str {
-    if s.len() <= max_bytes {
-        return s.clone()
-    }
-    let b = std.bytes.of_str(s)
-    let end = max_bytes
-    loop {
-        if end == 0u64 { break }
-        if (b[end] & 0xc0u8) == 0x80u8 {
-            end -= 1u64
-        } else {
-            break
-        }
-    }
-    fasttest_core.adapters.sub_str(s, 0u64, end)
-}
-
 fn trim_end_ws(s: str) -> str {
     let b = std.bytes.of_str(s)
     let end = b.len()
@@ -666,11 +649,15 @@ fn is_rust_backtrace_note(trimmed: str) -> bool {
 /// drops Rust backtrace boilerplate notes.
 pub fn is_frame_noise(line: str) -> bool {
     let t = line.trim()
+    // Panic/thread header lines carry the failure location (`panicked at
+    // src/x.rs:42:`); they are evidence, not noise (ADR-042).
+    if t.contains("panicked at ") {
+        return false
+    }
     if t.starts_with("at ")
         || t.starts_with("❯ ")
         || is_rust_backtrace_note(t)
         || t.starts_with("stack backtrace")
-        || t.starts_with("thread '")
         || t.starts_with("goroutine ")
         || t.starts_with("created by ")
         || t.starts_with("panic(")
@@ -749,6 +736,51 @@ pub fn fold_labels(lines: [str]) -> Vec<str> {
     out
 }
 
+fn is_evidence_priority(l: str) -> bool {
+    let low = ascii_lower(l)
+    low.contains("expected")
+        || low.contains("actual")
+        || low.contains("received")
+        || low.contains("assert")
+        || low.contains("error")
+        || low.contains("left:")
+        || low.contains("right:")
+        || low.contains("got:")
+        || low.contains("want:")
+}
+
+/// Keep flags selecting up to `cap` lines: evidence-priority lines first
+/// (in original order), then other lines filling remaining slots. All
+/// lines are kept when they already fit within `cap`.
+fn evidence_priority_keep(lines: [str], cap: u64) -> Vec<bool> {
+    let keep: Vec<bool> = []
+    for _ in 0u64..lines.len() {
+        keep.push(false)
+    }
+    if lines.len() <= cap {
+        for i in 0u64..lines.len() {
+            keep[i] = true
+        }
+        return keep
+    }
+    let taken = 0u64
+    for i in 0u64..lines.len() {
+        if taken >= cap { break }
+        if is_evidence_priority(lines[i]) {
+            keep[i] = true
+            taken += 1u64
+        }
+    }
+    for i in 0u64..lines.len() {
+        if taken >= cap { break }
+        if !keep[i] {
+            keep[i] = true
+            taken += 1u64
+        }
+    }
+    keep
+}
+
 /// Up to `max_lines` evidence lines after the headline.
 pub fn details_for_text_with_limit(msg: str, headline: str, max_lines: u64) -> Vec<str> {
     let has_expected = headline.contains("// Object.is equality")
@@ -797,14 +829,20 @@ pub fn details_for_text_with_limit(msg: str, headline: str, max_lines: u64) -> V
     }
     let folded = fold_labels(candidates.view_of())
     let seen: Vec<str> = [headline.trim()]
-    let out: Vec<str> = []
+    let eligible: Vec<str> = []
     for l in folded {
-        if out.len() >= max_lines { break }
         let t = l.trim()
         if fasttest.adapters.str_in(seen.view_of(), t) {
             continue
         }
         seen.push(t)
+        eligible.push(l.clone())
+    }
+    let keep = evidence_priority_keep(eligible.view_of(), max_lines)
+    let out: Vec<str> = []
+    for i in 0u64..eligible.len() {
+        if !keep[i] { continue }
+        let l = eligible[i]
         if char_count(l) > 160u64 {
             out.push(head_truncate_chars(l, 161u64))
         } else {
@@ -843,14 +881,22 @@ pub fn body_for_detail(msg: str, headline: str) -> Vec<str> {
         filtered.push(l.clone())
     }
     let folded = fold_labels(filtered.view_of())
+    let over_cap = folded.len() > 40u64
+    let cap = if over_cap { 39u64 } else { 40u64 }
+    let keep = evidence_priority_keep(folded.view_of(), cap)
     let out: Vec<str> = []
-    for l in folded {
-        if out.len() >= 40u64 { break }
+    for i in 0u64..folded.len() {
+        if !keep[i] { continue }
+        let l = folded[i]
         if char_count(l) > 200u64 {
             out.push(head_truncate_chars(l, 201u64))
         } else {
             out.push(l.clone())
         }
+    }
+    if over_cap {
+        let dropped = folded.len() - out.len()
+        out.push("+$dropped more lines")
     }
     out
 }
@@ -1054,6 +1100,10 @@ fn is_src_ext(ext: str) -> bool {
     ext == "rs" || ext == "go" || ext == "py"
         || ext == "ts" || ext == "tsx"
         || ext == "js" || ext == "jsx" || ext == "mjs" || ext == "cjs"
+        || ext == "java" || ext == "kt" || ext == "scala"
+        || ext == "cs" || ext == "fs" || ext == "vb"
+        || ext == "c" || ext == "cc" || ext == "cpp" || ext == "h"
+        || ext == "blood" || ext == "rb" || ext == "swift"
 }
 
 fn split_frame_tokens(line: str) -> Vec<str> {
@@ -2065,9 +2115,9 @@ pub fn render_read_text_structured(
                         .Some(fs) => {
                             let shown_f = 0u64
                             for f in fs {
+                                if jval_str_or(f, "origin", "") != "user" { continue }
                                 if shown_f >= 6u64 { break }
                                 shown_f += 1u64
-                                if jval_str_or(f, "origin", "") != "user" { continue }
                                 let ff = jval_str_or(f, "file", "")
                                 let fl = jval_display(f, "line")
                                 let fn_part = match jval_str(f, "func") {

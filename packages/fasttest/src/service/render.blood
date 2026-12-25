@@ -1,6 +1,6 @@
 namespace fasttest.service
 
-// JSON envelope rendering (schema_version: 3, ADR-015/041) and CLI/MCP text rendering.
+// JSON envelope rendering (schema_version: 4, ADR-015/041/042) and CLI/MCP text rendering.
 // Derived strings are redacted (T3) and sanitized (ADR-022) before budgeting.
 
 pub const STORE_RECOVERED_MAX_IDS: u64 = 5u64
@@ -20,10 +20,6 @@ fn derived_text(text: str, secrets: [str], patterns: [str]) -> str {
 
 fn json_str(s: str) -> str {
     fasttest.service.redact.json_escape(s)
-}
-
-fn format_group_ref(run_id: str, fp_strict: str) -> str {
-    fasttest_store.ids.format_group_ref(run_id, fp_strict)
 }
 
 /// Snippet for a site, confined to `root` (T4), reusing the last read file bytes
@@ -224,7 +220,7 @@ fn snippet_view_to_json(sn: fasttest_core.distill.SnippetView) -> str {
     "{\"start\":${sn.start},\"highlight\":${sn.highlight},\"lines\":$lines_j}"
 }
 
-fn group_view_to_json(g: fasttest_core.distill.SummaryGroupView) -> str {
+fn group_view_to_json(g: fasttest_core.distill.SummaryGroupView, include_optional: bool) -> str {
     let out = "{\"ref\":${json_str(g.reference)}"
     match g.origin {
         .Some(orig) => {
@@ -305,17 +301,144 @@ fn group_view_to_json(g: fasttest_core.distill.SummaryGroupView) -> str {
         }
         .None => {}
     }
+    if include_optional {
+        if g.needs_raw {
+            out = "$out,\"needs_raw\":true"
+        }
+        match g.evidence {
+            .Some(ev) => {
+                let ev_s = fasttest_core.model.Evidence.as_str(ev)
+                out = "$out,\"evidence\":${json_str(ev_s)}"
+            }
+            .None => {}
+        }
+        match g.causal_id {
+            .Some(cid) => {
+                out = "$out,\"causal_id\":${json_str(cid)}"
+            }
+            .None => {}
+        }
+        match g.causal_role {
+            .Some(cr) => {
+                let cr_s = fasttest_core.distill.CausalRole.as_str(cr)
+                out = "$out,\"causal_role\":${json_str(cr_s)}"
+            }
+            .None => {}
+        }
+        match g.cluster_members {
+            .Some(cm) => {
+                out = "$out,\"cluster_members\":$cm"
+            }
+            .None => {}
+        }
+    }
     "$out}"
+}
+
+/// True when the stored message alone cannot support a diagnosis and the
+/// reader must pull the raw log (ADR-042): empty message, heuristic-only
+/// evidence, bytes past the fingerprint cap, or a fallback site with no line.
+pub fn group_needs_raw(g: fasttest_core.distill.AmbGroup) -> bool {
+    let rep = g.group.representative
+    let (has_site, site_line) = match rep.site {
+        .Some(s) => (true, s.line)
+        .None => (false, 0u32)
+    }
+    fasttest_core.distill.group_needs_raw_fields(
+        rep.message.is_empty(),
+        fasttest_core.model.FieldEvidence.minimum(rep.evidence),
+        g.message_overflow,
+        has_site,
+        site_line,
+    )
+}
+
+fn compression_ratio_json(raw_bytes: u64, distilled_bytes: u64) -> str {
+    if raw_bytes == 0u64 || distilled_bytes == 0u64 {
+        return "0.00"
+    }
+    let whole = raw_bytes / distilled_bytes
+    let rem = raw_bytes % distilled_bytes
+    let frac = if distilled_bytes <= 100000000000000u64 {
+        (rem * 100u64 + distilled_bytes / 2u64) / distilled_bytes
+    } else {
+        rem / (distilled_bytes / 100u64)
+    }
+    if frac >= 100u64 {
+        whole = whole + 1u64
+        frac = frac - 100u64
+    }
+    if frac < 10u64 {
+        "$whole.0$frac"
+    } else {
+        "$whole.$frac"
+    }
+}
+
+fn truncated_sections_json(secs: [str]) -> str {
+    let out = "["
+    for i in 0u64..secs.len() {
+        if i > 0u64 { out = "$out," }
+        out = "$out${json_str(secs[i])}"
+    }
+    "$out]"
+}
+
+fn is_mandatory_integrity_warning(w: str) -> bool {
+    w == "output_truncated"
+        || w == "orphans_remaining"
+        || w == "fatal_stderr"
+        || w == "store_unavailable"
+        || w == "cgroup_capture_failed"
+}
+
+fn build_causal_plan_for(
+    outcome: RunOutcome,
+    root: Option<str>,
+    mut cache: FileCache,
+) -> fasttest_core.distill.CausalPlan needs { fasttest_exec.ExecFfi } {
+    let anchors: Vec<Option<str>> = []
+    for g in outcome.groups {
+        let rep = g.group.representative
+        let ext: Option<str> = match (root, rep.site) {
+            (.Some(r), .Some(s)) if is_test_path(s.file) => {
+                match causal_src_frame(r, mut cache, rep.frames.view_of(), rep.message, s.file) {
+                    .Some(pair) => .Some(pair.0)
+                    .None => .None
+                }
+            }
+            _ => .None
+        }
+        anchors.push(ext)
+    }
+    fasttest_core.distill.build_causal_plan(outcome.groups.view_of(), root, anchors.view_of())
 }
 
 fn group_inputs(
     outcome: RunOutcome,
     root: str,
+    plan: fasttest_core.distill.CausalPlan,
     secrets: [str],
     patterns: [str],
 ) -> Vec<fasttest_core.distill.BudgetGroupInput> needs { fasttest_exec.ExecFfi } {
     let out: Vec<fasttest_core.distill.BudgetGroupInput> = []
+    let all_fps: Vec<str> = []
     for g in outcome.groups {
+        all_fps.push(g.group.fp_strict.clone())
+    }
+    let cached_file = ""
+    let cached_bytes: Option<Vec<u8>> = .None
+    let order = if plan.render_order.len() == outcome.groups.len() {
+        plan.render_order
+    } else {
+        let seq: Vec<u64> = []
+        for si in 0u64..outcome.groups.len() {
+            seq.push(si)
+        }
+        seq
+    }
+    for idx in order {
+        let g = outcome.groups[idx]
         let rep = g.group.representative
         let tests: Vec<str> = []
         for occ in g.occurrences {
@@ -325,7 +448,7 @@ fn group_inputs(
             }
         }
         let sn_opt: Option<fasttest_core.distill.Snippet> = match rep.site {
-            .Some(site) => match snippet_for_site(root, site.file, site.line) {
+            .Some(site) => match snippet_for_site_cached(root, site.file, site.line, mut cached_file, mut cached_bytes) {
                 .Some(sn) => .Some(fasttest.service.redact.snippet(sn, secrets, patterns))
                 .None => .None
             }
@@ -339,8 +462,17 @@ fn group_inputs(
             .Some(s) => .Some(derived_text("${s.file}:${s.line}", secrets, patterns))
             .None => .None
         }
+        let cid_opt: Option<str> = .None
+        let crole_opt: Option<fasttest_core.distill.CausalRole> = .None
+        let cmem: u32 = 1u32
+        if idx < plan.meta.len() {
+            let gm = plan.meta[idx]
+            cid_opt = .Some(gm.causal_id.clone())
+            crole_opt = .Some(gm.role)
+            cmem = gm.cluster_members
+        }
         out.push(fasttest_core.distill.BudgetGroupInput {
-            reference: format_group_ref(outcome.run_id, g.group.fp_strict),
+            reference: fasttest_store.ids.format_group_ref_unique(outcome.run_id, g.group.fp_strict, all_fps.view_of()),
             origin: rep.origin,
             kind: rep.kind,
             error_type: err_type,
@@ -354,6 +486,11 @@ fn group_inputs(
             snippet: sn_opt,
             cluster_id: fasttest_core.distill.cluster_id(g.group.cluster),
             cluster_size: g.group.cluster_size,
+            needs_raw: group_needs_raw(g.clone()),
+            evidence: .Some(fasttest_core.model.FieldEvidence.minimum(rep.evidence)),
+            causal_id: cid_opt,
+            causal_role: crole_opt,
+            cluster_members: cmem,
         })
     }
     out
@@ -365,8 +502,15 @@ fn build_run_envelope(
     warnings_json: str,
     groups_slice: [fasttest_core.distill.SummaryGroupView],
     truncated: fasttest_core.distill.Truncated,
+    distill_raw_bytes: u64,
+    distill_bytes: u64,
+    raw_error_count: u64,
+    root_cause_clusters: u64,
+    unclustered_anomalies: u64,
+    truncated_sections: [str],
     include_optional: bool,
     include_reasons: bool,
+    include_paths: bool,
 ) -> str {
     let status = outcome.status
     let verdict_s = fasttest_core.model.Verdict.as_str(status.verdict())
@@ -383,16 +527,43 @@ fn build_run_envelope(
     let groups_j = "["
     for i in 0u64..groups_shown {
         if i > 0u64 { groups_j = "$groups_j," }
-        groups_j = "$groups_j${group_view_to_json(groups_slice[i])}"
+        groups_j = "$groups_j${group_view_to_json(groups_slice[i], include_optional)}"
     }
     groups_j = "$groups_j]"
 
-    let raw_j = "{\"stdout_bytes\":${outcome.stdout_bytes},\"stderr_bytes\":${outcome.stderr_bytes},\"retained\":true"
+    let retained_s = if outcome.raw_retained { "true" } else { "false" }
+    let raw_j = "{\"stdout_bytes\":${outcome.stdout_bytes},\"stderr_bytes\":${outcome.stderr_bytes},\"retained\":$retained_s"
+    if include_paths && outcome.raw_retained {
+        match outcome.run_dir {
+            .Some(dir) if !dir.is_empty() => {
+                let sep = if dir.ends_with("/") { "" } else { "/" }
+                raw_j = "$raw_j,\"stdout_path\":${json_str("$dir${sep}stdout")},\"stderr_path\":${json_str("$dir${sep}stderr")}"
+            }
+            _ => {}
+        }
+    }
+    match outcome.stdout_sha256 {
+        .Some(h) if !h.is_empty() => {
+            raw_j = "$raw_j,\"stdout_sha256\":${json_str(h)}"
+        }
+        _ => {}
+    }
+    match outcome.stderr_sha256 {
+        .Some(h) if !h.is_empty() && (include_optional || outcome.stderr_bytes > 0u64) => {
+            raw_j = "$raw_j,\"stderr_sha256\":${json_str(h)}"
+        }
+        _ => {}
+    }
     match raw_limit_json(outcome) {
         .Some(lim) => { raw_j = "$raw_j,\"limit\":$lim" }
         .None => {}
     }
     raw_j = "$raw_j}"
+
+    let ratio_s = compression_ratio_json(distill_raw_bytes, distill_bytes)
+    let ts_j = truncated_sections_json(truncated_sections)
+    let integrity_s = fasttest_core.derive.IntegrityState.as_str(outcome.integrity_state)
+    let distill_j = "{\"raw_bytes\":$distill_raw_bytes,\"distilled_bytes\":$distill_bytes,\"compression_ratio\":$ratio_s,\"raw_error_count\":$raw_error_count,\"root_cause_clusters\":$root_cause_clusters,\"unclustered_anomalies\":$unclustered_anomalies,\"truncated_sections\":$ts_j,\"integrity_state\":${json_str(integrity_s)}}"
 
     let data_j = "{\"framework\":${json_str(fw_s)}"
     if include_optional {
@@ -407,6 +578,7 @@ fn build_run_envelope(
     data_j = "$data_j,\"diagnostics_total\":${outcome.result.diagnostics.len()}"
     data_j = "$data_j,\"groups_total\":$groups_total,\"groups_shown\":$groups_shown,\"groups\":$groups_j"
     data_j = "$data_j,\"truncated\":{\"groups\":${truncated.groups},\"tests\":${truncated.tests}}"
+    data_j = "$data_j,\"distill\":$distill_j"
     data_j = "$data_j,\"raw\":$raw_j"
     if include_optional && !outcome.strategy_phases_json.is_empty() {
         let pj = "["
@@ -419,8 +591,54 @@ fn build_run_envelope(
     }
     data_j = "$data_j}"
 
-    let next_j = "[{\"command\":\"failures\",\"args\":{\"run_id\":$run_id_j}},{\"command\":\"verify\",\"args\":{}}]"
+    let next_j = if include_optional {
+        "[{\"command\":\"failures\",\"args\":{\"run_id\":$run_id_j}},{\"command\":\"verify\",\"args\":{}}]"
+    } else {
+        "[]"
+    }
     "{\"schema_version\":${fasttest_core.SCHEMA_VERSION},\"command\":$cmd_j,\"run_id\":$run_id_j,\"status\":{\"phase\":\"done\",\"verdict\":${json_str(verdict_s)},\"scope\":$scope_j,\"verified\":$verified_s,\"exit_code\":${status.exit_code()}},\"data\":$data_j,\"warnings\":$warnings_json,\"next\":$next_j}"
+}
+
+fn build_run_envelope_exact(
+    outcome: RunOutcome,
+    command: str,
+    warnings_json: str,
+    groups_slice: [fasttest_core.distill.SummaryGroupView],
+    truncated: fasttest_core.distill.Truncated,
+    raw_error_count: u64,
+    root_cause_clusters: u64,
+    unclustered_anomalies: u64,
+    truncated_sections: [str],
+    include_optional: bool,
+    include_reasons: bool,
+    include_paths: bool,
+) -> str {
+    let raw_bytes = outcome.stdout_bytes + outcome.stderr_bytes
+    let est = 0u64
+    let s = ""
+    for _ in 0u64..6u64 {
+        s = build_run_envelope(
+            outcome,
+            command,
+            warnings_json,
+            groups_slice,
+            truncated,
+            raw_bytes,
+            est,
+            raw_error_count,
+            root_cause_clusters,
+            unclustered_anomalies,
+            truncated_sections,
+            include_optional,
+            include_reasons,
+            include_paths,
+        )
+        if s.len() == est {
+            return s
+        }
+        est = s.len()
+    }
+    s
 }
 
 fn render_minimal(
@@ -428,36 +646,138 @@ fn render_minimal(
     command: str,
     summary_max: u64,
     truncated: fasttest_core.distill.Truncated,
+    root_cause_clusters: u64,
+    unclustered_anomalies: u64,
+    truncated_sections: [str],
 ) -> str {
+    let wire_cap = if summary_max > 1u64 { summary_max - 1u64 } else { summary_max }
+    let raw_error_count = outcome.result.diagnostics.len()
+    let include_paths = summary_max > 1536u64
     let w_json = warning_objects_bounded(outcome.warnings.view_of(), outcome.recovered_runs.view_of(), 0u64)
     let empty_groups: Vec<fasttest_core.distill.SummaryGroupView> = []
-    let s = build_run_envelope(outcome, command, w_json, empty_groups.view_of(), truncated, true, true)
-    if s.len() <= summary_max {
-        return s
+    let s = build_run_envelope_exact(
+        outcome, command, w_json, empty_groups.view_of(), truncated,
+        raw_error_count, root_cause_clusters, unclustered_anomalies, truncated_sections,
+        true, true, include_paths,
+    )
+    if s.len() <= wire_cap { return s }
+    s = build_run_envelope_exact(
+        outcome, command, w_json, empty_groups.view_of(), truncated,
+        raw_error_count, root_cause_clusters, unclustered_anomalies, truncated_sections,
+        true, true, false,
+    )
+    if s.len() <= wire_cap { return s }
+    s = build_run_envelope_exact(
+        outcome, command, w_json, empty_groups.view_of(), truncated,
+        raw_error_count, root_cause_clusters, unclustered_anomalies, truncated_sections,
+        false, true, false,
+    )
+    if s.len() <= wire_cap { return s }
+    s = build_run_envelope_exact(
+        outcome, command, w_json, empty_groups.view_of(), truncated,
+        raw_error_count, root_cause_clusters, unclustered_anomalies, truncated_sections,
+        false, false, false,
+    )
+    if s.len() <= wire_cap { return s }
+
+    let cur = outcome.clone()
+    let empty_ts: Vec<str> = []
+    let cur_ts = truncated_sections
+    // Shrink scope.selected if Affected scope has many entries.
+    let affected_info: Option<(Option<str>, Vec<str>, Vec<str>)> = match cur.scope {
+        .Affected { tier, reasons, selected } if !selected.is_empty() => {
+            .Some((tier.clone(), reasons.clone(), selected.clone()))
+        }
+        _ => .None
     }
-    s = build_run_envelope(outcome, command, w_json, empty_groups.view_of(), truncated, false, true)
-    if s.len() <= summary_max {
-        return s
+    match affected_info {
+        .Some(aff) => {
+            let tier = aff.0
+            let reasons = aff.1
+            let selected = aff.2
+            let keep = selected.len()
+            loop {
+                if s.len() <= wire_cap || keep == 0u64 { break }
+                keep = keep / 2u64
+                let sub: Vec<str> = []
+                for i in 0u64..keep {
+                    sub.push(selected[i].clone())
+                }
+                cur = RunOutcome {
+                    scope: .Affected { tier: tier.clone(), reasons: reasons.clone(), selected: sub }
+                    ..cur
+                }
+                s = build_run_envelope_exact(
+                    cur, command, w_json, empty_groups.view_of(), truncated,
+                    raw_error_count, root_cause_clusters, unclustered_anomalies, cur_ts,
+                    false, false, false,
+                )
+            }
+        }
+        .None => {}
     }
-    s = build_run_envelope(outcome, command, w_json, empty_groups.view_of(), truncated, false, false)
-    if s.len() <= summary_max {
-        return s
+    if s.len() <= wire_cap { return s }
+
+    // Drop truncated_sections list if still oversized.
+    if !cur_ts.is_empty() {
+        s = build_run_envelope_exact(
+            cur, command, w_json, empty_groups.view_of(), truncated,
+            raw_error_count, root_cause_clusters, unclustered_anomalies, empty_ts.view_of(),
+            false, false, false,
+        )
+        if s.len() <= wire_cap { return s }
     }
-    let count = outcome.warnings.len()
+
+    // Shrink warnings list, preserving mandatory integrity warnings ahead of optional ones.
+    let ordered_w: Vec<str> = []
+    for w in cur.warnings {
+        if is_mandatory_integrity_warning(w) {
+            ordered_w.push(w.clone())
+        }
+    }
+    for w in cur.warnings {
+        if !is_mandatory_integrity_warning(w) {
+            ordered_w.push(w.clone())
+        }
+    }
+    let count = ordered_w.len()
     loop {
-        if s.len() <= summary_max || count == 0u64 { break }
+        if s.len() <= wire_cap || count == 0u64 { break }
         count -= 1u64
         let partial: Vec<str> = []
         for i in 0u64..count {
-            partial.push(outcome.warnings[i].clone())
+            partial.push(ordered_w[i].clone())
         }
         let pw = warning_objects_bounded(partial.view_of(), [], 0u64)
-        s = build_run_envelope(outcome, command, pw, empty_groups.view_of(), truncated, false, false)
+        s = build_run_envelope_exact(
+            cur, command, pw, empty_groups.view_of(), truncated,
+            raw_error_count, root_cause_clusters, unclustered_anomalies, empty_ts.view_of(),
+            false, false, false,
+        )
+    }
+    if s.len() <= wire_cap { return s }
+
+    // Hard UTF-8-safe cap on command / run_id for extreme pathological envelopes.
+    let cmd_s = command.clone()
+    let rid_s = cur.run_id.clone()
+    let lim: u64 = 128u64
+    let empty_w = "[]"
+    loop {
+        if s.len() <= wire_cap || lim < 16u64 { break }
+        cmd_s = fasttest_core.distill.truncate_utf8_ellipsis(cmd_s, lim)
+        rid_s = fasttest_core.distill.truncate_utf8_ellipsis(rid_s, lim)
+        cur = RunOutcome { run_id: rid_s.clone(), ..cur }
+        s = build_run_envelope_exact(
+            cur, cmd_s, empty_w, empty_groups.view_of(), truncated,
+            raw_error_count, root_cause_clusters, unclustered_anomalies, empty_ts.view_of(),
+            false, false, false,
+        )
+        lim = lim / 2u64
     }
     s
 }
 
-/// Render the CONTRACTS §2 `schema_version: 3` run envelope as JSON text (<= `summary_max`).
+/// Render the CONTRACTS §2 `schema_version: 4` run envelope as JSON text (<= `summary_max`).
 pub fn render_json(
     outcome: RunOutcome,
     root: str,
@@ -466,7 +786,9 @@ pub fn render_json(
     secrets: [str],
     patterns: [str],
 ) -> str needs { fasttest_exec.ExecFfi } {
-    let inputs = group_inputs(outcome, root, secrets, patterns)
+    let plan_cache = FileCache.new(root)
+    let plan = build_causal_plan_for(outcome, .Some(root.clone()), mut plan_cache)
+    let inputs = group_inputs(outcome, root, plan, secrets, patterns)
     let groups_total = inputs.len()
     let total_tests = 0u64
     for g in inputs {
@@ -476,6 +798,29 @@ pub fn render_json(
         groups: groups_total,
         tests: total_tests,
     }
+    let raw_error_count = outcome.result.diagnostics.len()
+    let root_cause_clusters = plan.root_cause_clusters
+    let unclustered_anomalies = plan.unclustered_anomalies
+    let has_snippets = false
+    for g in inputs {
+        if g.snippet.is_some() { has_snippets = true; break }
+    }
+    let worst_secs: Vec<str> = []
+    if groups_total > 0u64 {
+        worst_secs.push("root_causes")
+        if root_cause_clusters < groups_total { worst_secs.push("cascading_siblings") }
+        worst_secs.push("messages")
+        if total_tests > 0u64 { worst_secs.push("tests") }
+        if has_snippets { worst_secs.push("snippets") }
+    }
+    let compact_secs: Vec<str> = []
+    if groups_total > 0u64 {
+        compact_secs.push("messages")
+        if total_tests > 0u64 { compact_secs.push("tests") }
+        if has_snippets { compact_secs.push("snippets") }
+    }
+    let include_paths = summary_max > 1536u64
+    let wire_cap = if summary_max > 1u64 { summary_max - 1u64 } else { summary_max }
     let has_store_recovered = false
     for w in outcome.warnings {
         if w == "store_recovered" { has_store_recovered = true; break }
@@ -491,25 +836,87 @@ pub fn render_json(
     if has_recovered {
         loop {
             if cap == 0u64 { break }
-            let probe = build_run_envelope(outcome, command, warnings_json, empty_groups.view_of(), all_truncated, true, true)
-            if probe.len() <= summary_max { break }
+            let probe = build_run_envelope_exact(
+                outcome, command, warnings_json, empty_groups.view_of(), all_truncated,
+                raw_error_count, root_cause_clusters, unclustered_anomalies, worst_secs.view_of(),
+                true, true, include_paths,
+            )
+            if probe.len() <= wire_cap { break }
             cap -= 1u64
             warnings_json = warning_objects_bounded(outcome.warnings.view_of(), outcome.recovered_runs.view_of(), cap)
         }
     }
-    let budgeted = try {
-        fasttest_core.distill.apply_budget(
+
+    // Attempt 1: full schema envelope (reserve 1 byte for CLI trailing newline).
+    let inputs_retry = inputs.clone()
+    let try_full: Option<fasttest_core.distill.BudgetedSummary> = try {
+        .Some(fasttest_core.distill.apply_budget(
             inputs,
             summary_max,
             |gs: Vec<fasttest_core.distill.SummaryGroupView>, tr: fasttest_core.distill.Truncated| {
-                let s = build_run_envelope(outcome, command, warnings_json, gs.view_of(), tr, true, true)
-                s.len()
+                let secs = if tr.groups == 0u64 { compact_secs.view_of() } else { worst_secs.view_of() }
+                let s = build_run_envelope_exact(
+                    outcome, command, warnings_json, gs.view_of(), tr,
+                    raw_error_count, root_cause_clusters, unclustered_anomalies, secs,
+                    true, true, include_paths,
+                )
+                s.len() + 1u64
             },
-        )?
+        )?)
     } catch {
-        _ => return render_minimal(outcome, command, summary_max, all_truncated)
+        _ => .None
     }
-    build_run_envelope(outcome, command, warnings_json, budgeted.groups.view_of(), budgeted.truncated, true, true)
+    match try_full {
+        .Some(budgeted) if groups_total == 0u64 || !budgeted.groups.is_empty() => {
+            let final_s = build_run_envelope_exact(
+                outcome, command, warnings_json, budgeted.groups.view_of(), budgeted.truncated,
+                raw_error_count, root_cause_clusters, unclustered_anomalies, budgeted.truncated_sections.view_of(),
+                true, true, include_paths,
+            )
+            if final_s.len() <= wire_cap {
+                return final_s
+            }
+        }
+        _ => {}
+    }
+
+    // Attempt 2: compact envelope (drop optional metadata/next/empty stderr_sha256)
+    // so tight budgets (e.g. --summary-max-bytes 1024) still retain top root-cause group.
+    let try_compact: Option<fasttest_core.distill.BudgetedSummary> = try {
+        .Some(fasttest_core.distill.apply_budget(
+            inputs_retry,
+            summary_max,
+            |gs: Vec<fasttest_core.distill.SummaryGroupView>, tr: fasttest_core.distill.Truncated| {
+                let secs = if tr.groups == 0u64 { compact_secs.view_of() } else { worst_secs.view_of() }
+                let s = build_run_envelope_exact(
+                    outcome, command, warnings_json, gs.view_of(), tr,
+                    raw_error_count, root_cause_clusters, unclustered_anomalies, secs,
+                    false, false, false,
+                )
+                s.len() + 1u64
+            },
+        )?)
+    } catch {
+        _ => .None
+    }
+    match try_compact {
+        .Some(budgeted) => {
+            let final_s = build_run_envelope_exact(
+                outcome, command, warnings_json, budgeted.groups.view_of(), budgeted.truncated,
+                raw_error_count, root_cause_clusters, unclustered_anomalies, budgeted.truncated_sections.view_of(),
+                false, false, false,
+            )
+            if final_s.len() <= wire_cap {
+                return final_s
+            }
+        }
+        .None => {}
+    }
+
+    render_minimal(
+        outcome, command, summary_max, all_truncated,
+        root_cause_clusters, unclustered_anomalies, worst_secs.view_of(),
+    )
 }
 
 /// CONTRACTS §2 error envelope as JSON text (shared CLI/MCP bytes).
@@ -742,6 +1149,10 @@ pub fn render_run_text_for(
         }
     }
 
+    let all_fps: Vec<str> = []
+    for g0 in outcome.groups {
+        all_fps.push(g0.group.fp_strict.clone())
+    }
     let out = ""
     if outcome.groups.is_empty() {
         let argv_parts = compact_argv_for_text(outcome.argv.view_of())
@@ -768,38 +1179,76 @@ pub fn render_run_text_for(
         .None => FileCache.empty()
     }
     let total_groups = outcome.groups.len()
+    let plan = build_causal_plan_for(outcome, root, mut cache)
 
-    // ADR-036: roll up groups sharing one cause key (presentation only).
+    // Share exact causal clustering and Wave A order with JSON renderer.
     let clusters: Vec<CauseCluster> = []
-    for g in outcome.groups {
-        let key = cause_key(g, root, mut cache)
-        let matched_idx: Option<u64> = .None
-        if key.is_some() {
-            for ci in 0u64..clusters.len() {
-                if clusters[ci].key == key {
-                    matched_idx = .Some(ci)
-                    break
-                }
+    let wave_a_len = plan.clusters.len()
+    for wi in 0u64..wave_a_len {
+        let rep_idx = if wi < plan.render_order.len() { plan.render_order[wi] } else { wi }
+        let found_ci: Option<u64> = .None
+        for ci in 0u64..plan.clusters.len() {
+            if plan.clusters[ci].root_idx == rep_idx {
+                found_ci = .Some(ci)
+                break
             }
         }
-        match matched_idx {
+        match found_ci {
             .Some(ci) => {
-                let head_is_coll = clusters[ci].members[0u64].group.representative.kind == .CollectionError
-                let incoming_is_test = g.group.representative.kind == .TestFailure
-                if head_is_coll && incoming_is_test {
-                    let reordered: Vec<fasttest_core.distill.AmbGroup> = [g.clone()]
-                    for m in clusters[ci].members {
-                        reordered.push(m.clone())
-                    }
-                    clusters[ci].members = reordered
-                } else {
-                    clusters[ci].members.push(g.clone())
+                let cl = plan.clusters[ci]
+                let mems: Vec<fasttest_core.distill.AmbGroup> = []
+                for gi in cl.member_indices {
+                    mems.push(outcome.groups[gi].clone())
                 }
+                clusters.push(CauseCluster { key: .Some(cl.causal_id.clone()), members: mems })
             }
-            .None => {
-                clusters.push(CauseCluster { key, members: [g.clone()] })
-            }
+            .None => {}
         }
+    }
+
+    // Crisp 1-line telemetry header on failing runs (with explicit raw drill-down when needed).
+    let code_hdr = outcome.status.exit_code()
+    if !outcome.groups.is_empty() || verdict == .Failed || (code_hdr != 0u8 && code_hdr != 7u8) {
+        let raw_total = outcome.stdout_bytes + outcome.stderr_bytes
+        let integrity_s = fasttest_core.derive.IntegrityState.as_str(outcome.integrity_state)
+        let ratio_s = compression_ratio_json(raw_total, summary_max_bytes)
+        let any_needs_raw = false
+        for g_chk in outcome.groups {
+            if group_needs_raw(g_chk.clone()) { any_needs_raw = true; break }
+        }
+        let raw_ptr = if any_needs_raw {
+            match surface {
+                .Cli => " | raw: fasttest raw ${outcome.run_id} --stream stdout"
+                .Mcp => " | raw: read_raw"
+            }
+        } else {
+            ""
+        }
+        let telem = "telemetry: raw=${raw_total}B limit=${summary_max_bytes}B (${ratio_s}x) causes=${plan.root_cause_clusters} state=$integrity_s$raw_ptr\n"
+        out = "$out${fasttest_core.distill.truncate_utf8_ellipsis(telem, 240u64)}"
+        if !out.ends_with("\n") {
+            out = "$out\n"
+        }
+    }
+
+    // Reserve mandatory integrity warnings, raw_limit, and next_opt before filling body lines (H6, M8).
+    let mandatory_block = ""
+    let other_warnings: Vec<str> = []
+    for w in outcome.warnings {
+        if is_mandatory_integrity_warning(w) {
+            let safe_w = fasttest_core.distill.truncate_utf8_ellipsis(derived_text(w, secrets, patterns), 160u64)
+            mandatory_block = "${mandatory_block}warning: $safe_w\n"
+        } else {
+            other_warnings.push(w.clone())
+        }
+    }
+    match outcome.raw_limit {
+        .Some(lim) => {
+            let tr = if lim.truncated { "true" } else { "false" }
+            let ae = if lim.after_exit { "true" } else { "false" }
+            mandatory_block = "${mandatory_block}raw limit: ${lim.reason} cap=${lim.cap_bytes} overshoot=${lim.overshoot_bytes} truncated=$tr after_exit=$ae\n"
+        }
+        .None => {}
     }
 
     let next_opt: Option<str> = if command != "status" {
@@ -811,13 +1260,19 @@ pub fn render_run_text_for(
         .Some(ns) => ns.len() + 1u64
         .None => 0u64
     }
-    let body_cap = if summary_max_bytes > next_reserve { summary_max_bytes - next_reserve } else { 0u64 }
+    let effective_max = if summary_max_bytes > 1u64 { summary_max_bytes - 1u64 } else { summary_max_bytes }
+    let tail_reserve = next_reserve + mandatory_block.len()
+    let body_cap = if effective_max > tail_reserve { effective_max - tail_reserve } else { 0u64 }
     let fill_bytes = if body_cap < TEXT_FILL_BYTES { body_cap } else { TEXT_FILL_BYTES }
     let detail_cap = if body_cap / 2u64 < DETAIL_BYTES { body_cap / 2u64 } else { DETAIL_BYTES }
 
     let shown_groups = 0u64
     let max_groups = if outcome.framework == .Generic && outcome.run_dir.is_some() { 3u64 } else { MAX_TEXT_GROUPS }
-    let expanded_order = select_diverse_order(clusters.view_of(), root, mut cache, max_groups)
+    let expanded_order: Vec<u64> = []
+    let take_exp = if clusters.len() < max_groups { clusters.len() } else { max_groups }
+    for ei in 0u64..take_exp {
+        expanded_order.push(ei)
+    }
     let shown_cluster_indices: Vec<bool> = []
     for _ in 0u64..clusters.len() {
         shown_cluster_indices.push(false)
@@ -867,7 +1322,7 @@ pub fn render_run_text_for(
                 .None => {}
             }
         }
-        let reference = format_group_ref(outcome.run_id, g.group.fp_strict)
+        let reference = fasttest_store.ids.format_group_ref_unique(outcome.run_id, g.group.fp_strict, all_fps.view_of())
         if g.is_flaky {
             reference = "$reference flaky"
         }
@@ -875,7 +1330,7 @@ pub fn render_run_text_for(
             reference = "$reference regression"
         }
         let headline_raw = headline_for_text(rep.message)
-        let headline_safe = derived_text(headline_raw, secrets, patterns)
+        let headline_safe = fasttest_core.distill.truncate_utf8_ellipsis(derived_text(headline_raw, secrets, patterns), 200u64)
         let err_type_safe: Option<str> = match rep.error_type {
             .Some(et) => .Some(derived_text(et, secrets, patterns))
             .None => .None
@@ -902,7 +1357,7 @@ pub fn render_run_text_for(
                 let ctx_lines = site_context_lines(r, mut cache, f_for_ctx, s.line, ci < 3u64)
                 for pair in ctx_lines {
                     let safe = derived_text(pair.1, secrets, patterns)
-                    let clipped = head_truncate_chars(safe, 140u64)
+                    let clipped = fasttest_core.distill.truncate_utf8_ellipsis(safe, 180u64)
                     let mark = if pair.0 { ">" } else { "|" }
                     block = "$block    $mark $clipped\n"
                 }
@@ -994,14 +1449,23 @@ pub fn render_run_text_for(
         }
 
         block = "$block    $headline_safe\n"
+        if group_needs_raw(g.clone()) {
+            let raw_hint = match surface {
+                .Cli => "    raw: evidence incomplete — `fasttest detail $reference` or `fasttest raw ${outcome.run_id} --stream stdout`\n"
+                .Mcp => "    raw: evidence incomplete — `get_failure_detail $reference` or `read_raw`\n"
+            }
+            block = "$block$raw_hint"
+        }
         match crash_args(rep.message) {
             .Some(args) => {
-                block = "$block    args: ${derived_text(args, secrets, patterns)}\n"
+                let safe_args = fasttest_core.distill.truncate_utf8_ellipsis(derived_text(args, secrets, patterns), 180u64)
+                block = "$block    args: $safe_args\n"
             }
             .None => {}
         }
         for det in details_for_text_with_limit(rep.message, headline_raw, detail_limit) {
-            block = "$block      ${derived_text(det, secrets, patterns)}\n"
+            let safe_det = fasttest_core.distill.truncate_utf8_ellipsis(derived_text(det, secrets, patterns), 180u64)
+            block = "$block      $safe_det\n"
         }
 
         // Top 3 causes: passing variants of the failing test.
@@ -1083,7 +1547,7 @@ pub fn render_run_text_for(
         if out.len() + block.len() > body_cap {
             let avail = if body_cap > out.len() { body_cap - out.len() } else { 0u64 }
             if avail > 0u64 {
-                let clipped = truncate_utf8_bytes(block, avail)
+                let clipped = fasttest_core.distill.truncate_utf8_ellipsis(block, avail)
                 out = "$out$clipped"
                 if !out.ends_with("\n") {
                     out = "$out\n"
@@ -1154,7 +1618,7 @@ pub fn render_run_text_for(
             let hl = head_truncate_chars(derived_text(headline_for_text(rep.message), secrets, patterns), avail_hl)
             let row = "$prefix$hl$similar\n"
             if out.len() + row.len() > more_cap {
-                break
+                continue
             }
             out = "$out$row"
             shown_groups += members.len()
@@ -1171,23 +1635,12 @@ pub fn render_run_text_for(
         }
     }
 
-    for w in outcome.warnings {
-        let line = "warning: ${derived_text(w, secrets, patterns)}\n"
+    for w in other_warnings {
+        let safe_w = fasttest_core.distill.truncate_utf8_ellipsis(derived_text(w, secrets, patterns), 160u64)
+        let line = "warning: $safe_w\n"
         if out.len() + line.len() <= body_cap {
             out = "$out$line"
         }
-    }
-
-    match outcome.raw_limit {
-        .Some(lim) => {
-            let tr = if lim.truncated { "true" } else { "false" }
-            let ae = if lim.after_exit { "true" } else { "false" }
-            let line = "raw limit: ${lim.reason} cap=${lim.cap_bytes} overshoot=${lim.overshoot_bytes} truncated=$tr after_exit=$ae\n"
-            if out.len() + line.len() <= body_cap {
-                out = "$out$line"
-            }
-        }
-        .None => {}
     }
 
     // Raw output backfill for failing runs (ADR-033).
@@ -1200,7 +1653,8 @@ pub fn render_run_text_for(
                 if !excerpt_lines.is_empty() && out.len() + 5u64 <= body_cap {
                     out = "${out}raw:\n"
                     for el in excerpt_lines {
-                        let row = "    ${derived_text(el, secrets, patterns)}\n"
+                        let capped = fasttest_core.distill.truncate_utf8_ellipsis(derived_text(el, secrets, patterns), 240u64)
+                        let row = "    $capped\n"
                         if out.len() + row.len() > body_cap { break }
                         out = "$out$row"
                     }
@@ -1208,6 +1662,13 @@ pub fn render_run_text_for(
             }
             .None => {}
         }
+    }
+
+    if !mandatory_block.is_empty() {
+        if !out.is_empty() && !out.ends_with("\n") {
+            out = "$out\n"
+        }
+        out = "$out$mandatory_block"
     }
 
     match next_opt {
@@ -1221,8 +1682,8 @@ pub fn render_run_text_for(
     }
 
     let trimmed = trim_end_ws(out)
-    if trimmed.len() > summary_max_bytes {
-        trim_end_ws(truncate_utf8_bytes(trimmed, summary_max_bytes))
+    if trimmed.len() > effective_max {
+        trim_end_ws(fasttest_core.distill.truncate_utf8_ellipsis(trimmed, effective_max))
     } else {
         trimmed
     }

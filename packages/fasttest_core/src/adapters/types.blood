@@ -114,7 +114,10 @@ pub fn ParseResult.tests_run(r: ParseResult) -> u32 {
 pub fn ParseResult.error_diagnostics(r: ParseResult) -> u32 {
     let n: u32 = 0u32
     for d in r.diagnostics {
-        if d.origin is .Build | .Lint {
+        if d.origin is .Build | .Lint | .Collection
+            || d.kind is .Crash | .CompileError | .TypeError | .CollectionError | .SuiteError
+            || (d.origin == .Harness && d.kind == .ParseError)
+        {
             n = n + 1u32
         }
     }
@@ -234,12 +237,12 @@ fn assess_code(
         .Pass => {
             if has_failures {
                 (.Failed, .Contradicts(.ZeroExitWithParsedFailures))
+            } else if facts.incomplete {
+                (.Unparsed, .Unknown)
             } else if invocation == .Test && facts.flaky > 0u32 {
                 (.PassedWithFlaky, .Agrees)
             } else if invocation == .Test && facts.tests_run == 0u32 {
                 (.NoTests, .Agrees)
-            } else if facts.incomplete {
-                (.Unparsed, .Unknown)
             } else {
                 (.Passed, .Agrees)
             }
@@ -251,7 +254,15 @@ fn assess_code(
                 (.Failed, .Contradicts(.NonZeroExitWithoutParsedFailures))
             }
         }
-        .NoTests => (.NoTests, .Agrees)
+        .NoTests => {
+            if has_failures {
+                (.Failed, .Contradicts(.ZeroExitWithParsedFailures))
+            } else if facts.incomplete {
+                (.Unparsed, .Contradicts(.NonZeroExitWithoutParsedFailures))
+            } else {
+                (.NoTests, .Agrees)
+            }
+        }
         .SetupError | .Infra => (.InfraError, .Unknown)
         .Interrupted => (.Interrupted, .Agrees)
     }
@@ -284,12 +295,18 @@ pub fn split_lines_lossy(bytes: [u8]) -> Vec<RawLine> {
 }
 
 pub fn cap_message(s: str) -> str {
-    if s.len() <= MAX_MESSAGE_BYTES {
-        return s.clone()
+    let safe = try {
+        std.text.from_utf8_slice(std.bytes.of_str(s))?
+    } catch {
+        std.Malformed { .. } => std.text.from_utf8_lossy(std.bytes.of_str(s))
     }
-    let cut = s.floor_char_boundary(MAX_MESSAGE_BYTES)
-    let slice: view str = s[0..cut]
-    let out = std.bytes.Bytes.with_capacity(cut)
-    out.push_str(slice)
-    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+    if safe.len() <= MAX_MESSAGE_BYTES {
+        return safe
+    }
+    let comp = fasttest_core.distill.compress_message(safe, MAX_MESSAGE_BYTES)
+    if comp.text.len() <= MAX_MESSAGE_BYTES {
+        comp.text
+    } else {
+        fasttest_core.distill.truncate_utf8_ellipsis(comp.text, MAX_MESSAGE_BYTES)
+    }
 }

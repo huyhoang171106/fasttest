@@ -98,7 +98,7 @@ fn parse_trx_stack_line(line: str, root: str) -> Option<(str, str, u32)> {
     let .Some(line_no) = fasttest_core.adapters.parse_helpers.parse_u32_str(line_s) else {
         return .None
     }
-    if !path.ends_with(".cs") { return .None }
+    if !path.ends_with(".cs") && !path.ends_with(".fs") && !path.ends_with(".vb") { return .None }
     let func = match fasttest_core.adapters.parse_helpers.strip_prefix_str(func_head, "at ") {
         .Some(f) => f.trim()
         .None => func_head.trim()
@@ -282,7 +282,7 @@ fn parse_trx(raw_bytes: [u8], root: str) -> TrxOutcome {
             outcome
             duration_ms: parse_duration_ms(r.duration)
         })
-        if outcome == .Failed || outcome == .Errored {
+        if outcome == .Failed || outcome == .Errored || outcome == .Timeout {
             let frames: Vec<fasttest_core.model.Frame> = []
             let site: Option<fasttest_core.model.Site> = .None
             for line in r.stack.lines() {
@@ -317,12 +317,19 @@ fn parse_trx(raw_bytes: [u8], root: str) -> TrxOutcome {
             if msg.trim().is_empty() && !r.stdout.trim().is_empty() {
                 msg = r.stdout.trim()
             }
+            let fallback_msg = if outcome == .Timeout { "${method} timed out" } else { "${method} failed" }
             out.diagnostics.push(fasttest_core.model.Diagnostic {
                 origin: .Test
-                kind: if outcome == .Errored { .TestError } else { .TestFailure }
+                kind: if outcome == .Errored {
+                    .TestError
+                } else if outcome == .Timeout {
+                    .Timeout
+                } else {
+                    .TestFailure
+                }
                 test_id: .Some(tid)
                 error_type: .Some(r.outcome.clone())
-                message: fasttest_core.adapters.cap_message(if msg.trim().is_empty() { "${method} failed" } else { msg })
+                message: fasttest_core.adapters.cap_message(if msg.trim().is_empty() { fallback_msg } else { msg })
                 site
                 frames
                 raw_span: .None
@@ -372,43 +379,82 @@ fn parse_trx(raw_bytes: [u8], root: str) -> TrxOutcome {
     out
 }
 
+fn find_dotnet_ext_open(t: str) -> Option<u64> {
+    if fasttest_core.adapters.parse_helpers.find_str_opt(t, ".cs(") is .Some(i) { return .Some(i) }
+    if fasttest_core.adapters.parse_helpers.find_str_opt(t, ".fs(") is .Some(i) { return .Some(i) }
+    fasttest_core.adapters.parse_helpers.find_str_opt(t, ".vb(")
+}
+
 fn parse_cs_error(t: str, root: str) -> Option<fasttest_core.model.Diagnostic> {
-    let .Some(open) = fasttest_core.adapters.parse_helpers.find_str_opt(t, ".cs(") else { return .None }
-    let head = fasttest_core.adapters.parse_helpers.str_slice(t, 0u64, open)
-    let file = fasttest_core.adapters.parse_helpers.last_ws_token(head)
-    let rest = fasttest_core.adapters.parse_helpers.str_slice(t, open + 4u64, t.len())
-    let .Some(close) = fasttest_core.adapters.parse_helpers.find_str_opt(rest, ")") else { return .None }
-    let nums = fasttest_core.adapters.parse_helpers.str_slice(rest, 0u64, close)
-    let (l_s, c_opt): (str, Option<str>) = match fasttest_core.adapters.parse_helpers.split_once_str(nums, ",") {
-        .Some((a, b)) => (a, .Some(b))
-        .None => (nums, .None)
-    }
-    let .Some(line_no) = fasttest_core.adapters.parse_helpers.parse_u32_str(l_s) else { return .None }
-    let col: Option<u32> = match c_opt { .Some(cs) => fasttest_core.adapters.parse_helpers.parse_u32_str(cs), .None => .None }
-    let after = fasttest_core.adapters.parse_helpers.str_slice(rest, close + 1u64, rest.len()).trim()
-    let .Some(after_colon) = fasttest_core.adapters.parse_helpers.strip_prefix_str(after, ":") else { return .None }
-    let .Some(after_err) = fasttest_core.adapters.parse_helpers.strip_prefix_str(after_colon.trim(), "error") else { return .None }
-    let err_body = after_err.trim()
-    let (code, message): (str, str) = match fasttest_core.adapters.parse_helpers.split_once_str(err_body, ":") {
-        .Some((c, m)) => (c.trim(), m.trim())
-        .None => ("CS", err_body)
-    }
-    .Some(fasttest_core.model.Diagnostic {
-        origin: .Build
-        kind: .CompileError
-        test_id: .None
-        error_type: .Some(code)
-        message: fasttest_core.adapters.cap_message(message)
-        site: .Some(fasttest_core.model.Site {
-            file: fasttest_core.adapters.parse_helpers.rel_file(file, root)
-            line: line_no
-            col
-            symbol: .None
+    if find_dotnet_ext_open(t) is .Some(open) {
+        let head = fasttest_core.adapters.parse_helpers.str_slice(t, 0u64, open)
+        let file = fasttest_core.adapters.parse_helpers.last_ws_token(head)
+        let rest = fasttest_core.adapters.parse_helpers.str_slice(t, open + 4u64, t.len())
+        let .Some(close) = fasttest_core.adapters.parse_helpers.find_str_opt(rest, ")") else { return .None }
+        let nums = fasttest_core.adapters.parse_helpers.str_slice(rest, 0u64, close)
+        let (l_s, c_opt): (str, Option<str>) = match fasttest_core.adapters.parse_helpers.split_once_str(nums, ",") {
+            .Some((a, b)) => (a, .Some(b))
+            .None => (nums, .None)
+        }
+        let .Some(line_no) = fasttest_core.adapters.parse_helpers.parse_u32_str(l_s) else { return .None }
+        let col: Option<u32> = match c_opt { .Some(cs) => fasttest_core.adapters.parse_helpers.parse_u32_str(cs), .None => .None }
+        let after = fasttest_core.adapters.parse_helpers.str_slice(rest, close + 1u64, rest.len()).trim()
+        let .Some(after_colon) = fasttest_core.adapters.parse_helpers.strip_prefix_str(after, ":") else { return .None }
+        let .Some(after_err) = fasttest_core.adapters.parse_helpers.strip_prefix_str(after_colon.trim(), "error") else { return .None }
+        let err_body = after_err.trim()
+        let (code, message): (str, str) = match fasttest_core.adapters.parse_helpers.split_once_str(err_body, ":") {
+            .Some((c, m)) => (c.trim(), m.trim())
+            .None => ("CS", err_body)
+        }
+        return .Some(fasttest_core.model.Diagnostic {
+            origin: .Build
+            kind: .CompileError
+            test_id: .None
+            error_type: .Some(code)
+            message: fasttest_core.adapters.cap_message(message)
+            site: .Some(fasttest_core.model.Site {
+                file: fasttest_core.adapters.parse_helpers.rel_file(file, root)
+                line: line_no
+                col
+                symbol: .None
+            })
+            frames: []
+            raw_span: .None
+            evidence: fasttest_core.adapters.parse_helpers.parsed_evidence()
         })
-        frames: []
-        raw_span: .None
-        evidence: fasttest_core.adapters.parse_helpers.parsed_evidence()
-    })
+    }
+    // Location-less MSBuild / compiler errors (e.g. `MSBUILD : error MSB1009: ...`, `error CS0103: ...`).
+    let after_err_opt: Option<str> = match fasttest_core.adapters.parse_helpers.strip_prefix_str(t, "error ") {
+        .Some(rest) => .Some(rest)
+        .None => match fasttest_core.adapters.parse_helpers.find_str_opt(t, " : error ") {
+            .Some(idx) => .Some(fasttest_core.adapters.parse_helpers.str_slice(t, idx + 9u64, t.len()))
+            .None => match fasttest_core.adapters.parse_helpers.find_str_opt(t, ": error MSB") {
+                .Some(idx) => .Some(fasttest_core.adapters.parse_helpers.str_slice(t, idx + 8u64, t.len()))
+                .None => .None
+            }
+        }
+    }
+    if after_err_opt is .Some(err_raw) {
+        let err_body = err_raw.trim()
+        let (code, message): (str, str) = match fasttest_core.adapters.parse_helpers.split_once_str(err_body, ":") {
+            .Some((c, m)) => (c.trim(), m.trim())
+            .None => ("MSBUILD", err_body)
+        }
+        if code.starts_with("MSB") || code.starts_with("CS") || code.starts_with("FS") || code.starts_with("BC") || code.starts_with("NU") {
+            return .Some(fasttest_core.model.Diagnostic {
+                origin: .Build
+                kind: .CompileError
+                test_id: .None
+                error_type: .Some(code)
+                message: fasttest_core.adapters.cap_message(message)
+                site: .None
+                frames: []
+                raw_span: .None
+                evidence: fasttest_core.adapters.parse_helpers.parsed_evidence()
+            })
+        }
+    }
+    .None
 }
 
 fn strip_outcome_prefix(t: str) -> Option<(fasttest_core.model.Outcome, str)> {
@@ -458,7 +504,7 @@ fn dotnet_text(
                     .Some((h, _)) => h.trim()
                     .None => raw
                 }
-                if !name.is_empty() && !name.contains(" ") {
+                if !name.is_empty() {
                     let (cls, method, params) = split_test_name(name)
                     let suite: Vec<str> = if cls.is_empty() { [] } else { [cls] }
                     let tid = fasttest_core.model.TestId {
@@ -526,13 +572,14 @@ pub fn parse(
     let structured = false
 
     let trxs: Vec<Vec<u8>> = []
+    let seen_hashes: std.Set<str> = std.Set.new()
     for art in ctx.artifacts {
         if art.name.ends_with(".trx") && !art.bytes.is_empty() {
-            let dup = false
-            for existing in trxs {
-                if existing.view_of() == art.bytes.view_of() { dup = true; break }
+            let h = fasttest_core.distill.sha256_hex_bytes(art.bytes.view_of())
+            if !seen_hashes.contains(h) {
+                let _ = seen_hashes.insert(h)
+                trxs.push(art.bytes.clone())
             }
-            if !dup { trxs.push(art.bytes.clone()) }
         }
     }
     for bs in trxs {
@@ -576,7 +623,7 @@ pub fn parse(
     }
     fasttest_core.adapters.parse_helpers.synthesize_contradictions(
         mut result,
-        fasttest_core.adapters.parse_helpers.stderr_tail(err_bytes, 8192u64),
+        fasttest_core.adapters.parse_helpers.failure_tail(out_bytes, err_bytes, 8192u64),
     )
     result
 }

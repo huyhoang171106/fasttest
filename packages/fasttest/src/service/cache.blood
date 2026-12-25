@@ -5,6 +5,7 @@ namespace fasttest.service.cache
 // via `Store.handle_for_test` to minimize warm-cache overhead.
 
 const IGNORED_WALK_CAP: u64 = 2000u64
+const DEP_TREE_CAP: u64 = 20000u64
 
 /// Whether an adapter can declare an input-complete closure for unit replay.
 pub fn is_input_complete(framework: fasttest_core.model.Framework) -> bool {
@@ -398,6 +399,51 @@ fn stat_input(mut out: Vec<(str, str)>, path: str) -> () needs { fasttest_exec.E
     out.push(("stat:$path", "$mtime:$len"))
 }
 
+/// Hash a dependency tree recursively as sorted (relative path, size, mtime_ns).
+/// Returns None when the tree cannot be listed or exceeds `cap` entries, so a
+/// partial fingerprint is never used as a cache key (ADR-042).
+pub fn hash_tree_stat(root: str, cap: u64) -> Option<str> needs { fasttest_exec.ExecFfi } {
+    if !fasttest.select.fs_is_dir(root) {
+        return .None
+    }
+    let entries: Vec<str> = []
+    let stack: Vec<str> = [""]
+    loop {
+        if stack.is_empty() { break }
+        let rel_dir = try { stack.pop()? } catch { NotFound { .. } => break }
+        let abs_dir = if rel_dir.is_empty() {
+            root.clone()
+        } else {
+            fasttest.adapters.join_path(root, rel_dir)
+        }
+        let .Some(names) = fasttest_exec.list_dir_entries(abs_dir) else {
+            return .None
+        }
+        for name in names {
+            if fasttest.select.is_skip_dir(name) { continue }
+            let rel = if rel_dir.is_empty() { name.clone() } else { "$rel_dir/$name" }
+            let abs = fasttest.adapters.join_path(root, rel)
+            if fasttest.select.fs_is_dir(abs) {
+                stack.push(rel)
+            } else {
+                if entries.len() >= cap {
+                    return .None
+                }
+                let mtime = fasttest.select.fs_file_mtime_ns(abs) ?? 0i64
+                let len = fasttest_exec.file_len_u64(abs)
+                entries.push("$rel\t$len\t$mtime")
+            }
+        }
+    }
+    entries.sort()
+    let buf = std.bytes.Bytes.new()
+    for e in entries {
+        buf.push_str(e)
+        buf.push_byte(10u8)
+    }
+    .Some(fasttest_core.distill.sha256_hex_bytes(buf.view_of()))
+}
+
 fn digest_input(mut out: Vec<(str, str)>, path: str) -> () needs { fasttest_exec.ExecFfi } {
     match fasttest_exec.read_file_bytes(path, 16777216u64) {
         .Some(bytes) => {
@@ -576,7 +622,7 @@ pub fn collect_ignored_inputs_with(
                                 return .None
                             }
                         }
-                        .None => {}
+                        .None => return .None
                     }
                 }
             }
@@ -602,12 +648,12 @@ pub fn collect_ignored_inputs_with(
                                             return .None
                                         }
                                     }
-                                    .None => {}
+                                    .None => return .None
                                 }
                             }
                         }
                     }
-                    _ => {}
+                    _ => return .None
                 }
             }
             let rustup: Option<str> = match fasttest_exec.getenv_str("RUSTUP_HOME") {
@@ -635,6 +681,13 @@ pub fn collect_ignored_inputs_with(
                 .Some(c) => {
                     digest_input(mut out, fasttest.adapters.join_path(c, "config.toml"))
                     digest_input(mut out, fasttest.adapters.join_path(c, "config"))
+                    let reg_src = fasttest.adapters.join_path(fasttest.adapters.join_path(c, "registry"), "src")
+                    if fasttest.select.fs_is_dir(reg_src) {
+                        match hash_tree_stat(reg_src, DEP_TREE_CAP) {
+                            .Some(dig) => out.push(("tree:$reg_src", dig))
+                            .None => return .None
+                        }
+                    }
                 }
                 .None => {}
             }
@@ -700,7 +753,10 @@ pub fn collect_ignored_inputs_with(
                             if e.starts_with("python3") {
                                 let sp = fasttest.adapters.join_path(fasttest.adapters.join_path(lib_dir, e), "site-packages")
                                 if fasttest.select.fs_is_dir(sp) {
-                                    stat_input(mut out, sp)
+                                    match hash_tree_stat(sp, DEP_TREE_CAP) {
+                                        .Some(dig) => out.push(("tree:$sp", dig))
+                                        .None => return .None
+                                    }
                                 }
                             }
                         }

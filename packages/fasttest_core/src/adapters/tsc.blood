@@ -27,7 +27,8 @@ fn is_ts_code(s: str) -> bool {
 /// Parse one `--pretty false` diagnostic line:
 /// `path(line,col): error TS2322: message` or `error TS6053: message`.
 pub fn parse_tsc_line(line: str) -> Option<TscDiag> {
-    let t = fasttest_core.adapters.parse_helpers.trim_end_ascii(line)
+    let washed = fasttest_core.adapters.strip_ansi(line)
+    let t = fasttest_core.adapters.parse_helpers.trim_end_ascii(washed)
     match fasttest_core.adapters.parse_helpers.strip_prefix_str(t, "error ") {
         .Some(rest) => {
             let .Some((code, msg)) = fasttest_core.adapters.parse_helpers.split_once_str(rest, ": ") else {
@@ -75,7 +76,8 @@ pub fn parse_tsc_line(line: str) -> Option<TscDiag> {
 
 /// Pretty-format fallback grammar: `path:line:col - error TSxxxx: msg`.
 pub fn parse_pretty_line(line: str) -> Option<TscDiag> {
-    let t = line.trim()
+    let washed = fasttest_core.adapters.strip_ansi(line)
+    let t = washed.trim()
     let .Some((head, rest)) = fasttest_core.adapters.parse_helpers.split_once_str(t, " - error ") else {
         return .None
     }
@@ -112,41 +114,15 @@ fn parse_diag_any(line: str) -> Option<TscDiag> {
     }
 }
 
-/// Parse TypeScript compiler output (`--pretty false` or `--pretty`).
-pub fn parse(
-    stdout_bytes: [u8],
-    stderr_bytes: [u8],
-    ctx: fasttest_core.adapters.ParseCtx,
-) -> fasttest_core.adapters.ParseResult {
-    let (out_bytes, out_over) = fasttest_core.adapters.parse_helpers.read_stream_bounded(stdout_bytes)
-    let (err_bytes, err_over) = fasttest_core.adapters.parse_helpers.read_stream_bounded(stderr_bytes)
-    let out_lines = fasttest_core.adapters.split_lines_lossy(out_bytes)
-    let err_lines = fasttest_core.adapters.split_lines_lossy(err_bytes)
-
-    let out_has_diag = false
-    for l in out_lines {
-        if parse_diag_any(l.text).is_some() {
-            out_has_diag = true
-            break
-        }
-    }
-    let (lines, stream): (Vec<fasttest_core.adapters.RawLine>, fasttest_core.model.RawStream) = if out_has_diag {
-        (out_lines, .Stdout)
-    } else {
-        (err_lines, .Stderr)
-    }
-
-    let warnings: Vec<str> = []
-    let incomplete = out_over || err_over
-    if incomplete {
-        fasttest_core.adapters.parse_helpers.push_warning(mut warnings, "output_truncated")
-    }
-    let diagnostics: Vec<fasttest_core.model.Diagnostic> = []
-
+fn parse_stream(
+    lines: Vec<fasttest_core.adapters.RawLine>,
+    stream: fasttest_core.model.RawStream,
+    mut diagnostics: Vec<fasttest_core.model.Diagnostic>,
+) {
+    let last_in_stream: Option<u64> = .None
     for l in lines {
         let is_cont = (l.text.starts_with(" ") || l.text.starts_with("\t")) && !l.text.trim().is_empty()
-        if is_cont && !diagnostics.is_empty() {
-            let last_idx = diagnostics.len() - 1u64
+        if is_cont && last_in_stream is .Some(last_idx) {
             let prev = diagnostics[last_idx].clone()
             let joined = "${prev.message} ${l.text.trim()}"
             let prev_start = match prev.raw_span { .Some(rs) => rs.start, .None => l.start }
@@ -180,10 +156,32 @@ pub fn parse(
                     raw_span: .Some(fasttest_core.model.RawSpan { stream, start: l.start, end: l.end })
                     evidence: fasttest_core.adapters.parse_helpers.parsed_evidence()
                 })
+                last_in_stream = .Some(diagnostics.len() - 1u64)
             }
             .None => {}
         }
     }
+}
+
+/// Parse TypeScript compiler output (`--pretty false` or `--pretty`).
+pub fn parse(
+    stdout_bytes: [u8],
+    stderr_bytes: [u8],
+    ctx: fasttest_core.adapters.ParseCtx,
+) -> fasttest_core.adapters.ParseResult {
+    let (out_bytes, out_over) = fasttest_core.adapters.parse_helpers.read_stream_bounded(stdout_bytes)
+    let (err_bytes, err_over) = fasttest_core.adapters.parse_helpers.read_stream_bounded(stderr_bytes)
+    let out_lines = fasttest_core.adapters.split_lines_lossy(out_bytes)
+    let err_lines = fasttest_core.adapters.split_lines_lossy(err_bytes)
+
+    let warnings: Vec<str> = []
+    let incomplete = out_over || err_over
+    if incomplete {
+        fasttest_core.adapters.parse_helpers.push_warning(mut warnings, "output_truncated")
+    }
+    let diagnostics: Vec<fasttest_core.model.Diagnostic> = []
+    parse_stream(out_lines, .Stdout, mut diagnostics)
+    parse_stream(err_lines, .Stderr, mut diagnostics)
 
     let error_diagnostics = fasttest_core.adapters.parse_helpers.count_build_diags(diagnostics.view_of())
     let facts = fasttest_core.adapters.ParsedFacts {

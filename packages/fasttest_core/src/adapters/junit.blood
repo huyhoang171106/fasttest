@@ -224,15 +224,57 @@ priv fn python_crash_site(body: str) -> Option<fasttest_core.model.Site> {
     let last: Option<fasttest_core.model.Site> = .None
     for line in junit_split_lines(body) {
         let t = junit_trim(line)
+        // Standard Python traceback: File "src/app.py", line 42
+        if junit_find_str(t, "File \"") is .Some(f_idx) {
+            let after_f = sub_str(t, f_idx + 6u64, t.len())
+            if junit_find_str(after_f, "\", line ") is .Some(q_idx) {
+                let file = sub_str(after_f, 0u64, q_idx)
+                let rest = sub_str(after_f, q_idx + 8u64, after_f.len())
+                let rb = std.bytes.of_str(rest)
+                let d: u64 = 0u64
+                while d < rb.len() && junit_is_digit(rb[d]) {
+                    d = d + 1u64
+                }
+                if d > 0u64 && file.len() > 0u64 {
+                    if junit_parse_u32(sub_str(rest, 0u64, d)) is .Some(line_no) {
+                        if line_no > 0u32 {
+                            last = .Some(fasttest_core.model.Site {
+                                file
+                                line: line_no
+                                col: .None
+                                symbol: .None
+                            })
+                            continue
+                        }
+                    }
+                }
+            }
+        }
+        // Pytest / synthetic stack frame: `tests/app.py:42: AssertionError` or `at src/db_pool.py:9999`
         if junit_find_str(t, ".py:") is .Some(idx) {
-            let file = sub_str(t, 0u64, idx + 3u64)
+            let tb = std.bytes.of_str(t)
+            let start = idx
+            while start > 0u64 {
+                let b = tb[start - 1u64]
+                if b == 32u8 || b == 9u8 || b == 34u8 || b == 39u8 || b == 40u8 || b == 44u8 {
+                    break
+                }
+                start = start - 1u64
+            }
+            let file = sub_str(t, start, idx + 3u64)
             let rest = sub_str(t, idx + 4u64, t.len())
             let rb = std.bytes.of_str(rest)
             let d: u64 = 0u64
             while d < rb.len() && junit_is_digit(rb[d]) {
                 d = d + 1u64
             }
-            if d > 0u64 && d < rb.len() && rb[d] == 58u8 {
+            let valid_term = d == rb.len()
+                || rb[d] == 58u8
+                || rb[d] == 32u8
+                || rb[d] == 9u8
+                || rb[d] == 41u8
+                || rb[d] == 44u8
+            if d > 0u64 && valid_term && file.len() > 3u64 {
                 if junit_parse_u32(sub_str(rest, 0u64, d)) is .Some(line_no) {
                     if line_no > 0u32 && !junit_contains(file, " ") {
                         last = .Some(fasttest_core.model.Site {
@@ -253,7 +295,11 @@ priv fn java_stack_site(body: str) -> Option<fasttest_core.model.Site> {
     for line in junit_split_lines(body) {
         let t = junit_trim(line)
         if !junit_starts_with(t, "at ") { continue }
-        if junit_contains(t, "java.") || junit_contains(t, "jdk.") || junit_contains(t, "org.junit.") {
+        let after_at = junit_trim(sub_str(t, 3u64, t.len()))
+        if junit_starts_with(after_at, "java.")
+            || junit_starts_with(after_at, "jdk.")
+            || junit_starts_with(after_at, "org.junit.")
+        {
             continue
         }
         if junit_rfind_byte(t, 40u8) is .Some(open) {
@@ -365,8 +411,10 @@ priv fn finalize_case(move c: CaseBuilder, ctx: JunitCtx, mut out: JunitOutcome)
             .None
         }
         let site: Option<fasttest_core.model.Site> = .None
+        let site_from_text = false
         if py_crash is .Some(ps) {
             site = .Some(ps)
+            site_from_text = true
         } else if c.file.len() > 0u64 && case_line > 0u32 {
             site = .Some(fasttest_core.model.Site {
                 file: c.file.clone()
@@ -376,8 +424,10 @@ priv fn finalize_case(move c: CaseBuilder, ctx: JunitCtx, mut out: JunitOutcome)
             })
         } else if pd.site is .Some(s) {
             site = .Some(s)
+            site_from_text = true
         } else if java_stack_site(message_src) is .Some(js) {
             site = .Some(js)
+            site_from_text = true
         } else {
             let js_frame: Option<fasttest_core.model.Site> = .None
             for f in pd.frames {
@@ -398,6 +448,7 @@ priv fn finalize_case(move c: CaseBuilder, ctx: JunitCtx, mut out: JunitOutcome)
             }
             if js_frame is .Some(jf) {
                 site = .Some(jf)
+                site_from_text = true
             } else if c.file.len() > 0u64 {
                 site = .Some(fasttest_core.model.Site {
                     file: c.file.clone()
@@ -407,6 +458,8 @@ priv fn finalize_case(move c: CaseBuilder, ctx: JunitCtx, mut out: JunitOutcome)
                 })
             }
         }
+        let frames_ev: fasttest_core.model.Evidence = if site_from_text || !pd.frames.is_empty() { .Parsed } else { .Structured }
+        let location_ev: fasttest_core.model.Evidence = if site_from_text { .Parsed } else { .Structured }
         out.diagnostics.push(fasttest_core.model.Diagnostic {
             origin: .Test
             kind: if outcome == .Errored { .TestError } else { .TestFailure }
@@ -416,7 +469,12 @@ priv fn finalize_case(move c: CaseBuilder, ctx: JunitCtx, mut out: JunitOutcome)
             site
             frames: pd.frames
             raw_span: .None
-            evidence: structured_evidence()
+            evidence: fasttest_core.model.FieldEvidence {
+                outcome: .Structured
+                message: .Structured
+                frames: frames_ev
+                location: location_ev
+            }
         })
     }
 }

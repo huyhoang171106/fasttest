@@ -21,6 +21,17 @@ pub fn structured_evidence() -> fasttest_core.model.FieldEvidence {
     }
 }
 
+/// Structured outcome/message, but frames/location came from regex-scanned
+/// text and cannot claim Structured (ADR-042).
+pub fn scanned_location_evidence() -> fasttest_core.model.FieldEvidence {
+    fasttest_core.model.FieldEvidence {
+        outcome: .Structured
+        message: .Structured
+        frames: .Parsed
+        location: .Parsed
+    }
+}
+
 pub fn min_evidence_of(
     diags: [fasttest_core.model.Diagnostic],
     fallback: fasttest_core.model.Evidence,
@@ -136,11 +147,17 @@ pub fn str_slice(s: str, start: u64, end: u64) -> str {
     let n = s.len()
     let a = if start > n { n } else { start }
     let b = if end > n { n } else { end }
+    while a < n && !s.is_char_boundary(a) {
+        a = a + 1u64
+    }
+    while b > a && !s.is_char_boundary(b) {
+        b = b - 1u64
+    }
     if b <= a { return "" }
     let out = std.bytes.Bytes.with_capacity(b - a)
     let v: view str = s[a..b]
     out.push_str(v)
-    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+    try { out.to_str()? } catch { std.Malformed { .. } => std.text.from_utf8_lossy(out.view_of()) }
 }
 
 pub fn bytes_to_str_lossy(bs: [u8]) -> str {
@@ -420,6 +437,7 @@ pub fn cap_chars(s: str, max_chars: u64) -> str {
     let n = s.len()
     while pos < n && count < max_chars {
         let dec = std.text.decode_char(s, pos)
+        if dec.len == 0u64 { break }
         let next = pos + dec.len
         if next > n { break }
         let piece: view str = s[pos..next]
@@ -427,7 +445,7 @@ pub fn cap_chars(s: str, max_chars: u64) -> str {
         pos = next
         count = count + 1u64
     }
-    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+    try { out.to_str()? } catch { std.Malformed { .. } => std.text.from_utf8_lossy(out.view_of()) }
 }
 
 pub fn join_raw_lines(lines: [fasttest_core.adapters.RawLine]) -> str {
@@ -461,6 +479,85 @@ pub fn failure_tail(stdout: [u8], stderr: [u8], max_bytes: u64) -> str {
     } else {
         stderr_tail(stderr, max_bytes)
     }
+}
+
+fn find_bytes_sub(hay: [u8], needle: [u8]) -> Option<u64> {
+    let hn = hay.len()
+    let nn = needle.len()
+    if nn == 0u64 { return .Some(0u64) }
+    if hn < nn { return .None }
+    let first = needle[0u64]
+    let limit = hn - nn
+    let i: u64 = 0u64
+    while i <= limit {
+        if hay[i] == first {
+            let j: u64 = 1u64
+            let ok = true
+            while j < nn {
+                if hay[i + j] != needle[j] {
+                    ok = false
+                    break
+                }
+                j = j + 1u64
+            }
+            if ok { return .Some(i) }
+        }
+        i = i + 1u64
+    }
+    .None
+}
+
+fn fatal_line_context(buf: [u8], pos: u64) -> str {
+    let n = buf.len()
+    let start = pos
+    while start > 0u64 && buf[start - 1u64] != 10u8 && pos - start < 256u64 {
+        start = start - 1u64
+    }
+    let end = pos
+    while end < n && buf[end] != 10u8 && end - start < 1024u64 {
+        end = end + 1u64
+    }
+    let line = std.text.from_utf8_lossy(buf[start..end]).trim()
+    fasttest_core.adapters.cap_message(line)
+}
+
+fn scan_fatal_window(buf: [u8], max_tail: u64) -> Option<str> {
+    let n = buf.len()
+    if n == 0u64 { return .None }
+    let start = if n > max_tail { n - max_tail } else { 0u64 }
+    let win = buf[start..n]
+    let markers: [str] = [
+        "Fatal Python error:",
+        "FATAL:",
+        "fatal runtime error:",
+        "Segmentation fault",
+        "Bus error",
+        "SIGSEGV",
+        "SIGABRT",
+        "SIGBUS",
+        "fatal error:",
+        "FATAL ERROR: Ineffective mark-compacts",
+        "FATAL ERROR: Reached heap limit",
+        "OutOfMemoryError",
+        "Out of memory: Killed process",
+        "UnhandledPromiseRejection",
+    ]
+    for m in markers {
+        let mb = std.bytes.of_str(m)
+        if find_bytes_sub(win, mb.view_of()) is .Some(idx) {
+            return .Some(fatal_line_context(win, idx))
+        }
+    }
+    .None
+}
+
+/// O(N) zero-allocation scan of last 64 KiB of stderr and last 16 KiB of stdout
+/// for fatal crash / OOM / runtime-abort markers that can accompany exit 0.
+pub fn detect_fatal_stderr(stdout: [u8], stderr: [u8]) -> Option<str> {
+    if scan_fatal_window(stderr, 65536u64) is .Some(hit) {
+        return .Some(hit)
+    }
+    scan_fatal_window(stdout, 16384u64)
 }
 
 // ---------------------------------------------------------------------------
@@ -595,29 +692,81 @@ pub fn python_crash_site(body: str) -> Option<fasttest_core.model.Site> {
     while i > 0u64 {
         i = i - 1u64
         let t = lines[i].trim()
-        match split_once_str(t, ".py:") {
-            .Some((file, rest)) => {
-                match split_once_str(rest, ":") {
-                    .Some((num_s, _)) => {
-                        match parse_u32_str(num_s) {
-                            .Some(line_no) => {
-                                if !file.is_empty()
-                                    && !file.starts_with("/")
-                                    && !file.contains(" ")
-                                    && !file.contains("site-packages")
-                                {
+        // Standard Python traceback: File "src/app.py", line 42
+        match split_once_str(t, "File \"") {
+            .Some((_, after_f)) => {
+                match split_once_str(after_f, "\", line ") {
+                    .Some((fpath, rest)) => {
+                        let rb = std.bytes.of_str(rest)
+                        let d: u64 = 0u64
+                        while d < rb.len() && rb[d] >= 48u8 && rb[d] <= 57u8 {
+                            d = d + 1u64
+                        }
+                        if d > 0u64
+                            && !fpath.is_empty()
+                            && !fpath.starts_with("/")
+                            && !fpath.contains("site-packages")
+                        {
+                            match parse_u32_str(str_slice(rest, 0u64, d)) {
+                                .Some(line_no) if line_no > 0u32 => {
                                     return .Some(fasttest_core.model.Site {
-                                        file: "${file}.py"
+                                        file: fpath
                                         line: line_no
                                         col: .None
                                         symbol: .None
                                     })
                                 }
+                                _ => {}
                             }
-                            .None => {}
                         }
                     }
                     .None => {}
+                }
+            }
+            .None => {}
+        }
+        // Pytest / stack frame: `tests/app.py:42: AssertionError` or `at src/db_pool.py:9999`
+        match split_once_str(t, ".py:") {
+            .Some((before, rest)) => {
+                let bb = std.bytes.of_str(before)
+                let start = bb.len()
+                while start > 0u64 {
+                    let b = bb[start - 1u64]
+                    if b == 32u8 || b == 9u8 || b == 34u8 || b == 39u8 || b == 40u8 || b == 44u8 {
+                        break
+                    }
+                    start = start - 1u64
+                }
+                let file = str_slice(before, start, before.len())
+                let rb = std.bytes.of_str(rest)
+                let d: u64 = 0u64
+                while d < rb.len() && rb[d] >= 48u8 && rb[d] <= 57u8 {
+                    d = d + 1u64
+                }
+                let valid_term = d == rb.len()
+                    || rb[d] == 58u8
+                    || rb[d] == 32u8
+                    || rb[d] == 9u8
+                    || rb[d] == 41u8
+                    || rb[d] == 44u8
+                if d > 0u64
+                    && valid_term
+                    && !file.is_empty()
+                    && !file.starts_with("/")
+                    && !file.contains(" ")
+                    && !file.contains("site-packages")
+                {
+                    match parse_u32_str(str_slice(rest, 0u64, d)) {
+                        .Some(line_no) if line_no > 0u32 => {
+                            return .Some(fasttest_core.model.Site {
+                                file: "${file}.py"
+                                line: line_no
+                                col: .None
+                                symbol: .None
+                            })
+                        }
+                        _ => {}
+                    }
                 }
             }
             .None => {}
@@ -1093,16 +1242,25 @@ fn junit_emit_case(
             raw_line
         }
         let py_crash: Option<fasttest_core.model.Site> = if ctx.ecosystem == .Python { python_crash_site(message_src) } else { .None }
-        let site: Option<fasttest_core.model.Site> = match py_crash {
-            .Some(s) => .Some(s)
+        let site: Option<fasttest_core.model.Site> = .None
+        let site_from_text = false
+        match py_crash {
+            .Some(s) => {
+                site = .Some(s)
+                site_from_text = true
+            }
             .None => {
                 if !c.file.is_empty() && case_line > 0u32 {
-                    .Some(fasttest_core.model.Site { file: c.file.clone(), line: case_line, col: .None, symbol: .None })
-                } else if panic_site.is_some() {
-                    panic_site
+                    site = .Some(fasttest_core.model.Site { file: c.file.clone(), line: case_line, col: .None, symbol: .None })
+                } else if panic_site is .Some(_) {
+                    site = panic_site
+                    site_from_text = true
                 } else {
                     match java_stack_site(message_src) {
-                        .Some(js) => .Some(js)
+                        .Some(js) => {
+                            site = .Some(js)
+                            site_from_text = true
+                        }
                         .None => {
                             let found_js: Option<fasttest_core.model.Site> = .None
                             for f in frames {
@@ -1122,12 +1280,13 @@ fn junit_emit_case(
                                 }
                             }
                             match found_js {
-                                .Some(fs) => .Some(fs)
+                                .Some(fs) => {
+                                    site = .Some(fs)
+                                    site_from_text = true
+                                }
                                 .None => {
-                                    if c.file.is_empty() {
-                                        .None
-                                    } else {
-                                        .Some(fasttest_core.model.Site {
+                                    if !c.file.is_empty() {
+                                        site = .Some(fasttest_core.model.Site {
                                             file: c.file.clone()
                                             line: case_line
                                             col: .None
@@ -1141,6 +1300,8 @@ fn junit_emit_case(
                 }
             }
         }
+        let frames_ev: fasttest_core.model.Evidence = if site_from_text || !frames.is_empty() { .Parsed } else { .Structured }
+        let location_ev: fasttest_core.model.Evidence = if site_from_text { .Parsed } else { .Structured }
         out.diagnostics.push(fasttest_core.model.Diagnostic {
             origin: .Test
             kind: if outcome == .Errored { .TestError } else { .TestFailure }
@@ -1150,7 +1311,12 @@ fn junit_emit_case(
             site
             frames
             raw_span: .None
-            evidence: structured_evidence()
+            evidence: fasttest_core.model.FieldEvidence {
+                outcome: .Structured
+                message: .Structured
+                frames: frames_ev
+                location: location_ev
+            }
         })
     }
 }
@@ -1496,16 +1662,12 @@ pub enum JunitFwKind {
 
 fn dedup_xml_artifacts(artifacts: [fasttest_core.adapters.ArtifactInput]) -> Vec<Vec<u8>> {
     let out: Vec<Vec<u8>> = []
+    let seen: std.Set<str> = std.Set.new()
     for art in artifacts {
         if art.name.ends_with(".xml") && !art.bytes.is_empty() {
-            let dup = false
-            for existing in out {
-                if existing.view_of() == art.bytes.view_of() {
-                    dup = true
-                    break
-                }
-            }
-            if !dup {
+            let h = fasttest_core.distill.sha256_hex_bytes(art.bytes.view_of())
+            if !seen.contains(h) {
+                let _ = seen.insert(h)
                 out.push(art.bytes.clone())
             }
         }
@@ -1587,7 +1749,11 @@ fn maven_text(
     mut diagnostics: Vec<fasttest_core.model.Diagnostic>,
 ) {
     let saw_compile = false
-    for line in text.lines() {
+    let lines = text.lines()
+    let li: u64 = 0u64
+    let ln = lines.len()
+    while li < ln {
+        let line = lines[li]
         if line.contains("COMPILATION ERROR") {
             saw_compile = true
         }
@@ -1605,37 +1771,68 @@ fn maven_text(
                     raw_span: .None
                     evidence: parsed_evidence()
                 })
+                li = li + 1u64
                 continue
             }
             .None => {}
         }
         let t = line.trim()
-        let .Some(rest) = strip_prefix_str(t, "[ERROR] ") else { continue }
-        let .Some((head, _)) = split_once_str(rest, " -- Time elapsed:") else { continue }
-        let is_fail = rest.contains("<<< FAILURE!")
-        let is_err = rest.contains("<<< ERROR!")
-        if !is_fail && !is_err { continue }
-        let (classname, method) = match rsplit_once_str(head, ".") {
-            .Some((c, m)) => (c, m)
-            .None => ("", head)
+        match strip_prefix_str(t, "[ERROR] ") {
+            .Some(rest) => {
+                match split_once_str(rest, " -- Time elapsed:") {
+                    .Some((head, _)) => {
+                        let is_fail = rest.contains("<<< FAILURE!")
+                        let is_err = rest.contains("<<< ERROR!")
+                        if is_fail || is_err {
+                            let (classname, method) = match rsplit_once_str(head, ".") {
+                                .Some((c, m)) => (c, m)
+                                .None => ("", head)
+                            }
+                            let tid = java_test_id(.Jvm, classname, method)
+                            let detail: Vec<str> = []
+                            let j = li + 1u64
+                            let dlimit = if li + 25u64 < ln { li + 25u64 } else { ln }
+                            while j < dlimit && detail.len() < 16u64 {
+                                let nt = lines[j].trim()
+                                if nt.is_empty()
+                                    || nt.starts_with("[ERROR]")
+                                    || nt.starts_with("[INFO]")
+                                    || nt.starts_with("[WARNING]")
+                                {
+                                    break
+                                }
+                                detail.push(nt)
+                                j = j + 1u64
+                            }
+                            let msg = if detail.is_empty() {
+                                "${classname}.${method}"
+                            } else {
+                                "${classname}.${method}\n${std.text.join(detail, "\n")}"
+                            }
+                            outcomes.push(fasttest_core.adapters.TestOutcomeRecord {
+                                test_id: tid.clone()
+                                outcome: if is_err { .Errored } else { .Failed }
+                                duration_ms: .None
+                            })
+                            diagnostics.push(fasttest_core.model.Diagnostic {
+                                origin: .Test
+                                kind: if is_err { .TestError } else { .TestFailure }
+                                test_id: .Some(tid)
+                                error_type: .None
+                                message: fasttest_core.adapters.cap_message(msg)
+                                site: .None
+                                frames: []
+                                raw_span: .None
+                                evidence: parsed_evidence()
+                            })
+                        }
+                    }
+                    .None => {}
+                }
+            }
+            .None => {}
         }
-        let tid = java_test_id(.Jvm, classname, method)
-        outcomes.push(fasttest_core.adapters.TestOutcomeRecord {
-            test_id: tid.clone()
-            outcome: if is_err { .Errored } else { .Failed }
-            duration_ms: .None
-        })
-        diagnostics.push(fasttest_core.model.Diagnostic {
-            origin: .Test
-            kind: if is_err { .TestError } else { .TestFailure }
-            test_id: .Some(tid)
-            error_type: .None
-            message: fasttest_core.adapters.cap_message("${classname}.${method}")
-            site: .None
-            frames: []
-            raw_span: .None
-            evidence: parsed_evidence()
-        })
+        li = li + 1u64
     }
     if saw_compile {
         let has_build = false
@@ -1710,10 +1907,21 @@ fn gradle_text(
                         if !exists {
                             let detail: Vec<str> = []
                             let j = i + 1u64
-                            let limit = if i + 13u64 < n { i + 13u64 } else { n }
-                            while j < limit && detail.len() < 4u64 {
+                            let limit = if i + 41u64 < n { i + 41u64 } else { n }
+                            while j < limit && detail.len() < 24u64 {
                                 let nt = lines[j].trim()
-                                if nt.is_empty() || nt.ends_with("FAILED") || nt.starts_with("BUILD ") || nt.starts_with("*") {
+                                if nt.ends_with("FAILED") || nt.starts_with("BUILD ") || nt.starts_with("*") {
+                                    break
+                                }
+                                if nt.is_empty() {
+                                    if j + 1u64 < limit {
+                                        let peek = lines[j + 1u64].trim()
+                                        if peek.is_empty() || peek.ends_with("FAILED") || peek.starts_with("BUILD ") || peek.starts_with("*") {
+                                            break
+                                        }
+                                        j = j + 1u64
+                                        continue
+                                    }
                                     break
                                 }
                                 detail.push(nt)
@@ -1874,6 +2082,22 @@ fn strip_pw_marker(t: str) -> Option<(fasttest_core.model.Outcome, str)> {
     .None
 }
 
+fn playwright_list_header(t: str) -> Option<bool> {
+    let .Some((tok, tail)) = split_first_ws(t) else { return .None }
+    let .Some(_) = parse_u32_str(tok) else { return .None }
+    let rest = tail.trim()
+    if rest == "failed" || rest.starts_with("failed ") || rest.starts_with("failed\t") {
+        return .Some(true)
+    }
+    if rest == "skipped" || rest.starts_with("skipped ")
+        || rest == "passed" || rest.starts_with("passed ")
+        || rest == "flaky" || rest.starts_with("flaky ")
+    {
+        return .Some(false)
+    }
+    .None
+}
+
 fn playwright_text(
     text: str,
     mut outcomes: Vec<fasttest_core.adapters.TestOutcomeRecord>,
@@ -1899,14 +2123,32 @@ fn playwright_text(
             .None => {}
         }
     }
+    let in_failed_list = false
     for line in text.lines() {
         let t = line.trim()
-        match playwright_loc_file(t) {
-            .Some(file) if !file.is_empty() && file.contains(".") => {
-                let full = playwright_parts_title(t)
-                playwright_push(file, full, .Failed, mut outcomes, mut diagnostics, mut seen)
+        if t.starts_with("at ") {
+            continue
+        }
+        match playwright_list_header(t) {
+            .Some(is_failed) => {
+                in_failed_list = is_failed
+                continue
             }
-            _ => {}
+            .None => {}
+        }
+        if t.is_empty() {
+            continue
+        }
+        if in_failed_list {
+            match playwright_loc_file(t) {
+                .Some(file) if !file.is_empty() && file.contains(".") => {
+                    let full = playwright_parts_title(t)
+                    playwright_push(file, full, .Failed, mut outcomes, mut diagnostics, mut seen)
+                }
+                _ => {
+                    in_failed_list = false
+                }
+            }
         }
     }
 }
@@ -2022,7 +2264,7 @@ pub fn parse_junit_fw(
         && !incomplete
         && totals.recorded() == 0u32
         && diagnostics.is_empty()
-        && (ctx.exit is .Code(_))
+        && ctx.exit == .Code(0i32)
     {
         candidate = .NoTests
         agreement = .Agrees
@@ -2042,6 +2284,6 @@ pub fn parse_junit_fw(
         warnings
         lint_warnings: 0u32
     }
-    synthesize_contradictions(mut result, stderr_tail(err_bytes, 8192u64))
+    synthesize_contradictions(mut result, failure_tail(out_bytes, err_bytes, 8192u64))
     result
 }

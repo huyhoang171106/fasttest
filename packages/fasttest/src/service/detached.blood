@@ -980,6 +980,15 @@ pub fn abandoned_envelope(command: str, view: RunStatusView) -> str {
 @derive(std.Json)
 struct FpInputsDiscriminant {
     discriminant: str = ""
+    message_overflow_bytes: u64 = 0u64
+}
+
+@derive(std.Json)
+struct MetaEvidenceJson {
+    outcome: str = ""
+    message: str = ""
+    frames: str = ""
+    location: str = ""
 }
 
 fn meta_test_id_to_core(t: fasttest_store.meta.TestIdMeta) -> fasttest_core.model.TestId {
@@ -994,12 +1003,33 @@ fn meta_test_id_to_core(t: fasttest_store.meta.TestIdMeta) -> fasttest_core.mode
 }
 
 fn meta_evidence_to_core(ev_json: str) -> fasttest_core.model.FieldEvidence {
-    if ev_json.contains("\"structured\"") {
-        fasttest_core.model.FieldEvidence.all(.Structured)
-    } else if ev_json.contains("\"parsed\"") {
-        fasttest_core.model.FieldEvidence.all(.Parsed)
-    } else {
-        fasttest_core.model.FieldEvidence.all(.Heuristic)
+    // Per-field decode (ADR-042). Legacy rows carry "{}", which decodes to
+    // empty strings and therefore heuristic on every field, as before.
+    let parsed: Option<MetaEvidenceJson> = try {
+        .Some(std.json.decode(ev_json)?)
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+    match parsed {
+        .Some(v) => fasttest_core.model.FieldEvidence {
+            outcome: fasttest_core.model.Evidence.parse(v.outcome) ?? .Heuristic,
+            message: fasttest_core.model.Evidence.parse(v.message) ?? .Heuristic,
+            frames: fasttest_core.model.Evidence.parse(v.frames) ?? .Heuristic,
+            location: fasttest_core.model.Evidence.parse(v.location) ?? .Heuristic,
+        },
+        .None => fasttest_core.model.FieldEvidence.all(.Heuristic),
+    }
+}
+
+fn meta_message_overflow(fp_inputs_json: str) -> u64 {
+    let parsed: Option<FpInputsDiscriminant> = try {
+        .Some(std.json.decode(fp_inputs_json)?)
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+    match parsed {
+        .Some(v) => v.message_overflow_bytes,
+        .None => 0u64,
     }
 }
 
@@ -1114,6 +1144,7 @@ fn outcome_from_meta(
             is_new: !fasttest.service.read.seen_before(metas, meta, mg.fp_stable),
             is_flaky: false,
             is_regression: false,
+            message_overflow: meta_message_overflow(mg.fp_inputs_json),
             first_seen: idx,
         })
     }

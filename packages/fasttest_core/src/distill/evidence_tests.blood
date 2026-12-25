@@ -1,0 +1,180 @@
+namespace fasttest_core.distill
+
+fn ev_diag(message: str, ev: fasttest_core.model.Evidence) -> fasttest_core.model.Diagnostic {
+    fasttest_core.model.Diagnostic {
+        origin: .Test
+        kind: .TestFailure
+        test_id: .Some(fasttest_core.model.TestId {
+            ecosystem: .Rust
+            file: "src/auth.rs"
+            suite: []
+            name: "login"
+            params: ""
+        })
+        message: message.clone()
+        site: .Some(fasttest_core.model.Site {
+            file: "src/auth.rs"
+            line: 42u32
+            col: .None
+            symbol: .Some("login")
+        })
+        evidence: fasttest_core.model.FieldEvidence.all(ev)
+    }
+}
+
+fn ev_padded(lines: Vec<str>, pad: u64, pad_line: str) -> str {
+    let out = ""
+    let first = true
+    for l in lines {
+        if !first { out = "$out\n" }
+        first = false
+        out = "$out$l"
+    }
+    let i: u64 = 0u64
+    while i < pad {
+        out = "$out\n$pad_line"
+        i = i + 1u64
+    }
+    out
+}
+
+test "compress_short_message_unchanged" {
+    let c = compress_message("expected 401 but got 500", 240u64)
+    assert c.text == "expected 401 but got 500"
+    assert !c.truncated
+    assert c.has_expected_actual
+}
+
+test "compress_preserves_tail_expected_actual_over_head" {
+    let msg = ev_padded([
+        "def test_login():",
+        "ordinary setup line one",
+        "ordinary setup line two",
+    ], 40u64, "verbose fixture noise that carries no diagnostic value at all")
+    let full = "$msg\nE assert expected token abc but got missing"
+    let c = compress_message(full, 100u64)
+    assert c.text.len() <= 100u64
+    assert c.truncated
+    assert c.has_expected_actual
+    assert c.text.contains("expected token abc")
+    assert c.text.contains("but got missing")
+    assert !c.text.contains("def test_login")
+    assert !c.text.contains("verbose fixture noise")
+}
+
+test "compress_keeps_left_right_lines" {
+    let msg = ev_padded([
+        "assertion `left == right` failed",
+        "  left: 42",
+        " right: 7",
+    ], 30u64, "note: run with RUST_BACKTRACE=1 for a backtrace")
+    let c = compress_message(msg, 100u64)
+    assert c.text.len() <= 100u64
+    assert c.text.contains("left: 42")
+    assert c.text.contains("right: 7")
+}
+
+test "compress_pytest_header_dropped_error_kept" {
+    let msg = ev_padded([
+        "________________________ test_login ________________________",
+        "def test_login():",
+        ">       assert resp.status == 401",
+        "E       assert 500 == 401",
+    ], 30u64, "Captured log call with nothing diagnostic in it whatsoever")
+    let c = compress_message(msg, 100u64)
+    assert c.text.len() <= 100u64
+    assert c.text.contains("assert 500 == 401")
+    assert !c.text.contains("test_login ________________________")
+}
+
+test "compress_single_huge_line_bounded" {
+    let long = std.bytes.Bytes.with_capacity(500u64)
+    let i: u64 = 0u64
+    while i < 500u64 {
+        long.push_byte('x')
+        i = i + 1u64
+    }
+    let msg = long.to_str()?
+    let c = compress_message(msg, 240u64)
+    assert c.text.len() <= 240u64
+    assert c.truncated
+}
+
+test "compress_gap_marker_between_kept_lines" {
+    let msg = ev_padded([
+        "TypeError: login broke",
+    ], 20u64, "filler line with no signal")
+    let full = "$msg\nE   expected happy path but got broken"
+    let c = compress_message(full, 240u64)
+    assert c.text.contains("TypeError: login broke")
+    assert c.text.contains("expected happy path")
+    assert c.text.contains("…")
+}
+
+test "group_message_overflow_past_fingerprint_cap" {
+    let long = std.bytes.Bytes.with_capacity(9000u64)
+    let i: u64 = 0u64
+    while i < 9000u64 {
+        long.push_byte('y')
+        i = i + 1u64
+    }
+    let msg = long.to_str()?
+    let groups = group_diagnostics([ev_diag(msg, .Parsed)], .None, "crate-a")
+    assert groups.len() == 1u64
+    assert groups[0u64].message_overflow == 808u64
+}
+
+test "rank_regression_first_then_evidence_strength" {
+    let plain = group_diagnostics([ev_diag("plain repeat failure", .Structured)], .None, "crate-a")[0u64].clone()
+    let weak = group_diagnostics([ev_diag("weak heuristic failure", .Heuristic)], .None, "crate-a")[0u64].clone()
+    let regressed = group_diagnostics([ev_diag("regression failure", .Heuristic)], .None, "crate-a")[0u64].clone()
+    regressed.is_regression = true
+    let v: Vec<AmbGroup> = [plain.clone(), weak.clone(), regressed.clone()]
+    rank_groups(mut v)
+    assert v[0u64].group.fp_strict == regressed.group.fp_strict
+    assert v[1u64].group.fp_strict == plain.group.fp_strict
+    assert v[2u64].group.fp_strict == weak.group.fp_strict
+}
+
+fn ev_measure_size(views: Vec<SummaryGroupView>, _tr: Truncated) -> u64 {
+    let total: u64 = 200u64
+    let i: u64 = 0u64
+    while i < views.len() {
+        let g = views[i]
+        total = total + 50u64 + g.reference.len()
+        if g.origin is .Some(_) { total = total + 12u64 }
+        if g.error_type is .Some(et) { total = total + 10u64 + et.len() }
+        if g.is_new is .Some(_) { total = total + 9u64 }
+        if g.message is .Some(m) { total = total + 12u64 + m.len() }
+        if g.site is .Some(s) { total = total + 8u64 + s.len() }
+        if g.needs_raw { total = total + 14u64 }
+        if g.level >= 2u8 { total = total + 100u64 }
+        i = i + 1u64
+    }
+    total
+}
+
+test "budget_l1_carries_signature_fields_and_needs_raw" {
+    let input = budget_input(0u64, "short boom", ["t1"])
+    input.error_type = .Some("TypeError")
+    input.is_regression = true
+    input.evidence = .Some(.Structured)
+    let out = apply_budget([input], 4096u64, ev_measure_size)?
+    assert out.groups[0u64].level == 2u8
+    assert out.groups[0u64].error_type == .Some("TypeError")
+    assert out.groups[0u64].origin == .Some(fasttest_core.model.Origin.Test)
+    assert out.groups[0u64].is_regression == .Some(true)
+    assert out.groups[0u64].evidence == .Some(fasttest_core.model.Evidence.Structured)
+    assert !out.groups[0u64].needs_raw
+}
+
+test "budget_truncated_message_sets_needs_raw" {
+    let long = ev_padded(["expected a very specific token value here"], 60u64, "padding padding padding padding padding padding")
+    let input = budget_input(0u64, long, ["t1"])
+    input.evidence = .Some(.Parsed)
+    let out = apply_budget([input], 4096u64, ev_measure_size)?
+    assert out.groups[0u64].needs_raw
+    let .Some(msg) = out.groups[0u64].message else { assert false; return }
+    assert msg.len() <= 240u64
+    assert msg.contains("expected a very specific token")
+}

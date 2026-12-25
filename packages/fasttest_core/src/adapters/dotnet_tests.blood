@@ -84,3 +84,23 @@ test "dotnet_timeout_partial" {
     assert r.candidate_verdict == .Timeout
     assert has_warning(r.warnings.view_of(), "artifact_missing_text_fallback")
 }
+
+test "dotnet_trx_timeout_emits_timeout_diagnostic" {
+    let trx = "<?xml version=\"1.0\" encoding=\"utf-8\"?><TestRun xmlns=\"http://microsoft.com/schemas/VisualStudio/TeamTest/2010\"><Results><UnitTestResult testName=\"CalcTests.Hangs\" duration=\"00:00:00.0010000\" outcome=\"Timeout\" /></Results></TestRun>"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([trx_art(trx)], .TimedOut))
+    assert r.totals.timeout == 1u32
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].kind == .Timeout
+    assert r.diagnostics[0u64].error_type == .Some("Timeout")
+    assert r.candidate_verdict == .Timeout
+}
+
+test "dotnet_text_parametrized_name_with_spaces" {
+    let out = "Failed CalcTests.Add(a: 1, b: 2) [5 ms]\n"
+    let r = parse(std.bytes.of_str(out).view_of(), std.bytes.of_str("").view_of(), ctx([], .Code(1)))
+    assert r.totals.failed == 1u32
+    assert r.diagnostics.len() == 1u64
+    let .Some(tid) = r.diagnostics[0u64].test_id else { assert false; return }
+    assert tid.name == "Add"
+    assert tid.params == "a: 1, b: 2"
+}

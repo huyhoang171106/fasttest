@@ -1,0 +1,407 @@
+namespace fasttest_core.distill
+
+fn c_ev() -> fasttest_core.model.FieldEvidence {
+    fasttest_core.model.FieldEvidence.all(.Parsed)
+}
+
+fn c_diag(
+    file: str,
+    line: u32,
+    message: str,
+    test_name: str,
+    error_type: Option<str>,
+) -> fasttest_core.model.Diagnostic {
+    fasttest_core.model.Diagnostic {
+        origin: .Test
+        kind: .TestFailure
+        test_id: .Some(fasttest_core.model.TestId {
+            ecosystem: .Python
+            file: file.clone()
+            suite: []
+            name: test_name.clone()
+            params: ""
+        })
+        error_type: error_type.clone()
+        message: message.clone()
+        site: .Some(fasttest_core.model.Site {
+            file: file.clone()
+            line
+            col: .None
+            symbol: .None
+        })
+        evidence: c_ev()
+    }
+}
+
+fn c_budget_input(i: u64, g: AmbGroup, meta: GroupCausalMeta) -> BudgetGroupInput {
+    let rep = g.group.representative
+    let site_opt: Option<str> = match rep.site {
+        .Some(s) => .Some("${s.file}:${s.line}")
+        .None => .None
+    }
+    BudgetGroupInput {
+        reference: "01JF8Z:00000000000${i}"
+        origin: rep.origin
+        kind: rep.kind
+        count: g.group.count
+        message: rep.message.clone()
+        site: site_opt
+        tests: ["test_${i}"]
+        snippet: .None
+        cluster_id: meta.causal_id.clone()
+        cluster_size: g.group.cluster_size
+        causal_id: .Some(meta.causal_id.clone())
+        causal_role: .Some(meta.role)
+        cluster_members: meta.cluster_members
+    }
+}
+
+fn c_approx_json_size(views: Vec<SummaryGroupView>, _tr: Truncated) -> u64 {
+    let total: u64 = 320u64
+    let i: u64 = 0u64
+    while i < views.len() {
+        let g = views[i]
+        total = total + 56u64 + g.reference.len()
+        if g.site is .Some(s) {
+            total = total + 10u64 + s.len()
+        }
+        if g.level >= 1u8 {
+            if g.message is .Some(m) { total = total + 15u64 + m.len() }
+        }
+        if g.level >= 2u8 {
+            total = total + 120u64
+            if g.tests is .Some(ts) {
+                let j: u64 = 0u64
+                while j < ts.len() {
+                    total = total + 4u64 + ts[j].len()
+                    j = j + 1u64
+                }
+            }
+        }
+        i = i + 1u64
+    }
+    total
+}
+
+fn is_valid_clean_utf8(s: str) -> bool {
+    let n = s.len()
+    let i: u64 = 0u64
+    while i < n {
+        let d = std.text.decode_char(s, i)
+        if d.len == 0u64 || d.c == 0xfffdu32 {
+            return false
+        }
+        if i + d.len > n {
+            return false
+        }
+        i = i + d.len
+    }
+    i == n
+}
+
+test "cascade_500_plus_unique_root_9999_wave_a_and_budget_4k" {
+    let diags: Vec<fasttest_core.model.Diagnostic> = []
+    let i: u64 = 0u64
+    while i < 500u64 {
+        let line: u32 = 100u32 + i.to_u32()
+        diags.push(c_diag(
+            "src/cascade.py",
+            line,
+            "RuntimeError: upstream database connection pool exhausted waiting for slot",
+            "test_cascade_${i}",
+            .Some("RuntimeError"),
+        ))
+        i = i + 1u64
+    }
+    diags.push(c_diag(
+        "src/db_pool.py",
+        9999u32,
+        "AssertionError: expected 200 got 503 UNIQUE_ROOT_CAUSE_TOKEN",
+        "test_root_cause",
+        .Some("AssertionError"),
+    ))
+
+    let groups = group_diagnostics(move diags, .None, "app")
+    assert groups.len() == 501u64
+
+    let ext: Vec<Option<str>> = []
+    let plan = build_causal_plan(groups.view_of(), .None, ext.view_of())
+    assert plan.root_cause_clusters == 2u64
+    assert plan.unclustered_anomalies == 0u64
+    assert plan.render_order.len() == 501u64
+
+    let root_group_idx: u64 = 501u64
+    let gi: u64 = 0u64
+    while gi < groups.len() {
+        if groups[gi].group.representative.site is .Some(s) {
+            if s.file == "src/db_pool.py" && s.line == 9999u32 {
+                root_group_idx = gi
+            }
+        }
+        gi = gi + 1u64
+    }
+    assert root_group_idx < groups.len()
+
+    // Both Wave A representatives (cascade root + unique db_pool.py:9999) precede all 499 cascading siblings.
+    let first_role = plan.meta[plan.render_order[0u64]].role
+    let second_role = plan.meta[plan.render_order[1u64]].role
+    assert first_role != .Cascading
+    assert second_role != .Cascading
+    assert plan.render_order[0u64] == root_group_idx || plan.render_order[1u64] == root_group_idx
+    assert plan.meta[plan.render_order[2u64]].role == .Cascading
+
+    // Feed render_order into apply_budget at 4096 B and confirm src/db_pool.py:9999 survives.
+    let budget_inputs: Vec<BudgetGroupInput> = []
+    let ri: u64 = 0u64
+    while ri < plan.render_order.len() {
+        let idx = plan.render_order[ri]
+        budget_inputs.push(c_budget_input(idx, groups[idx], plan.meta[idx]))
+        ri = ri + 1u64
+    }
+    let out = apply_budget(budget_inputs, 4096u64, c_approx_json_size)?
+    assert out.serialized_bytes <= 4096u64
+    let found_root = false
+    let vi: u64 = 0u64
+    while vi < out.groups.len() {
+        if out.groups[vi].site is .Some(s) {
+            if s == "src/db_pool.py:9999" {
+                found_root = true
+            }
+        }
+        vi = vi + 1u64
+    }
+    assert found_root
+}
+
+test "unclustered_anomaly_never_folded_into_cascade" {
+    let diags: Vec<fasttest_core.model.Diagnostic> = [
+        c_diag(
+            "src/cascade.py",
+            10u32,
+            "RuntimeError: upstream database connection pool exhausted waiting for slot",
+            "c1",
+            .Some("RuntimeError"),
+        ),
+        c_diag(
+            "src/cascade.py",
+            11u32,
+            "RuntimeError: upstream database connection pool exhausted waiting for slot",
+            "c2",
+            .Some("RuntimeError"),
+        ),
+        fasttest_core.model.Diagnostic {
+            origin: .Test
+            kind: .TestFailure
+            test_id: .None
+            error_type: .None
+            message: ""
+            site: .None
+            frames: []
+            evidence: c_ev()
+        },
+        fasttest_core.model.Diagnostic {
+            origin: .Harness
+            kind: .Crash
+            test_id: .None
+            error_type: .None
+            message: "sigsegv without source location"
+            site: .None
+            frames: []
+            evidence: c_ev()
+        },
+    ]
+
+    let groups = group_diagnostics(move diags, .None, "app")
+    let ext: Vec<Option<str>> = []
+    let plan = build_causal_plan(groups.view_of(), .None, ext.view_of())
+
+    assert plan.root_cause_clusters == 1u64
+    assert plan.unclustered_anomalies == 2u64
+
+    let unclustered_in_plan: u64 = 0u64
+    let mi: u64 = 0u64
+    while mi < plan.meta.len() {
+        if plan.meta[mi].role == .UnclusteredAnomaly {
+            assert plan.meta[mi].cluster_members == 1u32
+            unclustered_in_plan = unclustered_in_plan + 1u64
+        }
+        mi = mi + 1u64
+    }
+    assert unclustered_in_plan == 2u64
+
+    // group_needs_raw_fields flags empty message, heuristic evidence, overflow, missing site, and line 0.
+    assert group_needs_raw_fields(true, .Parsed, 0u64, true, 12u32)
+    assert group_needs_raw_fields(false, .Heuristic, 0u64, true, 12u32)
+    assert group_needs_raw_fields(false, .Parsed, 1u64, true, 12u32)
+    assert group_needs_raw_fields(false, .Parsed, 0u64, false, 0u32)
+    assert group_needs_raw_fields(false, .Parsed, 0u64, true, 0u32)
+    assert !group_needs_raw_fields(false, .Parsed, 0u64, true, 12u32)
+}
+
+test "truncate_utf8_ellipsis_multibyte_all_boundaries_0_to_40" {
+    let samples: Vec<str> = [
+        "🔥💥🚀🔥💥🚀🔥💥🚀🔥💥🚀",
+        "日本語テスト错误消息日本語テスト错误消息",
+        "─│┌┐└┘├┤┬┴┼─│┌┐└┘├┤┬┴┼",
+        "err 🔥 日本語 ─ ok 42",
+    ]
+    let si: u64 = 0u64
+    while si < samples.len() {
+        let s = samples[si]
+        let max_b: u64 = 0u64
+        while max_b <= 40u64 {
+            let out = truncate_utf8_ellipsis(s, max_b)
+            assert out.len() <= max_b
+            assert out.floor_char_boundary(out.len()) == out.len()
+            assert is_valid_clean_utf8(out)
+            if s.len() > max_b && max_b >= 3u64 {
+                assert out.ends_with("…")
+            }
+            max_b = max_b + 1u64
+        }
+        si = si + 1u64
+    }
+}
+
+test "group_diagnostics_100kb_message_preserves_tail_and_reports_overflow" {
+    let buf = std.bytes.Bytes.with_capacity(102400u64)
+    let i: u64 = 0u64
+    while i < 950u64 {
+        buf.push_str("filler noise line describing repeated context payload value abcdefghij012345678901234567890123456789\n")
+        i = i + 1u64
+    }
+    buf.push_str("AssertionError: expected: 424242 but got: 999999 at src/big.py:77\n")
+    let huge = buf.to_str()?
+    assert huge.len() > 90000u64
+
+    let diags: Vec<fasttest_core.model.Diagnostic> = [
+        c_diag("src/big.py", 77u32, huge, "test_huge_msg", .Some("AssertionError")),
+    ]
+    let groups = group_diagnostics(move diags, .None, "app")
+    assert groups.len() == 1u64
+    assert groups[0u64].message_overflow > 0u64
+    let capped = groups[0u64].group.representative.message
+    assert capped.len() <= MAX_MESSAGE_BYTES
+    assert capped.contains("expected: 424242")
+}
+
+test "group_diagnostics_100_frame_stack_preserves_innermost_user_frame_at_95" {
+    let frames: Vec<fasttest_core.model.Frame> = []
+    let i: u64 = 0u64
+    while i < 100u64 {
+        let origin: fasttest_core.model.FrameOrigin = if i == 95u64 {
+            .User
+        } else if i < 95u64 {
+            .Dependency
+        } else {
+            .Runtime
+        }
+        let file = if i == 95u64 {
+            "src/user_inner.py"
+        } else if i < 95u64 {
+            "site-packages/dep_${i}.py"
+        } else {
+            "node:internal/rt_${i}.js"
+        }
+        let line: u32 = i.to_u32() + 1u32
+        frames.push(fasttest_core.model.Frame {
+            file
+            line
+            col: .None
+            func: .Some("fn_${i}")
+            origin
+        })
+        i = i + 1u64
+    }
+
+    let diag = fasttest_core.model.Diagnostic {
+        origin: .Test
+        kind: .TestFailure
+        test_id: .None
+        error_type: .Some("RuntimeError")
+        message: "deep stack boom"
+        site: .Some(fasttest_core.model.Site {
+            file: "src/user_inner.py"
+            line: 96u32
+            col: .None
+            symbol: .Some("fn_95")
+        })
+        frames
+        evidence: c_ev()
+    }
+
+    let groups = group_diagnostics([diag], .None, "app")
+    assert groups.len() == 1u64
+    let kept = groups[0u64].group.representative.frames
+    assert kept.len() <= MAX_FRAMES
+
+    let found_user_95 = false
+    let fi: u64 = 0u64
+    while fi < kept.len() {
+        if kept[fi].origin == .User && kept[fi].file == "src/user_inner.py" && kept[fi].line == 96u32 {
+            found_user_95 = true
+        }
+        fi = fi + 1u64
+    }
+    assert found_user_95
+}
+
+test "apply_budget_upgrades_primary_root_cause_to_l1_before_unclustered_anomalies" {
+    let inputs: Vec<BudgetGroupInput> = [
+        BudgetGroupInput {
+            reference: "r1#root0001"
+            origin: .Test
+            kind: .TestFailure
+            error_type: .Some("AssertionError")
+            count: 1u32
+            message: "expected: OK got: FAIL"
+            site: .Some("src/ansi.py:12")
+            tests: ["test_ansi"]
+            cluster_id: "c_root"
+            cluster_size: 1u32
+            causal_id: .Some("c_root")
+            causal_role: .Some(.Standalone)
+            cluster_members: 1u32
+        },
+    ]
+    let i: u64 = 0u64
+    while i < 30u64 {
+        inputs.push(BudgetGroupInput {
+            reference: "r1#anom${i}"
+            origin: .Test
+            kind: .TestFailure
+            count: 1u32
+            message: "unclustered noise line ${i}"
+            site: .Some("generic:0")
+            tests: []
+            cluster_id: "c_u_${i}"
+            cluster_size: 1u32
+            causal_id: .Some("c_u_${i}")
+            causal_role: .Some(.UnclusteredAnomaly)
+            cluster_members: 1u32
+        })
+        i = i + 1u64
+    }
+    let out = apply_budget(
+        inputs,
+        1024u64,
+        |gs: Vec<SummaryGroupView>, _tr: Truncated| {
+            let sz: u64 = 200u64
+            let k: u64 = 0u64
+            while k < gs.len() {
+                sz = sz + 120u64
+                if gs[k].level >= 1u8 { sz = sz + 120u64 }
+                if gs[k].level >= 2u8 { sz = sz + 120u64 }
+                k = k + 1u64
+            }
+            sz
+        },
+    )?
+    assert out.groups.len() >= 2u64
+    assert out.groups[0u64].reference == "r1#root0001"
+    assert out.groups[0u64].level >= 1u8
+    match out.groups[0u64].message {
+        .Some(m) => assert m.contains("expected: OK")
+        .None => assert false
+    }
+}

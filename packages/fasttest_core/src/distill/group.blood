@@ -12,42 +12,112 @@ pub struct AmbGroup {
     pub is_new: bool = false
     pub is_flaky: bool = false
     pub is_regression: bool = false
+    /// Bytes of occurrence messages past the 8 KiB fingerprint cap (ADR-042).
+    /// Measured before `cap_diagnostic`, so part of the message was invisible
+    /// to grouping and presentation; the group then needs its raw log.
+    pub message_overflow: u64 = 0u64
     pub first_seen: u64
 }
 
+priv fn cap_frames_preserving_user(frames: Vec<fasttest_core.model.Frame>, cap: u64) -> Vec<fasttest_core.model.Frame> {
+    let n = frames.len()
+    if n <= cap {
+        return frames.clone()
+    }
+    let user_count: u64 = 0u64
+    let i: u64 = 0u64
+    while i < n {
+        if frames[i].origin == .User {
+            user_count = user_count + 1u64
+        }
+        i = i + 1u64
+    }
+    let out: Vec<fasttest_core.model.Frame> = []
+    if user_count >= cap {
+        let skip = user_count - cap
+        let seen_user: u64 = 0u64
+        let j: u64 = 0u64
+        while j < n {
+            if frames[j].origin == .User {
+                if seen_user >= skip {
+                    out.push(frames[j].clone())
+                }
+                seen_user = seen_user + 1u64
+            }
+            j = j + 1u64
+        }
+        return out
+    }
+    let non_user_total = n - user_count
+    let rem = cap - user_count
+    let head_keep = rem / 2u64
+    let tail_keep = rem - head_keep
+    let tail_start = if non_user_total > tail_keep { non_user_total - tail_keep } else { 0u64 }
+    let seen_non: u64 = 0u64
+    let k: u64 = 0u64
+    while k < n {
+        if frames[k].origin == .User {
+            out.push(frames[k].clone())
+        } else {
+            if seen_non < head_keep || seen_non >= tail_start {
+                out.push(frames[k].clone())
+            }
+            seen_non = seen_non + 1u64
+        }
+        k = k + 1u64
+    }
+    out
+}
+
 priv fn cap_diagnostic(move d: fasttest_core.model.Diagnostic) -> fasttest_core.model.Diagnostic {
-    let msg = truncate_bytes(d.message, MAX_MESSAGE_BYTES)
+    let msg = if d.message.len() > MAX_MESSAGE_BYTES {
+        compress_message(d.message, MAX_MESSAGE_BYTES).text
+    } else {
+        d.message
+    }
     let frames = if d.frames.len() > MAX_FRAMES {
-        d.frames.slice(0u64, MAX_FRAMES)
+        cap_frames_preserving_user(d.frames, MAX_FRAMES)
     } else {
         d.frames
     }
     fasttest_core.model.Diagnostic { message: msg, frames, ..d }
 }
 
-/// Group diagnostics by `fp_strict` in first-seen order.
+priv fn cluster_map_key(ck: fasttest_core.model.ClusterKey) -> str {
+    let buf = std.bytes.Bytes.new()
+    buf.push_str(ck.origin.as_str())
+    buf.push_byte(0u8)
+    buf.push_str(ck.kind.as_str())
+    buf.push_byte(0u8)
+    buf.push_str(ck.file)
+    buf.push_byte(0u8)
+    buf.push_u64(ck.line.to_u64())
+    buf.push_byte(0u8)
+    buf.push_str(ck.discriminant)
+    std.text.from_utf8_lossy(buf.view_of())
+}
+
+/// Group diagnostics by `fp_strict` in first-seen order (O(G) via `std.Map`).
 pub fn group_diagnostics(
     move diags: Vec<fasttest_core.model.Diagnostic>,
     root_prefix: Option<str>,
     fallback_scope: str,
 ) -> Vec<AmbGroup> {
     let groups: Vec<AmbGroup> = []
+    let fp_index: std.Map<str, u64> = std.Map.new()
+    let cluster_counts: std.Map<str, u32> = std.Map.new()
     let idx: u64 = 0u64
     for raw_diag in move diags {
+        let overflow = if raw_diag.message.len() > MAX_MESSAGE_BYTES {
+            raw_diag.message.len() - MAX_MESSAGE_BYTES
+        } else {
+            0u64
+        }
         let diag = cap_diagnostic(move raw_diag)
         let site = resolve_site(diag, fallback_scope)
         let out = fingerprint(diag, site, root_prefix)
         let stored = fasttest_core.model.Diagnostic { site: .Some(site), ..diag }
-        let found: Option<u64> = .None
-        let g: u64 = 0u64
-        while g < groups.len() {
-            if groups[g].group.fp_strict == out.fp_strict {
-                found = .Some(g)
-                break
-            }
-            g = g + 1u64
-        }
-        match found {
+        match fp_index.get_cloned(out.fp_strict) {
             .Some(gi) => {
                 let existing = groups[gi]
                 let occs = existing.occurrences
@@ -59,10 +129,19 @@ pub fn group_diagnostics(
                 try { let _ = std.Vec.replace(mut groups, gi, AmbGroup {
                     group: new_group
                     occurrences: occs
+                    message_overflow: if overflow > existing.message_overflow { overflow } else { existing.message_overflow }
                     ..existing
                 })? } catch { std.NotFound => {} }
             }
             .None => {
+                let gi = groups.len()
+                fp_index.insert(out.fp_strict.clone(), gi)
+                let ckey = cluster_map_key(out.cluster)
+                let prev_cnt = match cluster_counts.get_cloned(ckey) {
+                    .Some(c) => c
+                    .None => 0u32
+                }
+                cluster_counts.insert(ckey, prev_cnt + 1u32)
                 let grp = fasttest_core.model.Group {
                     fp_strict: out.fp_strict
                     fp_stable: out.fp_stable
@@ -77,23 +156,20 @@ pub fn group_diagnostics(
                     is_new: false
                     is_flaky: false
                     is_regression: false
+                    message_overflow: overflow
                     first_seen: idx
                 })
             }
         }
         idx = idx + 1u64
     }
-    // cluster_size = number of fp_strict groups sharing the cluster.
+    // cluster_size = number of fp_strict groups sharing the cluster (O(G)).
     let i: u64 = 0u64
     while i < groups.len() {
-        let ckey = groups[i].group.cluster
-        let cnt: u32 = 0u32
-        let j: u64 = 0u64
-        while j < groups.len() {
-            if groups[j].group.cluster == ckey {
-                cnt = cnt + 1u32
-            }
-            j = j + 1u64
+        let ckey = cluster_map_key(groups[i].group.cluster)
+        let cnt = match cluster_counts.get_cloned(ckey) {
+            .Some(c) => c
+            .None => 1u32
         }
         let existing = groups[i]
         let new_group = fasttest_core.model.Group { cluster_size: cnt, ..existing.group }
@@ -114,30 +190,43 @@ priv fn origin_rank(o: fasttest_core.model.Origin) -> u8 {
     }
 }
 
-priv fn comes_before(a: AmbGroup, b: AmbGroup) -> bool {
-    let oa = origin_rank(a.group.representative.origin)
-    let ob = origin_rank(b.group.representative.origin)
-    if oa != ob { return oa < ob }
-    if a.is_new != b.is_new { return a.is_new }
-    if a.is_flaky != b.is_flaky { return !a.is_flaky }
-    if a.group.count != b.group.count { return a.group.count > b.group.count }
-    a.first_seen < b.first_seen
+priv fn bool_rank(v: bool) -> u64 {
+    if v { 1u64 } else { 0u64 }
 }
 
-/// Sort groups into rank order (ADR-006/ARCH §5). Stable and total.
+/// Evidence strength of the representative, for ranking (ADR-042).
+priv fn group_evidence_rank(g: AmbGroup) -> u8 {
+    fasttest_core.model.FieldEvidence.minimum(g.group.representative.evidence).rank()
+}
+
+/// Sort groups into rank order (ADR-006/ARCH §5, ADR-042). Total order:
+/// origin, regression, new, non-flaky, stronger evidence, larger count,
+/// then first-seen. Regression and evidence strength used to be invisible
+/// to ranking, so a known regression could sit below a plain repeat.
 pub fn rank_groups(mut groups: Vec<AmbGroup>) {
-    let n = groups.len()
-    if n <= 1u64 { return }
-    let i: u64 = 1u64
-    while i < n {
-        let j = i
-        while j > 0u64 && comes_before(groups[j], groups[j - 1u64]) {
-            let tmp = groups[j - 1u64].clone()
-            let cur = groups[j].clone()
-            try { let _ = std.Vec.replace(mut groups, j - 1u64, move cur)? } catch { std.NotFound => {} }
-            try { let _ = std.Vec.replace(mut groups, j, move tmp)? } catch { std.NotFound => {} }
-            j = j - 1u64
+    groups.sort_by { (a: AmbGroup, b: AmbGroup) -> std.Ordering =>
+        let oa = origin_rank(a.group.representative.origin).to_u64()
+        let ob = origin_rank(b.group.representative.origin).to_u64()
+        let ea = group_evidence_rank(a.clone())
+        let eb = group_evidence_rank(b.clone())
+        if oa != ob {
+            if oa < ob { .Less } else { .Greater }
+        } else if bool_rank(a.is_regression) != bool_rank(b.is_regression) {
+            if a.is_regression { .Less } else { .Greater }
+        } else if bool_rank(a.is_new) != bool_rank(b.is_new) {
+            if a.is_new { .Less } else { .Greater }
+        } else if bool_rank(a.is_flaky) != bool_rank(b.is_flaky) {
+            if a.is_flaky { .Greater } else { .Less }
+        } else if ea != eb {
+            if ea > eb { .Less } else { .Greater }
+        } else if a.group.count != b.group.count {
+            if a.group.count > b.group.count { .Less } else { .Greater }
+        } else if a.first_seen < b.first_seen {
+            .Less
+        } else if a.first_seen > b.first_seen {
+            .Greater
+        } else {
+            .Equal
         }
-        i = i + 1u64
     }
 }

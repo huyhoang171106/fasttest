@@ -352,6 +352,81 @@ fn headline_line(msg: str) -> str {
     fasttest_core.distill.truncate_bytes(fasttest.service.headline_for_text(msg), 300u64)
 }
 
+/// Parsed `message_overflow_bytes` from a stored `fp_inputs_json` (0 when absent or malformed).
+fn meta_overflow_bytes(fp_inputs_json: str) -> u64 {
+    if fp_inputs_json.is_empty() {
+        return 0u64
+    }
+    let val: std.json.Value = try {
+        std.json.Value.parse(fp_inputs_json)?
+    } catch {
+        _ => return 0u64
+    }
+    match val {
+        .Object { keys, values } => {
+            for i in 0u64..keys.len() {
+                if keys[i] == "message_overflow_bytes" {
+                    return match values[i] {
+                        .Number { value: n } => try {
+                            std.num.parse_u64(n.text)?
+                        } catch {
+                            _ => 0u64
+                        }
+                        _ => 0u64
+                    }
+                }
+            }
+            0u64
+        }
+        _ => 0u64
+    }
+}
+
+/// Minimum evidence parsed structurally from `evidence_json` (M9).
+fn meta_min_evidence(evidence_json: str) -> fasttest_core.model.Evidence {
+    if evidence_json.is_empty() {
+        return .Heuristic
+    }
+    let val: std.json.Value = try {
+        std.json.Value.parse(evidence_json)?
+    } catch {
+        _ => return .Heuristic
+    }
+    match val {
+        .Object { keys, values } => {
+            if keys.len() == 0u64 {
+                return .Heuristic
+            }
+            let min_ev: fasttest_core.model.Evidence = .Structured
+            for i in 0u64..values.len() {
+                let ev: fasttest_core.model.Evidence = match values[i] {
+                    .Str { value: s } => match fasttest_core.model.Evidence.parse(s) {
+                        .Some(e) => e
+                        .None => return .Heuristic
+                    }
+                    _ => return .Heuristic
+                }
+                min_ev = fasttest_core.model.Evidence.min(min_ev, ev)
+            }
+            min_ev
+        }
+        _ => .Heuristic
+    }
+}
+
+/// Stored-group mirror of `render.group_needs_raw`, delegating to the shared
+/// `fasttest_core.distill.group_needs_raw_fields` predicate (ADR-042, B15).
+fn meta_group_needs_raw(message: str, evidence_json: str, fp_inputs_json: str, file: Option<str>, line: Option<i64>) -> bool {
+    let min_ev = meta_min_evidence(evidence_json)
+    let overflow = meta_overflow_bytes(fp_inputs_json)
+    let (has_site, site_line) = match (file, line) {
+        (.Some(_), .Some(l)) if l > 0i64 => (true, l.to_u32())
+        (.Some(_), _) => (true, 0u32)
+        _ => (false, 0u32)
+    }
+    fasttest_core.distill.group_needs_raw_fields(message.is_empty(), min_ev, overflow, has_site, site_line)
+}
+
 fn base64_encode(bytes: [u8]) -> str {
     let table = std.bytes.of_str("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
     let out: Vec<u8> = []
@@ -417,6 +492,7 @@ pub fn failures(
     let row_keys: Vec<str> = []
     let row_lens: Vec<u64> = []
     let refs: Vec<str> = []
+    let hidden_tests: u64 = 0u64
     let phase = "done"
     let status: Option<fasttest_core.derive.RunStatus> = .None
     let run_scope: Option<fasttest_core.model.Scope> = .None
@@ -433,6 +509,10 @@ pub fn failures(
                 }
                 sorted[j] = key
             }
+            let all_fps: Vec<str> = []
+            for g in meta.groups {
+                all_fps.push(g.fp_strict.clone())
+            }
             for g in sorted {
                 let tests_j = "["
                 let shown_t = 0u64
@@ -446,7 +526,7 @@ pub fn failures(
                                 total_t += 1u64
                                 if shown_t < 5u64 {
                                     if shown_t > 0u64 { tests_j = "$tests_j," }
-                                    let lbl = redact_text(tail_chars(test_meta_label(t), 100u64), cfg_owned, merged_secrets.view_of())
+                                    let lbl = tail_chars(redact_text(test_meta_label(t), cfg_owned, merged_secrets.view_of()), 100u64)
                                     tests_j = "$tests_j${json_str(lbl)}"
                                     shown_t += 1u64
                                 }
@@ -466,6 +546,7 @@ pub fn failures(
                 }
                 if total_t > shown_t {
                     let hidden = total_t - shown_t
+                    hidden_tests += hidden
                     tests_j = "$tests_j,\"+$hidden\""
                 }
                 tests_j = "$tests_j]"
@@ -474,12 +555,12 @@ pub fn failures(
                 } catch {
                     _ => !seen_before(metas.view_of(), meta, g.fp_stable)
                 }
-                let ref_str = fasttest_store.ids.format_group_ref(run_id, g.fp_strict)
+                let ref_str = fasttest_store.ids.format_group_ref_unique(run_id, g.fp_strict, all_fps.view_of())
                 let et_j = match g.error_type {
                     .Some(e) => json_str(redact_text(e, cfg_owned, merged_secrets.view_of()))
                     .None => "null"
                 }
-                let msg_s = redact_text(headline_line(g.message), cfg_owned, merged_secrets.view_of())
+                let msg_s = headline_line(redact_text(g.message, cfg_owned, merged_secrets.view_of()))
                 let site_raw = match (g.file, g.line) {
                     (.Some(f), .Some(l)) => redact_text("$f:$l", cfg_owned, merged_secrets.view_of())
                     (.Some(f), .None) => redact_text(f, cfg_owned, merged_secrets.view_of())
@@ -492,8 +573,10 @@ pub fn failures(
                 refs.push(ref_str.clone())
                 let row_key = fasttest.service.failures_row_key(g.kind, site_raw, msg_s)
                 row_keys.push(row_key)
-                row_lens.push(48u64 + ref_str.len() + site_raw.len() + msg_s.len())
-                views.push("{\"ref\":${json_str(ref_str)},\"origin\":${json_str(g.origin)},\"kind\":${json_str(g.kind)},\"count\":${g.count},\"new\":$new_s,\"flaky\":$fl_s,\"regression\":$rg_s,\"error_type\":$et_j,\"message\":${json_str(msg_s)},\"site\":$site_j,\"tests\":$tests_j,\"snippet\":null,\"cluster_id\":${json_str(g.cluster)},\"cluster_size\":${g.cluster_size}}")
+                let nr_j = if meta_group_needs_raw(g.message.clone(), g.evidence_json.clone(), g.fp_inputs_json.clone(), g.file.clone(), g.line.clone()) { ",\"needs_raw\":true" } else { "" }
+                let view = "{\"ref\":${json_str(ref_str)},\"origin\":${json_str(g.origin)},\"kind\":${json_str(g.kind)},\"count\":${g.count},\"new\":$new_s,\"flaky\":$fl_s,\"regression\":$rg_s,\"error_type\":$et_j,\"message\":${json_str(msg_s)},\"site\":$site_j,\"tests\":$tests_j,\"snippet\":null,\"cluster_id\":${json_str(g.cluster)},\"cluster_size\":${g.cluster_size}$nr_j}"
+                row_lens.push(view.len())
+                views.push(view)
             }
             let ps = meta_phase_status(meta)
             phase = ps.0
@@ -515,16 +598,20 @@ pub fn failures(
                     fail fasttest.service.service_error_from_store(e)
                 }
             }
+            let db_all_fps: Vec<str> = []
+            for r in rows {
+                db_all_fps.push(r.fp_strict.clone())
+            }
             for r in rows {
                 let is_new = try {
                     fasttest.service.history.is_new_group(store, run_id, r.fp_stable)?
                 } catch { _ => true }
-                let ref_str = fasttest_store.ids.format_group_ref(run_id, r.fp_strict)
+                let ref_str = fasttest_store.ids.format_group_ref_unique(run_id, r.fp_strict, db_all_fps.view_of())
                 let et_j = match r.error_type {
                     .Some(e) => json_str(redact_text(e, cfg_owned, merged_secrets.view_of()))
                     .None => "null"
                 }
-                let msg_s = redact_text(fasttest_core.distill.truncate_bytes(r.message, 1024u64), cfg_owned, merged_secrets.view_of())
+                let msg_s = fasttest_core.distill.truncate_bytes(redact_text(r.message.clone(), cfg_owned, merged_secrets.view_of()), 1024u64)
                 let site_raw = match (r.file, r.line) {
                     (.Some(f), .Some(l)) => redact_text("$f:$l", cfg_owned, merged_secrets.view_of())
                     (.Some(f), .None) => redact_text(f, cfg_owned, merged_secrets.view_of())
@@ -534,8 +621,11 @@ pub fn failures(
                 let new_s = if is_new { "true" } else { "false" }
                 refs.push(ref_str.clone())
                 row_keys.push(fasttest.service.failures_row_key(r.kind, site_raw, msg_s))
-                row_lens.push(48u64 + ref_str.len() + site_raw.len() + msg_s.len())
-                views.push("{\"ref\":${json_str(ref_str)},\"origin\":${json_str(r.origin)},\"kind\":${json_str(r.kind)},\"count\":${r.count},\"new\":$new_s,\"flaky\":false,\"regression\":false,\"error_type\":$et_j,\"message\":${json_str(msg_s)},\"site\":$site_j,\"tests\":[],\"snippet\":null,\"cluster_id\":${json_str(r.cluster)},\"cluster_size\":${r.cluster_size}}")
+                if r.count > 0i64 { hidden_tests += r.count.to_u64() }
+                let nr_j = if meta_group_needs_raw(r.message.clone(), r.evidence_json.clone(), r.fp_inputs_json.clone(), r.file.clone(), r.line.clone()) { ",\"needs_raw\":true" } else { "" }
+                let view = "{\"ref\":${json_str(ref_str)},\"origin\":${json_str(r.origin)},\"kind\":${json_str(r.kind)},\"count\":${r.count},\"new\":$new_s,\"flaky\":false,\"regression\":false,\"error_type\":$et_j,\"message\":${json_str(msg_s)},\"site\":$site_j,\"tests\":[],\"snippet\":null,\"cluster_id\":${json_str(r.cluster)},\"cluster_size\":${r.cluster_size}$nr_j}"
+                row_lens.push(view.len())
+                views.push(view)
             }
         }
     }
@@ -574,14 +664,16 @@ pub fn failures(
             if cend - cstart > 1u64 {
                 let ckeys: Vec<str> = []
                 let cused = 0u64
+                let cjson = 0u64
                 for ci in cstart..cend {
                     let ck = row_keys[ci]
+                    cjson += views[ci].len()
                     if !fasttest.adapters.str_in(ckeys.view_of(), ck) {
                         ckeys.push(ck.clone())
                         cused += row_lens[ci]
                     }
                 }
-                if cused > text_budget {
+                if cused > text_budget || cjson > 61440u64 {
                     all_fit = false
                     break
                 }
@@ -607,8 +699,8 @@ pub fn failures(
         }
     }
     groups_j = "$groups_j]"
-    let trunc_g = if total > shown { total - shown } else { 0u64 }
-    let data = "{\"groups_total\":$total,\"groups_shown\":$shown,\"page\":$page,\"page_size\":$page_size,\"groups\":$groups_j,\"truncated\":{\"groups\":$trunc_g,\"tests\":0}}"
+    let trunc_g = if start >= total { 0u64 } else if total > start + shown { total - (start + shown) } else { 0u64 }
+    let data = "{\"groups_total\":$total,\"groups_shown\":$shown,\"page\":$page,\"page_size\":$page_size,\"groups\":$groups_j,\"truncated\":{\"groups\":$trunc_g,\"tests\":$hidden_tests}}"
     let next_j: Vec<str> = []
     match first_ref {
         .Some(rf) => next_j.push("{\"command\":\"detail\",\"args\":{\"ref\":${json_str(rf)}}}")
@@ -713,6 +805,36 @@ pub fn detail(
     }
     let total = occs.len()
     let start = if offset < total { offset } else { total }
+    // The 64 KiB page cap covers the whole detail payload (ADR-042), not
+    // just occurrence views: message, fingerprint_inputs and siblings count.
+    let msg_s = fasttest_core.distill.truncate_bytes(redact_text(group.message.clone(), cfg_owned, merged_secrets.view_of()), 4096u64)
+    let fp_in_j = redact_json(group.fp_inputs_json.clone(), cfg_owned, merged_secrets.view_of())
+    let all_fps: Vec<str> = []
+    for g in meta.groups {
+        all_fps.push(g.fp_strict.clone())
+    }
+    let sibs_total = 0u64
+    for g in meta.groups {
+        if g.fp_strict != fp_strict && g.cluster == group.cluster { sibs_total += 1u64 }
+    }
+    let sibs_j = "["
+    let sf = true
+    let sibs_shown = 0u64
+    for g in meta.groups {
+        if g.fp_strict != fp_strict && g.cluster == group.cluster && sibs_shown < 50u64 {
+            if !sf { sibs_j = "$sibs_j," }
+            sf = false
+            sibs_shown += 1u64
+            sibs_j = "$sibs_j${json_str(fasttest_store.ids.format_group_ref_unique(run_id, g.fp_strict, all_fps.view_of()))}"
+        }
+    }
+    if sibs_total > sibs_shown {
+        if !sf { sibs_j = "$sibs_j," }
+        sibs_j = "$sibs_j\"+${sibs_total - sibs_shown}\""
+    }
+    sibs_j = "$sibs_j]"
+    let overhead = msg_s.len() + fp_in_j.len() + sibs_j.len() + 512u64
+    let page_budget = if overhead < 65536u64 { 65536u64 - overhead } else { 0u64 }
     let occ_views: Vec<str> = []
     let page_bytes = 0u64
     let i = start
@@ -721,8 +843,8 @@ pub fn detail(
         let occ = occs[i]
         let (test_j, params_j) = match occ.r#test {
             .Some(t) => (
-                json_str(redact_text(test_meta_label(t), cfg_owned, merged_secrets.view_of())),
-                json_str(redact_text(t.params, cfg_owned, merged_secrets.view_of())),
+                json_str(fasttest_core.distill.truncate_bytes(redact_text(test_meta_label(t), cfg_owned, merged_secrets.view_of()), 300u64)),
+                json_str(fasttest_core.distill.truncate_bytes(redact_text(t.params.clone(), cfg_owned, merged_secrets.view_of()), 300u64)),
             )
             .None => ("null", "null")
         }
@@ -735,7 +857,7 @@ pub fn detail(
             .None => "[]"
         }
         let v = "{\"test\":$test_j,\"params\":$params_j,\"raw_span\":$span_j,\"frames\":$frames_j}"
-        if !occ_views.is_empty() && page_bytes + v.len() > 65536u64 {
+        if !occ_views.is_empty() && page_bytes + v.len() > page_budget {
             break
         }
         page_bytes += v.len()
@@ -750,17 +872,6 @@ pub fn detail(
         occs_j = "$occs_j${occ_views[oi]}"
     }
     occs_j = "$occs_j]"
-
-    let sibs_j = "["
-    let sf = true
-    for g in meta.groups {
-        if g.fp_strict != fp_strict && g.cluster == group.cluster {
-            if !sf { sibs_j = "$sibs_j," }
-            sf = false
-            sibs_j = "$sibs_j${json_str(fasttest_store.ids.format_group_ref(run_id, g.fp_strict))}"
-        }
-    }
-    sibs_j = "$sibs_j]"
 
     let metas = load_metas(dir)
     let first_seen: Option<str> = .None
@@ -796,9 +907,7 @@ pub fn detail(
     }
     store.close()
     let ps = meta_phase_status(meta)
-    let ref_s = fasttest_store.ids.format_group_ref(run_id, fp_strict)
-    let msg_s = redact_text(fasttest_core.distill.truncate_bytes(group.message, 4096u64), cfg_owned, merged_secrets.view_of())
-    let fp_in_j = redact_json(group.fp_inputs_json, cfg_owned, merged_secrets.view_of())
+    let ref_s = fasttest_store.ids.format_group_ref_unique(run_id, fp_strict, all_fps.view_of())
     let sn_j = snippet_view_json_for_detail(meta, group, cfg_owned, merged_secrets.view_of())
     let hist_j = "{\"first_seen_run\":${opt_json_str(first_seen)},\"last_seen_run\":${opt_json_str(last_seen)},\"seen_runs\":$seen_runs,\"aggregated\":false}"
     let data = "{\"ref\":${json_str(ref_s)},\"run_id\":${json_str(run_id)},\"offset\":$start,\"limit\":$lim,\"total\":$total,\"next_offset\":$next_off_j,\"occurrences\":$occs_j,\"new\":${if is_new { "true" } else { "false" }},\"cluster_id\":${json_str(group.cluster)},\"cluster_siblings\":$sibs_j,\"regression\":${if is_reg { "true" } else { "false" }},\"history\":$hist_j,\"message\":${json_str(msg_s)},\"snippet\":$sn_j,\"fingerprint_inputs\":$fp_in_j}"
@@ -876,36 +985,75 @@ pub fn raw(
         )
     }
     let path = fasttest_store.layout.path_join(fasttest_store.layout.path_join(fasttest_store.layout.path_join(dir, "runs"), run_id), stream)
-    let all = match fasttest_exec.read_file_bytes(path, 67108864u64) {
-        .Some(b) => b
-        .None => {
-            store.close()
-            fail fasttest.service.ServiceError.coded("io", 3u8, "reading $path failed", "")
+    // Paging is in ORIGINAL byte space (ADR-042): `offset`/`next_offset`/
+    // `total_bytes`/`truncated` all count raw bytes, while `len` counts the
+    // returned (possibly redacted) bytes. Redaction changing lengths used
+    // to make offset+len skip or re-read bytes. Files past the 64 MiB prefix
+    // read are paged through a ranged read instead of silently returning
+    // empty pages with a wrong total.
+    let total = fasttest_exec.file_len_u64(path)
+    let bytes: Vec<u8> = []
+    let consumed: u64 = 0u64
+    if offset < total {
+        if total <= 67108864u64 {
+            let all = match fasttest_exec.read_file_bytes(path, 67108864u64) {
+                .Some(b) => b
+                .None => {
+                    store.close()
+                    fail fasttest.service.ServiceError.coded("io", 3u8, "reading $path failed", "")
+                }
+            }
+            let avail = all.len()
+            if offset < avail {
+                consumed = if requested < avail - offset { requested } else { avail - offset }
+                if unredacted {
+                    for i in offset..(offset + consumed) { bytes.push(all[i]) }
+                } else {
+                    bytes = fasttest_core.distill.redact_range(
+                        all.view_of(),
+                        offset,
+                        requested,
+                        merged_secrets.clone(),
+                        cfg_owned.redact_extra_patterns.clone(),
+                    )
+                }
+            }
+        } else {
+            let win_start = if offset > 65536u64 { offset - 65536u64 } else { 0u64 }
+            let win_end_cand = offset + requested + 65536u64
+            let win_end = if win_end_cand < total { win_end_cand } else { total }
+            let window = match fasttest_exec.read_file_range(path, win_start, win_end - win_start) {
+                .Some(b) => b
+                .None => {
+                    store.close()
+                    fail fasttest.service.ServiceError.coded("io", 3u8, "reading $path failed", "")
+                }
+            }
+            let rel = offset - win_start
+            if rel < window.len() {
+                let w_avail = window.len() - rel
+                consumed = if requested < w_avail { requested } else { w_avail }
+                if unredacted {
+                    for i in rel..(rel + consumed) { bytes.push(window[i]) }
+                } else {
+                    bytes = fasttest_core.distill.redact_range(
+                        window.view_of(),
+                        rel,
+                        requested,
+                        merged_secrets.clone(),
+                        cfg_owned.redact_extra_patterns.clone(),
+                    )
+                }
+            }
         }
-    }
-    let total = all.len()
-    let bytes: Vec<u8> = if unredacted {
-        let out: Vec<u8> = []
-        let end = if offset + requested < total { offset + requested } else { total }
-        if offset < total {
-            for i in offset..end { out.push(all[i]) }
-        }
-        out
-    } else {
-        fasttest_core.distill.redact_range(
-            all.view_of(),
-            offset,
-            requested,
-            merged_secrets.clone(),
-            cfg_owned.redact_extra_patterns.clone(),
-        )
     }
     let returned = bytes.len()
+    let next_offset = offset + consumed
     let content = std.text.from_utf8_lossy(bytes.view_of())
     let b64 = base64_encode(bytes.view_of())
-    let trunc = if offset + returned < total { "true" } else { "false" }
+    let trunc = if next_offset < total { "true" } else { "false" }
     let unr = if unredacted { "true" } else { "false" }
-    let data = "{\"stream\":${json_str(stream)},\"offset\":$offset,\"len\":$returned,\"total_bytes\":$total,\"truncated\":$trunc,\"unredacted\":$unr,\"content\":${json_str(content)},\"content_base64\":${json_str(b64)}}"
+    let data = "{\"stream\":${json_str(stream)},\"offset\":$offset,\"next_offset\":$next_offset,\"len\":$returned,\"total_bytes\":$total,\"truncated\":$trunc,\"unredacted\":$unr,\"content\":${json_str(content)},\"content_base64\":${json_str(b64)}}"
     let meta_opt = try {
         fasttest_store.store.Store.load_meta(store, run_id)?
     } catch { _ => .None }
@@ -1103,11 +1251,15 @@ pub fn history(
                 if i == 0u64 || count >= lim { break }
                 i -= 1u64
                 let m = metas[i]
+                let all_fps: Vec<str> = []
+                for g in m.groups {
+                    all_fps.push(g.fp_strict.clone())
+                }
                 for g in m.groups {
                     if count >= lim { break }
                     if g.fp_stable.starts_with(want) || g.fp_strict.starts_with(want) {
                         if count > 0u64 { entries_j = "$entries_j," }
-                        let rf = fasttest_store.ids.format_group_ref(m.run_id, g.fp_strict)
+                        let rf = fasttest_store.ids.format_group_ref_unique(m.run_id, g.fp_strict, all_fps.view_of())
                         let fp12 = fasttest_core.adapters.sub_str(g.fp_stable, 0u64, if g.fp_stable.len() < 12u64 { g.fp_stable.len() } else { 12u64 })
                         entries_j = "$entries_j{\"run_id\":${json_str(m.run_id)},\"started_at\":${m.started_at},\"ref\":${json_str(rf)},\"fp_stable\":${json_str(fp12)},\"count\":${g.count},\"origin\":${json_str(g.origin)},\"kind\":${json_str(g.kind)}}"
                         count += 1u64
@@ -1500,10 +1652,14 @@ fn export_record_json(
         .None => "{\"phase\":${json_str(meta.phase)},\"verdict\":null,\"scope\":${meta.scope_json},\"verified\":false,\"exit_code\":null}"
     }
     let groups_j = "["
+    let export_all_fps: Vec<str> = []
+    for g in meta.groups {
+        export_all_fps.push(g.fp_strict.clone())
+    }
     for i in 0u64..meta.groups.len() {
         if i > 0u64 { groups_j = "$groups_j," }
         let g = meta.groups[i]
-        let rf = fasttest_store.ids.format_group_ref(meta.run_id, g.fp_strict)
+        let rf = fasttest_store.ids.format_group_ref_unique(meta.run_id, g.fp_strict, export_all_fps.view_of())
         let site_j = match (g.file, g.line) {
             (.Some(f), .Some(l)) => "{\"file\":${json_str(f)},\"line\":$l,\"col\":null,\"symbol\":${opt_json_str(g.symbol)}}"
             _ => "null"
@@ -1596,11 +1752,12 @@ pub fn export_jsonl(
     }
     let merged_secrets = secrets_for_dir(dir, secrets)
     let cfg_owned = with_patterns(cfg, patterns_for_dir(dir, cfg))
-    let payload = ""
+    let payload_buf = std.bytes.Bytes.new()
     for m in selected {
-        payload = "$payload${export_record_json(m, cfg_owned, merged_secrets.view_of())}\n"
+        payload_buf.push_str(export_record_json(m, cfg_owned, merged_secrets.view_of()))
+        payload_buf.push_byte('\n')
     }
-    let payload_bytes = std.bytes.of_str(payload)
+    let payload_bytes = std.bytes.Bytes.into_vec(move payload_buf)
     let data = "{\"format\":\"jsonl\",\"runs\":${selected.len()},\"records\":${selected.len()},\"bytes\":${payload_bytes.len()}}"
     let rid: Option<str> = if selected.len() == 1u64 { .Some(selected[0u64].run_id.clone()) } else { .None }
     fasttest.service.ReadResult {

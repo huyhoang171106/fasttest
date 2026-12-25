@@ -1,8 +1,24 @@
 # Changelog
 
 Contract changes are listed per release gate G4
-(`docs/verification/RELEASE_GATES.md`). `schema_version` is 1
-throughout so far; every change below is additive.
+(`docs/verification/RELEASE_GATES.md`).
+
+## Unreleased — schema_version 4 (ADR-042)
+
+### Breaking contract changes
+- Bumped `schema_version` from 3 to 4 and updated all contract goldens.
+- Added `next_offset` to `raw`; `offset`, `next_offset`, `total_bytes` and
+  `truncated` are in original byte space, while `len` is post-redaction bytes.
+- Summary groups carry additive `needs_raw` (omitted when false) and L2
+  `evidence`; `detail` accepts 12..64-hex fingerprints and lists
+  collision-extended refs.
+
+### Added
+- Evidence-preserving message compression (`distill/evidence.blood`), honest
+  `needs_raw` provenance, per-field evidence persistence, regression/evidence
+  ranking, redact-before-truncate on read/excerpt paths, and fail-closed
+  selection/cache handling for opaque includes, incomplete graphs and
+  unhashable dependency trees (ADR-042).
 
 ## Unreleased — schema_version 3 (ADR-041)
 

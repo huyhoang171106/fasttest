@@ -1,8 +1,8 @@
 namespace fasttest_core
 
 /// Public-contract schema version (CONTRACTS.md).
-pub const SCHEMA_VERSION: u32 = 3u32
+pub const SCHEMA_VERSION: u32 = 4u32
 
-test "schema_version_is_contract_v3" {
-    assert SCHEMA_VERSION == 3u32
+test "schema_version_is_contract_v4" {
+    assert SCHEMA_VERSION == 4u32
 }

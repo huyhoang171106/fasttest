@@ -58,6 +58,9 @@ pub struct ParsedCargoToml {
     pub proc_macro: bool
     pub dep_names: Vec<str>
     pub dep_paths: Vec<str>
+    /// `(alias, real package)` pairs from `[workspace.dependencies]` entries
+    /// that carry a `package = "..."` key.
+    pub ws_dep_packages: Vec<(str, str)>
 }
 
 fn strip_toml_comment(line: str) -> str {
@@ -129,6 +132,16 @@ fn extract_inline_path(val: str) -> Option<str> {
     if strs.is_empty() { .None } else { .Some(strs[0].clone()) }
 }
 
+fn extract_inline_package(val: str) -> Option<str> {
+    let idx = try { val.find("package")? } catch { NotFound { .. } => return .None }
+    let tail: view str = val[idx + 7u64..val.len()]
+    let ts = tail.to_owned().trim()
+    if !ts.starts_with("=") { return .None }
+    let after: view str = ts[1u64..ts.len()]
+    let strs = extract_quoted_strings(after.to_owned())
+    if strs.is_empty() { .None } else { .Some(strs[0].clone()) }
+}
+
 fn is_dep_section(sec: str) -> bool {
     sec == "dependencies"
         || sec == "dev-dependencies"
@@ -145,6 +158,7 @@ pub fn parse_cargo_toml(content: str) -> ParsedCargoToml {
     let proc_macro = false
     let dep_names: Vec<str> = []
     let dep_paths: Vec<str> = []
+    let ws_dep_packages: Vec<(str, str)> = []
 
     let section = ""
     let in_members_array = false
@@ -205,7 +219,29 @@ pub fn parse_cargo_toml(content: str) -> ParsedCargoToml {
                 .Some(k) => k
                 .None => key.clone()
             }
-            push_unique_str(mut dep_names, dep_key)
+            // `alias = { package = "real", ... }`: resolve via the package key.
+            let eff_key: str = if key == "package" {
+                match unquote_toml_str(val) {
+                    .Some(p) => p
+                    .None => dep_key.clone()
+                }
+            } else {
+                match extract_inline_package(val) {
+                    .Some(p) => p
+                    .None => dep_key.clone()
+                }
+            }
+            push_unique_str(mut dep_names, eff_key)
+            if section == "workspace.dependencies" && key != "package" {
+                match extract_inline_package(val) {
+                    .Some(pk) => {
+                        if pk != dep_key {
+                            ws_dep_packages.push((dep_key.clone(), pk.clone()))
+                        }
+                    }
+                    .None => {}
+                }
+            }
             match extract_inline_path(val) {
                 .Some(p) => push_unique_str(mut dep_paths, p)
                 .None => {}
@@ -213,10 +249,35 @@ pub fn parse_cargo_toml(content: str) -> ParsedCargoToml {
             continue
         }
 
-        if section.starts_with("dependencies.") || section.starts_with("dev-dependencies.") || section.starts_with("build-dependencies.") {
-            let dot = try { section.find(".")? } catch { NotFound { .. } => continue }
-            let dname_view: view str = section[dot + 1u64..section.len()]
-            push_unique_str(mut dep_names, dname_view.to_owned().trim())
+        if section.starts_with("dependencies.") || section.starts_with("dev-dependencies.") || section.starts_with("build-dependencies.") || section.starts_with("workspace.dependencies.") {
+            let dname_raw: str = if section.starts_with("workspace.dependencies.") {
+                let rest: view str = section[23u64..section.len()]
+                rest.to_owned()
+            } else if section.starts_with("dev-dependencies.") {
+                let rest: view str = section[17u64..section.len()]
+                rest.to_owned()
+            } else if section.starts_with("build-dependencies.") {
+                let rest: view str = section[19u64..section.len()]
+                rest.to_owned()
+            } else {
+                let dot = try { section.find(".")? } catch { NotFound { .. } => continue }
+                let dname_view: view str = section[dot + 1u64..section.len()]
+                dname_view.to_owned()
+            }
+            let dname = dname_raw.trim()
+            if key == "package" {
+                match unquote_toml_str(val) {
+                    .Some(pk) => {
+                        push_unique_str(mut dep_names, pk.clone())
+                        if section.starts_with("workspace.dependencies.") && pk != dname {
+                            ws_dep_packages.push((dname.clone(), pk.clone()))
+                        }
+                    }
+                    .None => push_unique_str(mut dep_names, dname.clone())
+                }
+            } else {
+                push_unique_str(mut dep_names, dname.clone())
+            }
             if key == "path" {
                 match unquote_toml_str(val) {
                     .Some(p) => push_unique_str(mut dep_paths, p)
@@ -232,21 +293,25 @@ pub fn parse_cargo_toml(content: str) -> ParsedCargoToml {
         proc_macro
         dep_names
         dep_paths
+        ws_dep_packages
     }
 }
 
-fn expand_member_globs(root: str, patterns: [str]) -> Vec<str> needs { fasttest_exec.ExecFfi } {
+fn expand_member_globs(root: str, patterns: [str]) -> Result<Vec<str>, str> needs { fasttest_exec.ExecFfi } {
     let out: Vec<str> = []
     for pat in patterns {
         if pat.contains("*") {
-            let prefix = dirname(pat)
-            let base_dir = if prefix.is_empty() { root.clone() } else { join_path(root, prefix) }
-            let .Some(entries) = fasttest_exec.list_dir_entries(base_dir) else { continue }
-            for name in entries {
-                if is_skip_dir(name) { continue }
-                let rel = if prefix.is_empty() { name.clone() } else { "$prefix/$name" }
-                if glob_match(pat, rel) && fs_is_file(join_path(join_path(root, rel), "Cargo.toml")) {
-                    push_unique_str(mut out, rel)
+            // Expand over every nested dir containing a Cargo.toml (handles
+            // `crates/**`), not only immediate children of the glob prefix.
+            let (files, walk_incomplete) = walk_tree_status(root)
+            if walk_incomplete {
+                return .Err("selector_failed:cargo_walk_incomplete")
+            }
+            for f in files {
+                if basename(f) != "Cargo.toml" { continue }
+                let dir = dirname(f)
+                if glob_match(pat, dir) {
+                    push_unique_str(mut out, dir.clone())
                 }
             }
         } else {
@@ -257,7 +322,7 @@ fn expand_member_globs(root: str, patterns: [str]) -> Vec<str> needs { fasttest_
             }
         }
     }
-    sort_dedup_strs(mut out)
+    .Ok(sort_dedup_strs(mut out))
 }
 
 fn normalize_rel_dir(base_dir: str, rel_target: str) -> str {
@@ -268,12 +333,18 @@ fn normalize_rel_dir(base_dir: str, rel_target: str) -> str {
         if seg == ".." {
             if !segs.is_empty() && segs[segs.len() - 1u64] != ".." {
                 let _ = try { segs.pop()? } catch { NotFound { .. } => "" }
+            } else {
+                segs.push("..")
             }
         } else {
             segs.push(seg.clone())
         }
     }
     std.text.join(segs, "/")
+}
+
+pub fn dep_path_escapes_root(norm_dir: str) -> bool {
+    norm_dir == ".." || norm_dir.starts_with("../")
 }
 
 /// Build `(packages, reverse_edges_by_pkg_name)` directly from `Cargo.toml` files.
@@ -283,7 +354,22 @@ pub fn cargo_graph(root: str) -> Result<(Vec<CargoPkg>, std.Map<str, Vec<str>>),
         return .Err("selector_failed:cargo_toml_missing")
     }
     let root_parsed = parse_cargo_toml(root_content)
-    let member_dirs = expand_member_globs(root, root_parsed.workspace_members.view_of())
+    let ws_aliases: Vec<(str, str)> = []
+    for pair in root_parsed.ws_dep_packages {
+        ws_aliases.push(pair.clone())
+    }
+    let root_dep_paths: Vec<str> = []
+    for dp0 in root_parsed.dep_paths {
+        root_dep_paths.push(dp0.clone())
+    }
+    // A root (workspace) path dep escaping the selection root cannot be
+    // modelled by root-relative mapping: fail closed to Full.
+    for dp0 in root_dep_paths {
+        if dp0.starts_with("/") || dep_path_escapes_root(normalize_rel_dir("", dp0)) {
+            return .Err("selector_failed:path_dep_escapes_root:$dp0")
+        }
+    }
+    let member_dirs = expand_member_globs(root, root_parsed.workspace_members.view_of())?
 
     let pkgs: Vec<CargoPkg> = []
     if !root_parsed.pkg_name.is_empty() {
@@ -299,9 +385,13 @@ pub fn cargo_graph(root: str) -> Result<(Vec<CargoPkg>, std.Map<str, Vec<str>>),
     for dir in member_dirs {
         if dir.is_empty() { continue }
         let mpath = join_path(join_path(root, dir), "Cargo.toml")
-        let .Some(mcontent) = fasttest_exec.read_file_str(mpath, 524288u64) else { continue }
+        let .Some(mcontent) = fasttest_exec.read_file_str(mpath, 524288u64) else {
+            return .Err("selector_failed:cargo_member_unreadable:$dir")
+        }
         let parsed = parse_cargo_toml(mcontent)
-        if parsed.pkg_name.is_empty() { continue }
+        if parsed.pkg_name.is_empty() {
+            return .Err("selector_failed:cargo_member_unparseable:$dir")
+        }
         pkgs.push(CargoPkg {
             name: parsed.pkg_name
             dir: dir.clone()
@@ -309,6 +399,77 @@ pub fn cargo_graph(root: str) -> Result<(Vec<CargoPkg>, std.Map<str, Vec<str>>),
             dep_names: parsed.dep_names
             dep_paths: parsed.dep_paths
         })
+    }
+
+    // Discover non-workspace path dependencies (e.g. a shared crate used by
+    // several members): every package whose path dep resolves to that dir
+    // must edge to it, and changes under it must map to it.
+    let known_dirs: std.Set<str> = std.Set.new()
+    for p0 in pkgs {
+        known_dirs.insert(p0.dir.clone())
+    }
+    for dp0 in root_dep_paths {
+        let norm0 = normalize_rel_dir("", dp0)
+        if norm0.is_empty() || known_dirs.contains(norm0) { continue }
+        let cand0 = join_path(join_path(root, norm0), "Cargo.toml")
+        if !fs_is_file(cand0) {
+            return .Err("selector_failed:path_dep_missing:$dp0")
+        }
+        let .Some(content0) = fasttest_exec.read_file_str(cand0, 524288u64) else {
+            return .Err("selector_failed:path_dep_unreadable:$norm0")
+        }
+        let parsed0 = parse_cargo_toml(content0)
+        if parsed0.pkg_name.is_empty() {
+            return .Err("selector_failed:path_dep_unparseable:$norm0")
+        }
+        known_dirs.insert(norm0.clone())
+        pkgs.push(CargoPkg {
+            name: parsed0.pkg_name
+            dir: norm0.clone()
+            proc_macro: parsed0.proc_macro
+            dep_names: parsed0.dep_names
+            dep_paths: parsed0.dep_paths
+        })
+    }
+    let pkg_idx: u64 = 0u64
+    loop {
+        if pkg_idx >= pkgs.len() { break }
+        let cur_pkg = pkgs[pkg_idx]
+        let cur_dir = cur_pkg.dir.clone()
+        let cur_paths: Vec<str> = []
+        for dp0 in cur_pkg.dep_paths {
+            cur_paths.push(dp0.clone())
+        }
+        for dp0 in cur_paths {
+            if dp0.starts_with("/") {
+                return .Err("selector_failed:path_dep_escapes_root:$dp0")
+            }
+            let norm0 = normalize_rel_dir(cur_dir, dp0)
+            if dep_path_escapes_root(norm0) {
+                return .Err("selector_failed:path_dep_escapes_root:$dp0")
+            }
+            if norm0 == cur_dir || known_dirs.contains(norm0) { continue }
+            let cand0 = join_path(join_path(root, norm0), "Cargo.toml")
+            if !fs_is_file(cand0) {
+                return .Err("selector_failed:path_dep_missing:$dp0")
+            }
+            let .Some(content0) = fasttest_exec.read_file_str(cand0, 524288u64) else {
+                return .Err("selector_failed:path_dep_unreadable:$norm0")
+            }
+            let parsed0 = parse_cargo_toml(content0)
+            if parsed0.pkg_name.is_empty() {
+                return .Err("selector_failed:path_dep_unparseable:$norm0")
+            }
+            known_dirs.insert(norm0.clone())
+            pkgs.push(CargoPkg {
+                name: parsed0.pkg_name
+                dir: norm0.clone()
+                proc_macro: parsed0.proc_macro
+                dep_names: parsed0.dep_names
+                dep_paths: parsed0.dep_paths
+            })
+        }
+        pkg_idx = pkg_idx + 1u64
     }
 
     if pkgs.is_empty() {
@@ -320,6 +481,10 @@ pub fn cargo_graph(root: str) -> Result<(Vec<CargoPkg>, std.Map<str, Vec<str>>),
     for p in pkgs {
         name_by_dir.insert(p.dir.clone(), p.name.clone())
         known_names.insert(p.name.clone())
+    }
+    let alias_map: std.Map<str, str> = std.Map.new()
+    for pair in ws_aliases {
+        alias_map.insert(pair.0.clone(), pair.1.clone())
     }
 
     let rev_edges: std.Map<str, Vec<str>> = std.Map.new()
@@ -335,6 +500,14 @@ pub fn cargo_graph(root: str) -> Result<(Vec<CargoPkg>, std.Map<str, Vec<str>>),
         for dn in p.dep_names {
             if known_names.contains(dn) && dn != p.name {
                 push_unique_str(mut resolved_deps, dn.clone())
+            }
+            match alias_map.get_cloned(dn) {
+                .Some(real) => {
+                    if known_names.contains(real) && real != p.name {
+                        push_unique_str(mut resolved_deps, real)
+                    }
+                }
+                .None => {}
             }
         }
         for dep in resolved_deps {
@@ -461,9 +634,13 @@ pub fn parse_go_imports(content: str) -> Vec<str> {
             continue
         }
         if line.starts_with("import (") || line == "import(" {
-            in_block = true
-            if line.contains(")") {
-                in_block = false
+            // One-line blocks (`import ("example.com/x/pkg")`) carry their
+            // paths on this line; multi-line blocks may too.
+            for s in extract_quoted_strings(line) {
+                push_unique_str(mut out, s)
+            }
+            if !line.contains(")") {
+                in_block = true
             }
             continue
         }
@@ -510,7 +687,24 @@ pub fn go_graph(root: str) -> Result<Vec<GoPkg>, str> needs { fasttest_exec.Exec
     let .Some(module_path) = parse_go_mod_module(gomod) else {
         return .Err("selector_failed:go_mod_parse")
     }
-    let files = walk_tree(root)
+    let (files, walk_incomplete) = walk_tree_status(root)
+    if walk_incomplete {
+        return .Err("selector_failed:go_walk_incomplete")
+    }
+    // Nested modules: map every go.mod dir to its own module path so files
+    // under a nested module get that module's prefix, not the root's.
+    let modules: Vec<(str, str)> = []
+    for rel in files {
+        if basename(rel) != "go.mod" { continue }
+        let mdir = dirname(rel)
+        let .Some(mc) = fasttest_exec.read_file_str(join_path(root, rel), 262144u64) else {
+            return .Err("selector_failed:go_mod_unreadable:$rel")
+        }
+        let .Some(mp) = parse_go_mod_module(mc) else {
+            return .Err("selector_failed:go_mod_parse:$rel")
+        }
+        modules.push((mdir.clone(), mp.clone()))
+    }
     let imports_by_dir: std.Map<str, Vec<str>> = std.Map.new()
     let pkg_dirs: std.Set<str> = std.Set.new()
 
@@ -518,7 +712,9 @@ pub fn go_graph(root: str) -> Result<Vec<GoPkg>, str> needs { fasttest_exec.Exec
         if extension(rel) != "go" { continue }
         let dir = dirname(rel)
         pkg_dirs.insert(dir.clone())
-        let .Some(src) = fasttest_exec.read_file_str(join_path(root, rel), 262144u64) else { continue }
+        let .Some(src) = fasttest_exec.read_file_str(join_path(root, rel), 262144u64) else {
+            return .Err("selector_failed:go_file_unreadable:$rel")
+        }
         let imps = parse_go_imports(src)
         let cur = match imports_by_dir.get_cloned(dir) {
             .Some(existing) => existing
@@ -532,7 +728,34 @@ pub fn go_graph(root: str) -> Result<Vec<GoPkg>, str> needs { fasttest_exec.Exec
 
     let pkgs: Vec<GoPkg> = []
     for dir in pkg_dirs.items_view() {
-        let import_path = if dir.is_empty() { module_path.clone() } else { "$module_path/$dir" }
+        // Nearest enclosing go.mod wins.
+        let mod_path: str = module_path.clone()
+        let best_dir: str = ""
+        let best_len: u64 = 0u64
+        let found_module = false
+        for mentry in modules {
+            let mdir = mentry.0
+            let mpath = mentry.1
+            let under = mdir.is_empty() || dir == mdir || dir.starts_with("$mdir/")
+            if under && (!found_module || mdir.len() > best_len) {
+                found_module = true
+                best_len = mdir.len()
+                best_dir = mdir.clone()
+                mod_path = mpath.clone()
+            }
+        }
+        if !found_module {
+            return .Err("selector_failed:go_no_module:$dir")
+        }
+        let rel_to_mod: str = if best_dir.is_empty() {
+            dir.clone()
+        } else if dir == best_dir {
+            ""
+        } else {
+            let sub: view str = dir[best_dir.len() + 1u64..dir.len()]
+            sub.to_owned()
+        }
+        let import_path = if rel_to_mod.is_empty() { mod_path.clone() } else { "$mod_path/$rel_to_mod" }
         let deps = match imports_by_dir.get_cloned(dir) {
             .Some(d) => d
             .None => []

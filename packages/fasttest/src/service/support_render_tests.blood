@@ -355,7 +355,7 @@ test "render_json_matches_run_envelope_schema_v2_and_redacts" {
         rm_tmp_dir(dir)
 
         assert json.len() <= 4096u64
-        assert json.contains("\"schema_version\":3")
+        assert json.contains("\"schema_version\":4")
         assert json.contains("\"command\":\"run\"")
         assert json.contains("\"status\":{")
         assert json.contains("\"verdict\":\"failed\"")
@@ -372,7 +372,7 @@ test "render_json_matches_run_envelope_schema_v2_and_redacts" {
 test "render_error_and_read_envelopes_schema_v2" {
     let err = ServiceError.usage("run_not_found", "run not found: abc", "try fasttest status")
     let ej = render_error_envelope("status", err)
-    assert ej.contains("\"schema_version\":3")
+    assert ej.contains("\"schema_version\":4")
     assert ej.contains("\"command\":\"status\"")
     assert ej.contains("\"run_id\":null")
     assert ej.contains("\"error\":{")
@@ -392,7 +392,7 @@ test "render_error_and_read_envelopes_schema_v2" {
         scope: .None,
     }
     let rj = render_read_envelope("status", rr)
-    assert rj.contains("\"schema_version\":3")
+    assert rj.contains("\"schema_version\":4")
     assert rj.contains("\"status\":{\"phase\":\"done\",\"verified\":false,\"exit_code\":0}")
     assert rj.contains("\"data\":{\"runs\":[]}")
     assert rj.contains("\"code\":\"plugin_failed\"")
@@ -880,5 +880,352 @@ test "code_quality_badges_help_note_regression_lint_warnings_and_origin_next" {
         out_pass.result.totals.passed = 0u32
         out_pass.result.lint_warnings = 2u32
         assert render_run_text("run", out_pass, .None, [], []) == "ok, 2 warnings (42ms)"
+    }
+}
+
+// --- Regression tests: excerpt overflow/truncation, anchor ordering, is_dup ---
+
+test "excerpt_select_small_truncates_overflow_with_budget_headroom" {
+    // Long line overflows with >=40 bytes remaining: emitted truncated, not dropped.
+    let long = ""
+    for _ in 0u64..200u64 {
+        long = "${long}x"
+    }
+    let lines: Vec<str> = [long.clone()]
+    let out = fasttest.service.excerpt.select(lines.view_of(), "", 100u64, true)
+    assert out.len() == 1u64
+    let expect = ""
+    for _ in 0u64..95u64 {
+        expect = "${expect}x"
+    }
+    assert out[0u64] == expect
+
+    // UTF-8 safety: a 95-byte avail lands mid-codepoint, flooring to 94 bytes (47 é).
+    let utf = ""
+    for _ in 0u64..100u64 {
+        utf = "${utf}é"
+    }
+    let ulines: Vec<str> = [utf.clone()]
+    let uout = fasttest.service.excerpt.select(ulines.view_of(), "", 100u64, true)
+    assert uout.len() == 1u64
+    assert uout[0u64].len() == 94u64
+    let uexpect = ""
+    for _ in 0u64..47u64 {
+        uexpect = "${uexpect}é"
+    }
+    assert uout[0u64] == uexpect
+
+    // Exactly 40 bytes remaining still truncates (avail 35).
+    let short = "0123456789"
+    let lines2: Vec<str> = [short.clone(), long.clone()]
+    let out2 = fasttest.service.excerpt.select(lines2.view_of(), "", 55u64, true)
+    assert out2.len() == 2u64
+    assert out2[0u64] == short
+    assert out2[1u64].len() == 35u64
+}
+
+test "excerpt_select_small_drops_overflow_when_under_40_remain" {
+    let long = ""
+    for _ in 0u64..200u64 {
+        long = "${long}x"
+    }
+    let short = "0123456789"
+    let lines: Vec<str> = [short.clone(), long.clone()]
+    // First line uses 15 bytes; 39 remain (<40) so the overflow line is dropped whole.
+    let out = fasttest.service.excerpt.select(lines.view_of(), "", 54u64, true)
+    assert out.len() == 1u64
+    assert out[0u64] == short
+}
+
+test "excerpt_select_large_equal_score_keeps_earlier_anchor_first" {
+    let lines: Vec<str> = []
+    for i in 0u64..30u64 {
+        lines.push("filler step $i ok padding text here")
+    }
+    lines[5u64] = "E   assert alpha marker here"
+    lines[20u64] = "E   assert omega marker here"
+    assert fasttest.service.excerpt.score(lines[5u64]) > 0u32
+    assert fasttest.service.excerpt.score(lines[5u64]) == fasttest.service.excerpt.score(lines[20u64])
+    // Budget fits exactly the first contiguous anchor window (indices 3..14, exact rendered cost len+5 each).
+    let budget = 0u64
+    for i in 3u64..14u64 {
+        budget += lines[i].len() + 5u64
+    }
+    let out = fasttest.service.excerpt.select(lines.view_of(), "", budget, false)
+    let rendered_bytes = 0u64
+    let has_alpha = false
+    let has_omega = false
+    for l in out {
+        rendered_bytes += l.len() + 5u64
+        if l == "E   assert alpha marker here" { has_alpha = true }
+        if l == "E   assert omega marker here" { has_omega = true }
+    }
+    assert rendered_bytes <= budget
+    assert has_alpha
+    assert !has_omega
+}
+
+test "excerpt_select_large_anchor_beats_tail_when_tight" {
+    let lines: Vec<str> = []
+    for i in 0u64..30u64 {
+        lines.push("filler step $i ok padding text here")
+    }
+    lines[2u64] = "E   assert anchor marker here"
+    lines[29u64] = "tail only unique line here"
+    assert fasttest.service.excerpt.score(lines[2u64]) > 0u32
+    assert fasttest.service.excerpt.score(lines[29u64]) == 0u32
+    // Budget fits exactly the anchor window (indices 0..11); tail lines get nothing.
+    let budget = 0u64
+    for i in 0u64..11u64 {
+        budget += lines[i].len() + 13u64
+    }
+    let out = fasttest.service.excerpt.select(lines.view_of(), "", budget, false)
+    let has_anchor = false
+    let has_tail = false
+    for l in out {
+        if l == "E   assert anchor marker here" { has_anchor = true }
+        if l == "tail only unique line here" { has_tail = true }
+    }
+    assert has_anchor
+    assert !has_tail
+}
+
+test "excerpt_select_is_dup_requires_line_boundary" {
+    let lines: Vec<str> = ["expected: 42"]
+    // Shown "420" must NOT suppress candidate "42": a prefix match is not a dup line.
+    let kept = fasttest.service.excerpt.select(lines.view_of(), "    expected: 420\n", 1000u64, true)
+    assert kept.len() == 1u64
+    assert kept[0u64] == "expected: 42"
+    // The exact shown line MUST suppress the duplicate.
+    let dropped = fasttest.service.excerpt.select(lines.view_of(), "    expected: 42\n", 1000u64, true)
+    assert dropped.len() == 0u64
+}
+
+// --- Regression tests: evidence-priority keeping in render_text ---
+
+test "render_body_for_detail_keeps_terminal_evidence_and_marks_dropped" {
+    let msg = "AssertionError: mismatch headline\n"
+    for i in 0u64..45u64 {
+        msg = "$msg filler context line $i padding\n"
+    }
+    msg = "${msg}expected: 420\nactual: 421\n"
+    let out = body_for_detail(msg, "AssertionError: mismatch headline")
+    let has_expected = false
+    let has_actual = false
+    let has_marker = false
+    for l in out {
+        if l == "expected: 420" { has_expected = true }
+        if l == "actual: 421" { has_actual = true }
+        if l.contains("more lines") { has_marker = true }
+    }
+    assert has_expected
+    assert has_actual
+    assert has_marker
+    // 45 filler + 2 evidence = 47 folded lines; cap 39 kept + 1 summary marker.
+    assert out.len() == 40u64
+    assert out[39u64] == "+8 more lines"
+}
+
+test "render_body_for_detail_short_message_unchanged" {
+    let msg = "AssertionError: short headline\nfirst body line\nsecond body line\nexpected: 7\n"
+    let out = body_for_detail(msg, "AssertionError: short headline")
+    assert out.len() == 3u64
+    assert out[0u64] == "first body line"
+    assert out[1u64] == "second body line"
+    assert out[2u64] == "expected: 7"
+    let has_marker = false
+    for l in out {
+        if l.contains("more lines") { has_marker = true }
+    }
+    assert !has_marker
+}
+
+test "render_details_for_text_expected_line_survives_limit" {
+    let msg = "AssertionError: boom details\n"
+    for i in 0u64..10u64 {
+        msg = "$msg filler detail line $i padding\n"
+    }
+    msg = "${msg}expected: 999\n"
+    let out = details_for_text_with_limit(msg, "AssertionError: boom details", 3u64)
+    assert out.len() == 3u64
+    let has_expected = false
+    for l in out {
+        if l == "expected: 999" { has_expected = true }
+    }
+    assert has_expected
+    assert out[2u64] == "expected: 999"
+}
+
+test "render_text_uses_extended_refs_on_collision" {
+    provide { fasttest_exec.ExecFfi } {
+    let fpa = "abcdef012345aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let fpb = "abcdef012345bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    let g1 = mk_amb_group("boom one", "test_a.py", 1u32, "a")
+    g1.group.fp_strict = fpa.clone()
+    let g2 = mk_amb_group("boom two", "test_b.py", 2u32, "b")
+    g2.group.fp_strict = fpb.clone()
+    let groups: Vec<fasttest_core.distill.AmbGroup> = [g1, g2]
+    let outcome = mk_outcome("01ARZ3NDEKTSV4RRFFQ69G5FAV", .Failed, groups, 0u64, 2u64, [], [], .None)
+    let txt = render_run_text_for("run", outcome, .None, 4096u64, .Cli, [], [])
+    assert txt.contains("abcdef012345aaaa")
+    assert txt.contains("abcdef012345bbbb")
+    }
+}
+
+test "failures_detail_history_export_use_extended_refs_on_collision" {
+    provide { fasttest_exec.ExecFfi, fasttest_store.StoreFfi } {
+        let dir = mk_tmp_dir("refcollide")
+        let st_dir = fasttest.adapters.join_path(dir, "state")
+        let cfg = fasttest.config.Config.default()
+        let (canonical, store, _prepared) = open_writer_store(dir, .Some(st_dir.clone()))?
+        let nr = fasttest_store.store.NewRun {
+            scope_key: "default",
+            parent_run_id: .None,
+            kind: "run",
+            scope_kind: .Filtered,
+            scope_json: "{\"kind\":\"filtered\"}",
+            framework: "pytest",
+            invocation: "test",
+            argv: ["pytest"],
+            cwd: canonical.clone(),
+            env_fp: "env0",
+            tool_versions_json: .None,
+            tree_hash: .Some("abc"),
+            git_head: .None,
+            supervisor_pid: .None,
+            recovered_runs: [],
+            started_at: .Some(1000i64),
+        }
+        let run_id = fasttest_store.store.Store.begin_run(store, nr)?
+        let fpa = "abcdef012345aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        let fpb = "abcdef012345bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        let ev = "{\"outcome\":\"structured\",\"message\":\"structured\",\"frames\":\"structured\",\"location\":\"structured\"}"
+        let mg1 = fasttest_store.meta.MetaGroup {
+            fp_strict: fpa.clone(),
+            fp_stable: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            cluster: "abcdef",
+            origin: "test",
+            kind: "test_failure",
+            error_type: .Some("AssertionError"),
+            message: "first failure",
+            file: .Some("test_a.py"),
+            line: .Some(1i64),
+            symbol: .None,
+            count: 1i64,
+            evidence_json: ev.clone(),
+            rank: 0i64,
+            fp_inputs_json: "{}",
+            snippet_json: .None,
+            cluster_size: 2i64,
+        }
+        let mg2 = fasttest_store.meta.MetaGroup {
+            fp_strict: fpb.clone(),
+            fp_stable: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            cluster: "abcdef",
+            origin: "test",
+            kind: "test_failure",
+            error_type: .Some("AssertionError"),
+            message: "second failure",
+            file: .Some("test_b.py"),
+            line: .Some(2i64),
+            symbol: .None,
+            count: 1i64,
+            evidence_json: ev,
+            rank: 1i64,
+            fp_inputs_json: "{}",
+            snippet_json: .None,
+            cluster_size: 2i64,
+        }
+        let tid = fasttest_store.meta.TestIdMeta {
+            ecosystem: "python",
+            file: "test_a.py",
+            suite: [],
+            name: "test_fail",
+            params: "",
+        }
+        let mo1 = fasttest_store.meta.MetaOccurrence {
+            fp_strict: fpa.clone(),
+            seq: 0i64,
+            r#test: .Some(tid.clone()),
+        }
+        let mo2 = fasttest_store.meta.MetaOccurrence {
+            fp_strict: fpb.clone(),
+            seq: 0i64,
+            r#test: .Some(tid.clone()),
+        }
+        let di = fasttest_core.derive.DeriveInput {
+            scope_kind: .Filtered,
+            candidate_verdict: .Failed,
+            min_evidence: .Structured,
+            exit_agreement: .Agrees,
+            invocation: .Test,
+            tests_run: 2u32,
+            error_diagnostics: 0u32,
+            doctests_complete: true,
+            plugin_loaded: false,
+            allow_unverified: false,
+            flaky_pass: false,
+            allow_empty: false,
+            scoped_pass: false,
+        }
+        let _ = fasttest_store.store.Store.complete_run(
+            store,
+            run_id.clone(),
+            fasttest_store.store.Completion {
+                derive_input: di,
+                ended_at: .Some(1100i64),
+                raw_bytes: .Some(0i64),
+                groups: [mg1, mg2],
+                occurrences: [mo1, mo2],
+            },
+        )?
+        fasttest_store.store.Store.close(move store)
+
+        let all_fps: Vec<str> = [fpa.clone(), fpb.clone()]
+        let expected_a = fasttest_store.ids.format_group_ref_unique(run_id.clone(), fpa.clone(), all_fps.view_of())
+        let expected_b = fasttest_store.ids.format_group_ref_unique(run_id.clone(), fpb.clone(), all_fps.view_of())
+        assert expected_a.contains("abcdef012345aaaa")
+        assert expected_b.contains("abcdef012345bbbb")
+
+        let secret: Vec<str> = []
+        let fail_res = fasttest.service.read.failures(dir, .Some(st_dir.clone()), .Some(run_id.clone()), 1u64, cfg.clone(), secret.view_of())?
+        assert fail_res.data_json.contains(expected_a)
+        assert fail_res.data_json.contains(expected_b)
+
+        let det_res = fasttest.service.read.detail(dir, .Some(st_dir.clone()), expected_a.clone(), 0u64, 50u64, cfg.clone(), secret.view_of())?
+        assert det_res.data_json.contains("\"ref\":${json_str(expected_a)}")
+        assert det_res.data_json.contains(expected_b)
+
+        let hist_res = fasttest.service.read.history(dir, .Some(st_dir.clone()), .None, .Some("abcdef012345".clone()), 10u64, cfg.clone(), secret.view_of())?
+        assert hist_res.data_json.contains(expected_a)
+        assert hist_res.data_json.contains(expected_b)
+
+        let exp_res = fasttest.service.read.export_jsonl(dir, .Some(st_dir), .Some(run_id), cfg, secret.view_of())?
+        let exp_bytes = match exp_res.payload_bytes { .Some(b) => b, .None => [] }
+        let exp_text = std.text.from_utf8_lossy(exp_bytes.view_of())
+        assert exp_text.contains(expected_a)
+        assert exp_text.contains(expected_b)
+
+        rm_tmp_dir(dir)
+    }
+}
+
+test "excerpt_raw_excerpt_keeps_lines_when_stream_has_invalid_utf8" {
+    provide { fasttest_exec.ExecFfi } {
+        let dir = mk_tmp_dir("excerptutf8")
+        let b = std.bytes.Bytes.new()
+        b.push_byte(255u8)
+        b.push_byte(254u8)
+        b.push_byte(10u8)
+        b.push_str("E       assert boom happened")
+        b.push_byte(10u8)
+        let _ = fasttest_exec.write_file_bytes(fasttest.adapters.join_path(dir, "stdout"), b.view_of())
+        let lines = fasttest.service.excerpt.raw_excerpt(dir, "", 1000u64)
+        let found = false
+        for l in lines {
+            if l == "E       assert boom happened" { found = true }
+        }
+        assert found
+        rm_tmp_dir(dir)
     }
 }

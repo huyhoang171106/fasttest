@@ -1323,3 +1323,17 @@ P1 goldens; dispositions (Fixed / Fixed-as-deliverable / Deferred /
 Rejected) are in `docs/research/REVIEW_SUMMARY.md` §5. Deferred R4 rows
 are owned by their named phase (G1→P5, G13→P1, G17/G18/G19→P0 task 5,
 F2/F3/F5→next edit of their document) and must be ticked off there.
+
+
+## Evidence-preserving feedback (ADR-042, B5) — 2026-12-26
+
+**Phase report:** shipped — evidence-preserving compression, `needs_raw` and
+`evidence` provenance, per-field evidence persistence, regression/evidence
+ranking, honest raw paging and detail budgets, redact-before-truncate, extended
+collision-free group refs, and fail-closed selection/cache (opaque includes,
+graph/config failures, recursive dependency-tree fingerprints).
+Measured: `evidence_tests` plus adapter/select/read regressions; no token or
+latency number is claimed here (see `docs/verification/bench.md`).
+Verify: `scripts/verify.sh` green; `blood test --release` 289/289.
+Known gaps: none open from the R4 audit triage; deferred R4 rows remain owned
+by their named phases.
