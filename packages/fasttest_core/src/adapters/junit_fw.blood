@@ -125,16 +125,12 @@ priv fn jf_split_lines(s: str) -> Vec<str> {
 
 priv fn dedup_artifacts(ctx: ParseCtx) -> Vec<Vec<u8>> {
     let out: Vec<Vec<u8>> = []
+    let seen: std.Set<str> = std.Set.new()
     for art in ctx.artifacts {
         if jf_ends_with(art.name, ".xml") && art.bytes.len() > 0u64 {
-            let dup = false
-            for existing in out {
-                if existing == art.bytes {
-                    dup = true
-                    break
-                }
-            }
-            if !dup {
+            let h = fasttest_core.distill.sha256_hex_bytes(art.bytes.view_of())
+            if !seen.contains(h) {
+                let _ = seen.insert(h)
                 out.push(art.bytes.clone())
             }
         }
@@ -236,7 +232,11 @@ priv fn rel_java(file: str, root: str) -> str {
 
 priv fn maven_text(text: str, root: str, mut outcomes: Vec<TestOutcomeRecord>, mut diagnostics: Vec<fasttest_core.model.Diagnostic>) {
     let saw_compile = false
-    for line in jf_split_lines(text) {
+    let lines = jf_split_lines(text)
+    let li: u64 = 0u64
+    let ln = lines.len()
+    while li < ln {
+        let line = lines[li]
         if jf_contains(line, "COMPILATION ERROR") { saw_compile = true }
         if javac_site(line) is .Some(js) {
             saw_compile = true
@@ -256,40 +256,64 @@ priv fn maven_text(text: str, root: str, mut outcomes: Vec<TestOutcomeRecord>, m
                 raw_span: .None
                 evidence: parsed_evidence()
             })
+            li = li + 1u64
             continue
         }
         let t = jf_trim(line)
-        if !jf_starts_with(t, "[ERROR] ") { continue }
-        let rest = sub_str(t, 8u64, t.len())
-        if jf_find_str(rest, " -- Time elapsed:") is .Some(te) {
-            let has_fail = jf_contains(rest, "<<< FAILURE!")
-            let has_err = jf_contains(rest, "<<< ERROR!")
-            if !has_fail && !has_err { continue }
-            let head = sub_str(rest, 0u64, te)
-            let classname = ""
-            let method = head.clone()
-            if jf_rfind_byte(head, 46u8) is .Some(dot) {
-                classname = sub_str(head, 0u64, dot)
-                method = sub_str(head, dot + 1u64, head.len())
+        if jf_starts_with(t, "[ERROR] ") {
+            let rest = sub_str(t, 8u64, t.len())
+            if jf_find_str(rest, " -- Time elapsed:") is .Some(te) {
+                let has_fail = jf_contains(rest, "<<< FAILURE!")
+                let has_err = jf_contains(rest, "<<< ERROR!")
+                if has_fail || has_err {
+                    let head = sub_str(rest, 0u64, te)
+                    let classname = ""
+                    let method = head.clone()
+                    if jf_rfind_byte(head, 46u8) is .Some(dot) {
+                        classname = sub_str(head, 0u64, dot)
+                        method = sub_str(head, dot + 1u64, head.len())
+                    }
+                    let test_id = java_test_id(.Jvm, classname, method)
+                    let detail = std.bytes.Bytes.new()
+                    detail.push_str(jf_concat(jf_concat(classname, "."), method))
+                    let dcount: u64 = 0u64
+                    let j = li + 1u64
+                    let dlimit = if li + 25u64 < ln { li + 25u64 } else { ln }
+                    while j < dlimit && dcount < 16u64 {
+                        let nt = jf_trim(lines[j])
+                        if nt.len() == 0u64
+                            || jf_starts_with(nt, "[ERROR]")
+                            || jf_starts_with(nt, "[INFO]")
+                            || jf_starts_with(nt, "[WARNING]")
+                        {
+                            break
+                        }
+                        detail.push_byte(10u8)
+                        detail.push_str(nt)
+                        dcount = dcount + 1u64
+                        j = j + 1u64
+                    }
+                    let msg = try { detail.to_str()? } catch { std.Malformed { .. } => jf_concat(jf_concat(classname, "."), method) }
+                    outcomes.push(TestOutcomeRecord {
+                        test_id: test_id.clone()
+                        outcome: if has_err { .Errored } else { .Failed }
+                        duration_ms: .None
+                    })
+                    diagnostics.push(fasttest_core.model.Diagnostic {
+                        origin: .Test
+                        kind: if has_err { .TestError } else { .TestFailure }
+                        test_id: .Some(test_id)
+                        error_type: .None
+                        message: cap_message(msg)
+                        site: .None
+                        frames: []
+                        raw_span: .None
+                        evidence: parsed_evidence()
+                    })
+                }
             }
-            let test_id = java_test_id(.Jvm, classname, method)
-            outcomes.push(TestOutcomeRecord {
-                test_id: test_id.clone()
-                outcome: if has_err { .Errored } else { .Failed }
-                duration_ms: .None
-            })
-            diagnostics.push(fasttest_core.model.Diagnostic {
-                origin: .Test
-                kind: if has_err { .TestError } else { .TestFailure }
-                test_id: .Some(test_id)
-                error_type: .None
-                message: cap_message(jf_concat(jf_concat(classname, "."), method))
-                site: .None
-                frames: []
-                raw_span: .None
-                evidence: parsed_evidence()
-            })
         }
+        li = li + 1u64
     }
     let has_build = false
     for d in diagnostics {
@@ -352,9 +376,20 @@ priv fn gradle_text(text: str, root: str, mut outcomes: Vec<TestOutcomeRecord>, 
                         let detail = std.bytes.Bytes.new()
                         let dcount: u64 = 0u64
                         let j = i + 1u64
-                        while j < n && j <= i + 12u64 && dcount < 4u64 {
+                        while j < n && j <= i + 40u64 && dcount < 24u64 {
                             let nt = jf_trim(lines[j])
-                            if nt.len() == 0u64 || jf_ends_with(nt, "FAILED") || jf_starts_with(nt, "BUILD ") || jf_starts_with(nt, "*") {
+                            if jf_ends_with(nt, "FAILED") || jf_starts_with(nt, "BUILD ") || jf_starts_with(nt, "*") {
+                                break
+                            }
+                            if nt.len() == 0u64 {
+                                if j + 1u64 < n && j + 1u64 <= i + 40u64 {
+                                    let peek = jf_trim(lines[j + 1u64])
+                                    if peek.len() == 0u64 || jf_ends_with(peek, "FAILED") || jf_starts_with(peek, "BUILD ") || jf_starts_with(peek, "*") {
+                                        break
+                                    }
+                                    j = j + 1u64
+                                    continue
+                                }
                                 break
                             }
                             if dcount > 0u64 { detail.push_byte(10u8) }
@@ -450,8 +485,34 @@ priv fn playwright_collection_error(text: str) -> Option<str> {
 
 priv fn playwright_text(text: str, mut outcomes: Vec<TestOutcomeRecord>, mut diagnostics: Vec<fasttest_core.model.Diagnostic>) {
     let seen: Vec<fasttest_core.model.TestId> = []
+    let in_failed_list = false
     for line in jf_split_lines(text) {
         let t = jf_trim(line)
+        if jf_starts_with(t, "at ") {
+            continue
+        }
+        let header: Option<bool> = .None
+        let hb = std.bytes.of_str(t)
+        let he: u64 = 0u64
+        while he < hb.len() && !jf_is_ws(hb[he]) { he = he + 1u64 }
+        if he > 0u64 && he < hb.len() && jf_parse_u32(sub_str(t, 0u64, he)) is .Some(_) {
+            let hrest = jf_trim(sub_str(t, he, t.len()))
+            if hrest == "failed" || jf_starts_with(hrest, "failed ") {
+                header = .Some(true)
+            } else if hrest == "skipped" || jf_starts_with(hrest, "skipped ")
+                || hrest == "passed" || jf_starts_with(hrest, "passed ")
+                || hrest == "flaky" || jf_starts_with(hrest, "flaky ")
+            {
+                header = .Some(false)
+            }
+        }
+        if header is .Some(is_failed) {
+            in_failed_list = is_failed
+            continue
+        }
+        if t.len() == 0u64 {
+            continue
+        }
         let outcome: Option<fasttest_core.model.Outcome> = .None
         let rest = ""
         if jf_starts_with(t, "✓") {
@@ -463,6 +524,9 @@ priv fn playwright_text(text: str, mut outcomes: Vec<TestOutcomeRecord>, mut dia
         } else if jf_starts_with(t, "×") {
             outcome = .Some(.Failed)
             rest = jf_trim(sub_str(t, "×".len(), t.len()))
+        }
+        if outcome.is_none() && !in_failed_list {
+            continue
         }
         let target = if outcome is .Some(_) {
             // Strip leading ordinal token if all digits.
@@ -476,6 +540,10 @@ priv fn playwright_text(text: str, mut outcomes: Vec<TestOutcomeRecord>, mut dia
             }
         } else {
             t
+        }
+        if outcome.is_none() && playwright_loc_file(target).is_none() {
+            in_failed_list = false
+            continue
         }
         let final_outcome: fasttest_core.model.Outcome = if outcome is .Some(o) { o } else { .Failed }
         if playwright_loc_file(target) is .Some(file) {
@@ -599,7 +667,7 @@ pub fn parse_junit_fw(
         }
     }
     if kind == .Playwright && parsed_xml && !incomplete && totals.recorded() == 0u32 && diagnostics.len() == 0u64 {
-        if ctx.exit is .Code(_) {
+        if ctx.exit == .Code(0i32) {
             candidate = .NoTests
             agreement = .Agrees
         }
@@ -618,6 +686,6 @@ pub fn parse_junit_fw(
         warnings
         lint_warnings: 0u32
     }
-    synthesize_contradictions(mut result, stderr_tail(stderr, 8192u64))
+    synthesize_contradictions(mut result, failure_tail(stdout, stderr, 8192u64))
     result
 }

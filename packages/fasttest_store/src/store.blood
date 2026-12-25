@@ -150,6 +150,8 @@ fn set_writer_pragmas(handle: i64) -> () needs { fasttest_store.StoreFfi } fails
     fasttest_store.sql_exec(handle, "PRAGMA journal_mode = WAL;")?
     fasttest_store.sql_exec(handle, "PRAGMA synchronous = NORMAL;")?
     fasttest_store.sql_exec(handle, "PRAGMA foreign_keys = ON;")?
+    fasttest_store.sql_exec(handle, "PRAGMA cache_size = -65536;")?
+    fasttest_store.sql_exec(handle, "PRAGMA temp_store = MEMORY;")?
 }
 
 fn set_reader_pragmas(handle: i64) -> () needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
@@ -1168,11 +1170,7 @@ pub fn Store.last_run_id(s: Store) -> Option<str> needs { fasttest_store.StoreFf
     fasttest_store.sql_query_str(s.handle, "SELECT id FROM runs ORDER BY started_at DESC, id DESC LIMIT 1")?
 }
 
-pub fn Store.resolve_run_ref(s: Store, reference: str) -> str needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
-    fasttest_store.ids.validate_run_ref(reference)?
-    if reference == "last" {
-        return s.last_run_id()? ?? (fail fasttest_store.StoreError.RunNotFound { reference: reference.clone() })
-    }
+fn run_ref_candidates(s: Store, reference: str) -> Vec<str> needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
     let stmt = fasttest_store.sql_prepare(s.handle, "SELECT id FROM runs WHERE substr(id, 1, ?1) = ?2 ORDER BY id")?
     let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(stmt, 1i64, reference.len().to_i64())
     fasttest_store.sql_bind_text(stmt, 2i64, reference)?
@@ -1185,6 +1183,21 @@ pub fn Store.resolve_run_ref(s: Store, reference: str) -> str needs { fasttest_s
         continue
     }
     let _ = fasttest_store.StoreFfi.ft_sql_finalize(stmt)
+    found
+}
+
+pub fn Store.resolve_run_ref(s: Store, reference: str) -> str needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
+    fasttest_store.ids.validate_run_ref(reference)?
+    if reference == "last" {
+        return s.last_run_id()? ?? (fail fasttest_store.StoreError.RunNotFound { reference: reference.clone() })
+    }
+    let found = run_ref_candidates(s, reference)?
+    if found.is_empty() {
+        let upper = fasttest_store.ids.to_ascii_upper(reference)
+        if upper != reference {
+            found = run_ref_candidates(s, upper)?
+        }
+    }
     if found.is_empty() {
         fail fasttest_store.StoreError.RunNotFound { reference: reference.clone() }
     } else if found.len() > 1u64 {
@@ -1197,9 +1210,10 @@ pub fn Store.resolve_run_ref(s: Store, reference: str) -> str needs { fasttest_s
 pub fn Store.resolve_group_ref(s: Store, reference: str) -> (str, str) needs { fasttest_store.StoreFfi } fails { fasttest_store.StoreError } {
     let parsed = fasttest_store.ids.parse_group_ref(reference)?
     let run_id = s.resolve_run_ref(parsed.run_prefix)?
-    let stmt = fasttest_store.sql_prepare(s.handle, "SELECT fp_strict FROM groups WHERE run_id = ?1 AND substr(lower(fp_strict), 1, 12) = ?2 ORDER BY fp_strict")?
+    let stmt = fasttest_store.sql_prepare(s.handle, "SELECT fp_strict FROM groups WHERE run_id = ?1 AND substr(lower(fp_strict), 1, ?3) = ?2 ORDER BY fp_strict")?
     fasttest_store.sql_bind_text(stmt, 1i64, run_id)?
     fasttest_store.sql_bind_text(stmt, 2i64, parsed.fp12)?
+    let _ = fasttest_store.StoreFfi.ft_sql_bind_int64(stmt, 3i64, parsed.fp12.len().to_i64())
     let found: Vec<str> = []
     loop {
         let rc = fasttest_store.StoreFfi.ft_sql_step(stmt)

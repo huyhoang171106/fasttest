@@ -137,7 +137,7 @@ pub fn parse(
         }
     }
 
-    let error_diagnostics = fasttest_core.adapters.parse_helpers.count_lint_diags(diagnostics.view_of())
+    let error_diagnostics = fasttest_core.adapters.parse_helpers.count_error_diags(diagnostics.view_of())
     let facts = fasttest_core.adapters.ParsedFacts {
         failures: 0u32
         error_diagnostics

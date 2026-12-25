@@ -1,4 +1,4 @@
-# fasttest Public Contracts (schema_version 3)
+# fasttest Public Contracts (schema_version 4)
 
 This file is the single source of truth for every externally observable interface. Golden tests in `tests/contract/` assert every example here.
 
@@ -24,7 +24,7 @@ fasttest status  [--runner <fw>] [--suite <name>] [--json]      # is the current
 fasttest trust   [--revoke] [--json]                            # trust this repo's fasttest.toml for MCP suites
 fasttest cancel  <run> [--json]
 fasttest failures [<run>|last] [--page N] [--json]
-fasttest detail  <group_ref> [--offset N] [--limit N] [--json]   # group_ref = <run_prefix≥6>:<fp_strict 12hex>
+fasttest detail  <group_ref> [--offset N] [--limit N] [--json]   # group_ref = <run_prefix≥6>:<fp_strict 12hex, extended only on a 12-char collision in the run (ADR-042)>
 fasttest raw     <run> --stream stdout|stderr [--offset N] [--len N≤65536] [--unredacted]
 fasttest rerun   [<run>|last] [--json]
 fasttest history [--test <id>|--group <fp>] [--limit N] [--json]
@@ -95,7 +95,7 @@ fasttest mcp
 
 ### Envelope
 ```json
-{ "schema_version": 3, "command": "run", "run_id": "01JF8Z…",
+{ "schema_version": 4, "command": "run", "run_id": "01JF8Z…",
   "status": { "phase": "done", "verdict": "failed", "scope": {"kind":"affected","reasons":["…"]}, "verified": false, "exit_code": 1 },
   "data": { … }, "warnings": [ {"code":"orphans_killed","count":2} ], "next": [{"command":"failures","args":{}}] }
 ```
@@ -107,7 +107,7 @@ plus `args`; raw strings are forbidden (R4-C5/G7, ADR-012/022).
 Error envelope (every response carries the envelope fields; `run_id` and
 `status` are `null` and `next` is `[]` when not applicable, R4-C9/G8):
 ```json
-{ "schema_version": 3, "command": "detail", "run_id": null, "status": null, "next": [],
+{ "schema_version": 4, "command": "detail", "run_id": null, "status": null, "next": [],
   "error": { "code": "group_not_found", "message": "…", "hint": "fasttest failures last" } }
 ```
 
@@ -122,7 +122,7 @@ Warning codes:
 - `store_recovered`, `orphans_killed`, `orphans_remaining`, `orphans_unknown`
 - `output_truncated`, `tree_hash_timeout`, `baseline_missing`, `retention_pinned_exceeds_budget`
 - `fingerprint_collision`, `snippet_changed`, `selection_full_fallback`
-- `doctests_not_run`, `plugin_failed`, `low_disk`, `state_in_repo`
+- `doctests_not_run`, `plugin_failed`, `low_disk`, `state_in_repo`, `store_unavailable`
 - `cgroup_capture_failed` (additive, ADR-025 follow-up: `--isolate=cgroup` requested but the scope cgroup path was never captured, so `cgroup.kill` handling was unavailable for that run; verdict/exit unchanged)
 
 `store_recovered` additionally carries the exact `count` of runs recovery marked `abandoned` on that open, a bounded first-N sample in `ids` (at most 5 by default, further shrunk down to 0 if needed to stay within `summary_max_bytes`), and `truncated` (the number of omitted ids) whenever `count > ids.len()` (`{"code":"store_recovered","count":1,"ids":["01J…"]}`, or `{"code":"store_recovered","count":145,"ids":["01J…",…],"truncated":140}`; ADR-028).
@@ -130,7 +130,7 @@ Warning codes:
 ### `run` / `verify` / `rerun` (default budget 4096 bytes, measured exactly)
 ```json
 {
-  "schema_version": 3, "command": "run", "run_id": "01JF8Z3K…",
+  "schema_version": 4, "command": "run", "run_id": "01JF8Z3K…",
   "status": { "phase": "done", "verdict": "failed", "scope": {"kind":"affected","tier":"native",
               "reasons":["2 changed files mapped by vitest related"]}, "verified": false, "exit_code": 1 },
   "data": {
@@ -147,14 +147,28 @@ Warning codes:
         "site": "src/auth/auth.service.ts:42:17",
         "tests": ["auth.service > login", "auth.service > refresh", "+47"],
         "snippet": { "start": 40, "lines": ["…","…","…"], "highlight": 42 },
-        "cluster_id": "c3e1a0", "cluster_size": 1 }
+        "cluster_id": "c3e1a0", "cluster_size": 1, "needs_raw": true, "evidence": "parsed" }
     ],
     "truncated": { "groups": 0, "tests": 47 },
-    "raw": { "stdout_bytes": 183211, "stderr_bytes": 912, "retained": true }
+    "distill": {
+      "raw_bytes": 184123, "distilled_bytes": 1620, "compression_ratio": 113.66,
+      "raw_error_count": 50, "root_cause_clusters": 2, "unclustered_anomalies": 0,
+      "truncated_sections": ["tests"], "integrity_state": "fail"
+    },
+    "raw": {
+      "stdout_bytes": 183211, "stderr_bytes": 912, "retained": true,
+      "stdout_path": "…/runs/01JF8Z3K…/stdout", "stderr_path": "…/runs/01JF8Z3K…/stderr",
+      "stdout_sha256": "<64-hex>", "stderr_sha256": "<64-hex>"
+    }
   },
   "next": [{"command":"detail","args":{"ref":"01JF8Z:a81f3c2e9b04"}}, {"command":"verify","args":{}}]
 }
 ```
+
+Additive vNext self-quantification and causal fields (ADR-043, `schema_version = 4` unchanged):
+- `data.distill`: `raw_bytes` (raw stdout + stderr bytes), `distilled_bytes` (exact UTF-8 byte length of the serialized JSON envelope), `compression_ratio`, `raw_error_count`, `root_cause_clusters`, `unclustered_anomalies`, `truncated_sections` (subset of `root_causes | cascading_siblings | messages | tests | snippets`), and `integrity_state` (`pass | fail | flaky | crash | timeout | empty | malformed | unparsed | unverified`).
+- `data.raw`: adds lossless pointers `stdout_path`, `stderr_path` (omitted when `retained: false` or tight budget `<= 1536 B`) and `stdout_sha256`, `stderr_sha256` (empty `stderr_sha256` may be omitted under tight compact budgets `<= 1536 B`). When the state directory is unwritable, the run degrades explicitly with warning `store_unavailable`, `raw.retained: false`, and `verified: false`.
+- `data.groups[]`: optional `causal_id`, `causal_role` (`root_cause | cascading | standalone | unclustered_anomaly`), and `cluster_members` (present when `> 1`). Under tight compact budgets (`<= 1536 B`), `groups[]` may omit optional `causal_*` metadata to preserve `site` and `message`.
 
 When the supervisor's combined output cap ended the run or truncated
 over-cap raw output (including on timeout, cancel, or low-disk ends),
@@ -181,7 +195,8 @@ Invariants (golden + property tests):
 - `groups` is ordered by rank.
 - `totals.flaky` counts testcases whose final outcome is a pass but whose runner recorded a failed earlier attempt (nextest retries, `<flakyFailure>`/`<flakyError>`/text `FLAKY`). They are also counted in `totals.passed`; `flaky > 0` makes `status.verdict` `passed_with_flaky` (exit 1 by default, 0 only under `--flaky pass`, never `verified`; VAL-CORE-007).
 - The sum of `count` over shown plus hidden groups equals failing test occurrences (`origin = test`) plus `diagnostics_total` (build, lint, collection, crash, harness).
-- A `ref` stays stable for as long as the run is retained.
+- A `ref` stays stable for as long as the run is retained. When two groups in one run share the first 12 hex chars of `fp_strict`, the listed ref for each colliding group is extended (16/24/32/full hex) until distinct, and `detail` accepts the extended form (ADR-042). Run prefixes match case-insensitively when no exact-case run matches (agents routinely lowercase refs).
+- `needs_raw` (omitted when false) marks a group whose stored message alone cannot support a diagnosis — heuristic-only evidence, empty message, a fallback site with no line, or message bytes past the 8 KiB fingerprint cap — and any group whose summary message was compressed at its shown level. Readers should pull `detail`/`raw` for it (ADR-042). `evidence` (L2 groups only) is the representative's minimum field evidence: `heuristic|parsed|structured`.
 - The serialized size is at most `summary_max_bytes` (minimum 1024).
 - `status.verdict` is terminal. A run still in progress has `status.phase = "running"` and no verdict; `phase ∈ running|done|abandoned`. Every terminal example carries `"phase":"done"` (R4-C10/G9).
 - Every `next[]` element is an object (`{command,args}` on CLI, `{tool,args}` over MCP); a golden asserts `next[0]` is an object, never a string (R4-C5/G7).
@@ -224,7 +239,8 @@ is the contract test (VAL-ECO-001).
   differs from the stored snippet **or when the file can no longer be
   read** (deleted between the run and the read).
 - `fingerprint_inputs`
-- A page is at most 64 KiB.
+- A page is at most 64 KiB in total: message, `fingerprint_inputs`, siblings and occurrence views all count toward the cap. At most 50 sibling refs are listed; the rest collapse into one `"+N"` entry (ADR-042).
+- `raw` paging is in original byte space: `offset`, `next_offset`, `total_bytes` and `truncated` count raw bytes, while `len` counts returned (post-redaction) bytes. Page with `next_offset` (ADR-042).
 
 ### MCP `run_tests` while still running
 Response: `{ "status": {"phase":"running", …}, "data": {"done": 120|null, "failed": 3|null, "stdout_bytes": 81234, "stderr_bytes": 0, "elapsed_ms": 50021, "approximate": true} }`. `done` and `failed` are null when the runner gives no line progress.

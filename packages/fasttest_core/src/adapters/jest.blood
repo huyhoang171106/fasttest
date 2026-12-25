@@ -117,18 +117,39 @@ pub fn parse(
                     }
                     match parsed {
                         .Some(v) => {
-                            parsed_json = true
-                            fasttest_core.adapters.vitest.parse_json_report(v, ctx.root, mut outcomes, mut diagnostics)
-                            let total = match fasttest_core.adapters.parse_helpers.json_u64_field(v, "numTotalTests") {
-                                .Some(n) => n
-                                .None => 0u64
+                            let has_results_arr = match v.get_view("testResults") {
+                                .Some(arr) => arr.is_array()
+                                .None => false
                             }
-                            let failed_suites = match fasttest_core.adapters.parse_helpers.json_u64_field(v, "numFailedTestSuites") {
-                                .Some(n) => n
-                                .None => 0u64
+                            let total_opt = fasttest_core.adapters.parse_helpers.json_u64_field(v, "numTotalTests")
+                            if !has_results_arr || total_opt.is_none() {
+                                incomplete = true
+                                fasttest_core.adapters.parse_helpers.push_warning(mut warnings, "parse_error")
+                                diagnostics.push(fasttest_core.model.Diagnostic {
+                                    origin: .Harness
+                                    kind: .ParseError
+                                    test_id: .None
+                                    error_type: .Some("jest_json_parse_error")
+                                    message: fasttest_core.adapters.cap_message("jest json missing testResults array or numeric numTotalTests")
+                                    site: .None
+                                    frames: []
+                                    raw_span: .None
+                                    evidence: fasttest_core.adapters.parse_helpers.parsed_evidence()
+                                })
+                            } else {
+                                parsed_json = true
+                                fasttest_core.adapters.vitest.parse_json_report(v, ctx.root, mut outcomes, mut diagnostics)
+                                let total = match total_opt {
+                                    .Some(n) => n
+                                    .None => 0u64
+                                }
+                                let failed_suites = match fasttest_core.adapters.parse_helpers.json_u64_field(v, "numFailedTestSuites") {
+                                    .Some(n) => n
+                                    .None => 0u64
+                                }
+                                let has_coll = fasttest_core.adapters.parse_helpers.count_collection_diags(diagnostics.view_of()) > 0u32
+                                zero_tests = total == 0u64 && failed_suites == 0u64 && !has_coll
                             }
-                            let has_coll = fasttest_core.adapters.parse_helpers.count_collection_diags(diagnostics.view_of()) > 0u32
-                            zero_tests = total == 0u64 && failed_suites == 0u64 && !has_coll
                         }
                         .None => {}
                     }
@@ -158,7 +179,7 @@ pub fn parse(
         flaky: totals.flaky
     }
     let (candidate, agreement) = fasttest_core.adapters.ExitPolicy.Vitest.assess(ctx.exit, ctx.invocation, facts)
-    if zero_tests && !incomplete && (ctx.exit == .Code(0i32) || ctx.exit == .Code(1i32)) {
+    if zero_tests && !incomplete && ctx.exit == .Code(0i32) {
         candidate = .NoTests
         agreement = .Agrees
     }
@@ -177,7 +198,7 @@ pub fn parse(
     }
     fasttest_core.adapters.parse_helpers.synthesize_contradictions(
         mut result,
-        fasttest_core.adapters.parse_helpers.stderr_tail(err_bytes, 8192u64),
+        fasttest_core.adapters.parse_helpers.failure_tail(out_bytes, err_bytes, 8192u64),
     )
     result
 }

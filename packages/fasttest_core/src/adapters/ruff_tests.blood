@@ -85,3 +85,16 @@ test "ruff_timeout_partial" {
     assert r.diagnostics.is_empty()
     assert r.candidate_verdict == .Timeout
 }
+
+test "ruff_config_error_counts_as_fail_and_exit2_fails_closed" {
+    let r = run_ruff("", "ruff failed: invalid configuration", .Code(1))
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].origin == .Collection
+    assert r.error_diagnostics() == 1u32
+    assert r.candidate_verdict == .Failed
+    assert r.exit_agreement == .Agrees
+
+    let r2 = run_ruff("", "ruff failed: invalid configuration", .Code(2))
+    assert r2.candidate_verdict == .InfraError
+    assert r2.exit_agreement == .Unknown
+}

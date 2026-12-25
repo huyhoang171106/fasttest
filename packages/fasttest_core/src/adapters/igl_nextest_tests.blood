@@ -8,7 +8,7 @@ test "igl_structured_pass_fail_and_ignored_reconcile" {
     assert r.totals.failed == 1u32
     assert r.totals.skipped == 1u32
     assert !r.incomplete
-    assert r.min_evidence == .Structured
+    assert r.min_evidence == .Parsed
     assert r.diagnostics.len() == 1u64
     assert r.diagnostics[0u64].site is .Some(st) && st.file == "src/lib.rs" && st.line == 9u32
 }

@@ -82,48 +82,81 @@ pub fn failure_tail(stdout: [u8], stderr: [u8], max: u64) -> str {
     }
 }
 
-priv fn contains_str(haystack: str, needle: str) -> bool {
-    if needle.len() == 0u64 { return true }
-    if haystack.len() < needle.len() { return false }
-    let n = needle.len()
-    let limit = haystack.len() - n
-    let i: u64 = 0u64
-    while i <= limit {
-        if sub_str(haystack, i, i + n) == needle {
-            return true
-        }
-        i = i + 1u64
+pub fn detect_fatal_stderr(stdout: [u8], stderr: [u8]) -> Option<str> {
+    fasttest_core.adapters.parse_helpers.detect_fatal_stderr(stdout, stderr)
+}
+
+/// If exit code is 0 and raw stderr/stdout carries a fatal crash/OOM marker,
+/// synthesize a `.Crash` diagnostic and contradict the zero exit (idempotent).
+pub fn apply_fatal_stderr_check(
+    mut result: ParseResult,
+    stdout: [u8],
+    stderr: [u8],
+    exit: ExitInfo,
+) {
+    if exit != .Code(0i32) {
+        return
     }
-    false
+    let has_crash = false
+    for d in result.diagnostics {
+        if d.kind == .Crash || d.origin == .Crash {
+            has_crash = true
+            break
+        }
+    }
+    if has_crash {
+        return
+    }
+    if detect_fatal_stderr(stdout, stderr) is .Some(matched) {
+        result.diagnostics.push(fasttest_core.model.Diagnostic {
+            origin: .Crash
+            kind: .Crash
+            test_id: .None
+            error_type: .Some("FatalStderr")
+            message: cap_message(matched)
+            site: .None
+            frames: []
+            raw_span: .None
+            evidence: parsed_evidence()
+        })
+        push_warning(mut result.warnings, "fatal_stderr")
+        result.candidate_verdict = .Failed
+        result.exit_agreement = .Contradicts(.ZeroExitWithParsedFailures)
+        result.min_evidence = fasttest_core.model.Evidence.min(result.min_evidence, .Parsed)
+    }
+}
+
+priv fn contains_str(haystack: str, needle: str) -> bool {
+    find_str_from(haystack, 0u64, needle) is .Some(_)
 }
 
 priv fn find_str(haystack: str, needle: str) -> Option<u64> {
-    if needle.len() == 0u64 { return .Some(0u64) }
-    if haystack.len() < needle.len() { return .None }
-    let n = needle.len()
-    let limit = haystack.len() - n
-    let i: u64 = 0u64
-    while i <= limit {
-        if sub_str(haystack, i, i + n) == needle {
-            return .Some(i)
-        }
-        i = i + 1u64
-    }
-    .None
+    find_str_from(haystack, 0u64, needle)
 }
 
 priv fn find_str_from(haystack: str, from: u64, needle: str) -> Option<u64> {
-    if from >= haystack.len() {
-        return if needle.len() == 0u64 { .Some(haystack.len()) } else { .None }
-    }
-    if needle.len() == 0u64 { return .Some(from) }
-    let n = needle.len()
-    if haystack.len() - from < n { return .None }
-    let limit = haystack.len() - n
+    let hb = std.bytes.of_str(haystack)
+    let nb = std.bytes.of_str(needle)
+    let hn = hb.len()
+    let nn = nb.len()
+    if from > hn { return .None }
+    if nn == 0u64 { return .Some(from) }
+    if hn - from < nn { return .None }
+    let first = nb[0u64]
+    let limit = hn - nn
     let i = from
     while i <= limit {
-        if sub_str(haystack, i, i + n) == needle {
-            return .Some(i)
+        if hb[i] == first {
+            let j: u64 = 1u64
+            let ok = true
+            while j < nn {
+                if hb[i + j] != nb[j] {
+                    ok = false
+                    break
+                }
+                j = j + 1u64
+            }
+            if ok { return .Some(i) }
         }
         i = i + 1u64
     }
@@ -233,13 +266,28 @@ priv fn trim_end_byte(s: str, ch: u8) -> str {
 }
 
 priv fn starts_with_str(s: str, prefix: str) -> bool {
-    if s.len() < prefix.len() { return false }
-    sub_str(s, 0u64, prefix.len()) == prefix
+    let sb = std.bytes.of_str(s)
+    let pb = std.bytes.of_str(prefix)
+    if sb.len() < pb.len() { return false }
+    let i: u64 = 0u64
+    while i < pb.len() {
+        if sb[i] != pb[i] { return false }
+        i = i + 1u64
+    }
+    true
 }
 
 priv fn ends_with_str(s: str, suffix: str) -> bool {
-    if s.len() < suffix.len() { return false }
-    sub_str(s, s.len() - suffix.len(), s.len()) == suffix
+    let sb = std.bytes.of_str(s)
+    let xb = std.bytes.of_str(suffix)
+    if sb.len() < xb.len() { return false }
+    let off = sb.len() - xb.len()
+    let i: u64 = 0u64
+    while i < xb.len() {
+        if sb[off + i] != xb[i] { return false }
+        i = i + 1u64
+    }
+    true
 }
 
 priv fn strip_prefix_str(s: str, prefix: str) -> Option<str> {

@@ -47,16 +47,49 @@ test "generic_strip_ansi_and_find_location" {
     assert find_location("no location here") is .None
 }
 
-test "generic_pass_empty_and_fail" {
+test "exit_policy_incomplete_beats_zero_test_and_flaky" {
+    let zero = ExitPolicy.Pytest.assess(.Code(0i32), .Test, ParsedFacts { failures: 0u32, error_diagnostics: 0u32, tests_run: 0u32, incomplete: true, flaky: 0u32 })
+    assert zero.0 == .Unparsed
+    assert zero.1 == .Unknown
+
+    let flaky = ExitPolicy.Cargo.assess(.Code(0i32), .Test, ParsedFacts { failures: 0u32, error_diagnostics: 0u32, tests_run: 2u32, incomplete: true, flaky: 1u32 })
+    assert flaky.0 == .Unparsed
+    assert flaky.1 == .Unknown
+}
+
+test "exit_policy_notests_code_contradicts_failures_and_incomplete" {
+    let failed = ExitPolicy.Pytest.assess(.Code(5i32), .Test, ParsedFacts { failures: 1u32, error_diagnostics: 0u32, tests_run: 1u32, incomplete: false, flaky: 0u32 })
+    assert failed.0 == .Failed
+    assert failed.1 is .Contradicts(_)
+
+    let err_diag = ExitPolicy.Nextest.assess(.Code(4i32), .Test, ParsedFacts { failures: 0u32, error_diagnostics: 1u32, tests_run: 0u32, incomplete: false, flaky: 0u32 })
+    assert err_diag.0 == .Failed
+    assert err_diag.1 is .Contradicts(_)
+
+    let incomplete = ExitPolicy.Pytest.assess(.Code(5i32), .Test, ParsedFacts { failures: 0u32, error_diagnostics: 0u32, tests_run: 0u32, incomplete: true, flaky: 0u32 })
+    assert incomplete.0 == .Unparsed
+    assert incomplete.1 is .Contradicts(_)
+
+    let clean = ExitPolicy.Pytest.assess(.Code(5i32), .Test, ParsedFacts { failures: 0u32, error_diagnostics: 0u32, tests_run: 0u32, incomplete: false, flaky: 0u32 })
+    assert clean.0 == .NoTests
+    assert clean.1 == .Agrees
+}
+
+test "generic_zero_diag_exit0_is_not_passed" {
     let pass_ctx = ParseCtx.new(.Code(0i32), .Build)
     let pass_r = parse_generic(std.bytes.of_str("all good\n").view_of(), std.bytes.of_str("").view_of(), pass_ctx)
-    assert pass_r.candidate_verdict == .Passed
+    assert pass_r.candidate_verdict == .NoTests
     assert pass_r.min_evidence == .Heuristic
     assert pass_r.diagnostics.len() == 0u64
 
     let empty_r = parse_generic(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.Code(0i32), .Build))
-    assert empty_r.candidate_verdict == .Passed
+    assert empty_r.candidate_verdict == .NoTests
     assert empty_r.diagnostics.len() == 0u64
+
+    let zero_exit_diag = parse_generic(std.bytes.of_str("src/main.py:12:5: error: boom happens\n").view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.Code(0i32), .Build))
+    assert zero_exit_diag.candidate_verdict == .Failed
+    assert zero_exit_diag.exit_agreement is .Contradicts(_)
+    assert zero_exit_diag.diagnostics.len() == 1u64
 
     let fail_r = parse_generic(std.bytes.of_str("src/main.py:12:5: error: boom happens\n").view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.Code(1i32), .Build))
     assert fail_r.candidate_verdict == .Failed

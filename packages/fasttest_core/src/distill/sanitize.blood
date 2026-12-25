@@ -16,6 +16,9 @@ priv fn hex_digit_lower(n: u32) -> u8 {
     hex[(n & 0x0fu32).to_u64()]
 }
 
+priv const MAX_CSI_LEN: u64 = 64u64
+priv const MAX_OSC_LEN: u64 = 256u64
+
 priv fn skip_ansi(text: str, i_in: u64) -> u64 {
     let n = text.len()
     let i = i_in + 1u64
@@ -23,17 +26,23 @@ priv fn skip_ansi(text: str, i_in: u64) -> u64 {
     let b = text.byte(i)
     if b == '[' {
         i = i + 1u64
-        while i < n {
+        let limit = if i + MAX_CSI_LEN < n { i + MAX_CSI_LEN } else { n }
+        while i < limit {
             let c = text.byte(i)
-            i = i + 1u64
-            if c >= 0x40u8 && c <= 0x7eu8 {
+            if c < 0x20u8 || c > 0x7eu8 {
                 break
             }
+            i = i + 1u64
+            if c >= 0x40u8 && c <= 0x7eu8 {
+                return i
+            }
         }
-        i
+        // Unterminated CSI bomb: skip only ESC '[' so trailing errors survive (M6).
+        i_in + 2u64
     } else if b == ']' {
         i = i + 1u64
-        while i < n {
+        let limit = if i + MAX_OSC_LEN < n { i + MAX_OSC_LEN } else { n }
+        while i < limit {
             let c = text.byte(i)
             if c == 0x07u8 {
                 return i + 1u64
@@ -43,7 +52,8 @@ priv fn skip_ansi(text: str, i_in: u64) -> u64 {
             }
             i = i + 1u64
         }
-        i
+        // Unterminated OSC bomb: skip only ESC ']' so trailing errors survive (M6).
+        i_in + 2u64
     } else if b == '(' || b == ')' || b == '*' || b == '+' || b == '-' || b == '.' || b == '/' || b == '#' {
         let j = i + 1u64
         if j < n { j + 1u64 } else { n }
@@ -93,5 +103,5 @@ pub fn sanitize(text: str) -> str {
         let ch_bytes: view str = text[(i - step)..i]
         out.push_str(ch_bytes)
     }
-    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+    std.text.from_utf8_lossy(out.view_of())
 }

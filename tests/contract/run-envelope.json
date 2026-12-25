@@ -7,9 +7,12 @@
     "framework": "pytest",
     "groups": [
       {
+        "causal_id": "MASKED",
+        "causal_role": "standalone",
         "cluster_id": "MASKED",
         "cluster_size": 1,
         "count": 1,
+        "evidence": "structured",
         "flaky": false,
         "regression": false,
         "kind": "test_failure",
@@ -31,13 +34,27 @@
         ]
       }
     ],
+    "distill": {
+      "compression_ratio": 0.0,
+      "distilled_bytes": 0,
+      "integrity_state": "fail",
+      "raw_bytes": 0,
+      "raw_error_count": 1,
+      "root_cause_clusters": 1,
+      "truncated_sections": [],
+      "unclustered_anomalies": 0
+    },
     "groups_shown": 1,
     "groups_total": 1,
     "invocation": "test",
     "raw": {
       "retained": true,
       "stderr_bytes": 0,
-      "stdout_bytes": 0
+      "stderr_path": "MASKED",
+      "stderr_sha256": "MASKED",
+      "stdout_bytes": 0,
+      "stdout_path": "MASKED",
+      "stdout_sha256": "MASKED"
     },
     "totals": {
       "errored": 0,
@@ -69,7 +86,7 @@
     }
   ],
   "run_id": "MASKED",
-  "schema_version": 3,
+  "schema_version": 4,
   "status": {
     "exit_code": 1,
     "phase": "done",

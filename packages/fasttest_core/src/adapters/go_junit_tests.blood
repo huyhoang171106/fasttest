@@ -12,6 +12,37 @@ test "go_subtest_panic_attaches_to_child" {
     assert d.site is .Some(st) && st.file == "/home/x/proj/a_test.go" && st.line == 6u32
 }
 
+test "go_package_failure_after_tests_pass_emits_diag" {
+    let stdout = "{\"Action\":\"run\",\"Package\":\"ex/a\",\"Test\":\"TestA\"}\n{\"Action\":\"output\",\"Package\":\"ex/a\",\"Test\":\"TestA\",\"Output\":\"=== RUN TestA\\n\"}\n{\"Action\":\"output\",\"Package\":\"ex/a\",\"Test\":\"TestA\",\"Output\":\"--- PASS: TestA (0.00s)\\n\"}\n{\"Action\":\"pass\",\"Package\":\"ex/a\",\"Test\":\"TestA\",\"Elapsed\":0}\n{\"Action\":\"output\",\"Package\":\"ex/a\",\"Output\":\"TestMain exited with status 1\\n\"}\n{\"Action\":\"fail\",\"Package\":\"ex/a\",\"Elapsed\":0.01}\n"
+    let r = parse_go(std.bytes.of_str(stdout).view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.Code(1i32), .Test))
+    assert r.totals.passed == 1u32
+    assert r.totals.failed == 0u32
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].origin == .Build
+    assert r.diagnostics[0u64].error_type == .Some("ex/a")
+    assert r.candidate_verdict == .Failed
+}
+
+test "go_text_unfinished_test_is_errored_not_passed" {
+    let stdout = "=== RUN TestDone\n--- PASS: TestDone (0.00s)\n=== RUN TestHang\nsome output before crash\n"
+    let r = parse_go(std.bytes.of_str(stdout).view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.Code(1i32), .Test))
+    assert r.totals.passed == 1u32
+    assert r.totals.errored == 1u32
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].kind == .TestError
+    assert r.incomplete
+    assert r.candidate_verdict == .Failed
+}
+
+test "go_text_subtests_complete_after_child" {
+    let stdout = "=== RUN TestP\n=== RUN TestP/kid\n--- PASS: TestP/kid (0.00s)\n--- PASS: TestP (0.00s)\n"
+    let r = parse_go(std.bytes.of_str(stdout).view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.Code(0i32), .Test))
+    assert r.totals.passed == 2u32
+    assert r.totals.errored == 0u32
+    assert !r.incomplete
+    assert r.candidate_verdict == .Passed
+}
+
 test "go_empty_module_and_build_error" {
     let empty = "{\"Action\":\"start\",\"Package\":\"ex/e\"}\n{\"Action\":\"output\",\"Package\":\"ex/e\",\"Output\":\"?   \\tex/e\\t[no test files]\\n\"}\n{\"Action\":\"skip\",\"Package\":\"ex/e\",\"Elapsed\":0}\n"
     let er = parse_go(std.bytes.of_str(empty).view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.Code(0i32), .Test))
@@ -66,4 +97,34 @@ test "junit_fw_maven_warning_vs_error" {
     assert err_r.diagnostics.len() == 1u64
     assert err_r.diagnostics[0u64].kind == .CompileError
     assert err_r.diagnostics[0u64].site is .Some(st) && st.line == 7u32 && st.col == .Some(20u32)
+}
+
+test "go_json_scanned_site_downgrades_location_and_frames" {
+    let stdout = "{\"Action\":\"run\",\"Package\":\"ex/a\",\"Test\":\"TestA\"}\n{\"Action\":\"output\",\"Package\":\"ex/a\",\"Test\":\"TestA\",\"Output\":\"=== RUN TestA\\npanic: boom\\n\"}\n{\"Action\":\"output\",\"Package\":\"ex/a\",\"Test\":\"TestA\",\"Output\":\"goroutine 1 [running]:\\n\"}\n{\"Action\":\"output\",\"Package\":\"ex/a\",\"Test\":\"TestA\",\"Output\":\"\\t/home/x/proj/a_test.go:6 +0x25\\n\"}\n{\"Action\":\"fail\",\"Package\":\"ex/a\",\"Test\":\"TestA\",\"Elapsed\":0}\n"
+    let r = parse_go(std.bytes.of_str(stdout).view_of(), std.bytes.of_str("").view_of(), ParseCtx.new(.Code(1i32), .Test))
+    assert r.diagnostics.len() == 1u64
+    let ev = r.diagnostics[0u64].evidence
+    assert ev.outcome == .Structured
+    assert ev.message == .Structured
+    assert ev.frames == .Parsed
+    assert ev.location == .Parsed
+    assert r.min_evidence == .Parsed
+}
+
+test "junit_xml_site_stays_structured_but_scanned_site_downgrades" {
+    let xml_attr = "<testsuite tests=\"1\" failures=\"1\"><testcase name=\"t\" file=\"src/x.py\" line=\"3\"><failure message=\"boom\">assertion</failure></testcase></testsuite>"
+    let r1 = parse_junit(std.bytes.of_str(xml_attr).view_of(), JunitCtx.new(.Python))
+    assert r1.diagnostics.len() == 1u64
+    assert r1.diagnostics[0u64].site is .Some(s1) && s1.file == "src/x.py" && s1.line == 3u32
+    assert r1.diagnostics[0u64].evidence.location == .Structured
+    assert r1.diagnostics[0u64].evidence.frames == .Structured
+
+    let xml_scanned = "<testsuite tests=\"1\" failures=\"1\"><testcase name=\"t\"><failure message=\"panic\">thread 't' panicked at src/lib.rs:5:1:\nboom</failure></testcase></testsuite>"
+    let r2 = parse_junit(std.bytes.of_str(xml_scanned).view_of(), JunitCtx.new(.Rust))
+    assert r2.diagnostics.len() == 1u64
+    assert r2.diagnostics[0u64].site is .Some(s2) && s2.file == "src/lib.rs" && s2.line == 5u32
+    assert r2.diagnostics[0u64].evidence.location == .Parsed
+    assert r2.diagnostics[0u64].evidence.frames == .Parsed
+    assert r2.diagnostics[0u64].evidence.outcome == .Structured
+    assert r2.diagnostics[0u64].evidence.message == .Structured
 }

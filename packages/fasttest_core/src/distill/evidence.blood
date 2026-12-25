@@ -1,0 +1,212 @@
+namespace fasttest_core.distill
+
+/// Result of evidence-preserving message compression (ADR-042).
+@derive(Eq)
+pub struct CompressedMessage {
+    pub text: str
+    pub truncated: bool
+    pub has_expected_actual: bool
+}
+
+@derive(Copy, Eq)
+priv struct EvidenceCand {
+    pub idx: u64
+    pub prio: u64
+    pub len: u64
+}
+
+priv fn ev_contains_ci(haystack: str, needle_lower: str) -> bool {
+    let n = haystack.len()
+    let m = needle_lower.len()
+    if m == 0u64 { return true }
+    if n < m { return false }
+    let limit = n - m
+    let i: u64 = 0u64
+    while i <= limit {
+        let j: u64 = 0u64
+        let matched = true
+        while j < m {
+            let hb = haystack.byte(i + j)
+            let lb = if hb >= 'A' && hb <= 'Z' { hb + 32u8 } else { hb }
+            if lb != needle_lower.byte(j) {
+                matched = false
+                break
+            }
+            j = j + 1u64
+        }
+        if matched { return true }
+        i = i + 1u64
+    }
+    false
+}
+
+/// True when the message carries an expected/actual style comparison.
+pub fn message_has_expected_actual(message: str) -> bool {
+    ev_contains_ci(message, "expected")
+        || ev_contains_ci(message, "actual")
+        || ev_contains_ci(message, "received")
+        || ev_contains_ci(message, "wanted")
+        || message.contains("but got")
+        || message.contains("want:")
+        || message.contains("got:")
+}
+
+/// Priority of one message line for compression. Higher survives a tight cap.
+/// 3 = expected/actual evidence, 2 = signature/assert/error/diff line,
+/// 1 = other body line, 0 = header or blank (never kept under compression).
+priv fn evidence_line_priority(line: str, idx: u64) -> u64 {
+    let t = line.trim()
+    if t.is_empty() { return 0u64 }
+    if t.starts_with("____")
+        || t.starts_with("def test_")
+        || t.starts_with("FAILED ")
+        || t.starts_with("ERRORS")
+        || t.starts_with("====") {
+        return 0u64
+    }
+    if ev_contains_ci(t, "expected")
+        || ev_contains_ci(t, "actual")
+        || ev_contains_ci(t, "received")
+        || ev_contains_ci(t, "wanted")
+        || t.contains("but got")
+        || t.contains("want:")
+        || t.contains("got:") {
+        return 3u64
+    }
+    if ev_contains_ci(t, "assert")
+        || ev_contains_ci(t, "error")
+        || ev_contains_ci(t, "panicked")
+        || ev_contains_ci(t, "mismatch")
+        || t.starts_with("E ")
+        || t.starts_with("- ")
+        || t.starts_with("+ ")
+        || t.contains("left:")
+        || t.contains("right:") {
+        return 2u64
+    }
+    if idx == 0u64 { return 2u64 }
+    1u64
+}
+
+/// True when `line` introduces a following Expected/Received/Actual/Got value line (M7).
+priv fn is_ea_header_line(line: str) -> bool {
+    let t = line.trim()
+    if t.is_empty() || !t.ends_with(":") {
+        return false
+    }
+    ev_contains_ci(t, "expected")
+        || ev_contains_ci(t, "received")
+        || ev_contains_ci(t, "actual")
+        || ev_contains_ci(t, "wanted")
+        || t == "got:"
+        || t == "want:"
+        || t == "Got:"
+        || t == "Want:"
+}
+
+/// Compress `message` to at most `cap` bytes while preserving the lines a
+/// diagnosis depends on: expected/actual pairs first (including value lines
+/// immediately following `Expected:`/`Received:`/`Actual:`/`Got:`), then the
+/// signature, assertion and error lines. Kept lines stay in original order; a
+/// single-character ellipsis line marks each skipped gap. Unlike a head
+/// truncation, evidence at the tail of a long message survives (ADR-042).
+pub fn compress_message(message: str, cap: u64) -> CompressedMessage {
+    let has_ea = message_has_expected_actual(message)
+    if message.len() <= cap {
+        return CompressedMessage {
+            text: message.clone(),
+            truncated: false,
+            has_expected_actual: has_ea,
+        }
+    }
+    if cap == 0u64 {
+        return CompressedMessage {
+            text: "",
+            truncated: !message.is_empty(),
+            has_expected_actual: has_ea,
+        }
+    }
+    let line_cap = if cap >= 60u64 { cap - cap / 3u64 } else { cap }
+    let lines = message.lines()
+    let cands: Vec<EvidenceCand> = []
+    let prev_is_ea_header = false
+    let i: u64 = 0u64
+    while i < lines.len() {
+        let cur_line = lines[i]
+        let prio = evidence_line_priority(cur_line, i)
+        if prev_is_ea_header && prio > 0u64 {
+            prio = 3u64
+        }
+        let is_hdr = is_ea_header_line(cur_line)
+        if is_hdr {
+            prev_is_ea_header = true
+        } else if !cur_line.trim().is_empty() {
+            let starts_indented = cur_line.byte(0u64) == ' ' || cur_line.byte(0u64) == '\t'
+            if !starts_indented {
+                prev_is_ea_header = false
+            }
+        }
+        if prio > 0u64 {
+            let l = truncate_utf8_ellipsis(cur_line, line_cap).len()
+            cands.push(EvidenceCand { idx: i, prio, len: l })
+        }
+        i = i + 1u64
+    }
+    cands.sort_by { (a: EvidenceCand, b: EvidenceCand) -> std.Ordering =>
+        if a.prio != b.prio {
+            if a.prio > b.prio { .Less } else { .Greater }
+        } else if a.idx < b.idx {
+            .Less
+        } else if a.idx > b.idx {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    let picked: Vec<u64> = []
+    let used: u64 = 0u64
+    for c in cands {
+        let cost = c.len + 6u64
+        if used + cost <= cap {
+            picked.push(c.idx)
+            used = used + cost
+        }
+    }
+    if picked.is_empty() {
+        if !cands.is_empty() {
+            let first = truncate_utf8_ellipsis(lines[cands[0u64].idx], cap)
+            return CompressedMessage {
+                text: first,
+                truncated: true,
+                has_expected_actual: has_ea,
+            }
+        }
+        return CompressedMessage {
+            text: truncate_utf8_ellipsis(message, cap),
+            truncated: true,
+            has_expected_actual: has_ea,
+        }
+    }
+    picked.sort()
+    let buf = std.bytes.Bytes.with_capacity(cap)
+    let prev: u64 = 0u64
+    let first_out = true
+    for idx in picked {
+        if !first_out {
+            buf.push_byte('\n')
+            if idx > prev + 1u64 {
+                buf.push_str("…\n")
+            }
+        }
+        buf.push_str(truncate_utf8_ellipsis(lines[idx], line_cap))
+        prev = idx
+        first_out = false
+    }
+    let out = std.text.from_utf8_lossy(buf.view_of())
+    let text = if out.len() > cap { truncate_utf8_ellipsis(out, cap) } else { out }
+    CompressedMessage {
+        text,
+        truncated: true,
+        has_expected_actual: has_ea,
+    }
+}

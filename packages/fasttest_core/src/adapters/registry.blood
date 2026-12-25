@@ -7,7 +7,8 @@ pub fn parse_for_framework(
     stderr: [u8],
     ctx: ParseCtx,
 ) -> ParseResult {
-    match fw {
+    let exit = ctx.exit
+    let result = match fw {
         .Cargo => parse_cargo(stdout, stderr, ctx)
         .Nextest => parse_nextest(stdout, stderr, ctx)
         .Igl => parse_igl(stdout, stderr, ctx)
@@ -26,6 +27,8 @@ pub fn parse_for_framework(
         .Junit => parse_junit_standalone(stdout, stderr, ctx)
         .Generic => parse_generic(stdout, stderr, ctx)
     }
+    apply_fatal_stderr_check(mut result, stdout, stderr, exit)
+    result
 }
 
 /// Per-framework exit-code policy (ADR-021).
@@ -93,7 +96,7 @@ pub fn merge_doctest_results(move primary: ParseResult, move doctest: ParseResul
     out.warnings = kept_warnings
 
     let doctest_executed = doctest.totals.executed() > 0u32
-    out.doctests_complete = out.doctests_complete || doctest_executed || doctest.doctests_complete
+    out.doctests_complete = out.doctests_complete || (doctest_executed && doctest.doctests_complete)
 
     out.exit_agreement = match (out.exit_agreement, doctest.exit_agreement) {
         (.Contradicts(c), _) => .Contradicts(c)

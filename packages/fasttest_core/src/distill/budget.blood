@@ -6,6 +6,7 @@ pub const DEFAULT_SUMMARY_MAX_BYTES: u64 = 4096u64
 pub const MIN_SUMMARY_MAX_BYTES: u64 = 1024u64
 
 priv const L1_MESSAGE_MAX: u64 = 100u64
+priv const L1_COMPACT_MESSAGE_MAX: u64 = 56u64
 priv const L2_MESSAGE_MAX: u64 = 240u64
 priv const L2_MAX_TESTS: u64 = 3u64
 
@@ -47,6 +48,16 @@ pub struct BudgetGroupInput {
     pub snippet: Option<Snippet> = .None
     pub cluster_id: str
     pub cluster_size: u32
+    /// The stored message alone cannot support a diagnosis (ADR-042):
+    /// heuristic evidence, empty message, fallback site, or bytes past the
+    /// fingerprint cap. The view tells the reader to pull the raw log.
+    pub needs_raw: bool = false
+    /// Minimum field evidence of the representative (provenance, ADR-042).
+    pub evidence: Option<fasttest_core.model.Evidence> = .None
+    /// Additive vNext causal clustering fields.
+    pub causal_id: Option<str> = .None
+    pub causal_role: Option<CausalRole> = .None
+    pub cluster_members: u32 = 1u32
 }
 
 /// The 3-line snippet rendered at L2.
@@ -75,6 +86,13 @@ pub struct SummaryGroupView {
     pub snippet: Option<SnippetView> = .None
     pub cluster_id: Option<str> = .None
     pub cluster_size: Option<u32> = .None
+    /// See `BudgetGroupInput.needs_raw`. Compression truncation at this
+    /// level also sets it, so a shortened message never poses as complete.
+    pub needs_raw: bool = false
+    pub evidence: Option<fasttest_core.model.Evidence> = .None
+    pub causal_id: Option<str> = .None
+    pub causal_role: Option<CausalRole> = .None
+    pub cluster_members: Option<u32> = .None
 }
 
 /// Result of `apply_budget`.
@@ -83,6 +101,7 @@ pub struct BudgetedSummary {
     pub groups: Vec<SummaryGroupView>
     pub truncated: Truncated
     pub serialized_bytes: u64
+    pub truncated_sections: Vec<str> = []
 }
 
 priv fn make_snippet_view(snip: Snippet) -> Option<SnippetView> {
@@ -113,17 +132,65 @@ priv fn make_snippet_view(snip: Snippet) -> Option<SnippetView> {
     })
 }
 
-priv fn view_at(input: BudgetGroupInput, level: u8) -> SummaryGroupView {
+priv fn is_wave_a(input: BudgetGroupInput) -> bool {
+    match input.causal_role {
+        .Some(.Cascading) => false
+        _ => true
+    }
+}
+
+priv fn is_unclustered_role(input: BudgetGroupInput) -> bool {
+    match input.causal_role {
+        .Some(.UnclusteredAnomaly) => true
+        _ => false
+    }
+}
+
+priv fn view_at_compact_l1(input: BudgetGroupInput) -> (SummaryGroupView, bool) {
+    let comp = compress_message(input.message, L1_COMPACT_MESSAGE_MAX)
+    let v = SummaryGroupView {
+        level: 1u8
+        reference: input.reference.clone()
+        kind: input.kind
+        count: input.count
+        message: .Some(comp.text)
+        site: input.site.clone()
+        needs_raw: input.needs_raw || comp.truncated
+    }
+    (v, comp.truncated)
+}
+
+priv fn view_at_opts(input: BudgetGroupInput, level: u8, l0_site: bool) -> (SummaryGroupView, bool) {
+    let cm_opt: Option<u32> = if input.cluster_members > 1u32 {
+        .Some(input.cluster_members)
+    } else {
+        .None
+    }
     let v = SummaryGroupView {
         level
         reference: input.reference.clone()
         kind: input.kind
         count: input.count
+        site: if l0_site { input.site.clone() } else { .None }
+        causal_id: input.causal_id.clone()
+        causal_role: input.causal_role
+        cluster_members: cm_opt
     }
+    let msg_truncated = false
     if level >= 1u8 {
         let cap = if level >= 2u8 { L2_MESSAGE_MAX } else { L1_MESSAGE_MAX }
+        // Evidence-preserving compression (ADR-042): expected/actual and
+        // assertion lines survive a tight cap instead of a blind head cut.
+        let comp = compress_message(input.message, cap)
+        msg_truncated = comp.truncated
         v = SummaryGroupView {
-            message: .Some(truncate_bytes(input.message, cap))
+            origin: .Some(input.origin)
+            error_type: input.error_type.clone()
+            is_new: .Some(input.is_new)
+            is_flaky: .Some(input.is_flaky)
+            is_regression: .Some(input.is_regression)
+            needs_raw: input.needs_raw || comp.truncated
+            message: .Some(comp.text)
             site: input.site.clone()
             ..v
         }
@@ -149,10 +216,11 @@ priv fn view_at(input: BudgetGroupInput, level: u8) -> SummaryGroupView {
             snippet: sv
             cluster_id: .Some(input.cluster_id.clone())
             cluster_size: .Some(input.cluster_size)
+            evidence: input.evidence
             ..v
         }
     }
-    v
+    (v, msg_truncated)
 }
 
 priv fn named_tests(view: SummaryGroupView) -> u64 {
@@ -172,16 +240,18 @@ priv fn named_tests(view: SummaryGroupView) -> u64 {
     }
 }
 
-priv fn truncated_for(
+priv fn truncated_for_indices(
     inputs: Vec<BudgetGroupInput>,
     views: Vec<SummaryGroupView>,
+    view_indices: Vec<u64>,
     total_tests: u64,
 ) -> Truncated {
     let shown_input_tests: u64 = 0u64
     let unshown_shown: u64 = 0u64
     let i: u64 = 0u64
     while i < views.len() {
-        let len = inputs[i].tests.len()
+        let inp_idx = view_indices[i]
+        let len = inputs[inp_idx].tests.len()
         shown_input_tests = shown_input_tests + len
         let nt = named_tests(views[i])
         if len > nt {
@@ -200,8 +270,57 @@ priv fn truncated_for(
     }
 }
 
-/// Apply the exact-byte budget (ADR-015). `measure` returns the exact serialized size
-/// of the envelope for a candidate `(views, truncated)`.
+priv fn compute_truncated_sections(
+    inputs: Vec<BudgetGroupInput>,
+    views: Vec<SummaryGroupView>,
+    view_indices: Vec<u64>,
+    msg_trunc_flags: Vec<bool>,
+    wave_a_total: u64,
+    wave_a_shown: u64,
+    wave_b_total: u64,
+    wave_b_shown: u64,
+    tr: Truncated,
+) -> Vec<str> {
+    let secs: Vec<str> = []
+    if wave_a_shown < wave_a_total {
+        secs.push("root_causes")
+    }
+    if wave_b_shown < wave_b_total {
+        secs.push("cascading_siblings")
+    }
+    let any_msg_omitted = false
+    let any_snip_omitted = false
+    let i: u64 = 0u64
+    while i < views.len() {
+        let inp_idx = view_indices[i]
+        if views[i].level == 0u8 || msg_trunc_flags[i] {
+            any_msg_omitted = true
+        }
+        if inputs[inp_idx].snippet.is_some() && views[i].snippet.is_none() {
+            any_snip_omitted = true
+        }
+        i = i + 1u64
+    }
+    if any_msg_omitted {
+        secs.push("messages")
+    }
+    if tr.tests > 0u64 {
+        secs.push("tests")
+    }
+    if any_snip_omitted {
+        secs.push("snippets")
+    }
+    secs
+}
+
+/// Apply the 3-pass diversity-first exact-byte budget (ADR-015 + vNext):
+///   Pass 1a: Add primary Wave A (`RootCause`/`Standalone`) at L0 (preserving `site`).
+///   Pass 1b: Upgrade primary Wave A to L1 (falling back to compact L1 under tight budgets)
+///            so located root causes keep `message` + `site` ahead of unclustered anomalies.
+///   Pass 1c: Add `UnclusteredAnomaly` Wave A at L0 while budget remains.
+///   Pass 2:  Upgrade remaining Wave A L0 -> L1 -> L2 before any Wave B sibling is added.
+///   Pass 3:  Add Wave B (`causal_role == .Cascading`) at L0 while budget remains.
+/// `measure` returns the exact serialized size of the envelope for `(views, truncated)`.
 pub fn apply_budget(
     inputs: Vec<BudgetGroupInput>,
     max_bytes: u64,
@@ -209,33 +328,180 @@ pub fn apply_budget(
 ) -> BudgetedSummary fails { BudgetError } {
     validate_summary_max(max_bytes)?
     let total_tests: u64 = 0u64
+    let wave_a_primary: Vec<u64> = []
+    let wave_a_unclustered: Vec<u64> = []
+    let wave_b_indices: Vec<u64> = []
     let ti: u64 = 0u64
     while ti < inputs.len() {
         total_tests = total_tests + inputs[ti].tests.len()
+        if !is_wave_a(inputs[ti]) {
+            wave_b_indices.push(ti)
+        } else if is_unclustered_role(inputs[ti]) {
+            wave_a_unclustered.push(ti)
+        } else {
+            wave_a_primary.push(ti)
+        }
         ti = ti + 1u64
     }
+    let wave_a_total = wave_a_primary.len() + wave_a_unclustered.len()
     let empty: Vec<SummaryGroupView> = []
-    let reserved = measure(empty, truncated_for(inputs, empty, total_tests))
+    let empty_idx: Vec<u64> = []
+    let reserved = measure(empty, truncated_for_indices(inputs, empty, empty_idx, total_tests))
     if reserved > max_bytes {
         fail .EnvelopeTooLarge { size: reserved, budget: max_bytes }
     }
 
-    // Pass 1: add groups at L0 in rank order while within budget.
     let views: Vec<SummaryGroupView> = []
+    let view_indices: Vec<u64> = []
+    let msg_trunc_flags: Vec<bool> = []
     let size = reserved
-    let i: u64 = 0u64
-    while i < inputs.len() {
-        views.push(view_at(inputs[i], 0u8))
-        let sz = measure(views, truncated_for(inputs, views, total_tests))
-        if sz > max_bytes {
+
+    // Pass 1a: Add primary Wave A (RootCause / Standalone).
+    // Guarantee the #1 ranked root cause gets L1 (site + message) before packing
+    // bare stubs for subsequent groups under tight budgets (e.g. --summary-max-bytes 1024).
+    let wa: u64 = 0u64
+    let wave_a_shown: u64 = 0u64
+    if !wave_a_primary.is_empty() {
+        let inp_idx = wave_a_primary[0u64]
+        let added_first = false
+        let (v_l1, mt_l1) = view_at_opts(inputs[inp_idx], 1u8, true)
+        views.push(v_l1)
+        view_indices.push(inp_idx)
+        msg_trunc_flags.push(mt_l1)
+        let sz_l1 = measure(views, truncated_for_indices(inputs, views, view_indices, total_tests))
+        if sz_l1 <= max_bytes {
+            size = sz_l1
+            added_first = true
+        } else {
+            let (v_cl1, mt_cl1) = view_at_compact_l1(inputs[inp_idx])
+            try { let _ = std.Vec.replace(mut views, 0u64, v_cl1)? } catch { std.NotFound => {} }
+            try { let _ = std.Vec.replace(mut msg_trunc_flags, 0u64, mt_cl1)? } catch { std.NotFound => {} }
+            let sz_cl1 = measure(views, truncated_for_indices(inputs, views, view_indices, total_tests))
+            if sz_cl1 <= max_bytes {
+                size = sz_cl1
+                added_first = true
+            } else {
+                let (v_l0s, _) = view_at_opts(inputs[inp_idx], 0u8, true)
+                try { let _ = std.Vec.replace(mut views, 0u64, v_l0s)? } catch { std.NotFound => {} }
+                try { let _ = std.Vec.replace(mut msg_trunc_flags, 0u64, false)? } catch { std.NotFound => {} }
+                let sz_l0s = measure(views, truncated_for_indices(inputs, views, view_indices, total_tests))
+                if sz_l0s <= max_bytes {
+                    size = sz_l0s
+                    added_first = true
+                } else {
+                    let (v_bare, _) = view_at_opts(inputs[inp_idx], 0u8, false)
+                    try { let _ = std.Vec.replace(mut views, 0u64, v_bare)? } catch { std.NotFound => {} }
+                    let sz_b = measure(views, truncated_for_indices(inputs, views, view_indices, total_tests))
+                    if sz_b <= max_bytes {
+                        size = sz_b
+                        added_first = true
+                    } else {
+                        try { let _ = views.pop()? } catch { std.NotFound => {} }
+                        try { let _ = view_indices.pop()? } catch { std.NotFound => {} }
+                        try { let _ = msg_trunc_flags.pop()? } catch { std.NotFound => {} }
+                    }
+                }
+            }
+        }
+        if added_first {
+            wave_a_shown = 1u64
+            wa = 1u64
+        } else {
+            wa = wave_a_primary.len()
+        }
+    }
+    while wa < wave_a_primary.len() {
+        let inp_idx = wave_a_primary[wa]
+        let (v_with_site, _) = view_at_opts(inputs[inp_idx], 0u8, true)
+        views.push(v_with_site)
+        view_indices.push(inp_idx)
+        msg_trunc_flags.push(false)
+        let sz = measure(views, truncated_for_indices(inputs, views, view_indices, total_tests))
+        if sz <= max_bytes {
+            size = sz
+            wave_a_shown = wave_a_shown + 1u64
+            wa = wa + 1u64
+            continue
+        }
+        // Retry without site at L0 to maximize root-cause coverage under tight budget.
+        let (v_bare, _) = view_at_opts(inputs[inp_idx], 0u8, false)
+        try { let _ = std.Vec.replace(mut views, views.len() - 1u64, v_bare)? } catch { std.NotFound => {} }
+        let sz2 = measure(views, truncated_for_indices(inputs, views, view_indices, total_tests))
+        if sz2 <= max_bytes {
+            size = sz2
+            wave_a_shown = wave_a_shown + 1u64
+            wa = wa + 1u64
+        } else {
             try { let _ = views.pop()? } catch { std.NotFound => {} }
+            try { let _ = view_indices.pop()? } catch { std.NotFound => {} }
+            try { let _ = msg_trunc_flags.pop()? } catch { std.NotFound => {} }
             break
         }
-        size = sz
-        i = i + 1u64
     }
 
-    // Pass 2: upgrade in place L0 -> L1 -> L2, exact-sized.
+    // Pass 1b: Upgrade primary Wave A to L1 before adding unclustered anomalies.
+    // Falls back to compact L1 if full L1 does not fit (e.g. --summary-max-bytes 1024).
+    let pi: u64 = 0u64
+    while pi < views.len() {
+        if views[pi].level >= 1u8 {
+            pi = pi + 1u64
+            continue
+        }
+        let inp_idx = view_indices[pi]
+        let old = views[pi].clone()
+        let old_mt = msg_trunc_flags[pi]
+        let (cand, cand_mt) = view_at_opts(inputs[inp_idx], 1u8, true)
+        try { let _ = std.Vec.replace(mut views, pi, cand)? } catch { std.NotFound => {} }
+        try { let _ = std.Vec.replace(mut msg_trunc_flags, pi, cand_mt)? } catch { std.NotFound => {} }
+        let sz = measure(views, truncated_for_indices(inputs, views, view_indices, total_tests))
+        if sz <= max_bytes {
+            size = sz
+        } else {
+            let (ccand, cmt) = view_at_compact_l1(inputs[inp_idx])
+            try { let _ = std.Vec.replace(mut views, pi, ccand)? } catch { std.NotFound => {} }
+            try { let _ = std.Vec.replace(mut msg_trunc_flags, pi, cmt)? } catch { std.NotFound => {} }
+            let sz_c = measure(views, truncated_for_indices(inputs, views, view_indices, total_tests))
+            if sz_c <= max_bytes {
+                size = sz_c
+            } else {
+                try { let _ = std.Vec.replace(mut views, pi, move old)? } catch { std.NotFound => {} }
+                try { let _ = std.Vec.replace(mut msg_trunc_flags, pi, old_mt)? } catch { std.NotFound => {} }
+            }
+        }
+        pi = pi + 1u64
+    }
+
+    // Pass 1c: Add UnclusteredAnomaly Wave A at L0 while budget remains.
+    let wu: u64 = 0u64
+    while wu < wave_a_unclustered.len() {
+        let inp_idx = wave_a_unclustered[wu]
+        let (v_with_site, _) = view_at_opts(inputs[inp_idx], 0u8, true)
+        views.push(v_with_site)
+        view_indices.push(inp_idx)
+        msg_trunc_flags.push(false)
+        let sz = measure(views, truncated_for_indices(inputs, views, view_indices, total_tests))
+        if sz <= max_bytes {
+            size = sz
+            wave_a_shown = wave_a_shown + 1u64
+            wu = wu + 1u64
+            continue
+        }
+        let (v_bare, _) = view_at_opts(inputs[inp_idx], 0u8, false)
+        try { let _ = std.Vec.replace(mut views, views.len() - 1u64, v_bare)? } catch { std.NotFound => {} }
+        let sz2 = measure(views, truncated_for_indices(inputs, views, view_indices, total_tests))
+        if sz2 <= max_bytes {
+            size = sz2
+            wave_a_shown = wave_a_shown + 1u64
+            wu = wu + 1u64
+        } else {
+            try { let _ = views.pop()? } catch { std.NotFound => {} }
+            try { let _ = view_indices.pop()? } catch { std.NotFound => {} }
+            try { let _ = msg_trunc_flags.pop()? } catch { std.NotFound => {} }
+            break
+        }
+    }
+
+    // Pass 2: Upgrade remaining Wave A in place L0 -> L1 -> L2, exact-sized, before any Wave B.
     let targets: [u8; 2] = [1u8, 2u8]
     let t_idx: u64 = 0u64
     while t_idx < 2u64 {
@@ -243,13 +509,18 @@ pub fn apply_budget(
         let vi: u64 = 0u64
         while vi < views.len() {
             if views[vi].level < target {
+                let inp_idx = view_indices[vi]
                 let old = views[vi].clone()
-                try { let _ = std.Vec.replace(mut views, vi, view_at(inputs[vi], target))? } catch { std.NotFound => {} }
-                let sz = measure(views, truncated_for(inputs, views, total_tests))
+                let old_mt = msg_trunc_flags[vi]
+                let (cand, cand_mt) = view_at_opts(inputs[inp_idx], target, true)
+                try { let _ = std.Vec.replace(mut views, vi, cand)? } catch { std.NotFound => {} }
+                try { let _ = std.Vec.replace(mut msg_trunc_flags, vi, cand_mt)? } catch { std.NotFound => {} }
+                let sz = measure(views, truncated_for_indices(inputs, views, view_indices, total_tests))
                 if sz <= max_bytes {
                     size = sz
                 } else {
                     try { let _ = std.Vec.replace(mut views, vi, move old)? } catch { std.NotFound => {} }
+                    try { let _ = std.Vec.replace(mut msg_trunc_flags, vi, old_mt)? } catch { std.NotFound => {} }
                 }
             }
             vi = vi + 1u64
@@ -257,9 +528,43 @@ pub fn apply_budget(
         t_idx = t_idx + 1u64
     }
 
+    // Pass 3: Add Wave B cascading siblings at L0 while budget remains.
+    let wb: u64 = 0u64
+    let wave_b_shown: u64 = 0u64
+    while wb < wave_b_indices.len() {
+        let inp_idx = wave_b_indices[wb]
+        let (v_b, _) = view_at_opts(inputs[inp_idx], 0u8, false)
+        views.push(v_b)
+        view_indices.push(inp_idx)
+        msg_trunc_flags.push(false)
+        let sz = measure(views, truncated_for_indices(inputs, views, view_indices, total_tests))
+        if sz > max_bytes {
+            try { let _ = views.pop()? } catch { std.NotFound => {} }
+            try { let _ = view_indices.pop()? } catch { std.NotFound => {} }
+            try { let _ = msg_trunc_flags.pop()? } catch { std.NotFound => {} }
+            break
+        }
+        size = sz
+        wave_b_shown = wave_b_shown + 1u64
+        wb = wb + 1u64
+    }
+
+    let tr = truncated_for_indices(inputs, views, view_indices, total_tests)
+    let truncated_sections = compute_truncated_sections(
+        inputs,
+        views,
+        view_indices,
+        msg_trunc_flags,
+        wave_a_total,
+        wave_a_shown,
+        wave_b_indices.len(),
+        wave_b_shown,
+        tr,
+    )
     BudgetedSummary {
-        truncated: truncated_for(inputs, views, total_tests)
+        truncated: tr
         groups: views
         serialized_bytes: size
+        truncated_sections
     }
 }

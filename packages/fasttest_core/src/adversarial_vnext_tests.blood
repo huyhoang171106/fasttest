@@ -1,0 +1,406 @@
+namespace fasttest_core
+
+fn adv_base_derive() -> fasttest_core.derive.DeriveInput {
+    fasttest_core.derive.DeriveInput {
+        scope_kind: .Full
+        candidate_verdict: .Passed
+        min_evidence: .Parsed
+        exit_agreement: .Agrees
+        invocation: .Test
+        tests_run: 5u32
+        error_diagnostics: 0u32
+        doctests_complete: true
+        plugin_loaded: false
+        allow_unverified: false
+        flaky_pass: false
+        allow_empty: false
+        scoped_pass: false
+    }
+}
+
+fn adv_status(verdict: fasttest_core.model.Verdict) -> fasttest_core.derive.RunStatus {
+    fasttest_core.derive.RunStatus.derive(fasttest_core.derive.DeriveInput {
+        candidate_verdict: verdict
+        ..adv_base_derive()
+    })
+}
+
+fn adv_has_warning(warnings: [str], needle: str) -> bool {
+    let i: u64 = 0u64
+    while i < warnings.len() {
+        if warnings[i].contains(needle) {
+            return true
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+test "integrity_state_exhaustive_precedence" {
+    let pass_st = adv_status(.Passed)
+    let fail_st = adv_status(.Failed)
+    let flaky_st = adv_status(.PassedWithFlaky)
+    let timeout_st = adv_status(.Timeout)
+    let outlim_st = adv_status(.OutputLimit)
+    let intr_st = adv_status(.Interrupted)
+    let unparsed_st = adv_status(.Unparsed)
+    let notests_st = adv_status(.NoTests)
+    let internal_st = adv_status(.Internal)
+    let infra_st = adv_status(.InfraError)
+
+    // 1. Timeout > Crash > Malformed > Fail > Flaky > Empty > Pass
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: timeout_st
+        exit_was_signal: true
+        has_crash_diag: true
+        fatal_stderr: true
+        incomplete: true
+        has_parse_error: true
+        is_unparsed: true
+        tests_run: 0u32
+    }) == .Timeout
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: outlim_st
+        fatal_stderr: true
+        tests_run: 5u32
+    }) == .Timeout
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: intr_st
+        exit_was_signal: true
+        tests_run: 5u32
+    }) == .Timeout
+
+    // 2. Crash > Malformed > Fail > Flaky > Empty > Pass
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: pass_st
+        exit_was_signal: true
+        incomplete: true
+        has_parse_error: true
+        tests_run: 0u32
+    }) == .Crash
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: fail_st
+        has_crash_diag: true
+        is_unparsed: true
+        tests_run: 5u32
+    }) == .Crash
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: flaky_st
+        fatal_stderr: true
+        tests_run: 5u32
+    }) == .Crash
+
+    // 3. Malformed > Unparsed > Fail > Flaky > Empty > Unverified > Pass
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: fail_st
+        incomplete: true
+        is_unparsed: true
+        tests_run: 5u32
+    }) == .Malformed
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: fail_st
+        has_parse_error: true
+        tests_run: 5u32
+    }) == .Malformed
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: unparsed_st
+        tests_run: 5u32
+    }) == .Unparsed
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: pass_st
+        is_unparsed: true
+        tests_run: 5u32
+    }) == .Unparsed
+
+    // 4. Fail > Flaky > Empty > Pass
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: fail_st
+        tests_run: 5u32
+    }) == .Fail
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: internal_st
+        tests_run: 0u32
+    }) == .Fail
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: infra_st
+        tests_run: 0u32
+    }) == .Fail
+
+    // 5. Flaky > Empty > Pass
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: flaky_st
+        tests_run: 5u32
+    }) == .Flaky
+
+    // 6. Empty > Pass (tests_run == 0 only marks Empty for Test invocation)
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: notests_st
+        tests_run: 0u32
+    }) == .Empty
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: pass_st
+        tests_run: 0u32
+        invocation: .Test
+    }) == .Empty
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: pass_st
+        tests_run: 0u32
+        invocation: .Build
+    }) == .Pass
+
+    // 7. Pass
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: pass_st
+        tests_run: 5u32
+    }) == .Pass
+}
+
+test "detect_fatal_stderr_catches_crashes_and_ignores_benign" {
+    let empty = std.bytes.of_str("")
+    let py_segfault = std.bytes.of_str("Fatal Python error: Segmentation fault\nCurrent thread 0x0001\n")
+    let go_oom = std.bytes.of_str("FATAL: Out of memory: Killed process 1234 (test)\n")
+    let node_heap = std.bytes.of_str("FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\n")
+    let rust_abort = std.bytes.of_str("fatal runtime error: aborting\n")
+    let benign = std.bytes.of_str("warning: unused variable x\nDEBUG: completed 12 tests in 40ms\n")
+
+    assert fasttest_core.adapters.detect_fatal_stderr(empty.view_of(), py_segfault.view_of()) is .Some(_)
+    assert fasttest_core.adapters.detect_fatal_stderr(empty.view_of(), go_oom.view_of()) is .Some(_)
+    assert fasttest_core.adapters.detect_fatal_stderr(empty.view_of(), node_heap.view_of()) is .Some(_)
+    assert fasttest_core.adapters.detect_fatal_stderr(empty.view_of(), rust_abort.view_of()) is .Some(_)
+    assert fasttest_core.adapters.detect_fatal_stderr(py_segfault.view_of(), empty.view_of()) is .Some(_)
+    assert fasttest_core.adapters.detect_fatal_stderr(empty.view_of(), benign.view_of()) is .None
+}
+
+test "fail_closed_redaction_with_invalid_utf8_and_ansi_bomb" {
+    let ghp = "ghp_1234567890abcdefghijklmnopqrst"
+    let sk = "sk-proj-abcdefghijklmnop1234"
+    let buf = std.bytes.Bytes.new()
+    let bad: [u8; 8] = [0xffu8, 0xfeu8, 0x80u8, 0xc0u8, 0xafu8, 0xedu8, 0xa0u8, 0x80u8]
+    let i: u64 = 0u64
+    while i < 8u64 {
+        buf.push_byte(bad[i])
+        i = i + 1u64
+    }
+    buf.push_str(ghp)
+    buf.push_byte(0xffu8)
+    buf.push_byte(0x80u8)
+    buf.push_str(sk)
+    buf.push_byte(0xfeu8)
+    buf.push_str(" tail expected: OK")
+
+    let raw = buf.view_of()
+    let redacted_bytes = fasttest_core.distill.redact_range(raw, 0u64, raw.len(), [], [])
+    let redacted = std.text.from_utf8_lossy(redacted_bytes.view_of())
+    assert !redacted.contains(ghp)
+    assert !redacted.contains(sk)
+    assert redacted.contains(fasttest_core.distill.REDACTED)
+    assert redacted.contains("tail expected: OK")
+
+    // Unterminated CSI ANSI escape bombs (newline-broken and >64-byte params) must not wipe trailing text.
+    let bomb = std.bytes.Bytes.new()
+    let k: u64 = 0u64
+    while k < 200u64 {
+        bomb.push_byte(0x1bu8)
+        bomb.push_str("[38;5;196m")
+        k = k + 1u64
+    }
+    bomb.push_byte(0x1bu8)
+    bomb.push_str("[31;\n")
+    bomb.push_str("expected: OK got: FAIL at src/ansi.py:12\n")
+    bomb.push_byte(0x1bu8)
+    bomb.push_str("[")
+    let p: u64 = 0u64
+    while p < 30u64 {
+        bomb.push_str("31;")
+        p = p + 1u64
+    }
+    bomb.push_str("tail_after_long_csi at src/ansi2.py:34")
+    let sanitized = fasttest_core.distill.sanitize(std.text.from_utf8_lossy(bomb.view_of()))
+    assert sanitized.contains("expected: OK got: FAIL")
+    assert sanitized.contains("src/ansi.py:12")
+    assert sanitized.contains("tail_after_long_csi at src/ansi2.py:34")
+}
+
+test "vitest_and_jest_missing_numTotalTests_marks_malformed" {
+    let payload = "{\"success\":true,\"testResults\":[]}"
+    let empty = std.bytes.of_str("")
+    let v_ctx = fasttest_core.adapters.ParseCtx {
+        artifacts: [fasttest_core.adapters.ArtifactInput {
+            name: "vitest.json"
+            bytes: std.bytes.of_str(payload)
+        }]
+        exit: .Code(0i32)
+        invocation: .Test
+        root: "/proj"
+        doctest_capable: .None
+    }
+    let vr = fasttest_core.adapters.vitest.parse(empty.view_of(), empty.view_of(), v_ctx)
+    assert vr.incomplete
+    assert vr.candidate_verdict != .Passed
+
+    let j_ctx = fasttest_core.adapters.ParseCtx {
+        artifacts: [fasttest_core.adapters.ArtifactInput {
+            name: "jest.json"
+            bytes: std.bytes.of_str(payload)
+        }]
+        exit: .Code(0i32)
+        invocation: .Test
+        root: "/proj"
+        doctest_capable: .None
+    }
+    let jr = fasttest_core.adapters.jest.parse(empty.view_of(), empty.view_of(), j_ctx)
+    assert jr.incomplete
+    assert jr.candidate_verdict != .Passed
+}
+
+test "go_retry_fail_then_pass_marks_flaky" {
+    let jsonl = "{\"Action\":\"run\",\"Package\":\"pkg/a\",\"Test\":\"TestRetry\"}\n{\"Action\":\"fail\",\"Package\":\"pkg/a\",\"Test\":\"TestRetry\",\"Elapsed\":0.1}\n{\"Action\":\"run\",\"Package\":\"pkg/a\",\"Test\":\"TestRetry\"}\n{\"Action\":\"pass\",\"Package\":\"pkg/a\",\"Test\":\"TestRetry\",\"Elapsed\":0.2}\n{\"Action\":\"pass\",\"Package\":\"pkg/a\",\"Elapsed\":0.3}\n"
+    let empty = std.bytes.of_str("")
+    let r = fasttest_core.adapters.parse_go(
+        std.bytes.of_str(jsonl).view_of(),
+        empty.view_of(),
+        fasttest_core.adapters.ParseCtx.new(.Code(0i32), .Test),
+    )
+    assert r.totals.flaky >= 1u32 || r.candidate_verdict == .PassedWithFlaky
+}
+
+test "cargo_truncated_json_line_marks_incomplete_and_parse_error" {
+    let trunc = "{\"reason\":\"compiler-artifact\",\"package_id\":\"demo 0.1.0\"}\n{\"reason\":\"compiler-message\",\"message\":{\"level\":\"error"
+    let empty = std.bytes.of_str("")
+    let r = fasttest_core.adapters.parse_cargo(
+        std.bytes.of_str(trunc).view_of(),
+        empty.view_of(),
+        fasttest_core.adapters.ParseCtx.new(.Code(0i32), .Build),
+    )
+    assert r.incomplete
+    assert adv_has_warning(r.warnings.view_of(), "parse_error")
+}
+
+test "generic_exit0_benign_file_line_vs_fatal_error" {
+    let empty = std.bytes.of_str("")
+    let benign = "info: processed config at src/config.yaml:42\nall checks ok\n"
+    let rb = fasttest_core.adapters.parse_generic(
+        std.bytes.of_str(benign).view_of(),
+        empty.view_of(),
+        fasttest_core.adapters.ParseCtx.new(.Code(0i32), .Build),
+    )
+    assert rb.candidate_verdict == .NoTests
+    assert rb.diagnostics.len() == 0u64
+    assert rb.exit_agreement == .Agrees
+
+    let fatal = "done\nFatal Python error: Segmentation fault\n"
+    let rf = fasttest_core.adapters.parse_generic(
+        std.bytes.of_str(fatal).view_of(),
+        empty.view_of(),
+        fasttest_core.adapters.ParseCtx.new(.Code(0i32), .Build),
+    )
+    assert rf.candidate_verdict != .Passed
+    assert rf.exit_agreement != .Agrees
+}
+
+test "junit_python_crash_site_handles_at_prefix_and_file_line_traceback" {
+    let xml = "<?xml version=\"1.0\"?><testsuite tests=\"2\" failures=\"2\"><testcase classname=\"tests.test_db\" name=\"test_pool\"><failure message=\"boom\">ConnectionRefusedError: boom\n  at src/db_pool.py:9999</failure></testcase><testcase classname=\"tests.test_tb\" name=\"test_tb\"><failure message=\"boom2\">Traceback (most recent call last):\n  File \"src/app.py\", line 42, in run\nAssertionError: bad</failure></testcase></testsuite>"
+    let r = fasttest_core.adapters.parse_junit(
+        std.bytes.of_str(xml).view_of(),
+        fasttest_core.adapters.JunitCtx.new(.Python),
+    )
+    assert r.diagnostics.len() == 2u64
+    match r.diagnostics[0u64].site {
+        .Some(s) => {
+            assert s.file == "src/db_pool.py"
+            assert s.line == 9999u32
+        }
+        .None => assert false
+    }
+    match r.diagnostics[1u64].site {
+        .Some(s) => {
+            assert s.file == "src/app.py"
+            assert s.line == 42u32
+        }
+        .None => assert false
+    }
+    // Also verify parse_helpers.python_crash_site (used by pytest adapter).
+    match fasttest_core.adapters.parse_helpers.python_crash_site("boom\n  at src/db_pool.py:9999") {
+        .Some(s) => {
+            assert s.file == "src/db_pool.py"
+            assert s.line == 9999u32
+        }
+        .None => assert false
+    }
+    match fasttest_core.adapters.parse_helpers.python_crash_site("  File \"src/app.py\", line 42, in run\nAssertionError") {
+        .Some(s) => {
+            assert s.file == "src/app.py"
+            assert s.line == 42u32
+        }
+        .None => assert false
+    }
+}
+
+test "integrity_state_covers_all_9_states_including_unparsed_and_unverified" {
+    let verified_pass = fasttest_core.derive.RunStatus.derive(fasttest_core.derive.DeriveInput {
+        scope_kind: .Full
+        candidate_verdict: .Passed
+        min_evidence: .Structured
+        exit_agreement: .Agrees
+        invocation: .Test
+        tests_run: 5u32
+        error_diagnostics: 0u32
+        doctests_complete: true
+        plugin_loaded: false
+        allow_unverified: false
+        flaky_pass: false
+    })
+    assert verified_pass.verified()
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: verified_pass
+        tests_run: 5u32
+    }) == .Pass
+
+    // Filtered/scoped pass has verified == false -> Unverified (never Pass).
+    let scoped_pass = fasttest_core.derive.RunStatus.derive(fasttest_core.derive.DeriveInput {
+        scope_kind: .Filtered
+        candidate_verdict: .Passed
+        min_evidence: .Structured
+        exit_agreement: .Agrees
+        invocation: .Test
+        tests_run: 1u32
+        error_diagnostics: 0u32
+        doctests_complete: true
+        plugin_loaded: false
+        allow_unverified: false
+        flaky_pass: false
+        scoped_pass: true
+    })
+    assert !scoped_pass.verified()
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: scoped_pass
+        tests_run: 1u32
+    }) == .Unverified
+
+    // Unparsed is distinct from Malformed.
+    let unparsed_st = fasttest_core.derive.RunStatus.derive(fasttest_core.derive.DeriveInput {
+        scope_kind: .Wrap
+        candidate_verdict: .Unparsed
+        min_evidence: .Heuristic
+        exit_agreement: .Unknown
+        invocation: .Test
+        tests_run: 0u32
+        error_diagnostics: 0u32
+        doctests_complete: true
+        plugin_loaded: false
+        allow_unverified: false
+        flaky_pass: false
+    })
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: unparsed_st
+        is_unparsed: true
+    }) == .Unparsed
+
+    assert fasttest_core.derive.derive_integrity_state(fasttest_core.derive.IntegrityInput {
+        status: unparsed_st
+        incomplete: true
+    }) == .Malformed
+
+    assert fasttest_core.derive.IntegrityState.as_str(.Unparsed) == "unparsed"
+    assert fasttest_core.derive.IntegrityState.as_str(.Unverified) == "unverified"
+}

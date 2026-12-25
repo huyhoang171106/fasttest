@@ -25,7 +25,7 @@ priv fn to_ascii_lower(s: str) -> str {
         }
         i = i + 1u64
     }
-    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+    try { out.to_str()? } catch { std.Malformed { .. } => std.text.from_utf8_lossy(out.view_of()) }
 }
 
 priv fn is_secret_name(name: str) -> bool {
@@ -327,7 +327,7 @@ pub fn redact_text(text: str, secrets: Vec<str>, extra_patterns: Vec<str>) -> st
     }
     let tail: view str = text[cursor..text.len()]
     out.push_str(tail)
-    try { out.to_str()? } catch { std.Malformed { .. } => text.clone() }
+    try { out.to_str()? } catch { std.Malformed { .. } => std.text.from_utf8_lossy(out.view_of()) }
 }
 
 priv fn line_start_bytes(bytes: [u8], idx_in: u64) -> u64 {
@@ -423,7 +423,7 @@ pub fn redact_range(
     }
     let tail: view str = window[cursor..window.len()]
     out.push_str(tail)
-    let redacted = try { out.to_str()? } catch { std.Malformed { .. } => window }
+    let redacted = try { out.to_str()? } catch { std.Malformed { .. } => std.text.from_utf8_lossy(out.view_of()) }
 
     let cut_start_orig = std.text.from_utf8_lossy(raw[win_start..start]).len()
     let cut_end_orig = std.text.from_utf8_lossy(raw[win_start..end]).len()

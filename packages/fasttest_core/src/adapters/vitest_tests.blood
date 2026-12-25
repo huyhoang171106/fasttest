@@ -48,6 +48,23 @@ test "vitest_fail" {
     assert r.diagnostics[0u64].kind == .TestFailure
 }
 
+test "vitest_stack_frame_heart_prefix" {
+    let frames = parse_stack_frames("AssertionError: expected 1 to be 2\n ❯ /tmp/fasttest-capture/t2/vitest/math.test.js:7:11\n ❯ Object.<anonymous> /tmp/fasttest-capture/t2/vitest/other.test.js:9:3\n    at /tmp/fasttest-capture/t2/vitest/math.test.js:4:37", "/tmp/fasttest-capture/t2/vitest")
+    assert frames.len() == 3u64
+    assert frames[0u64].file == "math.test.js"
+    assert frames[0u64].line == 7u32
+    assert frames[0u64].col == .Some(11u32)
+    assert frames[1u64].file == "other.test.js"
+    assert frames[1u64].line == 9u32
+    assert frames[2u64].line == 4u32
+
+    let j = "{\"success\":false,\"numTotalTests\":1,\"numPassedTests\":0,\"numFailedTests\":1,\"numPendingTests\":0,\"testResults\":[{\"name\":\"/tmp/fasttest-capture/t2/vitest/math.test.js\",\"status\":\"failed\",\"message\":\"\",\"assertionResults\":[{\"ancestorTitles\":[\"math\"],\"title\":\"fails\",\"status\":\"failed\",\"duration\":2.0,\"failureMessages\":[\"AssertionError: expected 401 to be 500\\n ❯ /tmp/fasttest-capture/t2/vitest/math.test.js:7:11\"]}]}]}"
+    let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([json_art(j)], .Code(1)))
+    assert r.diagnostics.len() == 1u64
+    assert r.diagnostics[0u64].frames.len() == 1u64
+    assert r.diagnostics[0u64].site is .Some(st) && st.file == "math.test.js" && st.line == 7u32 && st.col == .Some(11u32)
+}
+
 test "vitest_collection_error" {
     let j = "{\"success\":false,\"numTotalTests\":0,\"numPassedTests\":0,\"numFailedTests\":0,\"numPendingTests\":0,\"testResults\":[{\"name\":\"/tmp/fasttest-capture/t2/vitest/broken.test.js\",\"status\":\"failed\",\"message\":\"Error: Cannot find module './missing'\",\"assertionResults\":[]}]}"
     let r = parse(std.bytes.of_str("").view_of(), std.bytes.of_str("").view_of(), ctx([json_art(j)], .Code(1)))

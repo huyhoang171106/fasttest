@@ -121,3 +121,76 @@ pub enum RunPhase {
     Done(RunStatus)
     Abandoned
 }
+
+/// Orthogonal runner-integrity classification (vNext, additive, CONTRACTS §2 / ADR-043).
+/// Precedence: Timeout > Crash > Malformed > Unparsed > Fail > Flaky > Empty > Unverified > Pass.
+@derive(Copy, Eq, Hash)
+pub enum IntegrityState {
+    Pass
+    Fail
+    Flaky
+    Crash
+    Timeout
+    Empty
+    Malformed
+    Unparsed
+    Unverified
+}
+
+pub fn IntegrityState.as_str(s: IntegrityState) -> str {
+    match s {
+        .Pass => "pass"
+        .Fail => "fail"
+        .Flaky => "flaky"
+        .Crash => "crash"
+        .Timeout => "timeout"
+        .Empty => "empty"
+        .Malformed => "malformed"
+        .Unparsed => "unparsed"
+        .Unverified => "unverified"
+    }
+}
+
+/// Pure input to `derive_integrity_state`.
+@derive(Copy, Eq)
+pub struct IntegrityInput {
+    pub status: RunStatus
+    pub has_crash_diag: bool = false
+    pub has_parse_error: bool = false
+    pub incomplete: bool = false
+    pub fatal_stderr: bool = false
+    pub is_unparsed: bool = false
+    pub exit_was_signal: bool = false
+    pub tests_run: u32 = 0u32
+    pub invocation: fasttest_core.model.InvocationKind = .Test
+}
+
+/// Pure total mapping from RunStatus + parse integrity flags -> IntegrityState.
+pub fn derive_integrity_state(i: IntegrityInput) -> IntegrityState {
+    let v = i.status.verdict()
+    if v is .Timeout | .OutputLimit | .Interrupted {
+        return .Timeout
+    }
+    if i.exit_was_signal || i.has_crash_diag || i.fatal_stderr {
+        return .Crash
+    }
+    if i.incomplete || i.has_parse_error {
+        return .Malformed
+    }
+    if v == .Unparsed || i.is_unparsed {
+        return .Unparsed
+    }
+    if v is .Failed | .Internal | .InfraError {
+        return .Fail
+    }
+    if v == .PassedWithFlaky {
+        return .Flaky
+    }
+    if v == .NoTests || (i.invocation == .Test && i.tests_run == 0u32) {
+        return .Empty
+    }
+    if !i.status.verified() {
+        return .Unverified
+    }
+    .Pass
+}

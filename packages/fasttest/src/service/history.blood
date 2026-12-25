@@ -314,6 +314,7 @@ pub fn annotate_groups(
             is_new,
             is_flaky,
             is_regression,
+            message_overflow: g.message_overflow,
             first_seen: g.first_seen,
         })
     }

@@ -10,20 +10,108 @@ pub struct LibtestText {
     pub doctest_sections: u64 = 0u64
 }
 
+priv fn cg_bytes_eq_at(hay: [u8], pos: u64, needle: [u8]) -> bool {
+    let nn = needle.len()
+    if pos + nn > hay.len() { return false }
+    let j: u64 = 0u64
+    while j < nn {
+        if hay[pos + j] != needle[j] { return false }
+        j = j + 1u64
+    }
+    true
+}
+
 priv fn cg_starts_with(s: str, prefix: str) -> bool {
-    if s.len() < prefix.len() { return false }
-    sub_str(s, 0u64, prefix.len()) == prefix
+    let sb = std.bytes.of_str(s)
+    let pb = std.bytes.of_str(prefix)
+    cg_bytes_eq_at(sb, 0u64, pb)
 }
 
 priv fn cg_contains(haystack: str, needle: str) -> bool {
-    if needle.len() == 0u64 { return true }
-    if haystack.len() < needle.len() { return false }
-    let n = needle.len()
-    let limit = haystack.len() - n
+    let hb = std.bytes.of_str(haystack)
+    let nb = std.bytes.of_str(needle)
+    let nn = nb.len()
+    if nn == 0u64 { return true }
+    if hb.len() < nn { return false }
+    let first = nb[0u64]
+    let limit = hb.len() - nn
     let i: u64 = 0u64
     while i <= limit {
-        if sub_str(haystack, i, i + n) == needle { return true }
+        if hb[i] == first && cg_bytes_eq_at(hb, i, nb) { return true }
         i = i + 1u64
+    }
+    false
+}
+
+priv fn cg_bytes_starts_with(bytes: [u8], start: u64, end: u64, prefix: str) -> bool {
+    let pb = std.bytes.of_str(prefix)
+    let pn = pb.len()
+    if end - start < pn { return false }
+    let i: u64 = 0u64
+    while i < pn {
+        if bytes[start + i] != pb[i] { return false }
+        i = i + 1u64
+    }
+    true
+}
+
+priv fn cg_bytes_contains(bytes: [u8], start: u64, end: u64, needle: str) -> bool {
+    let nb = std.bytes.of_str(needle)
+    let nn = nb.len()
+    if nn == 0u64 { return true }
+    if end - start < nn { return false }
+    let first = nb[0u64]
+    let limit = end - nn
+    let i = start
+    while i <= limit {
+        if bytes[i] == first {
+            let j: u64 = 1u64
+            let ok = true
+            while j < nn {
+                if bytes[i + j] != nb[j] { ok = false; break }
+                j = j + 1u64
+            }
+            if ok { return true }
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn cg_trim_bytes(bytes: [u8], start: u64, end: u64) -> (u64, u64) {
+    let s = start
+    let e = end
+    while s < e && (bytes[s] == 32u8 || bytes[s] == 9u8 || bytes[s] == 10u8 || bytes[s] == 13u8) {
+        s = s + 1u64
+    }
+    while e > s && (bytes[e - 1u64] == 32u8 || bytes[e - 1u64] == 9u8 || bytes[e - 1u64] == 10u8 || bytes[e - 1u64] == 13u8) {
+        e = e - 1u64
+    }
+    (s, e)
+}
+
+priv fn cg_is_libtest_interesting_bytes(bytes: [u8], start: u64, end: u64) -> bool {
+    let (s, e) = cg_trim_bytes(bytes, start, end)
+    if s >= e { return false }
+    let b = bytes[s]
+    // Lines that can match failure header, Running, Doc-tests, running N test, test result:, or test <name> ... <status>
+    if b == 45u8 {
+        return cg_bytes_starts_with(bytes, s, e, "---- ")
+    }
+    if b == 116u8 {
+        return cg_bytes_starts_with(bytes, s, e, "test ")
+    }
+    if b == 82u8 {
+        return cg_bytes_starts_with(bytes, s, e, "Running ") || cg_bytes_starts_with(bytes, s, e, "Running")
+    }
+    if b == 68u8 {
+        return cg_bytes_starts_with(bytes, s, e, "Doc-tests ")
+    }
+    if b == 114u8 {
+        return cg_bytes_starts_with(bytes, s, e, "running ")
+    }
+    if b == 102u8 {
+        return cg_bytes_starts_with(bytes, s, e, "failures:")
     }
     false
 }
@@ -127,121 +215,159 @@ priv fn finalize_open_block(
     })
 }
 
+priv struct LibtestState {
+    out: LibtestText = LibtestText {}
+    current_crate: Option<str> = .None
+    block_crate: Option<str> = .None
+    blocks_started: u64 = 0u64
+    saw_result_since_running: bool = false
+    summary_failed: u32 = 0u32
+    recorded_failed: u32 = 0u32
+    pending: Vec<PendingTest> = []
+    open: Option<OpenBlock> = .None
+    last_end: u64 = 0u64
+}
+
+priv fn libtest_step(
+    mut st: LibtestState,
+    t: str,
+    start: u64,
+    end: u64,
+    stderr_running: Vec<str>,
+    exe_map: std.Map<str, str>,
+    root: str,
+) {
+    if end > st.last_end { st.last_end = end }
+    if parse_failure_header(t) is .Some(name) {
+        if st.open is .Some(blk) {
+            let blk_owned = blk.clone()
+            st.open = .None
+            finalize_open_block(move blk_owned, start, st.pending, st.block_crate.clone(), root, mut st.out)
+        }
+        st.open = .Some(OpenBlock { name, start, body: [] })
+        return
+    }
+    if st.open is .Some(blk) {
+        if cg_trim(t) == "failures:" || cg_starts_with(t, "test result:") {
+            let blk_owned = blk.clone()
+            st.open = .None
+            finalize_open_block(move blk_owned, start, st.pending, st.block_crate.clone(), root, mut st.out)
+            if cg_starts_with(t, "test result:") {
+                st.saw_result_since_running = true
+                if parse_test_result_summary(t) is .Some(sum) {
+                    st.summary_failed = st.summary_failed + sum.failed
+                }
+            }
+            return
+        }
+        let blk_mut = blk.clone()
+        blk_mut.body.push(t.clone())
+        st.open = .Some(move blk_mut)
+        return
+    }
+    if parse_running_line(t) is .Some(running) {
+        match running {
+            .Binary(path) => {
+                if cg_basename(path) is .Some(base) {
+                    st.current_crate = exe_map.lookup(base)
+                } else {
+                    st.current_crate = .None
+                }
+            }
+            .DocTests(k) => {
+                st.current_crate = .Some(k)
+                st.out.doctest_sections = st.out.doctest_sections + 1u64
+            }
+        }
+        return
+    }
+    if is_running_header(t) {
+        st.blocks_started = st.blocks_started + 1u64
+        st.saw_result_since_running = false
+        if st.current_crate is .Some(cc) {
+            st.block_crate = .Some(cc.clone())
+        } else if st.blocks_started - 1u64 < stderr_running.len() {
+            st.block_crate = exe_map.lookup(stderr_running[st.blocks_started - 1u64])
+        } else {
+            st.block_crate = .None
+        }
+        return
+    }
+    if parse_test_result_summary(t) is .Some(sum) {
+        st.saw_result_since_running = true
+        st.summary_failed = st.summary_failed + sum.failed
+        return
+    }
+    if st.blocks_started > 0u64 || (st.current_crate is .Some(_)) {
+        if parse_test_result_line(t) is .Some(res) {
+            // Criterion benches end with `... measured`; they are not tests.
+            if res.status == "measured" { return }
+            let outcome: fasttest_core.model.Outcome = if res.status == "ok" {
+                .Passed
+            } else if res.status == "FAILED" {
+                st.recorded_failed = st.recorded_failed + 1u32
+                .Failed
+            } else {
+                .Skipped
+            }
+            let suite: Vec<str> = if st.block_crate is .Some(bc) {
+                [bc.clone()]
+            } else if st.current_crate is .Some(cc) {
+                [cc.clone()]
+            } else {
+                []
+            }
+            let test_id = fasttest_core.model.TestId {
+                ecosystem: .Rust
+                file: ""
+                suite
+                name: res.name.clone()
+                params: ""
+            }
+            if is_doctest_name(res.name) {
+                st.out.doctest_outcomes = st.out.doctest_outcomes + 1u64
+            }
+            // Only retain PendingTest entries for failures so 50 MB logs with hundreds of
+            // thousands of passing tests do not allocate per-test pending metadata.
+            if outcome == .Failed {
+                st.pending.push(PendingTest { name: res.name, test_id: test_id.clone() })
+            }
+            st.out.outcomes.push(TestOutcomeRecord {
+                test_id
+                outcome
+                duration_ms: .None
+            })
+        }
+    }
+}
+
+priv fn libtest_finish(mut st: LibtestState, root: str) -> LibtestText {
+    if st.open is .Some(blk) {
+        let blk_owned = blk.clone()
+        st.open = .None
+        st.out.incomplete = true
+        finalize_open_block(move blk_owned, st.last_end, st.pending, st.block_crate, root, mut st.out)
+    }
+    if st.blocks_started > 0u64 && !st.saw_result_since_running {
+        st.out.incomplete = true
+    }
+    if st.summary_failed > st.recorded_failed {
+        st.out.incomplete = true
+    }
+    st.out.clone()
+}
+
 pub fn parse_libtest_text(
     lines: Vec<RawLine>,
     stderr_running: Vec<str>,
     exe_map: std.Map<str, str>,
     root: str,
 ) -> LibtestText {
-    let out = LibtestText {}
-    let current_crate: Option<str> = .None
-    let block_crate: Option<str> = .None
-    let blocks_started: u64 = 0u64
-    let saw_result_since_running = false
-    let pending: Vec<PendingTest> = []
-    let open: Option<OpenBlock> = .None
-
+    let st = LibtestState {}
     for rl in lines {
-        let t = rl.text.clone()
-        if parse_failure_header(t) is .Some(name) {
-            if open is .Some(blk) {
-                open = .None
-                finalize_open_block(move blk, rl.start, pending, block_crate.clone(), root, mut out)
-            }
-            open = .Some(OpenBlock { name, start: rl.start, body: [] })
-            continue
-        }
-        if open is .Some(blk) {
-            if cg_trim(t) == "failures:" || cg_starts_with(t, "test result:") {
-                let blk_owned = blk.clone()
-                open = .None
-                finalize_open_block(move blk_owned, rl.start, pending, block_crate.clone(), root, mut out)
-                if cg_starts_with(t, "test result:") {
-                    saw_result_since_running = true
-                }
-                continue
-            }
-            let blk_mut = blk.clone()
-            blk_mut.body.push(t)
-            open = .Some(move blk_mut)
-            continue
-        }
-        if parse_running_line(t) is .Some(running) {
-            match running {
-                .Binary(path) => {
-                    if cg_basename(path) is .Some(base) {
-                        current_crate = exe_map.lookup(base)
-                    } else {
-                        current_crate = .None
-                    }
-                }
-                .DocTests(k) => {
-                    current_crate = .Some(k)
-                    out.doctest_sections = out.doctest_sections + 1u64
-                }
-            }
-            continue
-        }
-        if is_running_header(t) {
-            blocks_started = blocks_started + 1u64
-            saw_result_since_running = false
-            if current_crate is .Some(cc) {
-                block_crate = .Some(cc.clone())
-            } else if blocks_started - 1u64 < stderr_running.len() {
-                block_crate = exe_map.lookup(stderr_running[blocks_started - 1u64])
-            } else {
-                block_crate = .None
-            }
-            continue
-        }
-        if parse_test_result_summary(t) is .Some(_) {
-            saw_result_since_running = true
-            continue
-        }
-        if (blocks_started > 0u64 || (current_crate is .Some(_))) {
-            if parse_test_result_line(t) is .Some(res) {
-                let outcome: fasttest_core.model.Outcome = if res.status == "ok" || res.status == "measured" {
-                    .Passed
-                } else if res.status == "FAILED" {
-                    .Failed
-                } else {
-                    .Skipped
-                }
-                let suite: Vec<str> = if block_crate is .Some(bc) {
-                    [bc.clone()]
-                } else if current_crate is .Some(cc) {
-                    [cc.clone()]
-                } else {
-                    []
-                }
-                let test_id = fasttest_core.model.TestId {
-                    ecosystem: .Rust
-                    file: ""
-                    suite
-                    name: res.name.clone()
-                    params: ""
-                }
-                if is_doctest_name(res.name) {
-                    out.doctest_outcomes = out.doctest_outcomes + 1u64
-                }
-                pending.push(PendingTest { name: res.name, test_id: test_id.clone() })
-                out.outcomes.push(TestOutcomeRecord {
-                    test_id
-                    outcome
-                    duration_ms: .None
-                })
-            }
-        }
+        libtest_step(mut st, rl.text.clone(), rl.start, rl.end, stderr_running, exe_map, root)
     }
-    if open is .Some(blk) {
-        out.incomplete = true
-        let last_end = if lines.len() > 0u64 { lines[lines.len() - 1u64].end } else { 0u64 }
-        finalize_open_block(move blk, last_end, pending, block_crate, root, mut out)
-    }
-    if blocks_started > 0u64 && !saw_result_since_running {
-        out.incomplete = true
-    }
-    out
+    libtest_finish(mut st, root)
 }
 
 pub fn stderr_running_basenames(lines: Vec<RawLine>) -> Vec<str> {
@@ -252,6 +378,28 @@ pub fn stderr_running_basenames(lines: Vec<RawLine>) -> Vec<str> {
                 out.push(base)
             }
         }
+    }
+    out
+}
+
+priv fn stderr_running_from_bytes(stderr: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = stderr.len()
+    let pos: u64 = 0u64
+    while pos < n {
+        let end = pos
+        while end < n && stderr[end] != 10u8 { end = end + 1u64 }
+        let line_end = if end > pos && stderr[end - 1u64] == 13u8 { end - 1u64 } else { end }
+        let (ts, te) = cg_trim_bytes(stderr, pos, line_end)
+        if ts < te && (cg_bytes_starts_with(stderr, ts, te, "Running ") || cg_bytes_starts_with(stderr, ts, te, "Running")) {
+            let line = std.text.from_utf8_lossy(stderr[ts..te])
+            if parse_running_line(line) is .Some(.Binary(p)) {
+                if cg_basename(p) is .Some(base) {
+                    out.push(base)
+                }
+            }
+        }
+        pos = if end < n { end + 1u64 } else { n }
     }
     out
 }
@@ -347,6 +495,44 @@ pub fn json_string_field(json: str, key: str) -> Option<str> {
     .None
 }
 
+priv fn cg_parse_hex4(bytes: [u8], pos: u64) -> Option<u32> {
+    if pos + 4u64 > bytes.len() { return .None }
+    let val: u32 = 0u32
+    let k: u64 = 0u64
+    while k < 4u64 {
+        let c = bytes[pos + k]
+        let d: u32 = if c >= 48u8 && c <= 57u8 { (c - 48u8).to_u32() }
+            else if c >= 97u8 && c <= 102u8 { (c - 87u8).to_u32() }
+            else if c >= 65u8 && c <= 70u8 { (c - 55u8).to_u32() }
+            else { return .None }
+        val = val * 16u32 + d
+        k = k + 1u64
+    }
+    .Some(val)
+}
+
+priv fn cg_push_utf8_scalar(mut out: std.bytes.Bytes, cp: u32) {
+    if cp < 128u32 {
+        out.push_byte(cp.to_u8())
+    } else if cp < 2048u32 {
+        out.push_byte((192u32 | (cp >> 6u32)).to_u8())
+        out.push_byte((128u32 | (cp & 63u32)).to_u8())
+    } else if cp < 65536u32 {
+        out.push_byte((224u32 | (cp >> 12u32)).to_u8())
+        out.push_byte((128u32 | ((cp >> 6u32) & 63u32)).to_u8())
+        out.push_byte((128u32 | (cp & 63u32)).to_u8())
+    } else if cp <= 1114111u32 {
+        out.push_byte((240u32 | (cp >> 18u32)).to_u8())
+        out.push_byte((128u32 | ((cp >> 12u32) & 63u32)).to_u8())
+        out.push_byte((128u32 | ((cp >> 6u32) & 63u32)).to_u8())
+        out.push_byte((128u32 | (cp & 63u32)).to_u8())
+    } else {
+        out.push_byte(239u8)
+        out.push_byte(191u8)
+        out.push_byte(189u8)
+    }
+}
+
 priv fn parse_json_str_at(json: str, quote_pos: u64) -> Option<str> {
     let bytes = std.bytes.of_str(json)
     let n = bytes.len()
@@ -370,31 +556,26 @@ priv fn parse_json_str_at(json: str, quote_pos: u64) -> Option<str> {
             else if esc == 114u8 { out.push_byte(13u8); i = i + 2u64 }
             else if esc == 116u8 { out.push_byte(9u8); i = i + 2u64 }
             else if esc == 117u8 && i + 6u64 <= n {
-                // \uXXXX -> decode BMP scalar (enough for ANSI/JSON escapes).
-                let hex = sub_str(json, i + 2u64, i + 6u64)
-                let val: u32 = 0u32
-                let ok = true
-                let k: u64 = 0u64
-                let hb = std.bytes.of_str(hex)
-                while k < 4u64 {
-                    let c = hb[k]
-                    let d: u32 = if c >= 48u8 && c <= 57u8 { (c - 48u8).to_u32() }
-                        else if c >= 97u8 && c <= 102u8 { (c - 87u8).to_u32() }
-                        else if c >= 65u8 && c <= 70u8 { (c - 55u8).to_u32() }
-                        else { ok = false; 0u32 }
-                    val = val * 16u32 + d
-                    k = k + 1u64
-                }
-                if ok {
-                    if val < 128u32 {
-                        out.push_byte(val.to_u8())
-                    } else if val < 2048u32 {
-                        out.push_byte((192u32 | (val >> 6u32)).to_u8())
-                        out.push_byte((128u32 | (val & 63u32)).to_u8())
+                if cg_parse_hex4(bytes, i + 2u64) is .Some(val) {
+                    if val >= 55296u32 && val <= 56319u32 {
+                        // High UTF-16 surrogate: check for paired low surrogate \uDC00..\uDFFF.
+                        if i + 12u64 <= n && bytes[i + 6u64] == 92u8 && bytes[i + 7u64] == 117u8 {
+                            if cg_parse_hex4(bytes, i + 8u64) is .Some(lo) {
+                                if lo >= 56320u32 && lo <= 57343u32 {
+                                    let cp = 65536u32 + ((val - 55296u32) << 10u32) + (lo - 56320u32)
+                                    cg_push_utf8_scalar(mut out, cp)
+                                    i = i + 12u64
+                                    continue
+                                }
+                            }
+                        }
+                        // Lone high surrogate -> U+FFFD replacement character.
+                        cg_push_utf8_scalar(mut out, 65533u32)
+                    } else if val >= 56320u32 && val <= 57343u32 {
+                        // Lone low surrogate -> U+FFFD replacement character.
+                        cg_push_utf8_scalar(mut out, 65533u32)
                     } else {
-                        out.push_byte((224u32 | (val >> 12u32)).to_u8())
-                        out.push_byte((128u32 | ((val >> 6u32) & 63u32)).to_u8())
-                        out.push_byte((128u32 | (val & 63u32)).to_u8())
+                        cg_push_utf8_scalar(mut out, val)
                     }
                 }
                 i = i + 6u64
@@ -645,9 +826,6 @@ pub fn compiler_diag_json(msg_json: str, invocation: fasttest_core.model.Invocat
 }
 
 pub fn parse_cargo(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
-    let out_lines = split_lines_lossy(stdout)
-    let err_lines = split_lines_lossy(stderr)
-
     let exe_map: std.Map<str, str> = std.Map.new()
     let doctest_capable_crates: std.Set<str> = std.Set.new()
     let diagnostics: Vec<fasttest_core.model.Diagnostic> = []
@@ -656,11 +834,29 @@ pub fn parse_cargo(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
     let incomplete = stdout.len() > MAX_STREAM_BYTES || stderr.len() > MAX_STREAM_BYTES
     let json_build_diags: u64 = 0u64
     let saw_json_events = false
-    let text_lines: Vec<RawLine> = []
+    let emitted_json_parse_err = false
 
-    for rl in out_lines {
-        let trimmed = cg_trim_start(rl.text)
-        if cg_starts_with(trimmed, "{") {
+    let stderr_running = stderr_running_from_bytes(stderr)
+    let libtest_state = LibtestState {}
+    let is_test_inv = ctx.invocation == .Test
+
+    // Stream stdout by byte offsets so 50 MB logs never materialize Vec<RawLine>
+    // or decode passing/irrelevant noise lines into heap strings.
+    let out_len = stdout.len()
+    let pos: u64 = 0u64
+    while pos < out_len {
+        let end = pos
+        while end < out_len && stdout[end] != 10u8 { end = end + 1u64 }
+        let line_end = if end > pos && stdout[end - 1u64] == 13u8 { end - 1u64 } else { end }
+        let next_pos = if end < out_len { end + 1u64 } else { out_len }
+
+        let tstart = pos
+        while tstart < line_end && (stdout[tstart] == 32u8 || stdout[tstart] == 9u8 || stdout[tstart] == 13u8) {
+            tstart = tstart + 1u64
+        }
+
+        if tstart < line_end && stdout[tstart] == 123u8 {
+            let trimmed = std.text.from_utf8_lossy(stdout[tstart..line_end])
             if json_object_is_valid(trimmed) {
                 if json_string_field(trimmed, "reason") is .Some(reason) {
                     saw_json_events = true
@@ -689,21 +885,45 @@ pub fn parse_cargo(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
                             }
                         }
                     }
+                    pos = next_pos
                     continue
                 }
-            } else if cg_contains(trimmed, "\"reason\"") {
+            } else if cg_bytes_contains(stdout, tstart, line_end, "\"reason\"") {
                 incomplete = true
                 push_warning(mut warnings, "parse_error")
-                text_lines.push(rl.clone())
+                if !emitted_json_parse_err {
+                    emitted_json_parse_err = true
+                    diagnostics.push(fasttest_core.model.Diagnostic {
+                        origin: .Harness
+                        kind: .ParseError
+                        test_id: .None
+                        error_type: .Some("cargo_json_parse_error")
+                        message: cap_message(trimmed)
+                        site: .None
+                        frames: []
+                        raw_span: .Some(stdout_span(pos, line_end))
+                        evidence: parsed_evidence()
+                    })
+                }
+                pos = next_pos
                 continue
             }
+            if is_test_inv && ((libtest_state.open is .Some(_)) || cg_is_libtest_interesting_bytes(stdout, pos, line_end)) {
+                libtest_step(mut libtest_state, std.text.from_utf8_lossy(stdout[pos..line_end]), pos, line_end, stderr_running, exe_map, ctx.root)
+            }
+            pos = next_pos
+            continue
         }
-        text_lines.push(rl.clone())
+
+        if is_test_inv && ((libtest_state.open is .Some(_)) || cg_is_libtest_interesting_bytes(stdout, pos, line_end)) {
+            let line = std.text.from_utf8_lossy(stdout[pos..line_end])
+            libtest_step(mut libtest_state, line, pos, line_end, stderr_running, exe_map, ctx.root)
+        }
+        pos = next_pos
     }
 
-    let stderr_running = stderr_running_basenames(err_lines)
-    let libtest = if ctx.invocation == .Test {
-        parse_libtest_text(text_lines, stderr_running, exe_map, ctx.root)
+    let libtest = if is_test_inv {
+        libtest_finish(mut libtest_state, ctx.root)
     } else {
         LibtestText {}
     }
@@ -713,34 +933,26 @@ pub fn parse_cargo(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
     }
 
     if json_build_diags == 0u64 && ctx.invocation != .Lint {
-        let err_buf = std.bytes.Bytes.new()
-        let ei: u64 = 0u64
-        while ei < err_lines.len() {
-            if ei > 0u64 { err_buf.push_byte(10u8) }
-            err_buf.push_str(err_lines[ei].text)
-            ei = ei + 1u64
-        }
-        let err_text = try { err_buf.to_str()? } catch { std.Malformed { .. } => "" }
+        let err_cap = if stderr.len() > MAX_STREAM_BYTES { MAX_STREAM_BYTES } else { stderr.len() }
+        let err_text = std.text.from_utf8_lossy(stderr[0u64..err_cap])
         let human = parse_human_rustc_errors(err_text, ctx.root)
         if human.len() > 0u64 && (ctx.exit != .Code(0i32) || !saw_json_events) {
             for hd in human { diagnostics.push(hd.clone()) }
         }
     }
 
-    // Duplicate-name heuristic (merged stream ambiguity).
-    let by_name: std.Map<str, std.Set<str>> = std.Map.new()
-    for o in libtest.outcomes {
-        let krate = if o.test_id.suite.len() > 0u64 { o.test_id.suite[0u64].clone() } else { "" }
-        let set: std.Set<str> = if by_name.lookup(o.test_id.name) is .Some(s) { s } else { std.Set.new() }
-        let _ = set.insert(move krate)
-        by_name.insert(o.test_id.name.clone(), move set)
-    }
+    // Duplicate-name heuristic (merged stream ambiguity) without per-name Set allocations.
+    let first_crate: std.Map<str, str> = std.Map.new()
     let dup_names: std.Set<str> = std.Set.new()
-    for name in by_name.keys_view() {
-        if by_name.lookup(name) is .Some(s) {
-            if s.len() > 1u64 && !is_doctest_name(name) {
-                let _ = dup_names.insert(name.clone())
+    for o in libtest.outcomes {
+        if is_doctest_name(o.test_id.name) { continue }
+        let krate = if o.test_id.suite.len() > 0u64 { o.test_id.suite[0u64].clone() } else { "" }
+        if first_crate.lookup(o.test_id.name) is .Some(prev_krate) {
+            if prev_krate != krate {
+                let _ = dup_names.insert(o.test_id.name.clone())
             }
+        } else {
+            first_crate.insert(o.test_id.name.clone(), move krate)
         }
     }
     let heuristic_location = false
@@ -781,7 +993,10 @@ pub fn parse_cargo(stdout: [u8], stderr: [u8], ctx: ParseCtx) -> ParseResult {
     let totals = totals_from_outcomes(libtest.outcomes)
     let err_diags: u32 = 0u32
     for d in diagnostics {
-        if d.origin is .Build | .Lint | .Collection {
+        if d.origin is .Build | .Lint | .Collection
+            || d.kind is .Crash | .CompileError | .TypeError | .CollectionError | .SuiteError
+            || (d.origin == .Harness && d.kind == .ParseError)
+        {
             err_diags = err_diags + 1u32
         }
     }

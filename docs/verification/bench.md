@@ -1224,3 +1224,75 @@ Run 19 is immer only: pi, bare vs fasttest, 15 reps, interleaved. Results: `benc
 | pairs won by fasttest | | 12/15 (sign test p=0.035) |
 
 `failures` output per trial went down. In cmp2 it reached up to 6 calls and 35k characters. In run 19 the most was 4 calls (`--page 2`, `--page 3`) and about 10k characters. Total tokens did not move with it, because source reads (100–230k characters per trial) still dominate. Pooled over runs 17, 18, cmp2 and 19 (45 pairs), immer gives bare 635k vs fasttest 421k: **1.51×**, 35/45 wins, sign test p=0.0002, and all 90 trials passed.
+
+## 2026-12-26 — ADR-042 (B5): schema 3 baseline vs schema 4 worktree
+
+Host: Linux 7.0.0-44-generic x86_64, 12 CPUs (Intel Core i5-12450HX),
+27 GiB RAM, load average 2.75-5.05 during the measurements.
+Baseline: commit `414eb71` (`schema_version` 3), built in a detached worktree
+with:
+
+    git worktree add --detach /tmp/fasttest-baseline 414eb71
+    (cd /tmp/fasttest-baseline && blood pkg fetch && blood build fasttest.main --release -o .blood/release/fasttest)
+
+Current: the ADR-042 worktree (`schema_version` 4), built with
+`blood build fasttest.main --release -o .blood/release/fasttest`.
+Both are Blood release binaries; `scripts/bench_ab.py` labels the
+first binary `rust` and the second `blood` in its JSON output.
+
+### A/B timing and RSS
+
+Exact command:
+
+    python3 scripts/bench_ab.py \
+      --rust-bin /tmp/fasttest-baseline/.blood/release/fasttest \
+      --blood-bin /home/hoang/fasttest/.blood/release/fasttest \
+      --n 21 --out /tmp/ft-bench-414eb71-vs-current-n21.json
+
+Method: interleaved A/B, warmup 3, median/p90 (nearest-rank); `py100_wrapped`
+and `cargo_ws_plan` use the script's fixed n=7, the others n=21. Errors are
+runs whose exit code or semantic verification failed.
+
+| metric | baseline median (ms) | current median (ms) | ratio | errors (baseline/current) |
+|---|---:|---:|---:|---:|
+| `cli_help` | 0.870 | 0.880 | 0.989× | 0/0 |
+| `warm_cache_hit` | 4.097 | 5.551 | 0.738× | 0/0 |
+| `py100_wrapped` | 652.206 | 646.738 | 1.008× | 0/0 |
+| `py100_failures_read` | 26.273 | 26.604 | 0.988× | 0/0 |
+| `py100_plan` | 89.654 | 85.788 | 1.045× | 0/0 |
+| `cargo_ws_plan` | 23.495 | 24.493 | 0.959× | 0/0 |
+
+Peak RSS: warm cache 6,612 KiB baseline / 6,732 KiB current; py100 37,572 KiB
+baseline / 37,472 KiB current. Binary size: 4,405,640 B baseline / 4,528,520 B
+current (+122,880 B, +2.8%). The warm-cache hit adds the second `git` process
+from the ADR-042 fail-closed `git ls-files -v` skip-worktree/assume-unchanged
+check (one `git status` -> `git status` + `git ls-files -v`); it remains below
+6 ms median, well under the 30 ms startup p95 target.
+
+### Evidence preservation (synthetic failing pytest fixture)
+
+Exact command:
+
+    python3 benches/evidence/bench.py \
+      --baseline /tmp/fasttest-baseline/.blood/release/fasttest \
+      --current /home/hoang/fasttest/.blood/release/fasttest \
+      --n 21 --run-n 7
+
+Fixture: 2 parametrized failing pytest tests whose failure messages are 20
+filler lines followed by `expected 200 but got 500`. Token counts use
+`cl100k_base` (tiktoken). `failures`/`detail`/`raw` are N=21 interleaved runs
+on the stored run; `run` timings are N=7 alternating runs.
+
+| case | baseline | current |
+|---|---|---|
+| run JSON bytes / tokens | 1,998 / 665 | 1,964 / 649 |
+| expected/actual in run summary | false | true |
+| summary `needs_raw` / `evidence` | 0 / none | 2 / parsed |
+| run median (ms) | 274.808 | 277.968 |
+| `failures` bytes / tokens (median ms) | 1,135 / 346 (2.346) | 1,135 / 348 (3.357) |
+| `detail` bytes / tokens (median ms) | 6,565 / 1,721 (2.652) | 6,565 / 1,729 (2.344) |
+| `raw --len 2048` bytes / tokens (median ms) | 5,162 / 2,500 (1.855) | 5,181 / 2,508 (2.212) |
+
+The current binary keeps the expected/actual tail in the compressed run summary
+and marks the shortened groups `needs_raw`; the baseline head truncation drops
+it. Read latency differences are sub-millisecond/noise at this fixture size.
